@@ -19,142 +19,142 @@ const (
 	maxRecipeSteps      = 256
 )
 
-var recipeIdentifier = regexp.MustCompile(\`^[a-z][a-z0-9_-]{0,63}$\`)
+var recipeIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
 type recipeCitation struct {
-	Kind         string        \`json:"kind"\`
-	ObjectID     string        \`json:"object_id,omitempty"\`
-	Response     *artifact.Ref \`json:"response,omitempty"\`
-	ExcerptIndex int           \`json:"excerpt_index,omitempty"\`
-	Quote        string        \`json:"quote"\`
+	Kind         string        `json:"kind"`
+	ObjectID     string        `json:"object_id,omitempty"`
+	Response     *artifact.Ref `json:"response,omitempty"`
+	ExcerptIndex int           `json:"excerpt_index,omitempty"`
+	Quote        string        `json:"quote"`
 }
 
 type recipeFact struct {
-	ID       string           \`json:"id"\`
-	Origin   string           \`json:"origin"\`
-	Status   string           \`json:"status"\`
-	Text     string           \`json:"text"\`
-	Evidence []recipeCitation \`json:"evidence"\`
-	Receipt  artifact.Ref     \`json:"receipt"\`
+	ID       string           `json:"id"`
+	Origin   string           `json:"origin"`
+	Status   string           `json:"status"`
+	Text     string           `json:"text"`
+	Evidence []recipeCitation `json:"evidence"`
+	Receipt  artifact.Ref     `json:"receipt"`
 }
 
 type recipeGap struct {
-	ID       string         \`json:"id"\`
-	Kind     string         \`json:"kind"\`
-	Question string         \`json:"question"\`
-	Status   string         \`json:"status"\`
-	Objects  []string       \`json:"object_ids,omitempty"\`
-	Receipts []artifact.Ref \`json:"receipts,omitempty"\`
-	Reason   string         \`json:"reason,omitempty"\`
+	ID       string         `json:"id"`
+	Kind     string         `json:"kind"`
+	Question string         `json:"question"`
+	Status   string         `json:"status"`
+	Objects  []string       `json:"object_ids,omitempty"`
+	Receipts []artifact.Ref `json:"receipts,omitempty"`
+	Reason   string         `json:"reason,omitempty"`
 }
 
 type recipeCompileInput struct {
-	Facts []recipeFact \`json:"candidate_facts"\`
-	Gaps  []recipeGap  \`json:"knowledge_gaps"\`
+	Facts []recipeFact `json:"candidate_facts"`
+	Gaps  []recipeGap  `json:"knowledge_gaps"`
 }
 
 type recipeRequirement struct {
-	ID        string   \`json:"id" schema:"required"\`
-	Statement string   \`json:"statement" schema:"required"\`
-	Priority  string   \`json:"priority" schema:"required"\`
-	Basis     string   \`json:"basis" schema:"required"\`
-	FactIDs   []string \`json:"fact_ids"\`
-	GapIDs    []string \`json:"gap_ids"\`
-	Rationale string   \`json:"rationale" schema:"required"\`
+	ID        string   `json:"id" schema:"required"`
+	Statement string   `json:"statement" schema:"required"`
+	Priority  string   `json:"priority" schema:"required"`
+	Basis     string   `json:"basis" schema:"required"`
+	FactIDs   []string `json:"fact_ids"`
+	GapIDs    []string `json:"gap_ids"`
+	Rationale string   `json:"rationale" schema:"required"`
 }
 
 type recipeCapability struct {
-	ID        string   \`json:"id" schema:"required"\`
-	Name      string   \`json:"name" schema:"required"\`
-	Purpose   string   \`json:"purpose" schema:"required"\`
-	Owner     string   \`json:"owner" schema:"required"\`
-	Status    string   \`json:"status" schema:"required"\`
-	FactIDs   []string \`json:"fact_ids"\`
-	GapIDs    []string \`json:"gap_ids"\`
-	Rationale string   \`json:"rationale" schema:"required"\`
+	ID        string   `json:"id" schema:"required"`
+	Name      string   `json:"name" schema:"required"`
+	Purpose   string   `json:"purpose" schema:"required"`
+	Owner     string   `json:"owner" schema:"required"`
+	Status    string   `json:"status" schema:"required"`
+	FactIDs   []string `json:"fact_ids"`
+	GapIDs    []string `json:"gap_ids"`
+	Rationale string   `json:"rationale" schema:"required"`
 }
 
 type recipeField struct {
-	Name        string \`json:"name" schema:"required"\`
-	Type        string \`json:"type" schema:"required"\`
-	Required    bool   \`json:"required"\`
-	Description string \`json:"description" schema:"required"\`
+	Name        string `json:"name" schema:"required"`
+	Type        string `json:"type" schema:"required"`
+	Required    bool   `json:"required"`
+	Description string `json:"description" schema:"required"`
 }
 
 type recipeStep struct {
-	ID                 string        \`json:"id" schema:"required"\`
-	Name               string        \`json:"name" schema:"required"\`
-	Purpose            string        \`json:"purpose" schema:"required"\`
-	Owner              string        \`json:"owner" schema:"required"\`
-	Execution          string        \`json:"execution" schema:"required"\`
-	CapabilityID       string        \`json:"capability_id" schema:"required"\`
-	DependsOn          []string      \`json:"depends_on"\`
-	Inputs             []recipeField \`json:"inputs"\`
-	Outputs            []recipeField \`json:"outputs" schema:"required"\`
-	Basis              string        \`json:"basis" schema:"required"\`
-	FactIDs            []string      \`json:"fact_ids"\`
-	GapIDs             []string      \`json:"gap_ids"\`
-	Rationale          string        \`json:"rationale" schema:"required"\`
-	AcceptanceCriteria []string      \`json:"acceptance_criteria" schema:"required"\`
+	ID                 string        `json:"id" schema:"required"`
+	Name               string        `json:"name" schema:"required"`
+	Purpose            string        `json:"purpose" schema:"required"`
+	Owner              string        `json:"owner" schema:"required"`
+	Execution          string        `json:"execution" schema:"required"`
+	CapabilityID       string        `json:"capability_id" schema:"required"`
+	DependsOn          []string      `json:"depends_on"`
+	Inputs             []recipeField `json:"inputs"`
+	Outputs            []recipeField `json:"outputs" schema:"required"`
+	Basis              string        `json:"basis" schema:"required"`
+	FactIDs            []string      `json:"fact_ids"`
+	GapIDs             []string      `json:"gap_ids"`
+	Rationale          string        `json:"rationale" schema:"required"`
+	AcceptanceCriteria []string      `json:"acceptance_criteria" schema:"required"`
 }
 
 type recipeVerification struct {
-	ID        string   \`json:"id" schema:"required"\`
-	Kind      string   \`json:"kind" schema:"required"\`
-	Targets   []string \`json:"target_steps" schema:"required"\`
-	Criteria  string   \`json:"criteria" schema:"required"\`
-	Basis     string   \`json:"basis" schema:"required"\`
-	FactIDs   []string \`json:"fact_ids"\`
-	GapIDs    []string \`json:"gap_ids"\`
-	Rationale string   \`json:"rationale" schema:"required"\`
+	ID        string   `json:"id" schema:"required"`
+	Kind      string   `json:"kind" schema:"required"`
+	Targets   []string `json:"target_steps" schema:"required"`
+	Criteria  string   `json:"criteria" schema:"required"`
+	Basis     string   `json:"basis" schema:"required"`
+	FactIDs   []string `json:"fact_ids"`
+	GapIDs    []string `json:"gap_ids"`
+	Rationale string   `json:"rationale" schema:"required"`
 }
 
 type recipeProposal struct {
-	Title        string                \`json:"title" schema:"required"\`
-	Goal         string                \`json:"product_goal" schema:"required"\`
-	Platform     string                \`json:"platform" schema:"required"\`
-	GoalFactIDs  []string              \`json:"goal_fact_ids" schema:"required"\`
-	Requirements []recipeRequirement   \`json:"requirements" schema:"required"\`
-	Capabilities []recipeCapability    \`json:"capabilities" schema:"required"\`
-	Steps        []recipeStep          \`json:"steps" schema:"required"\`
-	Verification []recipeVerification \`json:"verification" schema:"required"\`
+	Title        string                `json:"title" schema:"required"`
+	Goal         string                `json:"product_goal" schema:"required"`
+	Platform     string                `json:"platform" schema:"required"`
+	GoalFactIDs  []string              `json:"goal_fact_ids" schema:"required"`
+	Requirements []recipeRequirement   `json:"requirements" schema:"required"`
+	Capabilities []recipeCapability    `json:"capabilities" schema:"required"`
+	Steps        []recipeStep          `json:"steps" schema:"required"`
+	Verification []recipeVerification `json:"verification" schema:"required"`
 }
 
 type recipeFrameworkBoundary struct {
-	StepHarbor   string \`json:"stepharbor"\`
-	AgentFactory string \`json:"agentfactory"\`
-	Plugins      string \`json:"plugins"\`
-	Human        string \`json:"human"\`
+	StepHarbor   string `json:"stepharbor"`
+	AgentFactory string `json:"agentfactory"`
+	Plugins      string `json:"plugins"`
+	Human        string `json:"human"`
 }
 
 type recipeProvenance struct {
-	Learning  artifact.Ref  \`json:"learning_report"\`
-	Inventory artifact.Ref  \`json:"source_inventory"\`
-	Research  *artifact.Ref \`json:"research_report,omitempty"\`
-	Review    *artifact.Ref \`json:"review_report,omitempty"\`
-	Receipts  []artifact.Ref \`json:"reconciliation_receipts"\`
+	Learning  artifact.Ref  `json:"learning_report"`
+	Inventory artifact.Ref  `json:"source_inventory"`
+	Research  *artifact.Ref `json:"research_report,omitempty"`
+	Review    *artifact.Ref `json:"review_report,omitempty"`
+	Receipts  []artifact.Ref `json:"reconciliation_receipts"`
 }
 
 type Recipe struct {
-	SchemaVersion string                  \`json:"schema_version"\`
-	ID            string                  \`json:"recipe_id"\`
-	Version       int                     \`json:"version"\`
-	Parent        *artifact.Ref           \`json:"parent,omitempty"\`
-	Status        string                  \`json:"status"\`
-	Validation    string                  \`json:"validation"\`
-	Execution     string                  \`json:"execution_status"\`
-	Title         string                  \`json:"title"\`
-	Goal          string                  \`json:"product_goal"\`
-	Platform      string                  \`json:"platform"\`
-	GoalFactIDs   []string                \`json:"goal_fact_ids"\`
-	Boundary      recipeFrameworkBoundary \`json:"framework_boundary"\`
-	Provenance    recipeProvenance        \`json:"provenance"\`
-	Facts         []recipeFact            \`json:"candidate_facts"\`
-	Gaps          []recipeGap             \`json:"knowledge_gaps"\`
-	Requirements  []recipeRequirement     \`json:"requirements"\`
-	Capabilities  []recipeCapability      \`json:"capabilities"\`
-	Steps         []recipeStep            \`json:"steps"\`
-	Verification  []recipeVerification   \`json:"verification"\`
+	SchemaVersion string                  `json:"schema_version"`
+	ID            string                  `json:"recipe_id"`
+	Version       int                     `json:"version"`
+	Parent        *artifact.Ref           `json:"parent,omitempty"`
+	Status        string                  `json:"status"`
+	Validation    string                  `json:"validation"`
+	Execution     string                  `json:"execution_status"`
+	Title         string                  `json:"title"`
+	Goal          string                  `json:"product_goal"`
+	Platform      string                  `json:"platform"`
+	GoalFactIDs   []string                `json:"goal_fact_ids"`
+	Boundary      recipeFrameworkBoundary `json:"framework_boundary"`
+	Provenance    recipeProvenance        `json:"provenance"`
+	Facts         []recipeFact            `json:"candidate_facts"`
+	Gaps          []recipeGap             `json:"knowledge_gaps"`
+	Requirements  []recipeRequirement     `json:"requirements"`
+	Capabilities  []recipeCapability      `json:"capabilities"`
+	Steps         []recipeStep            `json:"steps"`
+	Verification  []recipeVerification   `json:"verification"`
 }
 
 type recipeCompiler func(context.Context, recipeCompileInput) (recipeProposal, error)
