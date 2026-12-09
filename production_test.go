@@ -154,7 +154,9 @@ func TestProductionPlanBlocksUnregisteredPluginForMustRequirement(t *testing.T) 
 	proposal.Proposal.Capabilities[0].Status = "requires_registration"
 	proposal.Proposal.Steps[0].Owner = "plugin"
 	proposal.Proposal.Steps[0].Execution = "tool"
-	if err := validateProductionProposal(input, recipe, proposal); err != nil { t.Fatal(err) }
+	if err := validateProductionProposal(input, recipe, proposal); err != nil {
+		t.Fatal(err)
+	}
 	if blockers := productionBlockers(proposal); len(blockers) == 0 {
 		t.Fatal("unregistered plugin was treated as ready for a must requirement")
 	}
@@ -196,7 +198,9 @@ func TestProductionPlanCanonicalizationIsDeterministic(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := json.Marshal(canonicalizeProductionProposal(second))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(a) != string(b) {
 		t.Fatal("canonical production plan depends on model step ordering")
 	}
