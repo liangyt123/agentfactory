@@ -63,9 +63,9 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: cross-chunk knowledge reconciliation and semantic adjudication,
-external research via MCP, persistent run recovery, reusable recipes and
-independent experimental validation.
+Next: hierarchical reconciliation for oversized groups, discovery of missing
+cross-topic links, external research via MCP, persistent run recovery,
+reusable recipes and independent experimental validation.
 
 ### Candidate learning
 
@@ -91,8 +91,9 @@ calls count against the same budget. If the budget is insufficient after
 planning, extraction does not start. No fallback silently drops material.
 Use the reported bounds, not the example budget blindly.
 Provider fees and quotas are separate from the invocation limit. The model
-is called twice per chunk (extraction and blind review); at most two DAG
-nodes run concurrently, with no provider-level correction retries. The
+is called twice per chunk (extraction and blind review), plus up to one call
+per primary topic and per deduplicated proposed related-topic pair. At most
+two DAG nodes run concurrently, with no provider-level correction retries. The
 process-local invocation limit also covers repeated handler invocations.
 Each proposed topic is partitioned again to respect the analysis input limit.
 The immutable `semantic_plan` artifact records original object IDs, candidate
@@ -100,12 +101,20 @@ topics and related-topic links. These are proposals, not proven dependencies.
 The analysis DAG validates that every original object appears exactly once
 and remains unchanged. Both analysis branches receive original objects, not
 planner summaries. Planning is currently a synchronous preflight, not a
-recoverable DAG stage. Cross-topic adjudication and analysis of a full topic
-spanning multiple chunks remain future work. Invalid or incomplete
-coverage rejects the affected analysis. A successful run emits an artifact
-reference to a `candidate_only` report, stored in the private filesystem
+recoverable DAG stage. Reconciliation nodes depend on all relevant chunk
+comparisons and read both candidates and the original evidence. Every prior
+claim must have a retained, merged, rejected or unresolved decision. Retained
+and merged decisions must reference an existing output claim; all output
+quotes and object coverage are checked. Groups over 48 KiB of serialized
+input are explicitly unresolved and preserve their comparison references;
+no truncated group is sent to the provider. This is bounded topic and proposed
+related-pair reconciliation, not exhaustive conflict discovery or a single
+canonical knowledge base. Invalid or incomplete coverage rejects the affected
+analysis. A completed run emits an artifact reference to a `candidate_only`
+or `unresolved` report, stored in the private filesystem
 artifact directory under its SHA-256 name. Follow `chunk_reviews` to inspect
-both candidates and the differences; exact textual agreement is not proof
+both candidates and the differences; follow `reconciliations` for adjudication
+receipts and explicit unresolved reasons. Exact textual agreement is not proof
 of correctness, and paraphrases can be flagged. Failed runs may leave local
 artifacts but do not produce a success report. Native memory execution cannot
 resume across a process restart. No external MCP calls or certification yet.

@@ -53,6 +53,7 @@ type learningReport struct {
 	ChunkReviews    []artifact.Ref          `json:"chunk_reviews"`
 	SemanticPlan    *artifact.Ref           `json:"semantic_plan,omitempty"`
 	PlanningCalls   int                     `json:"planning_calls"`
+	Reconciliations []artifact.Ref          `json:"reconciliations"`
 }
 
 // Split without dropping or rewriting an original object. Oversized input is
@@ -161,12 +162,13 @@ func compareCandidates(inv Inventory, a, b Candidate) []string {
 	return differences
 }
 
-func learn(ctx context.Context, inv Inventory, chunks []Inventory, store artifact.Store, modelName string, model learningModel, maxCalls int) (report learningReport, err error) {
+func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reconciliationGroup, store artifact.Store, modelName string, model learningModel, reconcile reconciliationModel, maxCalls int) (report learningReport, err error) {
 	if err = validateAnalysisChunks(inv, chunks); err != nil {
 		return report, err
 	}
-	if store == nil || model == nil || modelName == "" || maxCalls < 2*len(chunks) || maxCalls > 2000 {
-		return report, fmt.Errorf("learning requires a model, artifact store and call budget of at least %d (max 2000)", 2*len(chunks))
+	required := 2*len(chunks) + len(groups)
+	if store == nil || model == nil || reconcile == nil || modelName == "" || maxCalls < required || maxCalls > 2000 || len(groups) == 0 || 3*len(chunks)+len(groups) > 1000 {
+		return report, fmt.Errorf("learning requires a model, artifact store and call budget of at least %d (max 2000)", required)
 	}
 	report = learningReport{Status: "incomplete", Model: modelName}
 	report.Inventory, err = saveJSON(ctx, store, inv)
@@ -198,6 +200,19 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, store artifac
 		if e = add("compare-"+id, "tutorial.compare", learningInput{ref, "compare"}, "extract-"+id, "review-"+id); e != nil {
 			return report, e
 		}
+	}
+	for i, group := range groups {
+		var parents []string
+		for _, n := range group.Chunks {
+			parents = append(parents, "compare-"+strconv.Itoa(n))
+		}
+		input, e := json.Marshal(struct {
+			Group int `json:"group"`
+		}{i})
+		if e != nil {
+			return report, e
+		}
+		definition.Nodes = append(definition.Nodes, workflow.Node{ID: "reconcile-" + strconv.Itoa(i), Capability: "tutorial.reconcile", CapabilityVersion: "1", Input: input, DependsOn: parents})
 	}
 	decode := func(raw json.RawMessage, compare bool) (learningInput, error) {
 		var input learningInput
@@ -285,6 +300,37 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, store artifac
 	}); err != nil {
 		return report, err
 	}
+	groupIndex := func(raw json.RawMessage) (int, error) {
+		var input struct {
+			Group *int `json:"group"`
+		}
+		if json.Unmarshal(raw, &input) != nil || input.Group == nil || *input.Group < 0 || *input.Group >= len(groups) {
+			return 0, errors.New("invalid reconciliation group")
+		}
+		return *input.Group, nil
+	}
+	if err = registry.Register(workflow.Capability{
+		Name: "tutorial.reconcile", Version: "1", Description: "Reconcile topic claims with original evidence",
+		InputSchema: json.RawMessage(`{"type":"object","required":["group"]}`),
+		Validate:    func(raw json.RawMessage) error { _, e := groupIndex(raw); return e },
+		Execute: func(ctx context.Context, raw json.RawMessage, parents []dag.Parent[workflow.Result]) (json.RawMessage, error) {
+			i, e := groupIndex(raw)
+			if e != nil {
+				return nil, e
+			}
+			receipt, e := reconcileGroup(ctx, store, groups[i], parents, reconcile, reserve)
+			if e != nil {
+				return nil, e
+			}
+			ref, e := saveJSON(ctx, store, receipt)
+			if e != nil {
+				return nil, e
+			}
+			return json.Marshal(ref)
+		},
+	}); err != nil {
+		return report, err
+	}
 	app, err := stepharbor.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}})
 	if err != nil {
 		return report, err
@@ -318,5 +364,20 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, store artifac
 		report.ChunkReviews = append(report.ChunkReviews, ref)
 	}
 	report.Status = "candidate_only"
+	for i := range groups {
+		value, ok := result.Values["reconcile-"+strconv.Itoa(i)]
+		var ref artifact.Ref
+		if !ok || value.Capability != "tutorial.reconcile" || json.Unmarshal(value.Output, &ref) != nil || ref.Validate() != nil {
+			return report, errors.New("missing reconciliation result")
+		}
+		receipt, e := artifact.ReadJSON[reconciliationReceipt](ctx, store, ref, maxArtifact)
+		if e != nil {
+			return report, e
+		}
+		if receipt.Status != "candidate_only" {
+			report.Status = "unresolved"
+		}
+		report.Reconciliations = append(report.Reconciliations, ref)
+	}
 	return report, nil
 }

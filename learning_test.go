@@ -36,16 +36,27 @@ func TestLearningGraph(t *testing.T) {
 		}
 		return out, nil
 	}
+	groups := []reconciliationGroup{{[]int{1}, []int{0}}}
+	reconcile := func(_ context.Context, input reconciliationInput) (reconciliationOutput, error) {
+		out := reconciliationOutput{}
+		for _, o := range input.Objects {
+			out.Candidate.Coverage = append(out.Candidate.Coverage, Disposition{o.ID, "unknown", "fixture"})
+		}
+		for _, c := range input.Claims {
+			out.Decisions = append(out.Decisions, claimDecision{c.ID, "unresolved", nil, "fixture"})
+		}
+		return out, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := learn(ctx, inv, chunks, store, "fixture", model, 1); err == nil || calls.Load() != 0 {
+	if _, err := learn(ctx, inv, chunks, groups, store, "fixture", model, reconcile, 2); err == nil || calls.Load() != 0 {
 		t.Fatal("insufficient budget did not prevent calls", err, calls.Load())
 	}
-	report, err := learn(ctx, inv, chunks, store, "fixture", model, 2)
+	report, err := learn(ctx, inv, chunks, groups, store, "fixture", model, reconcile, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Status != "candidate_only" || report.Calls != 2 || calls.Load() != 2 || len(report.ChunkReviews) != 1 {
+	if report.Status != "unresolved" || report.Calls != 3 || calls.Load() != 2 || len(report.ChunkReviews) != 1 || len(report.Reconciliations) != 1 {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 	pair, err := artifact.ReadJSON[chunkReview](ctx, store, report.ChunkReviews[0], maxArtifact)
