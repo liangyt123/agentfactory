@@ -1026,6 +1026,14 @@ func validateRecipeLineage(ctx context.Context, store artifact.Store, ref artifa
 	if err := ref.Validate(); err != nil {
 		return errors.New("invalid recipe lineage reference")
 	}
+	stored, err := artifact.ReadJSON[Recipe](ctx, store, ref, maxArtifact)
+	if err != nil {
+		return err
+	}
+	if !sameRecipeJSON(stored, current) {
+		return errors.New("recipe value does not match its immutable artifact reference")
+	}
+	current = stored
 	if err := validateRecipe(current); err != nil {
 		return err
 	}

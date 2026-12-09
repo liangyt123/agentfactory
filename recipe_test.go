@@ -154,6 +154,11 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	if err := validateRecipeLineage(ctx, store, firstRef, first); err != nil {
 		t.Fatal("valid first version failed lineage validation:", err)
 	}
+	mismatched := first
+	mismatched.Title = "not the referenced immutable Recipe"
+	if err := validateRecipeLineage(ctx, store, firstRef, mismatched); err == nil {
+		t.Fatal("accepted a Recipe value that differs from its artifact reference")
+	}
 	second, err := compileRecipe(ctx, store, learningRef, nil, &firstRef, "fixture", compiler)
 	if err != nil {
 		t.Fatal(err)
