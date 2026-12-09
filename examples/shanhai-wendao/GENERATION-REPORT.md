@@ -26,4 +26,10 @@ Therefore this repository snapshot must not be represented as proof that AgentFa
 
 ## Acceptance status
 
-Pending execution of the browser smoke workflow. Do not mark the game accepted until the workflow passes and a human can open the game and complete the loop.
+- Playwright Chromium smoke: **passed** on GitHub Actions run `48363875199` (commit `f7d0fb6cf75b4b0001fa751486a17f63e55f007b`). The run exercised startup, keyboard movement, NPC quest acceptance, all three herb pickups, fire talisman resource cost, sword combat, spirit-spring recovery, quest turn-in, and save/load.
+- AgentFactory CI (`gofmt`, `go vet`, `go test -race ./...`): passed on the same head commit.
+- StepHarbor consumer quality check: passed on the same head commit.
+- Screenshot artifact: `shanhai-wendao-browser-smoke` attached to Actions run `48363875199`.
+- Manual playtest and visual comparison remain pending.
+
+Do not mark the game fully accepted until a human can open the game and complete the loop. Do not mark autonomous AgentFactory generation as passed until the missing code-generation/execution stage is implemented and run.
