@@ -137,7 +137,6 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	}
 }
 
-
 func TestRecipeImportsReviewedExternalEvidence(t *testing.T) {
 	ctx := context.Background()
 	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
@@ -157,7 +156,7 @@ func TestRecipeImportsReviewedExternalEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := Candidate{
-		Claims: []Claim{{ID: "claim-1", Statement: "The game runs in a browser.", Origin: "source", Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}}}},
+		Claims:   []Claim{{ID: "claim-1", Statement: "The game runs in a browser.", Origin: "source", Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}}}},
 		Coverage: []Disposition{{ObjectID: "object-1", Status: "extracted"}},
 	}
 	candidateRef, err := saveJSON(ctx, store, candidate)
@@ -205,7 +204,7 @@ func TestRecipeImportsReviewedExternalEvidence(t *testing.T) {
 	}
 	assessment := evidenceAssessment{
 		Status: "supports_candidate", Answer: "Tile-based map chunks are a viable approach.",
-		Reason: "The returned text explicitly describes the approach.",
+		Reason:   "The returned text explicitly describes the approach.",
 		External: []externalCitation{{Index: 1, Quote: "Use tile-based map chunks."}},
 		Original: []Evidence{{ObjectID: "object-1", Quote: "browser"}},
 	}
