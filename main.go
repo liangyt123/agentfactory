@@ -254,6 +254,12 @@ func run() error {
 		if *productionPlanOnly == *produce {
 			return errors.New("choose exactly one of -production-plan or -produce")
 		}
+		if *produce && learning.maxCalls != 1 {
+			return errors.New("use -produce -max-calls 1 to explicitly budget the production model call")
+		}
+		if *productionPlanOnly && learning.maxCalls != 0 {
+			return errors.New("-production-plan does not invoke a model; omit -max-calls")
+		}
 		return runProduction(*productionRecipe, *productionRequest, learning.artifactDir, *productionPlanOnly, learning.maxCalls)
 	}
 	if *recipeFrom != "" || *recipeReview != "" || *recipePrevious != "" {
