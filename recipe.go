@@ -895,7 +895,6 @@ func validateRecipe(r Recipe) error {
 	return nil
 }
 
-func validateRecipeEvidence(ctx context.Context, store artifact.Store, r Recipe) error {
 func sameRecipeJSON(a, b any) bool {
 	left, err := json.Marshal(a)
 	if err != nil {
@@ -912,6 +911,7 @@ func sameRecipeRef(a, b *artifact.Ref) bool {
 	return *a == *b
 }
 
+func validateRecipeEvidence(ctx context.Context, store artifact.Store, r Recipe) error {
 	expectedInput, expectedProvenance, err := collectRecipeKnowledge(ctx, store, r.Provenance.Learning, r.Provenance.Review)
 	if err != nil {
 		return err
