@@ -523,12 +523,22 @@ func validateRecipeProposal(input recipeCompileInput, p recipeProposal) error {
 		if fact.ID == "" || facts[fact.ID] || fact.Status != "candidate_only" || strings.TrimSpace(fact.Text) == "" || len(fact.Evidence) == 0 {
 			return errors.New("recipe input contains invalid or duplicate candidate fact")
 		}
+		switch fact.Origin {
+		case "source_candidate", "inferred_candidate", "external_candidate":
+		default:
+			return errors.New("recipe input contains an unknown candidate fact origin")
+		}
 		facts[fact.ID] = true
 	}
 	gaps := map[string]bool{}
 	for _, gap := range input.Gaps {
-		if gap.ID == "" || !validLabel(gap.Kind) || strings.TrimSpace(gap.Question) == "" || len(gap.Question) > 2048 || gap.Status == "" || gaps[gap.ID] {
+		if gap.ID == "" || !validLabel(gap.Kind) || strings.TrimSpace(gap.Question) == "" || len(gap.Question) > 2048 || gaps[gap.ID] {
 			return errors.New("recipe input contains invalid knowledge gap")
+		}
+		switch gap.Status {
+		case "not_researched", "unresolved", "candidate_only", "conflict", "review_failed", "research_failed", "research_pending", "review_pending", "context_unresolved":
+		default:
+			return errors.New("recipe input contains an unknown knowledge gap state")
 		}
 		gaps[gap.ID] = true
 	}
