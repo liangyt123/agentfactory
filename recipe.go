@@ -799,18 +799,54 @@ func validateRecipeEvidence(ctx context.Context, store artifact.Store, r Recipe)
 	for _, object := range inv.Objects {
 		objects[object.ID] = object.Text
 	}
+	receipts := map[artifact.Ref]bool{}
+	for _, ref := range r.Provenance.Receipts {
+		receipts[ref] = true
+	}
+	if r.Provenance.Review != nil {
+		receipts[*r.Provenance.Review] = true
+	}
+	responses := map[artifact.Ref]bool{}
+	if r.Provenance.Research != nil {
+		research, err := artifact.ReadJSON[researchReport](ctx, store, *r.Provenance.Research, maxArtifact)
+		if err != nil {
+			return err
+		}
+		if research.Status != "external_unverified" {
+			return errors.New("invalid research provenance status")
+		}
+		for _, result := range research.Results {
+			if result.Response != nil {
+				responses[*result.Response] = true
+			}
+		}
+	}
+	if (r.Provenance.Review == nil) != (r.Provenance.Research == nil) {
+		return errors.New("review and research provenance must be paired")
+	}
 	responseCache := map[artifact.Ref][]externalExcerpt{}
+	factIDs := map[string]bool{}
 	for _, fact := range r.Facts {
+		if fact.ID == "" || factIDs[fact.ID] || fact.Status != "candidate_only" ||
+			(fact.Origin != "source_candidate" && fact.Origin != "inferred_candidate" && fact.Origin != "external_candidate") ||
+			strings.TrimSpace(fact.Text) == "" || len(fact.Evidence) == 0 || fact.Receipt.Validate() != nil || !receipts[fact.Receipt] {
+			return errors.New("invalid or untraceable recipe candidate fact")
+		}
+		factIDs[fact.ID] = true
 		for _, citation := range fact.Evidence {
+			if strings.TrimSpace(citation.Quote) == "" {
+				return errors.New("empty recipe evidence quote")
+			}
 			switch citation.Kind {
 			case "tutorial":
 				text, ok := objects[citation.ObjectID]
-				if !ok || !strings.Contains(text, citation.Quote) {
+				if !ok || !strings.Contains(text, citation.Quote) || citation.Response != nil || citation.ExcerptIndex != 0 {
 					return errors.New("recipe tutorial citation does not match source inventory")
 				}
 			case "external":
-				if citation.Response == nil {
-					return errors.New("missing external response reference")
+				if citation.Response == nil || citation.Response.Validate() != nil || !responses[*citation.Response] ||
+					citation.ExcerptIndex < 1 || citation.ObjectID != "" {
+					return errors.New("invalid external recipe citation reference")
 				}
 				excerpts, ok := responseCache[*citation.Response]
 				if !ok {
@@ -834,6 +870,18 @@ func validateRecipeEvidence(ctx context.Context, store artifact.Store, r Recipe)
 				if !found {
 					return errors.New("recipe external citation does not match stored MCP response")
 				}
+			default:
+				return errors.New("unknown recipe citation kind")
+			}
+		}
+	}
+	for _, gap := range r.Gaps {
+		if gap.ID == "" || strings.TrimSpace(gap.Question) == "" || gap.Kind == "" || gap.Status == "" {
+			return errors.New("invalid recipe gap ledger entry")
+		}
+		for _, ref := range gap.Receipts {
+			if ref.Validate() != nil {
+				return errors.New("invalid recipe gap receipt reference")
 			}
 		}
 	}
