@@ -12,8 +12,8 @@ func recipeFixture(input recipeCompileInput) recipeProposal {
 	factID, gapID := input.Facts[0].ID, input.Gaps[0].ID
 	return recipeProposal{
 		Title: "Browser game production", Goal: "Produce a browser game.", Platform: "HTML JavaScript Phaser",
-		GoalFactIDs: []string{factID},
-		Inputs:      []recipeField{{Name: "product_request", Type: "string", Required: true, Description: "The user's product request."}},
+		GoalFactIDs:  []string{factID},
+		Inputs:       []recipeField{{Name: "product_request", Type: "string", Required: true, Description: "The user's product request."}},
 		Requirements: []recipeRequirement{{ID: "browser_target", Statement: "The game runs in a browser.", Priority: "must", Basis: "source", FactIDs: []string{factID}, Rationale: "Directly stated in source."}},
 		Capabilities: []recipeCapability{
 			{ID: "game_design", Name: "Game design", Purpose: "Interpret game requirements.", Owner: "agentfactory_ai", Status: "unverified", FactIDs: []string{factID}, Rationale: "Product reasoning is AI-owned."},
