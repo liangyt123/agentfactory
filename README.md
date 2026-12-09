@@ -63,7 +63,7 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: global cross-chunk knowledge reconciliation, semantic adjudication,
+Next: cross-chunk knowledge reconciliation and semantic adjudication,
 external research via MCP, persistent run recovery, reusable recipes and
 independent experimental validation.
 
@@ -81,13 +81,27 @@ Use `-learn` only if authorized to transmit this tutorial to that endpoint.
 
     go run . -doc companion.md -learn -max-calls 20 -artifacts data/artifacts
 
-Use the budget reported by `-learn-plan`, not the example budget blindly.
+`-learn-plan` reports a deterministic lower bound and a conservative upper bound
+for calls without replay, not the final count. Local semantic planning uses
+windows of up to 48 original objects / 24 KiB of encoded object data, then one
+bounded global topic-catalog call. Both use the configured model. The topic
+plan is validated for full, nonoverlapping coverage and valid candidate links;
+raw objects are regrouped by topic before the learning DAG starts. Planning
+calls count against the same budget. If the budget is insufficient after
+planning, extraction does not start. No fallback silently drops material.
+Use the reported bounds, not the example budget blindly.
 Provider fees and quotas are separate from the invocation limit. The model
 is called twice per chunk (extraction and blind review); at most two DAG
 nodes run concurrently, with no provider-level correction retries. The
 process-local invocation limit also covers repeated handler invocations.
-The bounded chunker preserves every inventory object, but does not yet
-perform semantic grouping or cross-chunk analysis. Invalid or incomplete
+Each proposed topic is partitioned again to respect the analysis input limit.
+The immutable `semantic_plan` artifact records original object IDs, candidate
+topics and related-topic links. These are proposals, not proven dependencies.
+The analysis DAG validates that every original object appears exactly once
+and remains unchanged. Both analysis branches receive original objects, not
+planner summaries. Planning is currently a synchronous preflight, not a
+recoverable DAG stage. Cross-topic adjudication and analysis of a full topic
+spanning multiple chunks remain future work. Invalid or incomplete
 coverage rejects the affected analysis. A successful run emits an artifact
 reference to a `candidate_only` report, stored in the private filesystem
 artifact directory under its SHA-256 name. Follow `chunk_reviews` to inspect

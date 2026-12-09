@@ -18,6 +18,10 @@ func TestLearningGraph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	chunks, err := splitInventory(inv)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var calls atomic.Int64
 	model := func(_ context.Context, role string, source Inventory) (Candidate, error) {
 		calls.Add(1)
@@ -34,10 +38,10 @@ func TestLearningGraph(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := learn(ctx, inv, store, "fixture", model, 1); err == nil || calls.Load() != 0 {
+	if _, err := learn(ctx, inv, chunks, store, "fixture", model, 1); err == nil || calls.Load() != 0 {
 		t.Fatal("insufficient budget did not prevent calls", err, calls.Load())
 	}
-	report, err := learn(ctx, inv, store, "fixture", model, 2)
+	report, err := learn(ctx, inv, chunks, store, "fixture", model, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

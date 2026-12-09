@@ -51,11 +51,17 @@ type learningReport struct {
 	Model           string                  `json:"model"`
 	Calls           int64                   `json:"model_calls"`
 	ChunkReviews    []artifact.Ref          `json:"chunk_reviews"`
+	SemanticPlan    *artifact.Ref           `json:"semantic_plan,omitempty"`
+	PlanningCalls   int                     `json:"planning_calls"`
 }
 
 // Split without dropping or rewriting an original object. Oversized input is
 // rejected explicitly, not truncated. Chunk boundaries are not semantic proof.
 func splitInventory(inv Inventory) ([]Inventory, error) {
+	return partitionInventory(inv, maxChunkObjects, maxChunkBytes, maxChunks)
+}
+
+func partitionInventory(inv Inventory, objectLimit, byteLimit, chunkLimit int) ([]Inventory, error) {
 	if len(inv.Objects) == 0 {
 		return nil, errors.New("empty inventory")
 	}
@@ -63,22 +69,22 @@ func splitInventory(inv Inventory) ([]Inventory, error) {
 	for start := 0; start < len(inv.Objects); {
 		end := start
 		size := 0
-		for end < len(inv.Objects) && end-start < maxChunkObjects {
+		for end < len(inv.Objects) && end-start < objectLimit {
 			b, err := json.Marshal(inv.Objects[end])
 			if err != nil {
 				return nil, err
 			}
-			if len(b) > maxChunkBytes {
+			if len(b) > byteLimit {
 				return nil, fmt.Errorf("object %s exceeds chunk byte limit", inv.Objects[end].Locator)
 			}
-			if size+len(b) > maxChunkBytes {
+			if size+len(b) > byteLimit {
 				break
 			}
 			size += len(b)
 			end++
 		}
 		chunks = append(chunks, Inventory{Sources: inv.Sources, Objects: inv.Objects[start:end]})
-		if len(chunks) > maxChunks {
+		if len(chunks) > chunkLimit {
 			return nil, errors.New("too many chunks for one learning run")
 		}
 		start = end
@@ -155,9 +161,8 @@ func compareCandidates(inv Inventory, a, b Candidate) []string {
 	return differences
 }
 
-func learn(ctx context.Context, inv Inventory, store artifact.Store, modelName string, model learningModel, maxCalls int) (report learningReport, err error) {
-	chunks, err := splitInventory(inv)
-	if err != nil {
+func learn(ctx context.Context, inv Inventory, chunks []Inventory, store artifact.Store, modelName string, model learningModel, maxCalls int) (report learningReport, err error) {
+	if err = validateAnalysisChunks(inv, chunks); err != nil {
 		return report, err
 	}
 	if store == nil || model == nil || modelName == "" || maxCalls < 2*len(chunks) || maxCalls > 2000 {
