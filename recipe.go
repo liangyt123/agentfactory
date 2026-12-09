@@ -89,21 +89,21 @@ type recipeBinding struct {
 }
 
 type recipeStep struct {
-	ID                 string        `json:"id" schema:"required"`
-	Name               string        `json:"name" schema:"required"`
-	Purpose            string        `json:"purpose" schema:"required"`
-	Owner              string        `json:"owner" schema:"required"`
-	Execution          string        `json:"execution" schema:"required"`
-	CapabilityID       string        `json:"capability_id" schema:"required"`
-	DependsOn          []string      `json:"depends_on"`
-	Inputs   []recipeField   `json:"inputs"`
-	Bindings []recipeBinding `json:"bindings" schema:"required"`
-	Outputs  []recipeField   `json:"outputs" schema:"required"`
-	Basis              string        `json:"basis" schema:"required"`
-	FactIDs            []string      `json:"fact_ids"`
-	GapIDs             []string      `json:"gap_ids"`
-	Rationale          string        `json:"rationale" schema:"required"`
-	AcceptanceCriteria []string      `json:"acceptance_criteria" schema:"required"`
+	ID                 string          `json:"id" schema:"required"`
+	Name               string          `json:"name" schema:"required"`
+	Purpose            string          `json:"purpose" schema:"required"`
+	Owner              string          `json:"owner" schema:"required"`
+	Execution          string          `json:"execution" schema:"required"`
+	CapabilityID       string          `json:"capability_id" schema:"required"`
+	DependsOn          []string        `json:"depends_on"`
+	Inputs             []recipeField   `json:"inputs"`
+	Bindings           []recipeBinding `json:"bindings" schema:"required"`
+	Outputs            []recipeField   `json:"outputs" schema:"required"`
+	Basis              string          `json:"basis" schema:"required"`
+	FactIDs            []string        `json:"fact_ids"`
+	GapIDs             []string        `json:"gap_ids"`
+	Rationale          string          `json:"rationale" schema:"required"`
+	AcceptanceCriteria []string        `json:"acceptance_criteria" schema:"required"`
 }
 
 type recipeVerification struct {
