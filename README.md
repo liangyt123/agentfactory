@@ -63,7 +63,7 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: discovery of missing cross-topic links, external research via MCP,
+Next: discovery of missing cross-topic links, external evidence review,
 persistent run recovery,
 reusable recipes and independent experimental validation.
 
@@ -126,8 +126,50 @@ both candidates and the differences; follow `reconciliations` for adjudication
 receipts and explicit unresolved reasons. Exact textual agreement is not proof
 of correctness, and paraphrases can be flagged. Failed runs may leave local
 artifacts but do not produce a success report. Native memory execution cannot
-resume across a process restart. No external MCP calls or certification yet.
+resume across a process restart. The optional MCP research stage below collects unverified external results;
+it does not certify or automatically merge knowledge.
 The offline fixture model tests execution, not AI understanding.
+
+### Optional gap-driven MCP research
+
+Save the learning command's JSON artifact reference in a private file under
+data/ (the directory is ignored by Git). Preview the research plan offline:
+
+    go run . -research-from data/learning-ref.json -artifacts data/artifacts
+
+This traverses the root and child reconciliation receipts and merges exact
+duplicate gap questions of the same kind, retaining every referenced original
+object and receipt. Unresolved receipts remain in local_review_required even
+if they contain no explicit question. The original learning report is never
+modified.
+
+To execute, configure a trusted, separately permission-restricted MCP server:
+AF_MCP_ENDPOINT is the exact HTTPS Streamable HTTP endpoint (HTTP is allowed
+only for literal loopback IPs). AF_MCP_TOKEN is a separate bearer credential
+(required for non-loopback endpoints); keep it in protected environment
+configuration. AF_MCP_TOOL is one explicitly permitted tool name.
+AF_MCP_QUERY_PARAMETER defaults to query. The tool must advertise readOnlyHint
+and accept the configured string parameter without other required inputs.
+The hint is advisory, not an enforceable server permission boundary. Use a
+dedicated server/tool that cannot perform writes or arbitrary code execution.
+
+Review the plan before enabling external calls: gap questions are generated
+from private tutorial data and can themselves contain sensitive material.
+Only the question string is passed as the tool argument, not the inventory
+or receipt references. No tool or endpoint is chosen by a model.
+
+    go run . -research-from data/learning-ref.json -research -research-max-calls 10 -artifacts data/artifacts > data/research-ref.json
+
+The explicit call budget is 1..100; the bounded sequential batch is separate
+from the learning DAG and its model budget. Results are immutable artifacts
+marked external_unverified, with failures and the count of unattempted items
+recorded separately. Responses are capped at 1 MiB, redirects are disabled,
+and no returned commands or links are executed. The report is not a verified
+source citation or proof that a gap was resolved. Independent source
+validation, semantic re-adjudication, incremental resume and Recipe
+compilation remain future work. Running the same research command again may
+repeat calls. Keep all artifacts private. No real external provider is needed
+for the local mock MCP integration test.
 
 ## Acceptance
 

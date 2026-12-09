@@ -234,7 +234,14 @@ func run() error {
 	doc := flag.String("doc", "", "Markdown document")
 	candidate := flag.String("candidate", "", "optional candidate JSON to check")
 	learning := learningFlags()
+	research := researchFlags()
 	flag.Parse()
+	if research.from != "" || research.execute || research.budget != 0 {
+		if *srt != "" || *tr != "" || *doc != "" || *candidate != "" || learning.learn || learning.plan || learning.maxCalls != 0 {
+			return errors.New("research and source learning are separate operations")
+		}
+		return research.run(learning.artifactDir)
+	}
 	if *candidate != "" && (learning.learn || learning.plan) {
 		return errors.New("candidate checking and learning are separate operations")
 	}
