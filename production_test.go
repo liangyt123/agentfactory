@@ -250,7 +250,6 @@ func TestProductionPlanBlocksHumanApprovalForMustRequirement(t *testing.T) {
 	}
 }
 
-
 func productionRecipeArtifact(t *testing.T, store artifact.Store) artifact.Ref {
 	t.Helper()
 	ctx := context.Background()
@@ -355,7 +354,7 @@ func TestCompileProductionPlanFromImmutableRecipe(t *testing.T) {
 			RequirementCoverage: []productionRequirementCoverage{{
 				RequirementID: proposal.Requirements[0].ID, Status: "covered",
 				RecipeRequirementIDs: []string{input.Recipe.Requirements[0].ID},
-				Rationale: "The learned Recipe covers this browser requirement.",
+				Rationale:            "The learned Recipe covers this browser requirement.",
 			}},
 			StepCoverage: []productionStepCoverage{{
 				StepID: proposal.Steps[0].ID, RequirementIDs: []string{proposal.Requirements[0].ID},
