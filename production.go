@@ -498,7 +498,7 @@ func compileProductionPlan(ctx context.Context, store artifact.Store, recipeRef 
 	}
 	plan = ProductionPlan{
 		SchemaVersion: productionSchemaVersion,
-		ID: "production-" + digest([]byte(recipeRef.SHA256+" "+requestRef.SHA256))[:16],
+		ID: "production-" + digest([]byte(recipeRef.SHA256+":"+requestRef.SHA256))[:16],
 		Status: status, Validation: "structural_only", Execution: "not_executable",
 		Recipe: recipeRef, RecipeID: recipe.ID, RecipeVersion: recipe.Version,
 		Request: requestRef, RequestSHA256: requestRef.SHA256, Model: modelName,

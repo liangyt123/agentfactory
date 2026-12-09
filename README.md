@@ -253,6 +253,38 @@ bind verified capabilities, generate the project and run its acceptance
 suite. The compiler currently rejects input ledgers larger than 48 KiB rather
 than silently truncating evidence.
 
+### New-request production planning
+
+Use a learned Recipe to plan a different product request. First preview the
+inputs and one-call budget without contacting a model:
+
+    go run . -production-from-recipe data/recipe-v1-ref.json -production-request data/new-product-request.md -production-plan -artifacts data/artifacts
+
+After inspecting the request and confirming that sending it to the configured
+model is authorized, explicitly generate a candidate plan:
+
+    go run . -production-from-recipe data/recipe-v1-ref.json -production-request data/new-product-request.md -produce -max-calls 1 -artifacts data/artifacts > data/production-plan-ref.json
+
+The planner accounts for every non-empty request line and extracted URL as a
+requirement, context or unclear item. Source requirements must quote the new
+request exactly. Each requirement is classified as covered by a learned
+Recipe requirement, partially covered, or uncovered. Partial and uncovered
+requirements must create explicit unresolved knowledge gaps; a missing
+capability cannot be invented or silently treated as registered. Workflow
+steps have typed inputs, outputs, explicit request/direct-parent bindings,
+dependency edges, acceptance criteria and verification targets. StepHarbor
+continues to own orchestration and state transitions.
+
+The resulting immutable ProductionPlan is only a structurally validated
+candidate. A must requirement without full learned coverage, or one that
+depends on an unregistered plugin or human approval, blocks the plan.
+Even an unblocked plan remains execution_status not_executable: this stage
+does not generate source code, run tools, deploy a server, register plugins,
+or prove semantic completeness. Review source coverage, requirement mapping,
+knowledge gaps, capability status and acceptance criteria before any later
+code-generation stage. The model-call budget is exactly one; the preview
+mode makes no model call. Keep request and artifact files private.
+
 ## Acceptance
 
 Local tests cover missing idle heading, invalid citation ID/quote and
