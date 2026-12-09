@@ -238,9 +238,11 @@ version, explicitly supply the prior Recipe reference:
 
     go run . -compile-recipe-from data/learning-v2-ref.json -recipe-previous data/recipe-v1-ref.json -artifacts data/artifacts > data/recipe-v2-ref.json
 
-The previous artifact is not overwritten. The parent chain preserves prior
-versions, so a consumer can select an earlier artifact as its rollback target.
-Automated deployment rollback is not implemented.
+The previous artifact is not overwritten. Every parent link must resolve to an
+immutable Recipe with the same Recipe ID and exactly the preceding version;
+the compiler validates the complete chain before accepting a new version.
+A consumer can select an earlier artifact as its rollback target. Automated
+deployment rollback is not implemented.
 
 Recipe status is candidate_only, validation is structural_only and
 execution_status is not_executable. Compilation does not generate or run

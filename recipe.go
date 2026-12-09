@@ -17,6 +17,7 @@ const (
 	maxRecipeFacts      = 2048
 	maxRecipeGaps       = 2048
 	maxRecipeSteps      = 256
+	maxRecipeVersions   = 256
 )
 
 var recipeIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
@@ -847,7 +848,7 @@ func validateRecipeProposal(input recipeCompileInput, p recipeProposal) error {
 }
 
 func validateRecipe(r Recipe) error {
-	if r.SchemaVersion != recipeSchemaVersion || !recipeIdentifier.MatchString(r.ID) || !strings.HasPrefix(r.ID, "recipe-") || r.Version < 1 || r.Status != "candidate_only" || r.Validation != "structural_only" || r.Execution != "not_executable" {
+	if r.SchemaVersion != recipeSchemaVersion || !recipeIdentifier.MatchString(r.ID) || !strings.HasPrefix(r.ID, "recipe-") || r.Version < 1 || r.Version > maxRecipeVersions || r.Status != "candidate_only" || r.Validation != "structural_only" || r.Execution != "not_executable" {
 		return errors.New("invalid recipe envelope")
 	}
 	if r.Boundary.StepHarbor == "" || r.Boundary.AgentFactory == "" || r.Boundary.Plugins == "" || r.Boundary.Human == "" {
@@ -1021,6 +1022,47 @@ func validateRecipeEvidence(ctx context.Context, store artifact.Store, r Recipe)
 	return nil
 }
 
+func validateRecipeLineage(ctx context.Context, store artifact.Store, ref artifact.Ref, current Recipe) error {
+	if err := ref.Validate(); err != nil {
+		return errors.New("invalid recipe lineage reference")
+	}
+	if err := validateRecipe(current); err != nil {
+		return err
+	}
+	if err := validateRecipeEvidence(ctx, store, current); err != nil {
+		return err
+	}
+	seen := map[artifact.Ref]bool{ref: true}
+	for current.Version > 1 {
+		if len(seen) >= maxRecipeVersions || current.Parent == nil {
+			return errors.New("recipe lineage is incomplete or exceeds the version limit")
+		}
+		parentRef := *current.Parent
+		if seen[parentRef] {
+			return errors.New("recipe lineage contains a repeated parent reference")
+		}
+		parent, err := artifact.ReadJSON[Recipe](ctx, store, parentRef, maxArtifact)
+		if err != nil {
+			return err
+		}
+		if err := validateRecipe(parent); err != nil {
+			return fmt.Errorf("invalid parent recipe: %w", err)
+		}
+		if parent.ID != current.ID || parent.Version != current.Version-1 {
+			return errors.New("recipe parent must have the same ID and immediately preceding version")
+		}
+		if err := validateRecipeEvidence(ctx, store, parent); err != nil {
+			return fmt.Errorf("invalid parent recipe evidence: %w", err)
+		}
+		seen[parentRef] = true
+		current = parent
+	}
+	if current.Parent != nil {
+		return errors.New("first recipe version cannot have a parent")
+	}
+	return nil
+}
+
 func compileRecipe(ctx context.Context, store artifact.Store, learningRef artifact.Ref, reviewRef, previousRef *artifact.Ref, modelName string, compiler recipeCompiler) (Recipe, error) {
 	out := Recipe{SchemaVersion: recipeSchemaVersion, Status: "candidate_only", Validation: "structural_only", Execution: "not_executable"}
 	if modelName == "" || compiler == nil {
@@ -1051,13 +1093,10 @@ func compileRecipe(ctx context.Context, store artifact.Store, learningRef artifa
 		if e != nil {
 			return out, e
 		}
-		if e = validateRecipe(previous); e != nil {
-			return out, fmt.Errorf("previous recipe is invalid: %w", e)
+		if e = validateRecipeLineage(ctx, store, *previousRef, previous); e != nil {
+			return out, fmt.Errorf("previous recipe lineage is invalid: %w", e)
 		}
-		if e = validateRecipeEvidence(ctx, store, previous); e != nil {
-			return out, fmt.Errorf("previous recipe evidence is invalid: %w", e)
-		}
-		if previous.Version >= 100000 {
+		if previous.Version >= maxRecipeVersions {
 			return out, errors.New("recipe version limit exceeded")
 		}
 		id, version = previous.ID, previous.Version+1

@@ -151,12 +151,38 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := validateRecipeLineage(ctx, store, firstRef, first); err != nil {
+		t.Fatal("valid first version failed lineage validation:", err)
+	}
 	second, err := compileRecipe(ctx, store, learningRef, nil, &firstRef, "fixture", compiler)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if second.ID != first.ID || second.Version != 2 || second.Parent == nil || *second.Parent != firstRef {
 		t.Fatalf("invalid recipe lineage: %+v", second)
+	}
+	secondRef, err := saveJSON(ctx, store, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRecipeLineage(ctx, store, secondRef, second); err != nil {
+		t.Fatal("valid second version failed lineage validation:", err)
+	}
+	wrongParent := first
+	wrongParent.ID = "recipe-unrelated"
+	wrongParentRef, err := saveJSON(ctx, store, wrongParent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := first
+	broken.Version = 2
+	broken.Parent = &wrongParentRef
+	brokenRef, err := saveJSON(ctx, store, broken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRecipeLineage(ctx, store, brokenRef, broken); err == nil {
+		t.Fatal("accepted parent with a different Recipe ID")
 	}
 	loaded, err := artifact.ReadJSON[Recipe](ctx, store, firstRef, maxArtifact)
 	if err != nil || loaded.Version != 1 {
