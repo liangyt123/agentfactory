@@ -5,7 +5,31 @@ knowledge compiler or a production-ready knowledge base.
 
 ## Run
 
-Go 1.23+; this isolated first slice has no third-party dependencies.
+Go 1.25.0 or newer. The project pins StepHarbor, but this first evidence
+slice uses only the standard library; workflow execution is not integrated yet.
+
+### Development setup
+
+From the repository root, with Go and Git installed:
+
+```sh
+export GOWORK=off
+export CGO_ENABLED=0
+go mod download github.com/liangyt123/stepharbor
+VERSION=$(go list -mod=readonly -m -f '{{.Version}}' github.com/liangyt123/stepharbor)
+go install github.com/liangyt123/stepharbor/cmd/stepharbor@$VERSION
+export PATH="$(go env GOPATH)/bin:$PATH"
+stepharbor init --json
+stepharbor check --skill
+stepharbor hooks install
+stepharbor check
+```
+
+The checked-in Skill matches the pinned dependency. The official consumer CI
+and the business race-test CI are committed; do not regenerate or overwrite
+existing workflow files. Preserve custom Git hooks and team instructions.
+
+### Evidence inventory
 
     go test ./...
     go run . -srt 'output(1).srt' -json 'output(1).json' -doc companion.md > inventory.json
@@ -33,9 +57,12 @@ There is no promotion to a certified knowledge base.
 
 ## Framework boundary
 
-StepHarbor main inspected at 88c8e3d3bc1122a2a8392c9792c40f70f697c5bb.
-Actual integration is pending; this slice does not import or replace its engine.
-Use the consumer Skill and pin a tested version when integrating Go 1.25+.
+StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
+(commit d03af54007cc8809ce0c22abe1924f322ee511e3). The reusable consumer CI
+is pinned to the same commit. Development guidance is installed through the
+official CLI. Actual runtime integration is pending; this slice does not
+import or replace the engine. Follow the installed consumer Skill for subsequent
+work and synchronize it after any reviewed dependency upgrade.
 Next: use StepHarbor workflow registry / BindDAG for bounded extraction,
 blind source review, reconciliation and validation; artifact for evidence;
 knowledge for advisory records. Reuse existing MCP bridge for registered

@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   quality:
-    uses: liangyt123/stepharbor/.github/workflows/consumer-ci.yml@88c8e3d3bc1122a2a8392c9792c40f70f697c5bb
+    uses: liangyt123/stepharbor/.github/workflows/consumer-ci.yml@d03af54007cc8809ce0c22abe1924f322ee511e3
     with:
       cgo: false
       race: false
