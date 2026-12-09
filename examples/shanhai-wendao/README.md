@@ -4,13 +4,13 @@
 
 ## 运行
 
-无需构建步骤。在仓库根目录运行：
+无需构建步骤。在本目录运行：
 
 ```sh
 python3 -m http.server 8080
 ```
 
-浏览器打开 `http://localhost:8080/examples/shanhai-wendao/`。\n\n运行浏览器自动化验收（需要 Node.js 22+）：\n\n```sh\ncd examples/shanhai-wendao\nnpm install\nnpm test\n```
+浏览器打开 `http://localhost:8080/`。如果从仓库启动，先进入 `examples/shanhai-wendao`；如果使用打包文件，解压后进入游戏目录即可。\n\n运行浏览器自动化验收（需要 Node.js 22+）：\n\n```sh\ncd examples/shanhai-wendao\nnpm install\nnpm test\n```
 
 ## 第一版玩法
 
