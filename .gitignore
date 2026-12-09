@@ -1,0 +1,7 @@
+*.srt
+output*.json
+inventory.json
+candidate.json
+companion.md
+.env
+/data/
