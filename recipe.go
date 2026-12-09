@@ -952,7 +952,7 @@ func compileRecipe(ctx context.Context, store artifact.Store, learningRef artifa
 	out.Provenance, out.Facts, out.Gaps = provenance, input.Facts, input.Gaps
 	out.Requirements, out.Steps, out.Verification = proposal.Requirements, proposal.Steps, proposal.Verification
 	out.Capabilities = append([]recipeCapability{{
-		ID: "stepharbor.workflow.dag", Name: "StepHarbor DAG orchestration",
+		ID: "stepharbor.workflow.dag", Name: "StepHarbor workflow and server/runtime orchestration",
 		Purpose: "Execute the declared dependency graph, own workflow state transitions and coordinate server/runtime lifecycle through registered StepHarbor capabilities.",
 		Owner:   "stepharbor", Status: "framework_dependency",
 		Rationale: "Framework responsibility is fixed by the AgentFactory architecture; concrete server/runtime operations still require capability-level verification and consumer acceptance tests.",
