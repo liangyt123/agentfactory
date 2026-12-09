@@ -22,12 +22,16 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Package playable game
+        run: zip -r shanhai-wendao.zip index.html style.css game.js assets README.md game-spec.json production-request.md
       - name: Run playable-game smoke test
         run: npm test
-      - name: Upload browser screenshot
+      - name: Upload playable game and browser screenshot
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shanhai-wendao-browser-smoke
-          path: examples/shanhai-wendao/artifacts/game-start.png
+          name: shanhai-wendao-playable-build
+          path: |
+            examples/shanhai-wendao/shanhai-wendao.zip
+            examples/shanhai-wendao/artifacts/game-start.png
           if-no-files-found: ignore
