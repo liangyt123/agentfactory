@@ -11,12 +11,14 @@ func productionTestFixture(t *testing.T) (productionModelInput, Recipe, producti
 	t.Helper()
 	request := []byte("# Product\nBuild a browser game.\n")
 	inv, err := inventory(nil, nil, request)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	requestRef := artifact.Ref{}
 	requestFact := productionRequestFact(inv, requestRef, request)
 	learnedFact := recipeFact{
 		ID: "fact-learned-1234567890", Origin: "source_candidate", Status: "candidate_only",
-		Text: "The tutorial targets browser games.",
+		Text:     "The tutorial targets browser games.",
 		Evidence: []recipeCitation{{Kind: "tutorial", ObjectID: "tutorial-object", Quote: "browser games"}},
 	}
 	learnedGap := recipeGap{
@@ -62,10 +64,10 @@ func productionTestFixture(t *testing.T) (productionModelInput, Recipe, producti
 			Steps: []recipeStep{{
 				ID: "plan", Name: "Plan the game", Purpose: "Translate the request into a game plan.",
 				Owner: "agentfactory_ai", Execution: "ai", CapabilityID: "game_design",
-				Inputs: []recipeField{{Name: "product_request", Type: "string", Required: true, Description: "The request."}},
+				Inputs:   []recipeField{{Name: "product_request", Type: "string", Required: true, Description: "The request."}},
 				Bindings: []recipeBinding{{Input: "product_request", Source: "request", Output: "product_request"}},
-				Outputs: []recipeField{{Name: "plan", Type: "object", Required: true, Description: "Structured game plan."}},
-				Basis: "source", FactIDs: []string{requestFact.ID}, Rationale: "The request requires product planning.",
+				Outputs:  []recipeField{{Name: "plan", Type: "object", Required: true, Description: "Structured game plan."}},
+				Basis:    "source", FactIDs: []string{requestFact.ID}, Rationale: "The request requires product planning.",
 				AcceptanceCriteria: []string{"The plan preserves the browser target."},
 			}},
 			Verification: []recipeVerification{
@@ -82,14 +84,16 @@ func productionTestFixture(t *testing.T) (productionModelInput, Recipe, producti
 			RecipeRequirementIDs: []string{"browser_target"}, Rationale: "The learned Recipe covers the browser target.",
 		}},
 		StepCoverage: []productionStepCoverage{{StepID: "plan", RequirementIDs: []string{"build_game"}}},
-		NewGaps: []recipeGap{},
+		NewGaps:      []recipeGap{},
 	}
 	return input, recipe, proposal
 }
 
 func TestProductionProposalFullCoverage(t *testing.T) {
 	input, recipe, proposal := productionTestFixture(t)
-	if err := validateProductionProposal(input, recipe, proposal); err != nil { t.Fatal(err) }
+	if err := validateProductionProposal(input, recipe, proposal); err != nil {
+		t.Fatal(err)
+	}
 	if blockers := productionBlockers(proposal); len(blockers) != 0 {
 		t.Fatalf("unexpected blockers: %v", blockers)
 	}
@@ -102,14 +106,18 @@ func TestProductionProposalPartialAndNoCoverageAreExplicit(t *testing.T) {
 			gap := recipeGap{
 				ID: "gap-new-1234567890", Kind: "missing_method",
 				Question: "How should the new feature be implemented?",
-				Status: "not_researched", Reason: "The learned Recipe does not teach this feature.",
+				Status:   "not_researched", Reason: "The learned Recipe does not teach this feature.",
 			}
 			proposal.NewGaps = []recipeGap{gap}
 			coverage := &proposal.RequirementCoverage[0]
 			coverage.Status = status
 			coverage.GapIDs = []string{gap.ID}
-			if status == "uncovered" { coverage.RecipeRequirementIDs = nil }
-			if err := validateProductionProposal(input, recipe, proposal); err != nil { t.Fatal(err) }
+			if status == "uncovered" {
+				coverage.RecipeRequirementIDs = nil
+			}
+			if err := validateProductionProposal(input, recipe, proposal); err != nil {
+				t.Fatal(err)
+			}
 			if blockers := productionBlockers(proposal); len(blockers) == 0 {
 				t.Fatal("must requirement without full learned coverage was not blocked")
 			}
@@ -165,25 +173,33 @@ func TestProductionPlanCanonicalizationIsDeterministic(t *testing.T) {
 	prepare := recipeStep{
 		ID: "prepare", Name: "Prepare", Purpose: "Prepare planning context.",
 		Owner: "agentfactory_ai", Execution: "ai", CapabilityID: "game_design",
-		Inputs: []recipeField{{Name: "product_request", Type: "string", Required: true, Description: "The request."}},
+		Inputs:   []recipeField{{Name: "product_request", Type: "string", Required: true, Description: "The request."}},
 		Bindings: []recipeBinding{{Input: "product_request", Source: "request", Output: "product_request"}},
-		Outputs: []recipeField{{Name: "context", Type: "object", Required: true, Description: "Prepared context."}},
-		Basis: "source", FactIDs: []string{"fact-request-placeholder"},
+		Outputs:  []recipeField{{Name: "context", Type: "object", Required: true, Description: "Prepared context."}},
+		Basis:    "source", FactIDs: []string{"fact-request-placeholder"},
 		Rationale: "A preceding preparation step.", AcceptanceCriteria: []string{"Context is prepared."},
 	}
 	first.Proposal.Steps[0].DependsOn = []string{"prepare"}
 	first.Proposal.Steps = append(first.Proposal.Steps, prepare)
 	first.StepCoverage = append(first.StepCoverage, productionStepCoverage{StepID: "prepare", RequirementIDs: []string{"build_game"}})
 	raw, err := json.Marshal(first)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	var second productionProposal
-	if err := json.Unmarshal(raw, &second); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(raw, &second); err != nil {
+		t.Fatal(err)
+	}
 	second.Proposal.Steps[0], second.Proposal.Steps[1] = second.Proposal.Steps[1], second.Proposal.Steps[0]
 	a, err := json.Marshal(canonicalizeProductionProposal(first))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	b, err := json.Marshal(canonicalizeProductionProposal(second))
 	if err != nil { t.Fatal(err) }
-	if string(a) != string(b) { t.Fatal("canonical production plan depends on model step ordering") }
+	if string(a) != string(b) {
+		t.Fatal("canonical production plan depends on model step ordering")
+	}
 }
 
 func TestDecodeProductionProposalRejectsUnknownAndTrailingFields(t *testing.T) {

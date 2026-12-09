@@ -20,24 +20,24 @@ const (
 )
 
 type productionRecipeContext struct {
-	ID           string                  `json:"recipe_id"`
-	Version      int                     `json:"version"`
-	Title        string                  `json:"title"`
-	Goal         string                  `json:"product_goal"`
-	Platform     string                  `json:"platform"`
-	Facts        []recipeFact            `json:"candidate_facts"`
-	Gaps         []recipeGap             `json:"knowledge_gaps"`
-	Requirements []recipeRequirement     `json:"requirements"`
-	Capabilities []recipeCapability      `json:"product_capabilities"`
-	Steps        []recipeStep            `json:"workflow_templates"`
-	Verification []recipeVerification    `json:"verification_templates"`
+	ID           string               `json:"recipe_id"`
+	Version      int                  `json:"version"`
+	Title        string               `json:"title"`
+	Goal         string               `json:"product_goal"`
+	Platform     string               `json:"platform"`
+	Facts        []recipeFact         `json:"candidate_facts"`
+	Gaps         []recipeGap          `json:"knowledge_gaps"`
+	Requirements []recipeRequirement  `json:"requirements"`
+	Capabilities []recipeCapability   `json:"product_capabilities"`
+	Steps        []recipeStep         `json:"workflow_templates"`
+	Verification []recipeVerification `json:"verification_templates"`
 }
 
 type productionModelInput struct {
-	RequestText      string                 `json:"request_text"`
-	RequestRef       artifact.Ref           `json:"request_artifact"`
-	RequestInventory Inventory              `json:"request_inventory"`
-	RequestFact      recipeFact             `json:"request_fact"`
+	RequestText      string                  `json:"request_text"`
+	RequestRef       artifact.Ref            `json:"request_artifact"`
+	RequestInventory Inventory               `json:"request_inventory"`
+	RequestFact      recipeFact              `json:"request_fact"`
 	Recipe           productionRecipeContext `json:"learned_recipe"`
 }
 
@@ -50,11 +50,11 @@ type productionSourceCoverage struct {
 }
 
 type productionRequirementCoverage struct {
-	RequirementID       string   `json:"requirement_id" schema:"required"`
-	Status              string   `json:"status" schema:"required"`
+	RequirementID        string   `json:"requirement_id" schema:"required"`
+	Status               string   `json:"status" schema:"required"`
 	RecipeRequirementIDs []string `json:"reused_recipe_requirement_ids"`
-	GapIDs              []string `json:"gap_ids"`
-	Rationale           string   `json:"rationale" schema:"required"`
+	GapIDs               []string `json:"gap_ids"`
+	Rationale            string   `json:"rationale" schema:"required"`
 }
 
 type productionStepCoverage struct {
@@ -63,28 +63,28 @@ type productionStepCoverage struct {
 }
 
 type productionProposal struct {
-	Proposal            recipeProposal                    `json:"proposal" schema:"required"`
-	SourceCoverage      []productionSourceCoverage         `json:"source_coverage" schema:"required"`
-	RequirementCoverage []productionRequirementCoverage    `json:"requirement_coverage" schema:"required"`
-	StepCoverage        []productionStepCoverage            `json:"step_coverage" schema:"required"`
-	NewGaps             []recipeGap                         `json:"new_knowledge_gaps" schema:"required"`
+	Proposal            recipeProposal                  `json:"proposal" schema:"required"`
+	SourceCoverage      []productionSourceCoverage      `json:"source_coverage" schema:"required"`
+	RequirementCoverage []productionRequirementCoverage `json:"requirement_coverage" schema:"required"`
+	StepCoverage        []productionStepCoverage        `json:"step_coverage" schema:"required"`
+	NewGaps             []recipeGap                     `json:"new_knowledge_gaps" schema:"required"`
 }
 
 type ProductionPlan struct {
-	SchemaVersion       string                         `json:"schema_version"`
-	ID                  string                         `json:"production_plan_id"`
-	Status              string                         `json:"status"`
-	Validation          string                         `json:"validation"`
-	Execution           string                         `json:"execution_status"`
-	Recipe              artifact.Ref                   `json:"recipe"`
-	RecipeID            string                         `json:"recipe_id"`
-	RecipeVersion       int                            `json:"recipe_version"`
-	Request             artifact.Ref                   `json:"request"`
-	RequestSHA256       string                         `json:"request_sha256"`
-	Model               string                         `json:"model"`
+	SchemaVersion       string                          `json:"schema_version"`
+	ID                  string                          `json:"production_plan_id"`
+	Status              string                          `json:"status"`
+	Validation          string                          `json:"validation"`
+	Execution           string                          `json:"execution_status"`
+	Recipe              artifact.Ref                    `json:"recipe"`
+	RecipeID            string                          `json:"recipe_id"`
+	RecipeVersion       int                             `json:"recipe_version"`
+	Request             artifact.Ref                    `json:"request"`
+	RequestSHA256       string                          `json:"request_sha256"`
+	Model               string                          `json:"model"`
 	SourceCoverage      []productionSourceCoverage      `json:"source_coverage"`
 	RequirementCoverage []productionRequirementCoverage `json:"requirement_coverage"`
-	StepCoverage        []productionStepCoverage         `json:"step_coverage"`
+	StepCoverage        []productionStepCoverage        `json:"step_coverage"`
 	NewGaps             []recipeGap                     `json:"new_knowledge_gaps"`
 	Proposal            recipeProposal                  `json:"proposal"`
 	Blockers            []string                        `json:"blockers"`
@@ -381,7 +381,9 @@ func canonicalizeProductionProposal(out productionProposal) productionProposal {
 		sort.Strings(out.Proposal.Verification[i].GapIDs)
 	}
 	sort.Slice(out.SourceCoverage, func(i, j int) bool { return out.SourceCoverage[i].ObjectID < out.SourceCoverage[j].ObjectID })
-	sort.Slice(out.RequirementCoverage, func(i, j int) bool { return out.RequirementCoverage[i].RequirementID < out.RequirementCoverage[j].RequirementID })
+	sort.Slice(out.RequirementCoverage, func(i, j int) bool {
+		return out.RequirementCoverage[i].RequirementID < out.RequirementCoverage[j].RequirementID
+	})
 	for i := range out.RequirementCoverage {
 		sort.Strings(out.RequirementCoverage[i].RecipeRequirementIDs)
 		sort.Strings(out.RequirementCoverage[i].GapIDs)
@@ -498,13 +500,13 @@ func compileProductionPlan(ctx context.Context, store artifact.Store, recipeRef 
 	}
 	plan = ProductionPlan{
 		SchemaVersion: productionSchemaVersion,
-		ID: "production-" + digest([]byte(recipeRef.SHA256+":"+requestRef.SHA256))[:16],
-		Status: status, Validation: "structural_only", Execution: "not_executable",
+		ID:            "production-" + digest([]byte(recipeRef.SHA256+":"+requestRef.SHA256))[:16],
+		Status:        status, Validation: "structural_only", Execution: "not_executable",
 		Recipe: recipeRef, RecipeID: recipe.ID, RecipeVersion: recipe.Version,
 		Request: requestRef, RequestSHA256: requestRef.SHA256, Model: modelName,
-		SourceCoverage: proposal.SourceCoverage,
+		SourceCoverage:      proposal.SourceCoverage,
 		RequirementCoverage: proposal.RequirementCoverage,
-		StepCoverage: proposal.StepCoverage, NewGaps: proposal.NewGaps,
+		StepCoverage:        proposal.StepCoverage, NewGaps: proposal.NewGaps,
 		Proposal: proposal.Proposal, Blockers: blockers,
 	}
 	return plan, nil

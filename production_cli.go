@@ -63,7 +63,7 @@ func runProduction(recipePath, requestPath, artifactDir string, planOnly bool, m
 	cfg := llm.ChatConfig{
 		Endpoint: os.Getenv("AF_ENDPOINT"), APIKey: os.Getenv("AF_API_KEY"), Model: os.Getenv("AF_MODEL"),
 		MaxResponseBytes: 1 << 20,
-		OutputConfig: llm.OutputConfig{Timeout: 90 * time.Second, Structured: true, Retries: 0},
+		OutputConfig:     llm.OutputConfig{Timeout: 90 * time.Second, Structured: true, Retries: 0},
 	}
 	if err := cfg.Validate(); err != nil {
 		return err
