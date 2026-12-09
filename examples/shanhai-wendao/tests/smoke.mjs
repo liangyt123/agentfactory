@@ -23,8 +23,10 @@ try{
  for(const point of [[510,245],[650,420],[450,490]]){await page.evaluate(p=>window.__GAME_TEST__.teleport(p[0],p[1]),point);await page.waitForTimeout(100);}
  let snap=await page.evaluate(()=>window.__GAME_TEST__.snapshot());
  if(snap.player.herbCount!==3)throw new Error("expected 3 herbs, got "+snap.player.herbCount);
- await page.evaluate(()=>window.__GAME_TEST__.teleport(690,300));await page.keyboard.press("j");await page.waitForTimeout(350);await page.keyboard.press("j");await page.waitForTimeout(350);
- snap=await page.evaluate(()=>window.__GAME_TEST__.snapshot());if(snap.quest.kills<1)throw new Error("sword combat did not defeat a beast");
+ await page.evaluate(()=>window.__GAME_TEST__.teleport(690,300));const mpBefore=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.mp);await page.keyboard.press("k");
+ const afterCast=await page.evaluate(()=>window.__GAME_TEST__.snapshot());if(afterCast.player.mp>=mpBefore)throw new Error("fire talisman did not consume mana");
+ await page.keyboard.press("j");await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().quest.kills>=1);
+ snap=await page.evaluate(()=>window.__GAME_TEST__.snapshot());if(snap.quest.kills<1)throw new Error("combat did not defeat a beast");
  await page.evaluate(()=>window.__GAME_TEST__.teleport(795,168));const qiBefore=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.qi);await page.keyboard.press("r");
  const qiAfter=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.qi);if(!(qiAfter>qiBefore))throw new Error("spirit spring did not restore qi");
  await page.evaluate(()=>window.__GAME_TEST__.teleport(300,386));await page.keyboard.press("e");await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().dialogOpen);await page.keyboard.press("Enter");
