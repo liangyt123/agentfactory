@@ -1,0 +1,45 @@
+{
+  "schema_version": "agentfactory.game-spec/v1",
+  "game_id": "shanhai-wendao",
+  "title": "山海问道：青岚谷",
+  "genre": "top-down 2D cultivation RPG",
+  "platform": "browser",
+  "model": "ChatGPT (OpenAI) only; no Doubao or other LLM provider",
+  "story": {
+    "player": "林砚，青岚谷外门弟子",
+    "mentor": "玄清道人",
+    "location": "青岚谷",
+    "first_quest": "谷中初试",
+    "objective": ["collect 3 灵息草", "defeat at least 1 corrupted beast", "return to 玄清道人"]
+  },
+  "systems": [
+    "eight-direction keyboard movement",
+    "tile-based collision",
+    "proximity dialogue and quest state",
+    "collectibles and inventory",
+    "hostile creature chase and contact damage",
+    "御剑斩 melee attack",
+    "火符术 with 灵力 and 灵气 costs",
+    "灵泉吐纳 resource recovery",
+    "quest reward",
+    "local save and load"
+  ],
+  "art_direction": {
+    "style": "original stylized top-down Chinese fantasy",
+    "palette": ["jade", "moss green", "deep teal", "parchment", "bronze"],
+    "environment": ["pine grove", "stone path", "mountain shrine", "spirit spring"],
+    "asset_strategy": "procedural Canvas 2D art plus original SVG seal; no borrowed asset pack"
+  },
+  "acceptance": [
+    "game starts in a browser without a backend",
+    "keyboard movement changes player position",
+    "NPC interaction accepts the first quest",
+    "three herbs can be collected and counted",
+    "a beast can be defeated by combat",
+    "spirit spring increases qi and restores resources",
+    "quest can be completed and reward granted",
+    "save/load restores quest, inventory and enemy progress",
+    "Playwright smoke test passes without browser runtime errors"
+  ],
+  "scope_exclusions": ["multiplayer", "accounts", "online services", "full cultivation realm progression", "map editor", "complete tutorial feature parity"]
+}
