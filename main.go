@@ -235,7 +235,15 @@ func run() error {
 	candidate := flag.String("candidate", "", "optional candidate JSON to check")
 	learning := learningFlags()
 	research := researchFlags()
+	reviewFrom := flag.String("review-research-from", "", "explicitly authorize model review of a research report")
+	reviewBudget := flag.Int("review-max-calls", 0, "maximum model calls for research review")
 	flag.Parse()
+	if *reviewFrom != "" || *reviewBudget != 0 {
+		if *srt != "" || *tr != "" || *doc != "" || *candidate != "" || learning.learn || learning.plan || learning.maxCalls != 0 || research.from != "" || research.execute || research.budget != 0 {
+			return errors.New("research review is a separate operation")
+		}
+		return runResearchReview(*reviewFrom, learning.artifactDir, *reviewBudget)
+	}
 	if research.from != "" || research.execute || research.budget != 0 {
 		if *srt != "" || *tr != "" || *doc != "" || *candidate != "" || learning.learn || learning.plan || learning.maxCalls != 0 {
 			return errors.New("research and source learning are separate operations")

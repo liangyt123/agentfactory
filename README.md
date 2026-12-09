@@ -165,11 +165,33 @@ from the learning DAG and its model budget. Results are immutable artifacts
 marked external_unverified, with failures and the count of unattempted items
 recorded separately. Responses are capped at 1 MiB, redirects are disabled,
 and no returned commands or links are executed. The report is not a verified
-source citation or proof that a gap was resolved. Independent source
-validation, semantic re-adjudication, incremental resume and Recipe
-compilation remain future work. Running the same research command again may
+source citation or proof that a gap was resolved. Independent source authentication, incremental resume and Recipe compilation
+remain future work. Running the same research command again may
 repeat calls. Keep all artifacts private. No real external provider is needed
 for the local mock MCP integration test.
+
+### External evidence review
+
+Explicitly authorize model review of the research report, using the same
+AF_ENDPOINT, AF_MODEL and AF_API_KEY settings as learning:
+
+    go run . -review-research-from data/research-ref.json -review-max-calls 20 -artifacts data/artifacts > data/review-ref.json
+
+The review reconstructs the original gap plan, validates result identity
+and coverage, and pairs each retrieved text result with its original
+referenced tutorial objects. It sends these texts to the configured model;
+review them for sensitivity before authorizing this command. Two separate
+model calls assess support and challenge the evidence without seeing each
+other's output. Exact quote membership is checked for both original and
+external evidence. Only matching supported answers become candidate_only;
+conflict takes precedence. Other results remain unresolved, failed, or
+pending. Missing research items remain visible. Each pair needs two
+available calls, with a maximum of 200 total invocations and 48 KiB of
+serialized input per assessment; oversized or non-text responses remain
+unresolved. No automatic external fetch, source authentication, original
+claim modification, or certification occurs. Both assessments may use the
+same model and the same source, so agreement is not independent evidence.
+The review artifact retains links to the research report and both opinions.
 
 ## Acceptance
 
