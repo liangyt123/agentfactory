@@ -1,0 +1,26 @@
+name: Game smoke
+on:
+  pull_request:
+    paths:
+      - "examples/shanhai-wendao/**"
+      - ".github/workflows/game-smoke.yml"
+permissions:
+  contents: read
+jobs:
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install test dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run playable-game smoke test
+        run: npm test
