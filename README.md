@@ -193,6 +193,57 @@ claim modification, or certification occurs. Both assessments may use the
 same model and the same source, so agreement is not independent evidence.
 The review artifact retains links to the research report and both opinions.
 
+
+### Versioned Recipe compilation
+
+Compile a reusable production Recipe from a completed learning report:
+
+    go run . -compile-recipe-from data/learning-ref.json -artifacts data/artifacts > data/recipe-v1-ref.json
+
+Optionally include the external research review artifact. Only review items
+that passed both support and challenge assessments become external candidate
+facts; failed, conflicting, pending and unresolved items remain in the gap
+ledger:
+
+    go run . -compile-recipe-from data/learning-ref.json -recipe-review-from data/review-ref.json -artifacts data/artifacts > data/recipe-v1-ref.json
+
+A Recipe records the product goal, platform, source-based and inferred
+requirements, capability dependencies, workflow steps, typed input/output
+contracts, acceptance criteria, automated and manual verification, and
+provenance links back to immutable learning, research and reconciliation
+artifacts. Every generated requirement and step must cite known candidate
+fact or gap IDs. Inferred engineering steps are labelled as inference and
+must state their rationale. The compiler rejects missing or fabricated
+provenance, unknown dependencies, cycles, invalid contract types, orphan
+capabilities, unregistered plugin claims, and recipes without both automated
+and human verification gates.
+
+StepHarbor owns DAG scheduling, dependency ordering, workflow state
+transitions and run lifecycle. AgentFactory AI owns product interpretation,
+software design and code generation. Specialized tools belong behind
+explicitly registered plugins. The Recipe model cannot assign orchestration
+ownership or claim that a plugin is already registered. The framework
+dependency is recorded separately from product-specific capabilities.
+
+Every compiled Recipe is an immutable artifact with schema version,
+recipe ID, version number and optional parent reference. To create a new
+version, explicitly supply the prior Recipe reference:
+
+    go run . -compile-recipe-from data/learning-v2-ref.json -recipe-previous data/recipe-v1-ref.json -artifacts data/artifacts > data/recipe-v2-ref.json
+
+The previous artifact is not overwritten. The parent chain preserves prior
+versions, so a consumer can select an earlier artifact as its rollback target.
+Automated deployment rollback is not implemented.
+
+Recipe status is candidate_only, validation is structural_only and
+execution_status is not_executable. Compilation does not generate or run
+application code, certify external sources, register plugins, execute tests,
+or prove that the workflow will produce a correct product. A separate
+generalization and execution stage must map a new user request to this Recipe,
+bind verified capabilities, generate the project and run its acceptance
+suite. The compiler currently rejects input ledgers larger than 48 KiB rather
+than silently truncating evidence.
+
 ## Acceptance
 
 Local tests cover missing idle heading, invalid citation ID/quote and

@@ -237,7 +237,16 @@ func run() error {
 	research := researchFlags()
 	reviewFrom := flag.String("review-research-from", "", "explicitly authorize model review of a research report")
 	reviewBudget := flag.Int("review-max-calls", 0, "maximum model calls for research review")
+	recipeFrom := flag.String("compile-recipe-from", "", "compile a versioned Recipe from a learning report")
+	recipeReview := flag.String("recipe-review-from", "", "optional evidence review report used by Recipe compiler")
+	recipePrevious := flag.String("recipe-previous", "", "previous Recipe artifact reference for an explicit new version")
 	flag.Parse()
+	if *recipeFrom != "" || *recipeReview != "" || *recipePrevious != "" {
+		if *srt != "" || *tr != "" || *doc != "" || *candidate != "" || learning.learn || learning.plan || learning.maxCalls != 0 || research.from != "" || research.execute || research.budget != 0 || *reviewFrom != "" || *reviewBudget != 0 {
+			return errors.New("Recipe compilation is a separate operation")
+		}
+		return runRecipeCompile(*recipeFrom, *recipeReview, *recipePrevious, learning.artifactDir)
+	}
 	if *reviewFrom != "" || *reviewBudget != 0 {
 		if *srt != "" || *tr != "" || *doc != "" || *candidate != "" || learning.learn || learning.plan || learning.maxCalls != 0 || research.from != "" || research.execute || research.budget != 0 {
 			return errors.New("research review is a separate operation")
