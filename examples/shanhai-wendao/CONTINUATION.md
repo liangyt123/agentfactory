@@ -11,7 +11,7 @@ Only target: finish the first playable new cultivation RPG. Do not broaden into 
 - Game PR: https://github.com/liangyt123/agentfactory/pull/3
 - Branch: `feat/shanhai-wendao-first-playable`
 - Base: `feat/knowledge-learning-dag`
-- Latest game branch commit at checkpoint: `330186354f0f8be33352e07e8fc653e2a5e5a896`
+- Latest game branch commit at checkpoint: `69b35e29d0936838726d2fc6a04e17dcaee12ec3`
 
 ## Latest implementation
 
@@ -24,9 +24,9 @@ Only target: finish the first playable new cultivation RPG. Do not broaden into 
 
 ## Validation history
 
-- Earlier game commit `f7d0fb6cf75b4b0001fa751486a17f63e55f007b`: browser smoke PASS, Go CI PASS, StepHarbor consumer quality PASS.
-- Screenshot artifact from Actions run `48363875199`: `shanhai-wendao-browser-smoke`.
-- Latest visual/collision refinement commit `330186354f0f8be33352e07e8fc653e2a5e5a896`: new checks were queued/in progress at checkpoint. Re-check its GitHub Actions check-runs before treating this commit as accepted.
+- Latest code and packaging validation on commit `69b35e29d0936838726d2fc6a04e17dcaee12ec3`: browser smoke PASS, AgentFactory CI PASS (`gofmt`, `go vet`, race tests), StepHarbor consumer quality PASS.
+- Playable ZIP and screenshot artifact from Actions run `48365546541`: `shanhai-wendao-playable-build`.
+- Manual playtest and visual comparison are still pending.
 
 ## Important honesty boundary
 
