@@ -219,7 +219,9 @@ capabilities, unregistered plugin claims, and recipes without both automated
 and human verification gates.
 
 StepHarbor owns DAG scheduling, dependency ordering, workflow state
-transitions and run lifecycle. AgentFactory AI owns product interpretation,
+transitions, workflow run lifecycle and server/runtime orchestration through
+its registered framework capabilities. Concrete server operations still need
+capability-level verification. AgentFactory AI owns product interpretation,
 software design and code generation. Specialized tools belong behind
 explicitly registered plugins. The Recipe model cannot assign orchestration
 ownership or claim that a plugin is already registered. The framework
