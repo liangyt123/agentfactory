@@ -781,7 +781,7 @@ func validateRecipe(r Recipe) error {
 			continue
 		}
 		frameworkCount++
-		if capability.ID != "stepharbor.workflow.dag" || capability.Status != "framework_dependency" || capability.Name != "StepHarbor DAG orchestration" || capability.Purpose == "" || capability.Rationale == "" {
+		if capability.ID != "stepharbor.workflow.dag" || capability.Status != "framework_dependency" || capability.Name != "StepHarbor workflow and server/runtime orchestration" || capability.Purpose == "" || capability.Rationale == "" {
 			return errors.New("invalid StepHarbor framework dependency")
 		}
 	}
@@ -944,7 +944,7 @@ func compileRecipe(ctx context.Context, store artifact.Store, learningRef artifa
 	out.ID, out.Version = id, version
 	out.Title, out.Goal, out.Platform, out.GoalFactIDs = proposal.Title, proposal.Goal, proposal.Platform, proposal.GoalFactIDs
 	out.Boundary = recipeFrameworkBoundary{
-		StepHarbor:   "StepHarbor owns DAG scheduling, dependency ordering, execution-state transitions and workflow run lifecycle; it does not generate product-specific code.",
+		StepHarbor:   "StepHarbor owns DAG scheduling, dependency ordering, execution-state transitions, workflow run lifecycle and server/runtime lifecycle orchestration through registered framework capabilities; it does not generate product-specific code.",
 		AgentFactory: "AgentFactory AI owns product interpretation, requirement synthesis, software design and code generation.",
 		Plugins:      "Specialized tools and external services are plugin capabilities; each requires explicit registration, permission review and independent verification.",
 		Human:        "Humans approve product decisions, security-sensitive actions and final acceptance.",
@@ -953,9 +953,9 @@ func compileRecipe(ctx context.Context, store artifact.Store, learningRef artifa
 	out.Requirements, out.Steps, out.Verification = proposal.Requirements, proposal.Steps, proposal.Verification
 	out.Capabilities = append([]recipeCapability{{
 		ID: "stepharbor.workflow.dag", Name: "StepHarbor DAG orchestration",
-		Purpose: "Execute the declared dependency graph and own workflow state transitions.",
+		Purpose: "Execute the declared dependency graph, own workflow state transitions and coordinate server/runtime lifecycle through registered StepHarbor capabilities.",
 		Owner:   "stepharbor", Status: "framework_dependency",
-		Rationale: "Framework responsibility is fixed by the AgentFactory architecture; runtime behavior still requires consumer acceptance tests.",
+		Rationale: "Framework responsibility is fixed by the AgentFactory architecture; concrete server/runtime operations still require capability-level verification and consumer acceptance tests.",
 	}}, proposal.Capabilities...)
 	if err := validateRecipe(out); err != nil {
 		return Recipe{}, err
