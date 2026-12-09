@@ -121,8 +121,8 @@ type recipeProposal struct {
 	Title        string               `json:"title" schema:"required"`
 	Goal         string               `json:"product_goal" schema:"required"`
 	Platform     string               `json:"platform" schema:"required"`
-	GoalFactIDs  []string            `json:"goal_fact_ids" schema:"required"`
-	Inputs       []recipeField       `json:"inputs" schema:"required"`
+	GoalFactIDs  []string             `json:"goal_fact_ids" schema:"required"`
+	Inputs       []recipeField        `json:"inputs" schema:"required"`
 	Requirements []recipeRequirement  `json:"requirements" schema:"required"`
 	Capabilities []recipeCapability   `json:"capabilities" schema:"required"`
 	Steps        []recipeStep         `json:"steps" schema:"required"`
@@ -155,8 +155,8 @@ type Recipe struct {
 	Title         string                  `json:"title"`
 	Goal          string                  `json:"product_goal"`
 	Platform      string                  `json:"platform"`
-	GoalFactIDs []string                `json:"goal_fact_ids"`
-	Inputs      []recipeField           `json:"inputs"`
+	GoalFactIDs   []string                `json:"goal_fact_ids"`
+	Inputs        []recipeField           `json:"inputs"`
 	Boundary      recipeFrameworkBoundary `json:"framework_boundary"`
 	Provenance    recipeProvenance        `json:"provenance"`
 	Facts         []recipeFact            `json:"candidate_facts"`
