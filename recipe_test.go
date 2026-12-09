@@ -11,7 +11,7 @@ func recipeFixture(input recipeCompileInput) recipeProposal {
 	factID, gapID := input.Facts[0].ID, input.Gaps[0].ID
 	return recipeProposal{
 		Title: "Browser game production", Goal: "Produce a browser game.", Platform: "HTML JavaScript Phaser",
-		GoalFactIDs: []string{factID},
+		GoalFactIDs:  []string{factID},
 		Requirements: []recipeRequirement{{ID: "browser_target", Statement: "The game runs in a browser.", Priority: "must", Basis: "source", FactIDs: []string{factID}, Rationale: "Directly stated in source."}},
 		Capabilities: []recipeCapability{
 			{ID: "game_design", Name: "Game design", Purpose: "Interpret game requirements.", Owner: "agentfactory_ai", Status: "unverified", FactIDs: []string{factID}, Rationale: "Product reasoning is AI-owned."},
@@ -31,67 +31,107 @@ func recipeFixture(input recipeCompileInput) recipeProposal {
 func TestRecipeProposalValidation(t *testing.T) {
 	input := recipeCompileInput{
 		Facts: []recipeFact{{ID: "fact-1234567890abcdef", Origin: "source_candidate", Status: "candidate_only", Text: "The game runs in a browser.", Evidence: []recipeCitation{{Kind: "tutorial", ObjectID: "object-1", Quote: "browser"}}}},
-		Gaps: []recipeGap{{ID: "gap-1234567890abcdef", Kind: "missing_method", Question: "How are assets loaded?", Status: "not_researched"}},
+		Gaps:  []recipeGap{{ID: "gap-1234567890abcdef", Kind: "missing_method", Question: "How are assets loaded?", Status: "not_researched"}},
 	}
 	proposal := recipeFixture(input)
-	if err := validateRecipeProposal(input, proposal); err != nil { t.Fatal(err) }
+	if err := validateRecipeProposal(input, proposal); err != nil {
+		t.Fatal(err)
+	}
 	bad := proposal
 	bad.Steps = append([]recipeStep(nil), proposal.Steps...)
 	bad.Steps[0].DependsOn = []string{"assets"}
-	if err := validateRecipeProposal(input, bad); err == nil { t.Fatal("accepted cyclic workflow") }
+	if err := validateRecipeProposal(input, bad); err == nil {
+		t.Fatal("accepted cyclic workflow")
+	}
 	bad = proposal
 	bad.Requirements = append([]recipeRequirement(nil), proposal.Requirements...)
 	bad.Requirements[0].FactIDs = []string{"fabricated"}
-	if err := validateRecipeProposal(input, bad); err == nil { t.Fatal("accepted fabricated provenance") }
+	if err := validateRecipeProposal(input, bad); err == nil {
+		t.Fatal("accepted fabricated provenance")
+	}
 	bad = proposal
 	bad.Capabilities = append([]recipeCapability(nil), proposal.Capabilities...)
 	bad.Capabilities[1].Status = "registered"
-	if err := validateRecipeProposal(input, bad); err == nil { t.Fatal("assumed unregistered plugin was available") }
+	if err := validateRecipeProposal(input, bad); err == nil {
+		t.Fatal("assumed unregistered plugin was available")
+	}
 	bad = proposal
 	bad.Steps = append([]recipeStep(nil), proposal.Steps...)
 	bad.Steps[1].Outputs = []recipeField{{Name: "bad", Type: "binary", Description: "unsupported type"}}
-	if err := validateRecipeProposal(input, bad); err == nil { t.Fatal("accepted invalid output contract") }
+	if err := validateRecipeProposal(input, bad); err == nil {
+		t.Fatal("accepted invalid output contract")
+	}
 	bad = proposal
 	bad.Verification = []recipeVerification{proposal.Verification[0]}
-	if err := validateRecipeProposal(input, bad); err == nil { t.Fatal("accepted recipe without manual verification") }
+	if err := validateRecipeProposal(input, bad); err == nil {
+		t.Fatal("accepted recipe without manual verification")
+	}
 }
 
 func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	ctx := context.Background()
 	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	inv := Inventory{Sources: map[string]string{"document": "source-hash"}, Objects: []Object{{ID: "object-1", Text: "The game runs in a browser."}}}
 	invRef, err := saveJSON(ctx, store, inv)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	chunkRef, err := saveJSON(ctx, store, inv)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	candidate := Candidate{
-		Claims: []Claim{{ID: "claim-1", Statement: "The game runs in a browser.", Origin: "source", Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}}}},
+		Claims:   []Claim{{ID: "claim-1", Statement: "The game runs in a browser.", Origin: "source", Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}}}},
 		Coverage: []Disposition{{ObjectID: "object-1", Status: "extracted"}},
 	}
 	candidateRef, err := saveJSON(ctx, store, candidate)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	pairRef, err := saveJSON(ctx, store, chunkReview{Chunk: chunkRef, Extraction: candidateRef, Review: candidateRef})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	receiptRef, err := saveJSON(ctx, store, reconciliationReceipt{
 		Status: "candidate_only",
 		Output: &reconciliationOutput{Candidate: candidate, Decisions: []claimDecision{}, Gaps: []knowledgeGap{{Kind: "missing_method", Question: "How are assets loaded?", Objects: []string{"object-1"}}}},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	learningRef, err := saveJSON(ctx, store, learningReport{
 		Status: "candidate_only", Inventory: invRef, Model: "fixture",
 		ChunkReviews: []artifact.Ref{pairRef}, Reconciliations: []artifact.Ref{receiptRef},
 	})
-	if err != nil { t.Fatal(err) }
-	compiler := func(_ context.Context, input recipeCompileInput) (recipeProposal, error) { return recipeFixture(input), nil }
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := func(_ context.Context, input recipeCompileInput) (recipeProposal, error) {
+		return recipeFixture(input), nil
+	}
 	first, err := compileRecipe(ctx, store, learningRef, nil, nil, "fixture", compiler)
-	if err != nil { t.Fatal(err) }
-	if first.Version != 1 || first.Parent != nil || first.Execution != "not_executable" || validateRecipe(first) != nil { t.Fatalf("invalid first recipe: %+v", first) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Version != 1 || first.Parent != nil || first.Execution != "not_executable" || validateRecipe(first) != nil {
+		t.Fatalf("invalid first recipe: %+v", first)
+	}
 	firstRef, err := saveJSON(ctx, store, first)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := compileRecipe(ctx, store, learningRef, nil, &firstRef, "fixture", compiler)
-	if err != nil { t.Fatal(err) }
-	if second.ID != first.ID || second.Version != 2 || second.Parent == nil || *second.Parent != firstRef { t.Fatalf("invalid recipe lineage: %+v", second) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID != first.ID || second.Version != 2 || second.Parent == nil || *second.Parent != firstRef {
+		t.Fatalf("invalid recipe lineage: %+v", second)
+	}
 	loaded, err := artifact.ReadJSON[Recipe](ctx, store, firstRef, maxArtifact)
-	if err != nil || loaded.Version != 1 { t.Fatal("previous immutable recipe changed", err) }
+	if err != nil || loaded.Version != 1 {
+		t.Fatal("previous immutable recipe changed", err)
+	}
 }
