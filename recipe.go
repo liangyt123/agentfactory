@@ -617,7 +617,7 @@ func validateRecipeProposal(input recipeCompileInput, p recipeProposal) error {
 			return errors.New("recipe input contains invalid or duplicate candidate fact")
 		}
 		switch fact.Origin {
-		case "source_candidate", "inferred_candidate", "external_candidate":
+		case "source_candidate", "inferred_candidate", "external_candidate", "request_candidate":
 		default:
 			return errors.New("recipe input contains an unknown candidate fact origin")
 		}
