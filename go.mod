@@ -2,4 +2,12 @@ module github.com/liangyt123/agentfactory
 
 go 1.25.0
 
-require github.com/liangyt123/stepharbor v0.0.0-20261209135039-d03af54007cc // indirect
+require github.com/liangyt123/stepharbor v0.0.0-20261209135039-d03af54007cc
+
+require (
+	github.com/hashicorp/go-immutable-radix v1.3.1 // indirect
+	github.com/hashicorp/go-memdb v1.3.5 // indirect
+	github.com/hashicorp/golang-lru v0.5.4 // indirect
+	github.com/klauspost/compress v1.18.4 // indirect
+	github.com/ugorji/go/codec v1.3.0 // indirect
+)
