@@ -240,7 +240,22 @@ func run() error {
 	recipeFrom := flag.String("compile-recipe-from", "", "compile a versioned Recipe from a learning report")
 	recipeReview := flag.String("recipe-review-from", "", "optional evidence review report used by Recipe compiler")
 	recipePrevious := flag.String("recipe-previous", "", "previous Recipe artifact reference for an explicit new version")
+	productionRecipe := flag.String("production-from-recipe", "", "learned Recipe artifact reference for a new product request")
+	productionRequest := flag.String("production-request", "", "UTF-8 text file containing the new product request")
+	productionPlanOnly := flag.Bool("production-plan", false, "validate inputs and report the production model-call budget without calling a model")
+	produce := flag.Bool("produce", false, "explicitly invoke one model call to generate a candidate production DAG")
 	flag.Parse()
+	if *productionRecipe != "" || *productionRequest != "" || *productionPlanOnly || *produce {
+		if *srt != "" || *tr != "" || *doc != "" || *candidate != "" || learning.learn || learning.plan ||
+			research.from != "" || research.execute || research.budget != 0 || *reviewFrom != "" ||
+			*reviewBudget != 0 || *recipeFrom != "" || *recipeReview != "" || *recipePrevious != "" {
+			return errors.New("production planning is a separate operation")
+		}
+		if *productionPlanOnly == *produce {
+			return errors.New("choose exactly one of -production-plan or -produce")
+		}
+		return runProduction(*productionRecipe, *productionRequest, learning.artifactDir, *productionPlanOnly, learning.maxCalls)
+	}
 	if *recipeFrom != "" || *recipeReview != "" || *recipePrevious != "" {
 		if *srt != "" || *tr != "" || *doc != "" || *candidate != "" || learning.learn || learning.plan || learning.maxCalls != 0 || research.from != "" || research.execute || research.budget != 0 || *reviewFrom != "" || *reviewBudget != 0 {
 			return errors.New("Recipe compilation is a separate operation")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -153,12 +154,14 @@ func validateProductionProposal(input productionModelInput, recipe Recipe, out p
 		}
 		requestObjects[object.ID] = object
 	}
+	seenRequestEvidence := map[string]bool{}
 	for _, evidence := range input.RequestFact.Evidence {
 		object, ok := requestObjects[evidence.ObjectID]
-		if !ok || evidence.Kind != "request" || evidence.Quote != object.Text ||
+		if !ok || seenRequestEvidence[evidence.ObjectID] || evidence.Kind != "request" || evidence.Quote != object.Text ||
 			!strings.Contains(input.RequestText, evidence.Quote) {
-			return errors.New("production request evidence is not an exact source quote")
+			return errors.New("production request evidence is not an exact, unique source quote")
 		}
+		seenRequestEvidence[evidence.ObjectID] = true
 	}
 
 	facts := append([]recipeFact(nil), recipe.Facts...)
@@ -243,6 +246,9 @@ func validateProductionProposal(input productionModelInput, recipe Recipe, out p
 		if _, ok := requirementIDs[coverage.RequirementID]; !ok || requirementCoverage[coverage.RequirementID].RequirementID != "" {
 			return errors.New("unknown or duplicate requirement coverage")
 		}
+		if !validLabel(coverage.Rationale) {
+			return errors.New("requirement coverage rationale is required")
+		}
 		switch coverage.Status {
 		case "covered":
 			if len(coverage.RecipeRequirementIDs) == 0 || len(coverage.GapIDs) != 0 {
@@ -259,10 +265,12 @@ func validateProductionProposal(input productionModelInput, recipe Recipe, out p
 		default:
 			return errors.New("invalid requirement coverage status")
 		}
+		seenRecipeRequirements := map[string]bool{}
 		for _, id := range coverage.RecipeRequirementIDs {
-			if !recipeRequirements[id] {
-				return errors.New("requirement coverage references an unknown learned requirement")
+			if !recipeRequirements[id] || seenRecipeRequirements[id] {
+				return errors.New("requirement coverage references an unknown or duplicate learned requirement")
 			}
+			seenRecipeRequirements[id] = true
 		}
 		for _, id := range coverage.GapIDs {
 			if !knownGaps[id] {
@@ -273,6 +281,23 @@ func validateProductionProposal(input productionModelInput, recipe Recipe, out p
 	}
 	if len(requirementCoverage) != len(requirementIDs) {
 		return errors.New("production requirement coverage is incomplete")
+	}
+
+	learnedCapabilities := map[string]recipeCapability{}
+	for _, capability := range recipe.Capabilities {
+		if capability.Owner != "stepharbor" && capability.ID != "stepharbor.workflow.dag" {
+			learnedCapabilities[capability.ID] = capability
+		}
+	}
+	for _, capability := range out.Proposal.Capabilities {
+		if capability.Owner == "stepharbor" || capability.ID == "stepharbor.workflow.dag" {
+			return errors.New("StepHarbor orchestration cannot be reassigned as a product capability")
+		}
+		if learned, ok := learnedCapabilities[capability.ID]; ok &&
+			(learned.Owner != capability.Owner || learned.Status != capability.Status ||
+				learned.Name != capability.Name || learned.Purpose != capability.Purpose) {
+			return errors.New("production plan rewrites a learned capability contract")
+		}
 	}
 
 	stepIDs := map[string]bool{}
@@ -286,10 +311,12 @@ func validateProductionProposal(input productionModelInput, recipe Recipe, out p
 			return errors.New("unknown, duplicate or unlinked production step coverage")
 		}
 		stepCoverage[coverage.StepID] = true
+		seenRequirements := map[string]bool{}
 		for _, id := range coverage.RequirementIDs {
-			if _, ok := requirementIDs[id]; !ok {
-				return errors.New("step coverage references an unknown requirement")
+			if _, ok := requirementIDs[id]; !ok || seenRequirements[id] {
+				return errors.New("step coverage references an unknown or duplicate requirement")
 			}
+			seenRequirements[id] = true
 			coveredRequirements[id] = true
 		}
 	}
@@ -403,10 +430,10 @@ func productionBlockers(out productionProposal) []string {
 		}
 	}
 	sort.Strings(blockers)
-	return uniqueStrings(blockers)
+	return dedupeProductionStrings(blockers)
 }
 
-func uniqueStrings(items []string) []string {
+func dedupeProductionStrings(items []string) []string {
 	if len(items) == 0 {
 		return []string{}
 	}
@@ -490,9 +517,10 @@ func decodeProductionProposal(raw []byte) (productionProposal, error) {
 	if err := decoder.Decode(&proposal); err != nil {
 		return proposal, err
 	}
-	if err := decoder.Decode(new(any)); err == nil {
-		return proposal, errors.New("trailing production proposal data")
-	} else if err.Error() != "EOF" {
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		if err == nil {
+			return proposal, errors.New("trailing production proposal data")
+		}
 		return proposal, err
 	}
 	return proposal, nil
