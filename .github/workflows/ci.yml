@@ -1,6 +1,7 @@
 name: CI
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
 permissions:
@@ -16,6 +17,12 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Formatting
-        run: test -z "$(gofmt -l .)"
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Go files require gofmt:"
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
       - run: go vet ./...
       - run: go test -race ./...
