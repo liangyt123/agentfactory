@@ -22,6 +22,7 @@ jobs:
           if [ -n "$unformatted" ]; then
             echo "Go files require gofmt:"
             printf '%s\n' "$unformatted"
+            gofmt -d $unformatted
             exit 1
           fi
       - run: go vet ./...
