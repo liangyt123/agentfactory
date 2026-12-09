@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/liangyt123/stepharbor/plugins/artifact"
@@ -133,5 +134,112 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	loaded, err := artifact.ReadJSON[Recipe](ctx, store, firstRef, maxArtifact)
 	if err != nil || loaded.Version != 1 {
 		t.Fatal("previous immutable recipe changed", err)
+	}
+}
+
+
+func TestRecipeImportsReviewedExternalEvidence(t *testing.T) {
+	ctx := context.Background()
+	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := Inventory{
+		Sources: map[string]string{"document": "source-hash"},
+		Objects: []Object{{ID: "object-1", Text: "The game runs in a browser."}},
+	}
+	invRef, err := saveJSON(ctx, store, inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunkRef, err := saveJSON(ctx, store, inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := Candidate{
+		Claims: []Claim{{ID: "claim-1", Statement: "The game runs in a browser.", Origin: "source", Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}}}},
+		Coverage: []Disposition{{ObjectID: "object-1", Status: "extracted"}},
+	}
+	candidateRef, err := saveJSON(ctx, store, candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairRef, err := saveJSON(ctx, store, chunkReview{Chunk: chunkRef, Extraction: candidateRef, Review: candidateRef})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptRef, err := saveJSON(ctx, store, reconciliationReceipt{
+		Status: "candidate_only",
+		Output: &reconciliationOutput{Candidate: candidate, Decisions: []claimDecision{}, Gaps: []knowledgeGap{{Kind: "missing_method", Question: "How are assets loaded?", Objects: []string{"object-1"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	learningRef, err := saveJSON(ctx, store, learningReport{
+		Status: "candidate_only", Inventory: invRef, Model: "fixture",
+		ChunkReviews: []artifact.Ref{pairRef}, Reconciliations: []artifact.Ref{receiptRef},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := collectResearchPlan(ctx, store, learningRef)
+	if err != nil || len(plan.Items) != 1 {
+		t.Fatalf("unexpected research plan: %+v %v", plan, err)
+	}
+	planRef, err := saveJSON(ctx, store, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"content":[{"type":"text","text":"Use tile-based map chunks."}]}`
+	responseRef, err := store.Put(ctx, strings.NewReader(raw), "application/json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	researchRef, err := saveJSON(ctx, store, researchReport{
+		Plan: planRef, Endpoint: "https://research.example/mcp", Tool: "search", Parameter: "query",
+		Results: []researchResult{{ID: plan.Items[0].ID, Status: "external_unverified", Response: &responseRef}},
+		Pending: 0, Status: "external_unverified",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assessment := evidenceAssessment{
+		Status: "supports_candidate", Answer: "Tile-based map chunks are a viable approach.",
+		Reason: "The returned text explicitly describes the approach.",
+		External: []externalCitation{{Index: 1, Quote: "Use tile-based map chunks."}},
+		Original: []Evidence{{ObjectID: "object-1", Quote: "browser"}},
+	}
+	reviewRef, err := saveJSON(ctx, store, evidenceReviewReport{
+		Research: researchRef, Model: "fixture", Calls: 2, Status: "unverified",
+		Items: []reviewedGap{{
+			ID: plan.Items[0].ID, Status: "candidate_only", Response: &responseRef,
+			Assessments: []evidenceAssessment{assessment, assessment},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, provenance, err := collectRecipeKnowledge(ctx, store, learningRef, &reviewRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var externalFound bool
+	for _, fact := range input.Facts {
+		if fact.Origin == "external_candidate" {
+			externalFound = fact.Text == assessment.Answer && len(fact.Evidence) == 4
+		}
+	}
+	if !externalFound || provenance.Review == nil || *provenance.Review != reviewRef || provenance.Research == nil || *provenance.Research != researchRef {
+		t.Fatalf("reviewed external evidence was not retained: %+v %+v", input, provenance)
+	}
+	compiler := func(_ context.Context, input recipeCompileInput) (recipeProposal, error) {
+		return recipeFixture(input), nil
+	}
+	recipe, err := compileRecipe(ctx, store, learningRef, &reviewRef, nil, "fixture", compiler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRecipeEvidence(ctx, store, recipe); err != nil {
+		t.Fatal(err)
 	}
 }
