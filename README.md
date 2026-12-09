@@ -63,8 +63,8 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: hierarchical reconciliation for oversized groups, discovery of missing
-cross-topic links, external research via MCP, persistent run recovery,
+Next: discovery of missing cross-topic links, external research via MCP,
+persistent run recovery,
 reusable recipes and independent experimental validation.
 
 ### Candidate learning
@@ -91,8 +91,10 @@ calls count against the same budget. If the budget is insufficient after
 planning, extraction does not start. No fallback silently drops material.
 Use the reported bounds, not the example budget blindly.
 Provider fees and quotas are separate from the invocation limit. The model
-is called twice per chunk (extraction and blind review), plus up to one call
-per primary topic and per deduplicated proposed related-topic pair. At most
+is called twice per chunk (extraction and blind review), plus a base call
+per primary topic and per deduplicated proposed related-topic pair. Spare
+calls within the same global budget are distributed across reconciliation
+groups, capped at fifteen calls per group including its root. At most
 two DAG nodes run concurrently, with no provider-level correction retries. The
 process-local invocation limit also covers repeated handler invocations.
 Each proposed topic is partitioned again to respect the analysis input limit.
@@ -105,9 +107,16 @@ recoverable DAG stage. Reconciliation nodes depend on all relevant chunk
 comparisons and read both candidates and the original evidence. Every prior
 claim must have a retained, merged, rejected or unresolved decision. Retained
 and merged decisions must reference an existing output claim; all output
-quotes and object coverage are checked. Groups over 48 KiB of serialized
-input are explicitly unresolved and preserve their comparison references;
-no truncated group is sent to the provider. This is bounded topic and proposed
+quotes and object coverage are checked. Groups over 48 KiB of serialized input are split recursively by original
+chunk boundaries when spare call budget permits. Every child receipt is
+stored immutably. A parent may consolidate child claims only if all original
+objects and reduced claims fit the same limit. Otherwise it remains unresolved
+with child and original comparison references intact. No truncated group is
+sent to the provider. Every reconciliation must explicitly return a knowledge
+gap list, even if empty: missing requirement, missing method, conflict,
+missing asset, verification or dependency. Questions and referenced object
+IDs are validated; gaps are research questions, not facts. Any child unresolved
+state propagates to the parent. Empty gap lists do not prove completeness. This is bounded topic and proposed
 related-pair reconciliation, not exhaustive conflict discovery or a single
 canonical knowledge base. Invalid or incomplete coverage rejects the affected
 analysis. A completed run emits an artifact reference to a `candidate_only`

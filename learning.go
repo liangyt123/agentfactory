@@ -318,7 +318,7 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reco
 			if e != nil {
 				return nil, e
 			}
-			receipt, e := reconcileGroup(ctx, store, groups[i], parents, reconcile, reserve)
+			receipt, e := reconcileGroup(ctx, store, groups[i], parents, reconcile, reserve, hierarchyBudget(maxCalls-required, len(groups), i))
 			if e != nil {
 				return nil, e
 			}

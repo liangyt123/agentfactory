@@ -44,7 +44,7 @@ func (o *learningOptions) run(inv Inventory, data [3][]byte) error {
 		if o.learn {
 			return errors.New("choose learning or planning, not both")
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]int{"baseline_chunks": len(baseline), "semantic_windows": len(windows), "planning_calls": planningCalls, "minimum_model_calls": minimumCalls, "maximum_model_calls_without_replay": planningCalls + 1000})
+		return json.NewEncoder(os.Stdout).Encode(map[string]int{"baseline_chunks": len(baseline), "semantic_windows": len(windows), "planning_calls": planningCalls, "minimum_model_calls": minimumCalls, "maximum_model_calls_without_replay": 2000})
 	}
 	cfg := llm.ChatConfig{
 		Endpoint: os.Getenv("AF_ENDPOINT"), APIKey: os.Getenv("AF_API_KEY"), Model: os.Getenv("AF_MODEL"),

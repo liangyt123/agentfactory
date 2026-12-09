@@ -38,7 +38,7 @@ func TestLearningGraph(t *testing.T) {
 	}
 	groups := []reconciliationGroup{{[]int{1}, []int{0}}}
 	reconcile := func(_ context.Context, input reconciliationInput) (reconciliationOutput, error) {
-		out := reconciliationOutput{}
+		out := reconciliationOutput{Gaps: []knowledgeGap{}}
 		for _, o := range input.Objects {
 			out.Candidate.Coverage = append(out.Candidate.Coverage, Disposition{o.ID, "unknown", "fixture"})
 		}
