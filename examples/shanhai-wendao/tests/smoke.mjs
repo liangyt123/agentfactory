@@ -14,6 +14,7 @@ try{
  await page.goto("http://127.0.0.1:"+port+"/?test=1");
  await page.getByRole("button",{name:/开始修行/}).click();
  await page.waitForFunction(()=>window.__GAME_TEST__&&window.__GAME_TEST__.snapshot().started);
+ await page.waitForTimeout(400);
  fs.mkdirSync(path.join(root,"artifacts"),{recursive:true});
  await page.screenshot({path:path.join(root,"artifacts","game-start.png"),fullPage:true});
  const before=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.y);
