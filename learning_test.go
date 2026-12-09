@@ -1,0 +1,89 @@
+package main
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+func TestLearningGraph(t *testing.T) {
+	inv, err := inventory(nil, nil, []byte("# Movement\nEight movement directions\nFive rows of eight frames\n# Idle\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int64
+	model := func(_ context.Context, role string, source Inventory) (Candidate, error) {
+		calls.Add(1)
+		out := Candidate{}
+		for _, obj := range source.Objects {
+			if role == "review" && obj.Text == "# Idle" {
+				out.Coverage = append(out.Coverage, Disposition{obj.ID, "unknown", "unresolved idle"})
+				continue
+			}
+			out.Claims = append(out.Claims, Claim{obj.ID, obj.Text, "source", []Evidence{{obj.ID, obj.Text}}})
+			out.Coverage = append(out.Coverage, Disposition{obj.ID, "extracted", ""})
+		}
+		return out, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := learn(ctx, inv, store, "fixture", model, 1); err == nil || calls.Load() != 0 {
+		t.Fatal("insufficient budget did not prevent calls", err, calls.Load())
+	}
+	report, err := learn(ctx, inv, store, "fixture", model, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Status != "candidate_only" || report.Calls != 2 || calls.Load() != 2 || len(report.ChunkReviews) != 1 {
+		t.Fatalf("unexpected report: %+v", report)
+	}
+	pair, err := artifact.ReadJSON[chunkReview](ctx, store, report.ChunkReviews[0], maxArtifact)
+	if err != nil || len(pair.Differences) != 1 || pair.Differences[0] != inv.Objects[3].ID {
+		t.Fatalf("idle discrepancy lost: %+v %v", pair, err)
+	}
+	candidate, err := artifact.ReadJSON[Candidate](ctx, store, pair.Extraction, maxArtifact)
+	if err != nil || check(inv, candidate) != nil {
+		t.Fatal("stable evidence IDs not restored", err)
+	}
+}
+
+func TestLearningRejectsMissingCoverage(t *testing.T) {
+	inv, err := inventory(nil, nil, []byte("# Idle\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := func(context.Context, string, Inventory) (Candidate, error) { return Candidate{}, nil }
+	if _, err := analyzeChunk(context.Background(), model, "extract", inv); err == nil {
+		t.Fatal("accepted missing coverage")
+	}
+}
+
+func TestSplitPreservesEveryObject(t *testing.T) {
+	inv := Inventory{}
+	for i := 0; i < 2*maxChunkObjects+1; i++ {
+		inv.Objects = append(inv.Objects, Object{Text: "source"})
+	}
+	chunks, err := splitInventory(inv)
+	if err != nil || len(chunks) != 3 {
+		t.Fatalf("unexpected chunking %d %v", len(chunks), err)
+	}
+	var n int
+	for _, chunk := range chunks {
+		for _, obj := range chunk.Objects {
+			if obj != inv.Objects[n] {
+				t.Fatal("source object changed")
+			}
+			n++
+		}
+	}
+	if n != len(inv.Objects) {
+		t.Fatal("source objects lost")
+	}
+}

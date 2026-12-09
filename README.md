@@ -1,12 +1,13 @@
 # AgentFactory
 
-P0: offline source evidence and coverage contract. This is **not** a semantic
-knowledge compiler or a production-ready knowledge base.
+P1: StepHarbor-backed tutorial learning and evidence coverage. Outputs are
+**unverified candidates**, not a production-ready knowledge base.
 
 ## Run
 
-Go 1.25.0 or newer. The project pins StepHarbor, but this first evidence
-slice uses only the standard library; workflow execution is not integrated yet.
+Go 1.25.0 or newer. StepHarbor supplies DAG execution, immutable artifacts,
+and structured model calls. No database, GPU or external services are needed
+for the offline tests.
 
 ### Development setup
 
@@ -60,17 +61,41 @@ There is no promotion to a certified knowledge base.
 StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 (commit d03af54007cc8809ce0c22abe1924f322ee511e3). The reusable consumer CI
 is pinned to the same commit. Development guidance is installed through the
-official CLI. Actual runtime integration is pending; this slice does not
-import or replace the engine. Follow the installed consumer Skill for subsequent
-work and synchronize it after any reviewed dependency upgrade.
-Next: use StepHarbor workflow registry / BindDAG for bounded extraction,
-blind source review, reconciliation and validation; artifact for evidence;
-knowledge for advisory records. Reuse existing MCP bridge for registered
-workflow execution; read-only external research is a separate capability.
-Configure a real text provider (e.g. Ark) with explicit credentials, model,
-request budget and permission to send tutorial data. No unofficial API.
-Keep source-backed statements separate from inferences and experiment status.
-No model or tool call is made by P0. No GPU needed.
+official CLI. The learning workflow uses the registered capability DAG, native memory
+storage, artifact and llm plugins. Follow the installed consumer Skill.
+Next: global cross-chunk knowledge reconciliation, semantic adjudication,
+external research via MCP, persistent run recovery, reusable recipes and
+independent experimental validation.
+
+### Candidate learning
+
+First calculate the request budget without sending data to any provider:
+
+    go run . -doc companion.md -learn-plan
+
+For a small approved document, configure an OpenAI-compatible JSON-object
+chat-completions endpoint and model. `AF_ENDPOINT` must be the full endpoint,
+not just the API base URL. Set `AF_API_KEY` securely in your shell for remote
+services (do not commit it); `AF_MODEL` is the actual configured model ID.
+Use `-learn` only if authorized to transmit this tutorial to that endpoint.
+
+    go run . -doc companion.md -learn -max-calls 20 -artifacts data/artifacts
+
+Use the budget reported by `-learn-plan`, not the example budget blindly.
+Provider fees and quotas are separate from the invocation limit. The model
+is called twice per chunk (extraction and blind review); at most two DAG
+nodes run concurrently, with no provider-level correction retries. The
+process-local invocation limit also covers repeated handler invocations.
+The bounded chunker preserves every inventory object, but does not yet
+perform semantic grouping or cross-chunk analysis. Invalid or incomplete
+coverage rejects the affected analysis. A successful run emits an artifact
+reference to a `candidate_only` report, stored in the private filesystem
+artifact directory under its SHA-256 name. Follow `chunk_reviews` to inspect
+both candidates and the differences; exact textual agreement is not proof
+of correctness, and paraphrases can be flagged. Failed runs may leave local
+artifacts but do not produce a success report. Native memory execution cannot
+resume across a process restart. No external MCP calls or certification yet.
+The offline fixture model tests execution, not AI understanding.
 
 ## Acceptance
 

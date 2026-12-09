@@ -233,7 +233,11 @@ func run() error {
 	tr := flag.String("json", "", "matching timestamp JSON")
 	doc := flag.String("doc", "", "Markdown document")
 	candidate := flag.String("candidate", "", "optional candidate JSON to check")
+	learning := learningFlags()
 	flag.Parse()
+	if *candidate != "" && (learning.learn || learning.plan) {
+		return errors.New("candidate checking and learning are separate operations")
+	}
 	var data [3][]byte
 	for i, p := range []string{*srt, *tr, *doc} {
 		if p != "" {
@@ -247,6 +251,9 @@ func run() error {
 	inv, e := inventory(data[0], data[1], data[2])
 	if e != nil {
 		return e
+	}
+	if learning.learn || learning.plan {
+		return learning.run(inv, data)
 	}
 	if *candidate != "" {
 		b, e := readSource(*candidate)
