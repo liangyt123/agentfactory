@@ -188,6 +188,7 @@ func validateProductionProposal(input productionModelInput, recipe Recipe, out p
 
 	objectsCovered := map[string]bool{}
 	sourceRequirements := map[string]bool{}
+	referencedNewGaps := map[string]bool{}
 	requirementIDs := map[string]recipeRequirement{}
 	for _, requirement := range out.Proposal.Requirements {
 		requirementIDs[requirement.ID] = requirement
@@ -225,6 +226,7 @@ func validateProductionProposal(input productionModelInput, recipe Recipe, out p
 			if !knownGaps[id] {
 				return errors.New("source coverage references an unknown knowledge gap")
 			}
+			referencedNewGaps[id] = true
 		}
 		_ = object
 	}
@@ -276,11 +278,17 @@ func validateProductionProposal(input productionModelInput, recipe Recipe, out p
 			if !knownGaps[id] {
 				return errors.New("requirement coverage references an unknown knowledge gap")
 			}
+			referencedNewGaps[id] = true
 		}
 		requirementCoverage[coverage.RequirementID] = coverage
 	}
 	if len(requirementCoverage) != len(requirementIDs) {
 		return errors.New("production requirement coverage is incomplete")
+	}
+	for _, gap := range out.NewGaps {
+		if !referencedNewGaps[gap.ID] {
+			return errors.New("orphan production knowledge gap is not linked to a request or requirement")
+		}
 	}
 
 	learnedCapabilities := map[string]recipeCapability{}

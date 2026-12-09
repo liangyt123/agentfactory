@@ -214,3 +214,38 @@ func TestDecodeProductionProposalRejectsUnknownAndTrailingFields(t *testing.T) {
 		t.Fatal("accepted trailing model output data")
 	}
 }
+
+
+func TestProductionProposalRejectsOrphanGapAndFabricatedRequestEvidence(t *testing.T) {
+	input, recipe, proposal := productionTestFixture(t)
+	proposal.NewGaps = []recipeGap{{
+		ID: "gap-orphan-1234567890", Kind: "missing_method",
+		Question: "How should this be implemented?", Status: "not_researched",
+		Reason: "No matching knowledge was found.",
+	}}
+	if err := validateProductionProposal(input, recipe, proposal); err == nil {
+		t.Fatal("accepted an orphan knowledge gap that no request or requirement references")
+	}
+
+	input, recipe, proposal = productionTestFixture(t)
+	input.RequestFact.Evidence[0].Quote = "fabricated request text"
+	if err := validateProductionProposal(input, recipe, proposal); err == nil {
+		t.Fatal("accepted fabricated request evidence")
+	}
+}
+
+func TestProductionPlanBlocksHumanApprovalForMustRequirement(t *testing.T) {
+	input, recipe, proposal := productionTestFixture(t)
+	recipe.Capabilities[0].Owner = "human"
+	recipe.Capabilities[0].Status = "human_required"
+	proposal.Proposal.Capabilities[0].Owner = "human"
+	proposal.Proposal.Capabilities[0].Status = "human_required"
+	proposal.Proposal.Steps[0].Owner = "human"
+	proposal.Proposal.Steps[0].Execution = "human"
+	if err := validateProductionProposal(input, recipe, proposal); err != nil {
+		t.Fatal(err)
+	}
+	if blockers := productionBlockers(proposal); len(blockers) == 0 {
+		t.Fatal("human approval was treated as an automatically executable must requirement")
+	}
+}
