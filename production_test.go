@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -246,5 +247,140 @@ func TestProductionPlanBlocksHumanApprovalForMustRequirement(t *testing.T) {
 	}
 	if blockers := productionBlockers(proposal); len(blockers) == 0 {
 		t.Fatal("human approval was treated as an automatically executable must requirement")
+	}
+}
+
+
+func productionRecipeArtifact(t *testing.T, store artifact.Store) artifact.Ref {
+	t.Helper()
+	ctx := context.Background()
+	inv := Inventory{
+		Sources: map[string]string{"document": "source-hash"},
+		Objects: []Object{{ID: "object-1", Text: "The game runs in a browser."}},
+	}
+	invRef, err := saveJSON(ctx, store, inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunkRef, err := saveJSON(ctx, store, inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := Candidate{
+		Claims: []Claim{{
+			ID: "claim-1", Statement: "The game runs in a browser.", Origin: "source",
+			Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}},
+		}},
+		Coverage: []Disposition{{ObjectID: "object-1", Status: "extracted"}},
+	}
+	candidateRef, err := saveJSON(ctx, store, candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairRef, err := saveJSON(ctx, store, chunkReview{
+		Chunk: chunkRef, Extraction: candidateRef, Review: candidateRef,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptRef, err := saveJSON(ctx, store, reconciliationReceipt{
+		Status: "candidate_only",
+		Output: &reconciliationOutput{
+			Candidate: candidate, Decisions: []claimDecision{},
+			Gaps: []knowledgeGap{{Kind: "missing_method", Question: "How are assets loaded?", Objects: []string{"object-1"}}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	learningRef, err := saveJSON(ctx, store, learningReport{
+		Status: "candidate_only", Inventory: invRef, Model: "fixture",
+		ChunkReviews: []artifact.Ref{pairRef}, Reconciliations: []artifact.Ref{receiptRef},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := compileRecipe(ctx, store, learningRef, nil, nil, "fixture", func(_ context.Context, input recipeCompileInput) (recipeProposal, error) {
+		return recipeFixture(input), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := saveJSON(ctx, store, recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ref
+}
+
+func TestCompileProductionPlanFromImmutableRecipe(t *testing.T) {
+	ctx := context.Background()
+	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipeRef := productionRecipeArtifact(t, store)
+	request := []byte("# Product\nBuild a browser game.\n")
+	called := false
+	plan, err := compileProductionPlan(ctx, store, recipeRef, request, "fixture", func(_ context.Context, input productionModelInput) (productionProposal, error) {
+		called = true
+		compileInput := recipeCompileInput{
+			Facts: append(append([]recipeFact(nil), input.Recipe.Facts...), input.RequestFact),
+			Gaps:  input.Recipe.Gaps,
+		}
+		proposal := recipeFixture(compileInput)
+		proposal.GoalFactIDs = []string{input.RequestFact.ID}
+		proposal.Requirements[0].FactIDs = []string{input.RequestFact.ID}
+		proposal.Capabilities = proposal.Capabilities[:1]
+		proposal.Capabilities[0].FactIDs = []string{input.RequestFact.ID}
+		proposal.Steps = proposal.Steps[:1]
+		proposal.Steps[0].FactIDs = []string{input.RequestFact.ID}
+		for i := range proposal.Verification {
+			proposal.Verification[i].Targets = []string{"plan"}
+		}
+		var sourceCoverage []productionSourceCoverage
+		for _, object := range input.RequestInventory.Objects {
+			if object.Kind == "heading" {
+				sourceCoverage = append(sourceCoverage, productionSourceCoverage{
+					ObjectID: object.ID, Disposition: "context", Reason: "Section heading.",
+				})
+			} else {
+				sourceCoverage = append(sourceCoverage, productionSourceCoverage{
+					ObjectID: object.ID, Disposition: "requirement", RequirementIDs: []string{proposal.Requirements[0].ID},
+				})
+			}
+		}
+		return productionProposal{
+			Proposal: proposal, SourceCoverage: sourceCoverage,
+			RequirementCoverage: []productionRequirementCoverage{{
+				RequirementID: proposal.Requirements[0].ID, Status: "covered",
+				RecipeRequirementIDs: []string{input.Recipe.Requirements[0].ID},
+				Rationale: "The learned Recipe covers this browser requirement.",
+			}},
+			StepCoverage: []productionStepCoverage{{
+				StepID: proposal.Steps[0].ID, RequirementIDs: []string{proposal.Requirements[0].ID},
+			}},
+			NewGaps: []recipeGap{},
+		}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("production planner was not invoked")
+	}
+	if plan.Status != "candidate_only" || plan.Validation != "structural_only" || plan.Execution != "not_executable" {
+		t.Fatalf("unexpected production plan state: %+v", plan)
+	}
+	if plan.Recipe != recipeRef || plan.RecipeVersion != 1 || plan.RequestSHA256 != digest(request) {
+		t.Fatalf("production plan lost immutable source identity: %+v", plan)
+	}
+	planRef, err := saveJSON(ctx, store, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := artifact.ReadJSON[ProductionPlan](ctx, store, planRef, maxArtifact)
+	if err != nil || loaded.ID != plan.ID || loaded.Request != plan.Request {
+		t.Fatalf("production plan artifact did not round-trip: %+v %v", loaded, err)
 	}
 }
