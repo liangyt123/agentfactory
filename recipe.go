@@ -81,6 +81,13 @@ type recipeField struct {
 	Description string `json:"description" schema:"required"`
 }
 
+type recipeBinding struct {
+	Input  string `json:"input" schema:"required"`
+	Source string `json:"source" schema:"required"`
+	StepID string `json:"step_id,omitempty"`
+	Output string `json:"output" schema:"required"`
+}
+
 type recipeStep struct {
 	ID                 string        `json:"id" schema:"required"`
 	Name               string        `json:"name" schema:"required"`
@@ -89,8 +96,9 @@ type recipeStep struct {
 	Execution          string        `json:"execution" schema:"required"`
 	CapabilityID       string        `json:"capability_id" schema:"required"`
 	DependsOn          []string      `json:"depends_on"`
-	Inputs             []recipeField `json:"inputs"`
-	Outputs            []recipeField `json:"outputs" schema:"required"`
+	Inputs             []recipeField   `json:"inputs"`
+	Bindings           []recipeBinding `json:"bindings" schema:"required"`
+	Outputs            []recipeField   `json:"outputs" schema:"required"`
 	Basis              string        `json:"basis" schema:"required"`
 	FactIDs            []string      `json:"fact_ids"`
 	GapIDs             []string      `json:"gap_ids"`
@@ -114,6 +122,7 @@ type recipeProposal struct {
 	Goal         string               `json:"product_goal" schema:"required"`
 	Platform     string               `json:"platform" schema:"required"`
 	GoalFactIDs  []string             `json:"goal_fact_ids" schema:"required"`
+	Inputs       []recipeField        `json:"inputs" schema:"required"`
 	Requirements []recipeRequirement  `json:"requirements" schema:"required"`
 	Capabilities []recipeCapability   `json:"capabilities" schema:"required"`
 	Steps        []recipeStep         `json:"steps" schema:"required"`
@@ -147,6 +156,7 @@ type Recipe struct {
 	Goal          string                  `json:"product_goal"`
 	Platform      string                  `json:"platform"`
 	GoalFactIDs   []string                `json:"goal_fact_ids"`
+	Inputs        []recipeField           `json:"inputs"`
 	Boundary      recipeFrameworkBoundary `json:"framework_boundary"`
 	Provenance    recipeProvenance        `json:"provenance"`
 	Facts         []recipeFact            `json:"candidate_facts"`
@@ -514,9 +524,91 @@ func validateRecipeFields(fields []recipeField) error {
 	return nil
 }
 
+func validateRecipeBindings(requestInputs []recipeField, steps []recipeStep) error {
+	requestFields := make(map[string]recipeField, len(requestInputs))
+	for _, field := range requestInputs {
+		requestFields[field.Name] = field
+	}
+	stepByID := make(map[string]recipeStep, len(steps))
+	for _, step := range steps {
+		stepByID[step.ID] = step
+	}
+	usedRequest := map[string]bool{}
+	for _, step := range steps {
+		inputFields := make(map[string]recipeField, len(step.Inputs))
+		for _, field := range step.Inputs {
+			inputFields[field.Name] = field
+		}
+		bound := map[string]bool{}
+		for _, binding := range step.Bindings {
+			target, ok := inputFields[binding.Input]
+			if !ok || bound[binding.Input] {
+				return errors.New("binding references an unknown or duplicate step input")
+			}
+			bound[binding.Input] = true
+			var source recipeField
+			switch binding.Source {
+			case "request":
+				if binding.StepID != "" {
+					return errors.New("request binding cannot reference a workflow step")
+				}
+				var exists bool
+				source, exists = requestFields[binding.Output]
+				if !exists {
+					return errors.New("request binding references an unknown request field")
+				}
+				usedRequest[binding.Output] = true
+			case "step_output":
+				if binding.StepID == "" || !contains(step.DependsOn, binding.StepID) {
+					return errors.New("step output binding must reference a direct dependency")
+				}
+				parent, exists := stepByID[binding.StepID]
+				if !exists {
+					return errors.New("step output binding references an unknown dependency")
+				}
+				found := false
+				for _, output := range parent.Outputs {
+					if output.Name == binding.Output {
+						source, found = output, true
+						break
+					}
+				}
+				if !found {
+					return errors.New("step output binding references an unknown output field")
+				}
+			default:
+				return errors.New("unsupported recipe binding source")
+			}
+			if source.Type != target.Type {
+				return errors.New("recipe binding type mismatch")
+			}
+			if target.Required && !source.Required {
+				return errors.New("required step input cannot bind to an optional source field")
+			}
+		}
+		for _, input := range step.Inputs {
+			if input.Required && !bound[input.Name] {
+				return errors.New("required step input has no explicit binding")
+			}
+		}
+	}
+	for _, input := range requestInputs {
+		if input.Required && !usedRequest[input.Name] {
+			return errors.New("required product request input is not consumed by any step")
+		}
+	}
+	return nil
+}
+
 func validateRecipeProposal(input recipeCompileInput, p recipeProposal) error {
 	if !validLabel(p.Title) || strings.TrimSpace(p.Goal) == "" || len(p.Goal) > 2048 || !validLabel(p.Platform) {
 		return errors.New("recipe title, product goal and platform are required")
+	}
+	if len(p.Inputs) == 0 || len(p.Inputs) > 64 {
+		return errors.New("recipe needs a bounded top-level product request contract")
+	}
+	if err := validateRecipeFields(p.Inputs); err != nil {
+		return err
 	}
 	facts := map[string]bool{}
 	for _, fact := range input.Facts {
@@ -615,7 +707,7 @@ func validateRecipeProposal(input recipeCompileInput, p recipeProposal) error {
 	}
 	stepIDs := map[string]recipeStep{}
 	for _, s := range p.Steps {
-		if !recipeIdentifier.MatchString(s.ID) || stepIDs[s.ID].ID != "" || !validLabel(s.Name) || strings.TrimSpace(s.Purpose) == "" || len(s.Purpose) > 2048 || !validLabel(s.Rationale) || len(s.AcceptanceCriteria) == 0 || len(s.AcceptanceCriteria) > 16 {
+		if !recipeIdentifier.MatchString(s.ID) || stepIDs[s.ID].ID != "" || !validLabel(s.Name) || strings.TrimSpace(s.Purpose) == "" || len(s.Purpose) > 2048 || !validLabel(s.Rationale) || len(s.AcceptanceCriteria) == 0 || len(s.AcceptanceCriteria) > 16 || len(s.Bindings) > 64 {
 			return errors.New("invalid recipe workflow step")
 		}
 		if err := checkRefs(s.FactIDs, s.GapIDs); err != nil {
@@ -659,6 +751,9 @@ func validateRecipeProposal(input recipeCompileInput, p recipeProposal) error {
 			}
 		}
 		stepIDs[s.ID] = s
+	}
+	if err := validateRecipeBindings(p.Inputs, p.Steps); err != nil {
+		return err
 	}
 	for id := range capabilities {
 		used := false
@@ -770,7 +865,7 @@ func validateRecipe(r Recipe) error {
 		return errors.New("invalid external research provenance")
 	}
 	input := recipeCompileInput{Facts: r.Facts, Gaps: r.Gaps}
-	proposal := recipeProposal{Title: r.Title, Goal: r.Goal, Platform: r.Platform, GoalFactIDs: r.GoalFactIDs, Requirements: r.Requirements, Capabilities: []recipeCapability{}, Steps: r.Steps, Verification: r.Verification}
+	proposal := recipeProposal{Title: r.Title, Goal: r.Goal, Platform: r.Platform, GoalFactIDs: r.GoalFactIDs, Inputs: r.Inputs, Requirements: r.Requirements, Capabilities: []recipeCapability{}, Steps: r.Steps, Verification: r.Verification}
 	frameworkCount := 0
 	for _, capability := range r.Capabilities {
 		if capability.Owner != "stepharbor" {
@@ -801,6 +896,34 @@ func validateRecipe(r Recipe) error {
 }
 
 func validateRecipeEvidence(ctx context.Context, store artifact.Store, r Recipe) error {
+func sameRecipeJSON(a, b any) bool {
+	left, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	right, err := json.Marshal(b)
+	return err == nil && string(left) == string(right)
+}
+
+func sameRecipeRef(a, b *artifact.Ref) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+	expectedInput, expectedProvenance, err := collectRecipeKnowledge(ctx, store, r.Provenance.Learning, r.Provenance.Review)
+	if err != nil {
+		return err
+	}
+	if r.Provenance.Inventory != expectedProvenance.Inventory ||
+		!sameRecipeJSON(r.Provenance.Receipts, expectedProvenance.Receipts) ||
+		!sameRecipeRef(r.Provenance.Research, expectedProvenance.Research) ||
+		!sameRecipeRef(r.Provenance.Review, expectedProvenance.Review) ||
+		!sameRecipeJSON(r.Facts, expectedInput.Facts) ||
+		!sameRecipeJSON(r.Gaps, expectedInput.Gaps) {
+		return errors.New("recipe facts, gaps or provenance do not match immutable source artifacts")
+	}
 	inv, err := artifact.ReadJSON[Inventory](ctx, store, r.Provenance.Inventory, maxArtifact)
 	if err != nil {
 		return err
@@ -943,6 +1066,7 @@ func compileRecipe(ctx context.Context, store artifact.Store, learningRef artifa
 	}
 	out.ID, out.Version = id, version
 	out.Title, out.Goal, out.Platform, out.GoalFactIDs = proposal.Title, proposal.Goal, proposal.Platform, proposal.GoalFactIDs
+	out.Inputs = proposal.Inputs
 	out.Boundary = recipeFrameworkBoundary{
 		StepHarbor:   "StepHarbor owns DAG scheduling, dependency ordering, execution-state transitions, workflow run lifecycle and server/runtime lifecycle orchestration through registered framework capabilities; it does not generate product-specific code.",
 		AgentFactory: "AgentFactory AI owns product interpretation, requirement synthesis, software design and code generation.",

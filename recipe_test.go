@@ -12,15 +12,16 @@ func recipeFixture(input recipeCompileInput) recipeProposal {
 	factID, gapID := input.Facts[0].ID, input.Gaps[0].ID
 	return recipeProposal{
 		Title: "Browser game production", Goal: "Produce a browser game.", Platform: "HTML JavaScript Phaser",
-		GoalFactIDs:  []string{factID},
+		GoalFactIDs: []string{factID},
+		Inputs:      []recipeField{{Name: "product_request", Type: "string", Required: true, Description: "The user's product request."}},
 		Requirements: []recipeRequirement{{ID: "browser_target", Statement: "The game runs in a browser.", Priority: "must", Basis: "source", FactIDs: []string{factID}, Rationale: "Directly stated in source."}},
 		Capabilities: []recipeCapability{
 			{ID: "game_design", Name: "Game design", Purpose: "Interpret game requirements.", Owner: "agentfactory_ai", Status: "unverified", FactIDs: []string{factID}, Rationale: "Product reasoning is AI-owned."},
 			{ID: "asset_tool", Name: "Asset processing", Purpose: "Prepare game assets.", Owner: "plugin", Status: "requires_registration", GapIDs: []string{gapID}, Rationale: "A dedicated plugin must be registered."},
 		},
 		Steps: []recipeStep{
-			{ID: "plan", Name: "Plan game", Purpose: "Convert the product goal into a game plan.", Owner: "agentfactory_ai", Execution: "ai", CapabilityID: "game_design", Outputs: []recipeField{{Name: "plan", Type: "object", Required: true, Description: "Structured game plan."}}, Basis: "source", FactIDs: []string{factID}, Rationale: "Grounded in browser game requirement.", AcceptanceCriteria: []string{"Plan includes browser target."}},
-			{ID: "assets", Name: "Prepare assets", Purpose: "Prepare assets for the game.", Owner: "plugin", Execution: "tool", CapabilityID: "asset_tool", DependsOn: []string{"plan"}, Inputs: []recipeField{{Name: "plan", Type: "object", Required: true, Description: "Game plan."}}, Outputs: []recipeField{{Name: "assets", Type: "array", Required: true, Description: "Prepared assets."}}, Basis: "inferred", GapIDs: []string{gapID}, Rationale: "Asset preparation is necessary but the exact tool is unknown.", AcceptanceCriteria: []string{"Asset outputs are inspectable."}},
+			{ID: "plan", Name: "Plan game", Purpose: "Convert the product goal into a game plan.", Owner: "agentfactory_ai", Execution: "ai", CapabilityID: "game_design", Inputs: []recipeField{{Name: "product_request", Type: "string", Required: true, Description: "The user's product request."}}, Bindings: []recipeBinding{{Input: "product_request", Source: "request", Output: "product_request"}}, Outputs: []recipeField{{Name: "plan", Type: "object", Required: true, Description: "Structured game plan."}}, Basis: "source", FactIDs: []string{factID}, Rationale: "Grounded in browser game requirement.", AcceptanceCriteria: []string{"Plan includes browser target."}},
+			{ID: "assets", Name: "Prepare assets", Purpose: "Prepare assets for the game.", Owner: "plugin", Execution: "tool", CapabilityID: "asset_tool", DependsOn: []string{"plan"}, Inputs: []recipeField{{Name: "plan", Type: "object", Required: true, Description: "Game plan."}}, Bindings: []recipeBinding{{Input: "plan", Source: "step_output", StepID: "plan", Output: "plan"}}, Outputs: []recipeField{{Name: "assets", Type: "array", Required: true, Description: "Prepared assets."}}, Basis: "inferred", GapIDs: []string{gapID}, Rationale: "Asset preparation is necessary but the exact tool is unknown.", AcceptanceCriteria: []string{"Asset outputs are inspectable."}},
 		},
 		Verification: []recipeVerification{
 			{ID: "test", Kind: "automated_test", Targets: []string{"plan", "assets"}, Criteria: "Automated tests validate generated artifacts.", Basis: "inferred", FactIDs: []string{factID}, Rationale: "Required production quality gate."},
@@ -38,7 +39,27 @@ func TestRecipeProposalValidation(t *testing.T) {
 	if err := validateRecipeProposal(input, proposal); err != nil {
 		t.Fatal(err)
 	}
-	bad := proposal
+	bad := recipeFixture(input)
+	bad.Steps[0].Bindings = nil
+	if err := validateRecipeProposal(input, bad); err == nil {
+		t.Fatal("accepted required input without an explicit request binding")
+	}
+	bad = recipeFixture(input)
+	bad.Steps[1].Bindings[0].Output = "missing"
+	if err := validateRecipeProposal(input, bad); err == nil {
+		t.Fatal("accepted binding to an unknown upstream output")
+	}
+	bad = recipeFixture(input)
+	bad.Steps[1].Inputs[0].Type = "string"
+	if err := validateRecipeProposal(input, bad); err == nil {
+		t.Fatal("accepted mismatched input/output types")
+	}
+	bad = recipeFixture(input)
+	bad.Steps[1].DependsOn = nil
+	if err := validateRecipeProposal(input, bad); err == nil {
+		t.Fatal("accepted data binding without a direct dependency")
+	}
+	bad = proposal
 	bad.Steps = append([]recipeStep(nil), proposal.Steps...)
 	bad.Steps[0].DependsOn = []string{"assets"}
 	if err := validateRecipeProposal(input, bad); err == nil {
@@ -119,6 +140,12 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	}
 	if first.Version != 1 || first.Parent != nil || first.Execution != "not_executable" || validateRecipe(first) != nil {
 		t.Fatalf("invalid first recipe: %+v", first)
+	}
+	tampered := first
+	tampered.Facts = append([]recipeFact(nil), first.Facts...)
+	tampered.Facts[0].Text = "An injected unsupported claim."
+	if err := validateRecipeEvidence(ctx, store, tampered); err == nil {
+		t.Fatal("accepted Recipe facts detached from immutable learning evidence")
 	}
 	firstRef, err := saveJSON(ctx, store, first)
 	if err != nil {

@@ -208,11 +208,16 @@ ledger:
     go run . -compile-recipe-from data/learning-ref.json -recipe-review-from data/review-ref.json -artifacts data/artifacts > data/recipe-v1-ref.json
 
 A Recipe records the product goal, platform, source-based and inferred
-requirements, capability dependencies, workflow steps, typed input/output
-contracts, acceptance criteria, automated and manual verification, and
-provenance links back to immutable learning, research and reconciliation
-artifacts. Every generated requirement and step must cite known candidate
-fact or gap IDs. Inferred engineering steps are labelled as inference and
+requirements, capability dependencies, workflow steps, a top-level
+product-request contract, and explicit typed bindings from request fields or
+direct dependency outputs into each node's inputs. Required inputs cannot be
+left unbound, reference unknown outputs, or silently receive values of a
+different type. It also records acceptance criteria, automated and manual
+verification, and provenance links back to immutable learning, research and
+reconciliation artifacts. Every generated requirement and step must cite
+known candidate fact or gap IDs. Before accepting a Recipe or using it as a version parent,
+the compiler reconstructs its facts, gaps and provenance from immutable source
+artifacts and rejects detached or injected claims. Inferred engineering steps are labelled as inference and
 must state their rationale. The compiler rejects missing or fabricated
 provenance, unknown dependencies, cycles, invalid contract types, orphan
 capabilities, unregistered plugin claims, and recipes without both automated
