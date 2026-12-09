@@ -20,6 +20,10 @@ try{
  await page.keyboard.down("w");await page.waitForTimeout(260);await page.keyboard.up("w");
  const after=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.y);
  if(!(after<before))throw new Error("keyboard movement did not move player north");
+ const diagonalBefore=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player);
+ await page.keyboard.down("w");await page.keyboard.down("d");await page.waitForTimeout(220);await page.keyboard.up("w");await page.keyboard.up("d");
+ const diagonalAfter=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player);
+ if(!(diagonalAfter.x>diagonalBefore.x&&diagonalAfter.y<diagonalBefore.y))throw new Error("diagonal movement did not update both axes");
  await page.evaluate(()=>window.__GAME_TEST__.teleport(300,386));await page.keyboard.press("e");await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().dialogOpen);await page.keyboard.press("Enter");
  await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().quest.accepted);
  for(const point of [[510,245],[650,420],[450,490]]){await page.evaluate(p=>window.__GAME_TEST__.teleport(p[0],p[1]),point);await page.waitForTimeout(100);}
