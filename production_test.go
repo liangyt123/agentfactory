@@ -215,7 +215,6 @@ func TestDecodeProductionProposalRejectsUnknownAndTrailingFields(t *testing.T) {
 	}
 }
 
-
 func TestProductionProposalRejectsOrphanGapAndFabricatedRequestEvidence(t *testing.T) {
 	input, recipe, proposal := productionTestFixture(t)
 	proposal.NewGaps = []recipeGap{{
