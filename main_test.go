@@ -1,0 +1,46 @@
+package main
+
+import "testing"
+
+func TestCoverage(t *testing.T) {
+	inv, err := inventory(nil, nil, []byte("# Eight directions\nFive rows, eight frames per row.\n<img src=\"https://example.org/walk.png\">\n# Idle\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Objects) != 5 {
+		t.Fatalf("got %d objects", len(inv.Objects))
+	}
+	c := Candidate{Claims: []Claim{{ID: "walk", Statement: "five rows", Origin: "source", Evidence: []Evidence{{inv.Objects[1].ID, "Five rows"}}}}}
+	for _, o := range inv.Objects {
+		c.Coverage = append(c.Coverage, Disposition{o.ID, "unknown", "not inspected"})
+	}
+	c.Coverage[1].Status = "extracted"
+	if err = check(inv, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Coverage = c.Coverage[:4]
+	if check(inv, c) == nil {
+		t.Fatal("missing idle accepted")
+	}
+	c.Coverage = append(c.Coverage, Disposition{inv.Objects[4].ID, "unknown", "pending"})
+	c.Claims[0].Evidence[0].Quote = "eight rows"
+	if check(inv, c) == nil {
+		t.Fatal("fabricated quote accepted")
+	}
+	c.Claims[0].Evidence[0].Quote = "Five rows"
+	c.Claims[0].Evidence[0].ObjectID = "invented"
+	if check(inv, c) == nil {
+		t.Fatal("invented evidence accepted")
+	}
+}
+func TestTranscript(t *testing.T) {
+	s := []byte("1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+	j := []byte(`{"segments":[{"start":1,"end":2,"text":"Hello"}]}`)
+	inv, e := inventory(s, j, nil)
+	if e != nil || len(inv.Objects) != 1 {
+		t.Fatalf("%v %+v", e, inv)
+	}
+	if _, e = inventory(s, []byte(`{"segments":[{"start":1,"end":3,"text":"Hello"}]}`), nil); e == nil {
+		t.Fatal("timestamp mismatch accepted")
+	}
+}

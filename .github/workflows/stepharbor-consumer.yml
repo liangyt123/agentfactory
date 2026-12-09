@@ -1,0 +1,13 @@
+name: StepHarbor consumer
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quality:
+    uses: liangyt123/stepharbor/.github/workflows/consumer-ci.yml@d03af54007cc8809ce0c22abe1924f322ee511e3
+    with:
+      cgo: false
+      race: false
