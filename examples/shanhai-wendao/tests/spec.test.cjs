@@ -13,6 +13,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
   assert.ok(spec.systems.includes("stacked inventory with consumables and equipment slots"));
   assert.ok(spec.systems.includes("equipment-derived attack, defense and resource ceilings"));
   assert.ok(spec.systems.includes("experience rewards and cultivation realm breakthroughs"));
+  assert.ok(spec.systems.includes("realm-gated active and passive cultivation techniques with spirit-stone learning costs"));
   assert.ok(spec.systems.includes("consumable recovery pills"));
   assert.ok(spec.systems.includes("sealed multi-phase final boss encounter with three telegraphed attack patterns and recovery windows"));
   assert.deepEqual(spec.quality_gates.map(g=>g.id),[
@@ -35,7 +36,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
 });
 
 test("required browser assets and test layers exist",()=>{
-  for(const file of ["index.html","style.css","world.js","game.js","combat-model.mjs","progression.mjs","quest-model.mjs","inventory.mjs","tests/combat-model.test.mjs","tests/progression.test.mjs","tests/quest-model.test.mjs","tests/inventory.test.mjs","README.md","tutorial-evidence.md","ACCEPTANCE.md","ASSET-COLLISION.md","assets/seal.svg","assets/collision-manifest.json","assets/collision-data.js","scripts/build-colliders.mjs","tests/collider-generator.test.mjs","tests/world.test.cjs","tests/smoke.mjs","editor.html","editor.css","editor.js","editor-model.mjs","editor-model.test.mjs","editor-module.mjs","tests/editor-module.test.mjs","tests/editor-smoke.mjs"]){
+  for(const file of ["index.html","style.css","world.js","game.js","combat-model.mjs","progression.mjs","quest-model.mjs","inventory.mjs","crafting.mjs","techniques.mjs","tests/techniques.test.mjs","tests/crafting.test.mjs","tests/combat-model.test.mjs","tests/progression.test.mjs","tests/quest-model.test.mjs","tests/inventory.test.mjs","README.md","tutorial-evidence.md","ACCEPTANCE.md","ASSET-COLLISION.md","assets/seal.svg","assets/collision-manifest.json","assets/collision-data.js","scripts/build-colliders.mjs","tests/collider-generator.test.mjs","tests/world.test.cjs","tests/smoke.mjs","editor.html","editor.css","editor.js","editor-model.mjs","editor-model.test.mjs","editor-module.mjs","tests/editor-module.test.mjs","tests/editor-smoke.mjs"]){
     assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
   }
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
@@ -52,7 +53,8 @@ test("required browser assets and test layers exist",()=>{
   assert.ok(game.includes('draw:()=>drawObject("moss-rock",o.id') && game.includes("function render()"),"every rock collider must enter the depth-sorted visible renderer");
   assert.ok(game.includes("x:e.x,y:e.y") && game.includes("window.__GAME_TEST__"),"read-only browser observer must expose live enemy positions for real-input combat tests");
   assert.ok(game.includes("qingluan-warden")&&game.includes("spirit-flare")&&game.includes("guardianQuest"),"the final guardian must be a real quest-gated multi-pattern encounter");
-  assert.ok(game.includes("shanhai-wendao-save-v7"),"the final guardian quest must use the version 7 save schema");
+  assert.ok(game.includes("TECHNIQUE_CATALOG")&&game.includes("learnTechnique")&&game.includes("activeTechnique"),"realm-gated techniques must be connected to the live game");
+  assert.ok(game.includes("shanhai-wendao-save-v8"),"the technique and guardian state must use the version 8 save schema");
   const editorModule=fs.readFileSync(path.join(root,"editor-module.mjs"),"utf8");
   assert.ok(editorModule.includes('case "world.resize"'),"map resizing must be available through the AgentFactory editor command contract");
   assert.ok(html.indexOf("world.js")<html.indexOf("game.js"),"world rules must load before the game runtime");
