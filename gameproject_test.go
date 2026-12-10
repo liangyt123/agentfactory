@@ -14,7 +14,7 @@ func validGameProjectFixture() GameProject {
 			{ID: "grass", Path: "assets/grass.png", Kind: "tile", Width: 32, Height: 32, SHA256: strings.Repeat("a", 64), Collision: GameCollision{Mode: "none", Anchor: &GamePoint{}, Offset: &GamePoint{}}},
 			{ID: "elder", Path: "assets/elder.png", Kind: "character", Width: 64, Height: 96, SHA256: strings.Repeat("b", 64), Collision: GameCollision{Mode: "alpha_mask", AlphaThreshold: 96, Anchor: &GamePoint{X: .5, Y: .9}, Offset: &GamePoint{}}},
 			{ID: "wolf", Path: "assets/wolf.png", Kind: "character", Width: 64, Height: 64, SHA256: strings.Repeat("c", 64), Collision: GameCollision{Mode: "polygon", Anchor: &GamePoint{X: .5, Y: .8}, Offset: &GamePoint{}, Polygon: []GamePoint{{.2, .5}, {.5, .1}, {.8, .5}, {.7, .9}, {.3, .9}}}},
-			{ID: "sword", Path: "assets/sword.png", Kind: "item", Width: 32, Height: 32, SHA256: strings.Repeat("d", 64), Collision: GameCollision{Mode: "none"}},
+			{ID: "sword", Path: "assets/sword.png", Kind: "item", Width: 32, Height: 32, SHA256: strings.Repeat("d", 64), Collision: GameCollision{Mode: "none", Anchor: &GamePoint{}, Offset: &GamePoint{}}},
 		},
 		Scenes: []GameScene{{
 			ID: "jade-valley", Width: 128, Height: 96, TileSize: 32,
