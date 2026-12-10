@@ -360,9 +360,10 @@ try{
   const survivor=s=>s.enemies.find(enemy=>enemy.id===survivorId);
   await walkTo(page,survivor,72,45000);
   const beforeWound=survivor(await snapshot(page));
-  if(beforeWound.hp>38){
+  const physicalDamage=(await snapshot(page)).combatStats.attack;
+  if(beforeWound.hp>physicalDamage){
     await page.keyboard.press("j");
-    await page.waitForFunction(({id,hp})=>window.__GAME_TEST__.snapshot().enemies.find(e=>e.id===id).hp===hp-38,beforeWound);
+    await page.waitForFunction(({id,hp,damage})=>window.__GAME_TEST__.snapshot().enemies.find(e=>e.id===id).hp===hp-damage,{...beforeWound,damage:physicalDamage});
   }
   await page.keyboard.press("Escape");
   await page.getByRole("button",{name:"保存修为"}).click();
