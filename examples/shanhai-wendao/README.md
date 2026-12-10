@@ -68,6 +68,8 @@ The complete, source-specific pass/fail standard is in [`ACCEPTANCE.md`](./ACCEP
 
 ## Sprite-silhouette collision pipeline
 
+Full per-asset manifest fields, coordinate conventions, matte handling and review procedure are documented in [`ASSET-COLLISION.md`](./ASSET-COLLISION.md).
+
 The project includes an offline PNG collision generator:
 
 ```sh
