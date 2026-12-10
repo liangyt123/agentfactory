@@ -146,11 +146,16 @@ export function summarizeConfig(c){
 
 export function resizeWorld(c,width,height,tileSize=c?.tileSize){
   if(!c||!Array.isArray(c.map)||!Number.isInteger(c.width)||!Number.isInteger(c.height)||
-     !Number.isInteger(c.tileSize)||c.tileSize<8||!Number.isInteger(width)||!Number.isInteger(height)||
-     !Number.isInteger(tileSize)||tileSize<8||tileSize>128||width<320||height<240||
-     width>4096||height>4096||width%tileSize||height%tileSize){
+     !Number.isInteger(c.tileSize)||c.tileSize<8||c.tileSize>128||c.width<320||c.height<240||
+     c.width>4096||c.height>4096||c.width%c.tileSize||c.height%c.tileSize||
+     !Number.isInteger(width)||!Number.isInteger(height)||!Number.isInteger(tileSize)||
+     tileSize<8||tileSize>128||width<320||height<240||width>4096||height>4096||
+     width%tileSize||height%tileSize){
     throw new RangeError("地图宽高必须在有效范围内，且能被图块尺寸整除");
   }
+  const sourceColumns=c.width/c.tileSize,sourceRows=c.height/c.tileSize;
+  if(c.map.length!==sourceRows||c.map.some(row=>typeof row!=="string"||row.length!==sourceColumns))
+    throw new RangeError("源地图行列与当前尺寸不匹配");
   const old=clone(c),oldColumns=old.width/old.tileSize,oldRows=old.height/old.tileSize;
   const columns=width/tileSize,rows=height/tileSize;
   const map=Array.from({length:rows},(_,y)=>Array.from({length:columns},(_,x)=>{

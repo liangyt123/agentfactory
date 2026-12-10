@@ -126,3 +126,10 @@ test("invalid map resize dimensions are rejected before allocating a map",()=>{
   assert.throws(()=>resizeWorld(source,1920,1152,7),RangeError);
   assert.throws(()=>resizeWorld(source,5000,576),RangeError);
 });
+
+
+test("resizing rejects malformed source map dimensions",()=>{
+  const source=defaults();
+  source.map.pop();
+  assert.throws(()=>resizeWorld(source,1920,1152),/源地图行列/);
+});
