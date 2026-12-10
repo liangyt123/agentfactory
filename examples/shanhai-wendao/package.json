@@ -2,7 +2,7 @@
   "name": "shanhai-wendao",
   "private": true,
   "version": "0.2.0",
-  "description": "Playable xianxia RPG vertical slice with layered quality gates",
+  "description": "First chapter of a data-driven single-player cultivation RPG",
   "scripts": {
     "test:spec": "node --test tests/spec.test.cjs",
     "test:world": "node --test tests/world.test.cjs",

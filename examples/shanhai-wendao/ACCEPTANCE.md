@@ -154,3 +154,18 @@ The editor is a product-side authoring tool designed for this game because no so
 - Invalid configurations cannot be applied to the game. A passing editor test is not evidence that the values match the tutorial; reference tuning remains unverified until the original frames are available.
 
 Automated evidence: `editor-model.test.mjs` and `tests/editor-smoke.mjs`.
+
+
+## First-chapter progression slice — 2026-12-10
+
+The game now includes an initial reusable cultivation progression model in `progression.mjs`:
+
+- Enemy defeats, chest discovery and the first quest grant experience.
+- Experience thresholds are stage-specific; overflow is carried into the next stage and multi-stage awards are supported.
+- A realm breakthrough increases derived maximum HP and MP without reducing current resources.
+- Recovery pills consume one inventory item and restore missing HP/MP; they are not consumed when both resources are full.
+- Version 3 saves persist realm and experience. Valid version 2 saves migrate to the first-stage baseline; invalid progression values are rejected before any live state mutation.
+- Unit tests cover threshold boundaries, overflow, multiple breakthroughs, maximum stage, derived stats and invalid values. Chromium regression covers potion use, the first breakthrough, save/load and v2 migration.
+
+This is the first growth-system slice, not a complete cultivation system. Techniques, skill trees, equipment attributes, crafting/alchemy, multiple quests and chapter transitions remain unimplemented until their own gameplay and regression gates are complete.
+

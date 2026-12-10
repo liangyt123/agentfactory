@@ -121,3 +121,8 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 - Extended the editor's selected-object preview to tree trunks, rocks, shrine, spring, chest and herbs. The existing NPC and monster previews remain intact.
 - Browser smoke now waits for all seven environment image states (including both chest states) before keyboard gameplay checks; editor smoke asserts rock, shrine and herb preview switching.
 - All artwork is original AgentFactory-created replacement art and is not claimed to be extracted from tutorial footage.
+
+
+## First-chapter progression update — 2026-12-10
+
+A data-driven cultivation progression module now defines stage thresholds, overflow experience, breakthrough results and derived HP/MP ceilings. Enemy defeats, chest discovery and the first quest award experience; recovery pills are now consumable. Version 3 saves persist cultivation state and valid version 2 saves migrate to the initial stage. The change is covered by a dedicated progression unit suite and the real-input Chromium playthrough. This is a foundational first slice, not a claim that the full cultivation, equipment, crafting or multi-chapter systems are complete.

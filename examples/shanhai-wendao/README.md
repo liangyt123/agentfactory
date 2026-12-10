@@ -1,103 +1,49 @@
-# Generation record — 山海问道：青岚谷
+# 山海问道：青岚谷
 
-## Scope
+《山海问道：青岚谷》是 AgentFactory 的第一个完整游戏实践项目。目标不是停留在教程复刻，而是在已有教程知识的基础上，制作一款可持续扩展的单机俯视角修仙 RPG。
 
-First target only: reproduce the tutorial's observable game outcomes in a playable cultivation-game adaptation. The technical implementation may differ; externally visible behavior and quality must match. Do not generalize beyond this one target.
+## 当前可运行内容
 
-## Model
+- 浏览器 Canvas 2D 游戏，固定视口、跟随相机和扩大后的可编辑地图。
+- WASD / 方向键八方向移动、归一化斜向速度、地图与对象碰撞。
+- 原创八方向玩家 PNG 精灵表，独立攻击姿态、剑气和火符特效。
+- 玄清道人、雾尾灵狐、石狼的独立方向素材。
+- 古松、苔石、山神祠、灵泉、木匣和灵息草等原创环境素材。
+- 主线历练「谷中初试」：对话接取、采集、战斗、交付和一次性奖励。
+- 基础战斗、敌人追击、灵泉恢复、灵石和回气散。
+- 第一版修为成长：击败敌人和完成历练获得修为，突破炼气层次后提高气血与灵力上限。
+- 版本化本地存档，保存角色、修为、任务、采集、敌人位置和木匣状态；旧 v2 存档迁移到第一阶段基线。
+- 场景编辑器：地图绘制与尺寸调整、对象位置、逐对象碰撞、锚点、偏移、显示外观和阴影配置；配置可应用到实际游戏运行时。
 
-- Reasoning and creative authoring: ChatGPT (OpenAI) in the current session.
-- Doubao: not used.
-- Ollama or any other LLM provider: not used.
+## 当前不是最终完成状态
 
-## System execution status
+当前仍是第一章的开发版本。以下内容尚未全部实现或验收：
 
-The current AgentFactory PR #2 contains source inventory, candidate learning, Recipe compilation and production planning. Its production plan is explicitly marked `execution_status: not_executable`; the documented production planner does not generate source code, execute tools, or run a project. It also expects an OpenAI-compatible endpoint and API credential, which would call a separate API service rather than the active ChatGPT conversation.
+- 多区域探索、章节入口和秘境。
+- 多条主线/支线、任务链和剧情选择。
+- 完整境界、功法、技能成长、装备、背包和炼丹系统。
+- 更多敌人行为、精英敌人和 Boss 战。
+- 音效、背景音乐、完整设置和移动端触控操作。
+- 多存档槽、存档迁移/备份和完整异常恢复。
+- 全章节内容制作、性能与人工视觉验收。
 
-Therefore this repository snapshot must not be represented as proof that AgentFactory autonomously generated the game. ChatGPT authored the initial structured request/spec and playable implementation while using the AgentFactory repository as the project workspace. The missing AgentFactory code-generation/execution adapter remains an explicit blocker for a true end-to-end system run.
+## 运行与验证
 
-## Implemented output
+在本目录安装依赖后：
 
-- Browser-playable vertical slice under this directory.
-- Original procedural Canvas 2D environment, characters, creatures, pickups and combat effects.
-- Original SVG seal mark.
-- Quest loop, combat, cultivation resource loop, inventory and local save/load.
-- Playwright smoke test and GitHub Actions workflow.
+- `npm test`：运行规格、修为成长、素材、碰撞、地图、编辑器和 Chromium 回归。
+- `npm run test:e2e`：真实键盘操作的浏览器流程。
+- `npm run test:editor`：Chromium 编辑器与游戏运行时联动。
+- `npm run test:progression`：修为成长规则单元测试。
 
-## Reference fidelity gaps
+测试观察器只提供只读快照，不提供传送、直接改状态或跳过游戏流程的接口。
 
-The tutorial transcript reveals additional requirements that the current procedural game does not yet satisfy or cannot yet verify:
+## 与 AgentFactory 的关系
 
-- Original eight-direction player sprite sheet integrated: 8 directions × idle/walk frame pairs, with per-cell metadata and independent shadow settings. This is original substitute art, not source footage extraction.
-- A larger seamless map; the transcript says the first map was too small but gives no final dimensions.
-- A distinct directional battle pose, separate from walking.
-- Asset-specific shadow behavior: one passage asks to add/soften a character shadow, while another says a particular asset should have no shadow.
-- Separate monster and NPC assets remain the next art integration pass; current versions remain procedural.
-- Asset cleanup/cutout and outline handling.
-- Per-object collision shape and anchor/pivot tuning, including objects that intentionally have no collision.
+游戏业务先在本项目中解决并验证。地图、素材处理、内容模型、构建、浏览器验证和失败修复中经过实践证明可复用的能力，再收敛回 AgentFactory。不要把修仙业务逻辑硬编码成通用框架 API。
 
-These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pass/fail standard in `ACCEPTANCE.md`. The current game does not yet pass visual/reference parity. The game CI passing below proves the current implemented slice works through the tested keyboard flow; it does not prove these reference gaps are closed.
+第二章「山海问道：白云峰」是后续复用验收目标：应继承角色成长、任务状态、背包、战斗、素材规范和生产工作流，而不是复制第一章代码重新开发。
 
-## Acceptance status
+## 来源与真实性
 
-- The earlier Playwright smoke (`48365546541`) is historical only. It used five `teleport` calls and is not accepted as gameplay evidence.
-- Current game branch head `98179f163446bccb752ea030ae57424f9d7afbe7` passed:
-  - spec and required-asset contract;
-  - map geometry, boundary, static collision and objective reachability;
-  - real-keyboard browser playthrough;
-  - save/load, invalid-save rejection and duplicate-reward checks;
-  - desktop/mobile layout assertions;
-  - AgentFactory Go formatting, `go vet`, and `go test -race ./...`;
-  - StepHarbor consumer quality.
-- The browser playthrough uses real keyboard input and read-only state snapshots. It covers pause/resume, tree/water collision approaches, NPC quest acceptance, herb collection, spell resource costs, beast combat, spirit-spring recovery, one-time quest reward, valid/corrupt save behavior and mobile layout.
-- Two test-harness defects were found and fixed without relaxing collision assertions: the path follower ignored small-axis corrections near a collider boundary, and the read-only test observer omitted live enemy coordinates needed to navigate to a moving target.
-- This passing run validates the current implemented vertical slice. It does **not** prove tutorial visual parity or complete reference fidelity.
-- The source-fidelity ledger remains partial. The source transcript includes a collision-point discussion around 1453s, anchor adjustment around 1503s, an effectiveness check around 1518s, a circular collider around 1526s, and an object with no collision around 1531s. It also mentions a seamless large map, eight-direction sprite sheets, per-cell asset bounds, map enlargement, a distinct battle pose, asset-specific shadows, monster/NPC assets, and VFX cutout/outline handling.
-- Original video frames and editor screenshots are not yet available in the project. Exact map dimensions, sprite-sheet layout, shadow values, asset identity, anchor/pivot coordinates, collider dimensions and per-object collision policies remain unknown or unverified. See `tutorial-evidence.md` and `game-spec.json`.
-- Manual playtest and visual comparison remain pending. PR #3 remains Draft and must not be merged until the reference gaps are addressed and a human confirms the build.
-- AgentFactory's autonomous source-code generation/execution stage is still not implemented; ChatGPT authored the current game. This is not proof of autonomous AgentFactory game generation.
-
-
-
-## Image-silhouette collision work
-
-- Added `scripts/build-colliders.mjs`: deterministic offline PNG processing with explicit per-asset alpha or color-key mask source, threshold, component-area filtering, contour simplification, anchor, offset and collision mode.
-- The generated runtime representation is the exact packed pixel mask. This preserves concave regions, holes and disconnected components; simplified contour rings are only debug/export geometry and do not alter collision results.
-- Added per-asset source SHA-256, generated collision data, visual overlay output, and tests for transparent margins, concavity, holes, disconnected islands, noise filtering, sprite-sheet frame bounds, color-key tolerance, anchor/offset placement and no-collision policy.
-- Integrated mask-vs-player-circle checks into `world.js` and loaded generated collision data before the world runtime.
-- **Not yet applied to the live world objects:** this game currently draws its world objects procedurally in Canvas 2D and has no raster world-object sprite PNGs. The manifest is intentionally empty. Existing procedural collision policies remain unverified placeholders; no masks or tuning values were fabricated from the decorative seal SVG.
-- GitHub Actions now runs the image-collider tests and verifies generated collision data is reproducible. Image-silhouette parity remains blocked until actual source/reference sprites are added, per-asset settings are reviewed, and the generated debug overlays are inspected.
-
-
-## Scene editor
-
-- Added a local-first scene editor for the actual Qinglan Valley game rather than fabricating a UI from missing editor footage.
-- The editor paints map tiles, tunes per-object collision shapes/anchors/offsets, validates reachability, and exports/imports a versioned world config.
-- The game runtime consumes the saved configuration on reload; map resizing also resizes the game canvas.
-- Model and Chromium integration tests are included. This verifies editor/runtime wiring, not tutorial visual fidelity or the correctness of unknown source tuning values.
-
-
-## Expanded world and camera
-
-- The world is now authored at 1440×864 in the browser integration test while the rendered canvas remains a fixed 960×576 viewport.
-- The camera follows the player, clamps to world bounds, and draws only visible ground tiles. World coordinates remain independent from viewport coordinates.
-- Browser integration drives the player with actual keyboard input to a far-world target and asserts camera movement and boundary clamping.
-- Eight-way directional facing and normalized diagonal movement are implemented. The current character artwork remains procedural; a real directional sprite sheet and frame timing are still missing. The static environment asset sheet found in project materials is not a character animation sheet and is not misclassified as one.
-- This is a single expanded tile map with camera scrolling, **not** chunk streaming or an effectively unbounded world. Large-world streaming and performance limits remain unimplemented.
-
-
-## Original replacement player art
-
-- Created an original cel-shaded wuxia player sprite sheet at `assets/sprites/player-8way.svg`; 4×4 cells, 64×64 per cell, eight directions with separate idle and walk frames.
-- Integrated the sheet into the real Canvas renderer. The player now draws from the sprite sheet, selects the direction from live keyboard movement and switches frames while walking. The character shadow is separately tuned from the sprite silhouette.
-- Registered cell indices, clip direction maps, anchor and per-asset shadow settings in `assets/sprite-sheet-manifest.json`. Added SVG cell-grid validation and a browser assertion that the sprite is loaded before gameplay.
-- This is original replacement artwork in the project's xianxia visual direction. It is not presented as extracted tutorial source art. Original NPC, monster, VFX and environment sprite passes remain in progress.
-
-
-场景环境素材：古松、苔石、山神祠、灵泉、旧木匣（含开启状态）和灵息草均已使用原创素材接入运行时；编辑器支持按对象预览素材，视觉锚点与碰撞策略分离。
-
-### Object appearance and collision
-
-The scene editor previews the same sprites and ground shadows as the game. Display anchors are normalized to the displayed sprite. Collision uses the object origin plus its local collision anchor and its collision offset. An object can override its ground shadow independently, including its visibility, offset, size, opacity and blur.
-
-Save and apply before reloading the game on the same origin. The editor exports these optional overrides in the existing world/v3 object records. Earlier world files inherit defaults from the asset manifest. The reusable Studio contract uses the same display and shadow fields on its entity records.
+当前素材为原创替代素材，不声称是从教程视频提取的原始素材。教程视频帧和编辑器画面尚未完整纳入仓库；无法确认的具体尺寸、锚点、碰撞值和视觉效果继续标记为未知。当前游戏实现由 ChatGPT 辅助编写，不代表 AgentFactory 已经自主生成或修复了游戏。
