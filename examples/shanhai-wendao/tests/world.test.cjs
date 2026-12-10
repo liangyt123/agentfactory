@@ -82,52 +82,33 @@ test("invalid coordinates and map boundaries are blocked", () => {
 });
 
 test("generated image alpha masks are authoritative runtime colliders",()=>{
-  const previous=globalThis.ShGameCollisionData;
-  const modulePath=require.resolve("../world.js");
-  try{
-    globalThis.ShGameCollisionData={
-      schema_version:1,
-      generator_version:"test",
-      assets:{
-        "sprite-test":{
-          id:"sprite-test",width:2,height:2,collision_mode:"mask",
-          anchor:{x:0,y:0},offset:{x:0,y:0},mask_bits:Buffer.from([1]).toString("base64")
-        }
-      },
-      instances:[{id:"sprite-at-400-300",asset_id:"sprite-test",x:400,y:300,scale:1}]
-    };
-    delete require.cache[modulePath];
-    const withSprite=require("../world.js");
-    assert.deepEqual(withSprite.validateAssetCollisionData(),[]);
-    assert.equal(withSprite.isBlocked(400.5,300.5,0.1),true,"opaque source pixel must block");
-    assert.equal(withSprite.isBlocked(401.5,300.5,0.1),false,"transparent neighboring pixel must remain walkable");
-    assert.equal(withSprite.isBlocked(401.5,301.5,0.1),false,"transparent concave area must remain walkable");
-  }finally{
-    if(previous===undefined)delete globalThis.ShGameCollisionData;
-    else globalThis.ShGameCollisionData=previous;
-    delete require.cache[modulePath];
-    require("../world.js");
-  }
+  const collisionData={
+    schema_version:1,
+    generator_version:"test",
+    assets:{
+      "sprite-test":{
+        id:"sprite-test",width:2,height:2,collision_mode:"mask",
+        anchor:{x:0,y:0},offset:{x:0,y:0},mask_bits:Buffer.from([1]).toString("base64")
+      }
+    },
+    instances:[{id:"sprite-at-400-300",asset_id:"sprite-test",x:400,y:300,scale:1}]
+  };
+  const withSprite=world.createWorld(world.defaultConfig(),collisionData);
+  assert.deepEqual(withSprite.validateAssetCollisionData(),[]);
+  assert.equal(withSprite.isBlocked(400.5,300.5,0.1),true,"opaque source pixel must block");
+  assert.equal(withSprite.isBlocked(401.5,300.5,0.1),false,"transparent neighboring pixel must remain walkable");
+  assert.equal(withSprite.isBlocked(401.5,301.5,0.1),false,"transparent concave area must remain walkable");
 });
 
 test("generated alpha mask with an invalid byte length is rejected before runtime",()=>{
-  const previous=globalThis.ShGameCollisionData;
-  const modulePath=require.resolve("../world.js");
-  try{
-    globalThis.ShGameCollisionData={
-      schema_version:1,assets:{"broken":{width:4,height:4,collision_mode:"mask",anchor:{x:0,y:0},offset:{x:0,y:0},mask_bits:Buffer.from([1]).toString("base64")}},
-      instances:[{id:"broken-instance",asset_id:"broken",x:400,y:300,scale:1}]
-    };
-    delete require.cache[modulePath];
-    const withBrokenMask=require("../world.js");
-    assert.match(withBrokenMask.validateAssetCollisionData().join("\n"),/truncated or oversized alpha mask/);
-    assert.equal(withBrokenMask.isBlocked(400.5,300.5,0.1),false,"invalid generated data must not be treated as a valid collider");
-  }finally{
-    if(previous===undefined)delete globalThis.ShGameCollisionData;
-    else globalThis.ShGameCollisionData=previous;
-    delete require.cache[modulePath];
-    require("../world.js");
-  }
+  const collisionData={
+    schema_version:1,
+    assets:{"broken":{width:4,height:4,collision_mode:"mask",anchor:{x:0,y:0},offset:{x:0,y:0},mask_bits:Buffer.from([1]).toString("base64")}},
+    instances:[{id:"broken-instance",asset_id:"broken",x:400,y:300,scale:1}]
+  };
+  const withBrokenMask=world.createWorld(world.defaultConfig(),collisionData);
+  assert.match(withBrokenMask.validateAssetCollisionData().join("\n"),/truncated or oversized alpha mask/);
+  assert.equal(withBrokenMask.isBlocked(400.5,300.5,0.1),false,"invalid generated data must not be treated as a valid collider");
 });
 
 
@@ -166,10 +147,7 @@ test("runtime rectangle uses the live enemy origin while scene geometry keeps th
   const enemy=config.locations.enemies[0],policy=config.collisionPolicies.find(p=>p.id===enemy.id);
   Object.assign(enemy,{x:235,y:315});
   Object.assign(policy,{shape:"rect",position:{x:235,y:315},anchorPoint:{x:-6,y:3},offset:{x:0,y:2},width:12,height:10});
-  const {readFileSync}=require("node:fs"),{runInNewContext}=require("node:vm");
-  const sandbox={localStorage:{getItem:()=>JSON.stringify(config)}};
-  runInNewContext(readFileSync(require.resolve("../world.js"),"utf8"),sandbox);
-  const runtime=sandbox.ShGameWorld;
+  const runtime=world.createWorld(config);
   const live={id:enemy.id,x:235,y:345,alive:true};
   const options={objects:new Map([[enemy.id,live]])};
   assert.equal(runtime.isBlocked(235,322,1),true);
@@ -217,10 +195,7 @@ test("pathfinding uses the same live moving-object colliders as runtime movement
   }));
   const fox=config.collisionPolicies.find(policy=>policy.id==="mist-fox");
   Object.assign(fox,{shape:"rect",anchorPoint:{x:-20,y:-108},width:40,height:216});
-  const {readFileSync}=require("node:fs"),{runInNewContext}=require("node:vm");
-  const sandbox={localStorage:{getItem:()=>JSON.stringify(config)}};
-  runInNewContext(readFileSync(require.resolve("../world.js"),"utf8"),sandbox);
-  const runtime=sandbox.ShGameWorld;
+  const runtime=world.createWorld(config);
   assert.deepEqual(runtime.validateMap(),[]);
   const start=config.locations.spawn,target={x:840,y:288};
   const movingFox={id:"mist-fox",x:480,y:288,alive:true};
