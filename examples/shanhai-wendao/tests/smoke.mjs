@@ -183,6 +183,8 @@ try{
   await page.getByRole("button",{name:/开始修行/}).click();
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="exploration");
   const initialSpawn=await snapshot(page);
+  assert.equal(state.enemyTelegraphs.find(enemy=>enemy.id==="stone-wolf")?.pattern,"strike",
+    "Stone Wolf must begin with its close-range strike pattern before combat advances");
   assert.equal(initialSpawn.player.x,world.locations.spawn.x,"new game must begin at the configured spawn x coordinate");
   assert.equal(initialSpawn.player.y,world.locations.spawn.y,"new game must begin at the configured spawn y coordinate");
   // Practice through normal navigation and keyboard input, never a test-only teleport.
@@ -211,8 +213,6 @@ try{
   assert.equal(state.fireVfxReady,true,"original fire VFX must load before gameplay");
   for(const key of ["treeObjectReady","rockObjectReady","shrineObjectReady","springObjectReady","chestObjectReady","chestOpenObjectReady","herbObjectReady"])assert.equal(state[key],true,`original environment object ${key} must load before gameplay`);
   assert.equal(state.mode,"exploration");
-  assert.equal(state.enemyTelegraphs.find(enemy=>enemy.id==="stone-wolf")?.pattern,"strike",
-    "Stone Wolf must begin with its close-range strike pattern before combat advances");
   assert.deepEqual(state.inventory.equipment,{weapon:"bamboo-sword",armor:"training-robe",accessory:null});
   assert.equal(state.combatStats.attack,46,"the equipped starter sword must affect physical damage");
   assert.equal(state.combatStats.defense,2,"the equipped starter robe must reduce incoming damage");
