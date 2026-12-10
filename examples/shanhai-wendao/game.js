@@ -6,6 +6,7 @@ import { advanceEnemyAttack, enemyAttackProfile, resolvePlayerDamage } from "./c
 import { canCraft, craftItem } from "./crafting.mjs";
 import { TECHNIQUE_CATALOG, activeTechnique, createTechniqueState, equipActiveTechnique, isTechniqueState, learnTechnique, techniqueStats } from "./techniques.mjs";
 import { advanceMeditationCooldown, createMeditationState, isMeditationState, practiceMeditation } from "./meditation.mjs";
+import { canAttemptBreakthrough, performBreakthrough } from "./breakthrough.mjs";
 const sceneAssets = await loadSceneAssets();
 (() => {
 "use strict";
@@ -76,15 +77,15 @@ $("resumeBtn").addEventListener("click",()=>{if(mode==="paused")setMode("explora
 $("startBtn").disabled=false;
 $("saveBtn").addEventListener("click",saveGame);
 $("loadBtn").addEventListener("click",()=>{if(loadGame())toast("存档读取成功");else toast("尚无可用存档");});
-const SAVE_KEY="shanhai-wendao-save-v9";
-const LEGACY_SAVE_KEYS=["shanhai-wendao-save-v8","shanhai-wendao-save-v7","shanhai-wendao-save-v6","shanhai-wendao-save-v5","shanhai-wendao-save-v4","shanhai-wendao-save-v3","shanhai-wendao-save-v2"];
+const SAVE_KEY="shanhai-wendao-save-v10";
+const LEGACY_SAVE_KEYS=["shanhai-wendao-save-v9","shanhai-wendao-save-v8","shanhai-wendao-save-v7","shanhai-wendao-save-v6","shanhai-wendao-save-v5","shanhai-wendao-save-v4","shanhai-wendao-save-v3","shanhai-wendao-save-v2"];
 function saveGame(){
- const data={version:9,cultivation:{...cultivation},techniques:{learned:[...techniques.learned],active:techniques.active},meditation:{...meditation},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};
+ const data={version:10,cultivation:{...cultivation},techniques:{learned:[...techniques.learned],active:techniques.active},meditation:{...meditation},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};
  try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));toast("修行记录已保存");return true;}
  catch(e){toast("浏览器不允许写入本地存档");return false;}
 }
 function validateSave(d){
- if(!d||![2,3,4,5,6,7,8,9].includes(d.version)||!d.player||!d.quest)return false;
+ if(!d||![2,3,4,5,6,7,8,9,10].includes(d.version)||!d.player||!d.quest)return false;
  const p=d.player,q=d.quest;
  const savedCultivation=d.version>=3?d.cultivation:createProgressionState();
  const savedSpringQuest=d.version>=4?d.springQuest:createQuestState(SPRING_QUEST_OBJECTIVES);
@@ -249,6 +250,10 @@ function interact(){
   return;
  }
  if(dist(player,shrine)<shrine.interactionRadius){
+  if(cultivation.realm<11&&cultivation.xp>=experienceRequired(cultivation.realm)){
+   attemptBreakthrough();
+   return;
+  }
   if(springQuest.accepted&&!springQuest.completed){
    Object.assign(springQuest,recordQuestObjective(springQuest,"shrine",SPRING_QUEST_OBJECTIVES));
    updateHUD();toast("山神祠阵纹已记录");
@@ -260,6 +265,24 @@ function interact(){
  toast("附近没有可交互的事物");
 }
 function meditate(){if(mode!=="exploration")return;if(dist(player,spring)>=spring.interactionRadius){toast("靠近灵泉后再吐纳");return;}player.qi=Math.min(100,player.qi+12);player.mp=Math.min(player.maxMp,player.mp+12);player.hp=Math.min(player.maxHp,player.hp+4);if(springQuest.accepted&&!springQuest.completed)Object.assign(springQuest,recordQuestObjective(springQuest,"spring",SPRING_QUEST_OBJECTIVES));if(sideQuest.accepted&&!sideQuest.completed)Object.assign(sideQuest,recordQuestObjective(sideQuest,"meditation",SIDE_QUEST_OBJECTIVES));particles.push({x:spring.x,y:spring.y-16,life:1.1,kind:"aura"});updateHUD();toast("灵泉吐纳 · 灵气与灵力恢复");}
+function attemptBreakthrough(){
+ if(mode!=="exploration")return;
+ if(dist(player,shrine)>=shrine.interactionRadius){toast("请前往山神祠阵坛进行突破仪式");return;}
+ const result=performBreakthrough(cultivation,inventory,player.stones,true);
+ if(!result.ok){
+  const messages={experience:"修为尚未圆满，继续修炼后再来",materials:"需要灵息草 ×3 与回气散 ×1",stones:"需要灵石 ×30",mastery:"当前境界已达修行体系上限",location:"请前往山神祠",invalid:"修行状态异常"};
+  toast(messages[result.reason]||"暂时无法突破");
+  updateHUD();
+  return;
+ }
+ Object.assign(cultivation,result.progression);
+ inventory=result.inventory;
+ player.stones=result.spiritStones;
+ refreshDerivedStats({restoreGrowth:true});
+ updateHUD();
+ toast("突破成功 · "+result.name+" · 灵脉与功法已进阶");
+ particles.push({x:shrine.x,y:shrine.y-18,life:1.6,kind:"aura"});
+}
 function cultivate(){if(mode!=="exploration")return;if(dist(player,spring)>=spring.interactionRadius){toast("需在灵泉旁静心修炼");return;}const result=practiceMeditation(meditation,cultivation,player.qi);if(!result.ok){toast(result.reason==="cooldown"?"心神尚未平复 · 修炼冷却 "+Math.ceil(meditation.cooldown)+" 秒":result.reason==="qi"?"灵气不足 · 先按 R 吐纳恢复":"修为已至当前体系上限");return;}meditation=result.state;Object.assign(cultivation,result.progression);player.qi=result.qi;if(result.breakthroughs.length)refreshDerivedStats({restoreGrowth:true});floating.push({x:player.x,y:player.y-42,text:"修为 +"+result.gained,life:1.1});particles.push({x:spring.x,y:spring.y-16,life:1.1,kind:"aura"});updateHUD();toast("静心修炼 · 修为 +"+result.gained+(result.breakthroughs.length?" · 境界提升至 "+REALM_STAGES[cultivation.realm]:""));}
 function useItem(id){if(mode!=="exploration")return;const definition=ITEM_CATALOG[id];if(!definition||definition.kind!=="consumable"){toast("该物品无法直接使用");return;}const result=useConsumable(inventory,id,{hp:player.hp,mp:player.mp,maxHp:player.maxHp,maxMp:player.maxMp});if(!result){toast("该物品数量不足或状态无效");return;}if(!result.consumed){toast("气血与灵力充盈，无需服丹");return;}inventory=result.state;player.hp+=result.hpGain;player.mp+=result.mpGain;updateHUD();toast("使用 "+definition.name+" · 气血 +"+result.hpGain+" · 灵力 +"+result.mpGain);}
 function usePill(){useItem("recovery-pill");}
@@ -475,10 +498,15 @@ function renderTechniques(){
  }
 }
 function updatePracticeUI(){
+ const ready=cultivation.realm<11&&cultivation.xp>=experienceRequired(cultivation.realm);
  const status=$("practiceStatus");
- if(status)status.textContent=meditation.cooldown>0?"心神恢复中 · "+Math.ceil(meditation.cooldown)+" 秒":player.qi>=8?"消耗灵气 8 · 修为 +"+(10+cultivation.realm*2):"灵气不足 · 先吐纳恢复";
+ if(status)status.textContent=ready?"修为已圆满 · 前往山神祠完成突破":meditation.cooldown>0?"心神恢复中 · "+Math.ceil(meditation.cooldown)+" 秒":player.qi>=8?"消耗灵气 8 · 修为 +"+(10+cultivation.realm*2):"灵气不足 · 先吐纳恢复";
  const button=$("cultivateBtn");
- if(button)button.disabled=meditation.cooldown>0||player.qi<8||cultivation.realm>=11;
+ if(button)button.disabled=meditation.cooldown>0||player.qi<8||cultivation.realm>=11||ready;
+ const ritual=$("breakthroughBtn");
+ if(ritual)ritual.disabled=!ready||!canAttemptBreakthrough(cultivation,inventory,player.stones);
+ const ritualHint=$("breakthroughStatus");
+ if(ritualHint)ritualHint.textContent=ready?"突破材料：灵息草 3 · 回气散 1 · 灵石 30；地点：山神祠": "继续积累修为，达到当前境界上限后开启突破仪式。";
 }
 function updateHUD(){
  const xp=realmProgress(cultivation),followup=quest.completed,sideActive=sideQuest.accepted&&!sideQuest.completed;
@@ -712,7 +740,7 @@ if(touchControls){
   });
   for(const type of ["pointerup","pointercancel","lostpointercapture"])button.addEventListener(type,release);
  });
- const actions={interact,attack,skill:castSkill,meditate,cultivate,pill:usePill};
+ const actions={interact,attack,skill:castSkill,meditate,cultivate,breakthrough:attemptBreakthrough,pill:usePill};
  touchControls.querySelectorAll("[data-action]").forEach(button=>{
   button.addEventListener("pointerdown",event=>{
    event.preventDefault();
@@ -722,5 +750,5 @@ if(touchControls){
 }
 window.addEventListener("blur",()=>{Object.keys(keys).forEach(k=>keys[k]=false);touchPointerKeys.clear();});
 updateHUD();requestAnimationFrame(frame);
-if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player,herbCount:herbCount(),pills:pillCount()},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},equipmentStats:equipmentStats(inventory),combatStats:derivedCombatStats(),cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm)},techniques:{learned:[...techniques.learned],active:techniques.active},meditation:{...meditation},techniqueStats:techniqueStats(techniques,cultivation.realm),quest:{...quest},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp,dormant:e.dormant})),enemyTelegraphs:enemies.map(e=>({id:e.id,windup:e.windup,cooldown:e.cooldown,recovery:e.recovery,pattern:e.attackType||e.nextAttackType,phase:e.phase})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
+if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player,herbCount:herbCount(),pills:pillCount()},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},equipmentStats:equipmentStats(inventory),combatStats:derivedCombatStats(),cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm)},techniques:{learned:[...techniques.learned],active:techniques.active},meditation:{...meditation},breakthroughReady:cultivation.realm<11&&cultivation.xp>=experienceRequired(cultivation.realm),techniqueStats:techniqueStats(techniques,cultivation.realm),quest:{...quest},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp,dormant:e.dormant})),enemyTelegraphs:enemies.map(e=>({id:e.id,windup:e.windup,cooldown:e.cooldown,recovery:e.recovery,pattern:e.attackType||e.nextAttackType,phase:e.phase})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
 })();
