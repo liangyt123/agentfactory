@@ -13,11 +13,12 @@ let config=world.exportConfig(),mode="map",selectedTile="G",selectedPolicy="rock
 const canvas=$("worldCanvas"),ctx=canvas.getContext("2d");
 const colors={G:"#496b4d",P:"#897d62",W:"#376f79",T:"#253d32"};
 const tileLabels={G:"草地",P:"石径",W:"水域",T:"边界 / 密林"};
-const policyLabel=id=>({
-  shrine:"山神祠",chest:"旧木匣",spring:"灵泉",npc:"玄清道人",
-  "herb-1":"灵息草 · 一","herb-2":"灵息草 · 二","herb-3":"灵息草 · 三",
-  "mist-fox":"雾尾灵狐","stone-wolf":"山魈"
-}[id]||id);
+const policyLabel=id=>{
+  const labels={shrine:"山神祠",chest:"旧木匣",spring:"灵泉",npc:"玄清道人","herb-1":"灵息草 · 一","herb-2":"灵息草 · 二","herb-3":"灵息草 · 三","mist-fox":"雾尾灵狐","stone-wolf":"山魈"};
+  if(id.startsWith("rock-"))return "苔石 · "+id;
+  if(id.startsWith("tree-trunk-"))return "古松 · "+id.slice("tree-trunk-".length);
+  return labels[id]||id;
+};
 const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&c.width>=320&&c.width<=4096&&Number.isInteger(c.height)&&c.height>=240&&c.height<=4096&&Number.isInteger(c.tileSize)&&c.tileSize>=8&&c.tileSize<=128&&Array.isArray(c.map)&&c.map.every(row=>typeof row==="string")&&Array.isArray(c.rocks)&&c.rocks.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.y))&&Array.isArray(c.trees)&&c.trees.every(o=>Array.isArray(o)&&o.length>=3)&&c.locations&&c.locations.spawn&&c.locations.shrine&&c.locations.npc&&c.locations.chest&&c.locations.spring&&Array.isArray(c.locations.herbs)&&Array.isArray(c.locations.enemies)&&Array.isArray(c.collisionPolicies)&&c.collisionPolicies.every(p=>p&&p.id&&p.position&&p.anchorPoint&&p.offset&&Number.isFinite(p.position.x)&&Number.isFinite(p.position.y)&&Number.isFinite(p.anchorPoint.x)&&Number.isFinite(p.anchorPoint.y)&&Number.isFinite(p.offset.x)&&Number.isFinite(p.offset.y));
 
 function restoreDraft(){
@@ -119,7 +120,23 @@ function drawCollisionOverlay(){
     ctx.restore();
   }
 }
-function renderAssetPreview(id){const assets={npc:{name:"玄清道人",src:"./assets/sprites/npc-xuanqing-8way.svg",meta:"原创素材 · 八方向 · 待机 / 行走帧 · 独立锚点与阴影"},"mist-fox":{name:"雾尾灵狐",src:"./assets/sprites/monster-mist-fox-8way.svg",meta:"原创素材 · 八方向 · 待机 / 追击帧 · 独立锚点与阴影"},"stone-wolf":{name:"山魈",src:"./assets/sprites/monster-stone-wolf-8way.svg",meta:"原创素材 · 八方向 · 待机 / 追击帧 · 独立锚点与阴影"}};const asset=assets[id],img=$("assetPreviewImage"),meta=$("assetPreviewMeta");if(!asset){img.hidden=true;img.removeAttribute("src");meta.textContent="该对象当前使用场景绘制素材；独立图集仍在制作中。";return;}img.hidden=false;img.src=asset.src;img.alt=asset.name+" 素材预览";meta.textContent=asset.name+" · "+asset.meta;}
+function renderAssetPreview(id){
+ const assets={
+  npc:{name:"玄清道人",src:"./assets/sprites/npc-xuanqing-8way.svg",meta:"八方向 · 待机 / 行走 · 独立锚点与阴影"},
+  "mist-fox":{name:"雾尾灵狐",src:"./assets/sprites/monster-mist-fox-8way.svg",meta:"八方向 · 待机 / 追击 · 独立锚点与阴影"},
+  "stone-wolf":{name:"山魈",src:"./assets/sprites/monster-stone-wolf-8way.svg",meta:"八方向 · 待机 / 追击 · 独立锚点与阴影"},
+  "shrine":{name:"山神祠",src:"./assets/objects/mountain-shrine.svg",meta:"独立场景物件 · 200×160 · 底部中心锚点"},
+  "chest":{name:"旧木匣",src:"./assets/objects/old-wood-chest.svg",meta:"独立场景物件 · 96×80 · 开启状态另有专用素材"},
+  "spring":{name:"灵泉",src:"./assets/objects/spirit-spring.svg",meta:"独立场景物件 · 160×112 · 中心水面锚点"}
+ };
+ let asset=assets[id];
+ if(!asset&&id.startsWith("rock-"))asset={name:"苔石",src:"./assets/objects/moss-rock.svg",meta:"共享原创岩石素材 · 每块岩石保留独立碰撞半径"};
+ if(!asset&&id.startsWith("tree-trunk-"))asset={name:"古松",src:"./assets/objects/ancient-pine.svg",meta:"共享原创树木素材 · 树干底部锚点 · 树冠不参与阻挡"};
+ if(!asset&&id.startsWith("herb-"))asset={name:"灵息草",src:"./assets/objects/spirit-herb.svg",meta:"独立采集物素材 · 72×88 · 无阻挡，拾取范围独立"};
+ const img=$("assetPreviewImage"),meta=$("assetPreviewMeta");
+ if(!asset){img.hidden=true;img.removeAttribute("src");meta.textContent="该对象当前使用场景绘制素材；独立素材仍在制作中。";return;}
+ img.hidden=false;img.src=asset.src;img.alt=asset.name+" 素材预览";meta.textContent=asset.name+" · 原创素材 · "+asset.meta;
+}
 function renderInspector(){
   const p=config.collisionPolicies.find(x=>x.id===selectedPolicy);
   if(!p){$("collisionForm").classList.add("hidden");$("selectedObjectTitle").textContent="选择一个场景对象";renderAssetPreview(null);return;}
