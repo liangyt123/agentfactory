@@ -330,6 +330,7 @@ function update(dt){
  if(mode!=="exploration")return;
  gameTime+=dt;
  meditation=advanceMeditationCooldown(meditation,dt);
+ updatePracticeUI();
  if(player.invulnerable>0)player.invulnerable-=dt;
  player.attack=Math.max(0,player.attack-dt);swordReady=Math.max(0,swordReady-dt);if(player.skill>0)player.skill-=dt;
  const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
@@ -473,6 +474,12 @@ function renderTechniques(){
   row.append(action);list.append(row);
  }
 }
+function updatePracticeUI(){
+ const status=$("practiceStatus");
+ if(status)status.textContent=meditation.cooldown>0?"心神恢复中 · "+Math.ceil(meditation.cooldown)+" 秒":player.qi>=8?"消耗灵气 8 · 修为 +"+(10+cultivation.realm*2):"灵气不足 · 先吐纳恢复";
+ const button=$("cultivateBtn");
+ if(button)button.disabled=meditation.cooldown>0||player.qi<8||cultivation.realm>=11;
+}
 function updateHUD(){
  const xp=realmProgress(cultivation),followup=quest.completed,sideActive=sideQuest.accepted&&!sideQuest.completed;
  const bossReady=sideQuest.completed&&!guardianQuest.accepted,bossActive=guardianQuest.accepted&&!guardianQuest.completed;
@@ -481,8 +488,7 @@ function updateHUD(){
  $("realmText").textContent=REALM_STAGES[cultivation.realm];
  $("xpText").textContent=xp.required?cultivation.xp+" / "+xp.required:"已臻圆满";
  $("xpFill").style.width=(xp.fraction*100)+"%";
- const practiceStatus=$("practiceStatus");if(practiceStatus)practiceStatus.textContent=meditation.cooldown>0?"心神恢复中 · "+Math.ceil(meditation.cooldown)+" 秒":player.qi>=8?"消耗灵气 8 · 修为 +"+(10+cultivation.realm*2):"灵气不足 · 先吐纳恢复";
- const practiceButton=$("cultivateBtn");if(practiceButton)practiceButton.disabled=meditation.cooldown>0||player.qi<8||cultivation.realm>=11;
+ updatePracticeUI();
  $("hpText").textContent=Math.ceil(player.hp)+" / "+player.maxHp;$("hpFill").style.width=(player.hp/player.maxHp*100)+"%";
  $("mpText").textContent=Math.ceil(player.mp)+" / "+player.maxMp;$("mpFill").style.width=(player.mp/player.maxMp*100)+"%";
  $("qiText").textContent=Math.floor(player.qi)+" / 100";$("qiFill").style.width=player.qi+"%";
