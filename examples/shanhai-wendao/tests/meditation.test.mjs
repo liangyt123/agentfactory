@@ -51,3 +51,12 @@ test("meditation state rejects malformed cooldowns and session counts", () => {
   assert.equal(isMeditationState({ cooldown: 0, sessions: -1 }), false);
   assert.equal(isMeditationState({ cooldown: 0, sessions: 1.5 }), false);
 });
+
+test("meditation stops granting experience once a realm breakthrough is pending",()=>{
+ const ready={realm:0,xp:100};
+ const result=practiceMeditation(createMeditationState(),ready,30);
+ assert.equal(result.ok,false);
+ assert.equal(result.reason,"breakthrough");
+ assert.deepEqual(result.progression,ready);
+ assert.equal(result.qi,30);
+});
