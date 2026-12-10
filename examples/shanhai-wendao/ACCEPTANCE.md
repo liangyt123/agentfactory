@@ -169,3 +169,13 @@ The game now includes an initial reusable cultivation progression model in `prog
 
 This is the first growth-system slice, not a complete cultivation system. Techniques, skill trees, equipment attributes, crafting/alchemy, multiple quests and chapter transitions remain unimplemented until their own gameplay and regression gates are complete.
 
+
+
+## First-chapter linked quest and mobile-control slice — 2026-12-10
+
+- The first quest unlocks a second quest through NPC dialogue. The second quest requires shrine investigation and spirit-spring meditation before hand-in.
+- The quest model validates objective identifiers, prevents progress before acceptance, records objectives idempotently and rejects completion until every objective is satisfied.
+- Quest state is persisted in save v4. Valid v3 saves preserve cultivation and initialize the new quest chain; valid v2 saves initialize both cultivation and quest state at their first-stage baselines.
+- Narrow mobile viewports expose direction controls and action buttons. Movement is held while a pointer is down and cleared on pointer release/cancel or browser blur; action buttons call the same gameplay handlers as keyboard input.
+- Chromium smoke now covers the linked quest flow, rewards, save/load migrations and mobile pointer interactions. These are implemented test cases, not yet a verified pass: the current GitHub Actions runs have no retrievable step logs, and this chat session cannot execute the local browser suite.
+

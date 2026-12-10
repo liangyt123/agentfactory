@@ -113,7 +113,7 @@ function interact(){
   if(!quest.accepted){
    openDialog("玄清道人","近来谷中灵气紊乱，雾尾灵狐与山魈也受了邪气侵染。替我采来三株灵息草，再驱逐一只妖兽，我便为你引气入体。",()=>{quest.accepted=true;updateHUD();toast("接取历练：谷中初试");});
   }else if(!quest.completed&&player.herbCount>=3&&quest.kills>=1){
-   openDialog("玄清道人","不错，灵草齐备，妖气也已退散。此枚青纹玉佩赠你，愿你守心明性，步步问道。",()=>{quest.completed=true;player.stones+=30;player.qi=Math.min(100,player.qi+15);const advancement=grantExperience(80,npc);updateHUD();toast("历练完成 · 获得 30 灵石"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +80"));});
+   openDialog("玄清道人","不错，灵草齐备，妖气也已退散。这些灵石赠你，愿你守心明性，步步问道。",()=>{quest.completed=true;player.stones+=30;player.qi=Math.min(100,player.qi+15);const advancement=grantExperience(80,npc);updateHUD();toast("历练完成 · 获得 30 灵石"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +80"));});
   }else if(!quest.completed){
    openDialog("玄清道人","历练尚未完成。灵息草 "+player.herbCount+"/3，驱逐妖兽 "+quest.kills+"/1。记得善用灵泉吐纳。");
   }else if(!springQuest.accepted){

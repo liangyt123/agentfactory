@@ -126,3 +126,8 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 ## First-chapter progression update — 2026-12-10
 
 A data-driven cultivation progression module now defines stage thresholds, overflow experience, breakthrough results and derived HP/MP ceilings. Enemy defeats, chest discovery and the first quest award experience; recovery pills are now consumable. Version 3 saves persist cultivation state and valid version 2 saves migrate to the initial stage. The change is covered by a dedicated progression unit suite and the real-input Chromium playthrough. This is a foundational first slice, not a claim that the full cultivation, equipment, crafting or multi-chapter systems are complete.
+
+
+## Linked quest and mobile interaction update — 2026-12-10
+
+Added a reusable multi-objective quest state model and a second Qinglan Valley quest that follows the initial herb/combat trial. The new quest requires shrine investigation and spirit-spring meditation, has a one-time hand-in reward, and is persisted in save v4 with v3/v2 migration. Narrow mobile viewports now expose touch controls that share the keyboard gameplay handlers. The smoke suite contains real movement/interaction steps and pointer regression. These changes are not claimed as CI-passing while GitHub job logs remain unavailable.
