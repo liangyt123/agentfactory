@@ -115,7 +115,8 @@
         "map tile painting preserves dimensions and closed boundaries",
         "each world object retains its own circle, rectangle or explicit no-collision policy",
         "anchor and offset edits persist per object without moving the rendered object independently",
-        "saved editor configuration is consumed by the game runtime after reload"
+        "saved editor configuration is consumed by the game runtime after reload",
+        "object placement updates both the rendered/gameplay entity and its collider position"
       ],
       "failure_artifact": "editor model tests and real-browser editor/runtime integration report"
     },
