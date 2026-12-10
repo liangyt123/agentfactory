@@ -1,6 +1,6 @@
 (() => {
 "use strict";
-const world=window.ShGameWorld;if(!world)throw new Error("ShGameWorld must load before game.js");const canvas=document.getElementById("game"),ctx=canvas.getContext("2d"),W=canvas.width,H=canvas.height,TILE=world.tileSize;
+const world=window.ShGameWorld;if(!world)throw new Error("ShGameWorld must load before game.js");const canvas=document.getElementById("game"),W=world.width,H=world.height;canvas.width=W;canvas.height=H;const ctx=canvas.getContext("2d"),TILE=world.tileSize;
 ctx.imageSmoothingEnabled=false;
 const $=id=>document.getElementById(id),keys=Object.create(null);
 const map=world.map,obstacles=world.rocks,trees=world.trees;
