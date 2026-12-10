@@ -18,7 +18,7 @@ const policyLabel=id=>({
   "herb-1":"灵息草 · 一","herb-2":"灵息草 · 二","herb-3":"灵息草 · 三",
   "mist-fox":"雾尾灵狐","stone-wolf":"山魈"
 }[id]||id);
-const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&Number.isInteger(c.height)&&Number.isInteger(c.tileSize)&&Array.isArray(c.map)&&Array.isArray(c.rocks)&&Array.isArray(c.trees)&&c.locations&&Array.isArray(c.collisionPolicies);
+const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&c.width>=320&&c.width<=4096&&Number.isInteger(c.height)&&c.height>=240&&c.height<=4096&&Number.isInteger(c.tileSize)&&c.tileSize>=8&&c.tileSize<=128&&Array.isArray(c.map)&&c.map.every(row=>typeof row==="string")&&Array.isArray(c.rocks)&&c.rocks.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.y))&&Array.isArray(c.trees)&&c.trees.every(o=>Array.isArray(o)&&o.length>=3)&&c.locations&&c.locations.spawn&&c.locations.npc&&c.locations.chest&&c.locations.spring&&Array.isArray(c.locations.herbs)&&Array.isArray(c.locations.enemies)&&Array.isArray(c.collisionPolicies)&&c.collisionPolicies.every(p=>p&&p.id&&p.position&&p.offset&&Number.isFinite(p.position.x)&&Number.isFinite(p.position.y)&&Number.isFinite(p.offset.x)&&Number.isFinite(p.offset.y));
 
 function restoreDraft(){
   try{
@@ -181,7 +181,7 @@ function applyCollision(event){
 function loadImported(text){
   const parsed=JSON.parse(text);
   if(!safeDraft(parsed))throw new Error("文件不是青岚谷 world/v1 配置");
-  config=parsed;dirty=true;markDirty();render();
+  config=parsed;dirty=true;markDirty();$("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;render();
 }
 function setCanvasZoom(next){zoom=Math.max(.5,Math.min(2,next));$("zoomValue").textContent=Math.round(zoom*100)+"%";drawMap();}
 function canvasPoint(event){
@@ -224,7 +224,7 @@ $("configFile").addEventListener("change",async event=>{
 });
 $("resetEditor").addEventListener("click",()=>{
   if(!confirm("恢复青岚谷默认地图与碰撞参数？已应用的本地配置也会被清除。"))return;
-  config=world.defaultConfig();localStorage.removeItem(WORLD_CONFIG_KEY);localStorage.removeItem(DRAFT_KEY);dirty=false;$("saveState").textContent="已恢复默认";render();
+  config=world.defaultConfig();localStorage.removeItem(WORLD_CONFIG_KEY);localStorage.removeItem(DRAFT_KEY);dirty=false;$("saveState").textContent="已恢复默认";$("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;render();
 });
 $("zoomIn").addEventListener("click",()=>setCanvasZoom(zoom+.1));
 $("zoomOut").addEventListener("click",()=>setCanvasZoom(zoom-.1));
