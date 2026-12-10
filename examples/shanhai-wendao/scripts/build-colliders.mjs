@@ -164,7 +164,7 @@ function validateAssetConfig(asset) {
   if (!asset || typeof asset.id !== "string" || !asset.id.trim()) throw new Error("each asset requires a stable id");
   if (typeof asset.image !== "string" || !asset.image) throw new Error(asset.id + ": image path is required");
   if (!["alpha", "color_key"].includes(asset.mask_source)) throw new Error(asset.id + ": mask_source must be explicitly alpha or color_key");
-  if (!Number.isInteger(asset.alpha_threshold) || asset.alpha_threshold < 0 || asset.alpha_threshold > 255) throw new Error(asset.id + ": alpha_threshold must be an integer from 0 to 255");
+  if (!Number.isInteger(asset.alpha_threshold) || asset.alpha_threshold < 1 || asset.alpha_threshold > 255) throw new Error(asset.id + ": alpha_threshold must be an integer from 0 to 255");
   if (!Number.isInteger(asset.min_component_area_px) || asset.min_component_area_px < 0) throw new Error(asset.id + ": min_component_area_px must be an explicit non-negative integer");
   if (!Number.isFinite(asset.contour_simplify_px) || asset.contour_simplify_px < 0) throw new Error(asset.id + ": contour_simplify_px must be an explicit non-negative number");
   assertFinitePoint(asset.anchor, asset.id + ".anchor");
@@ -210,6 +210,8 @@ export function buildAssetCollision(asset, imagePath) {
   const retained = components.filter(component => component.area_px >= asset.min_component_area_px);
   const filteredMask = new Uint8Array(mask.length);
   for (const component of retained) for (const index of component.pixels) filteredMask[index] = 1;
+  const occupiedPixels = filteredMask.reduce((sum, value) => sum + value, 0);
+  if (asset.collision_mode === "mask" && occupiedPixels === 0) throw new Error(asset.id + ": mask collision has no occupied pixels; use collision_mode none only when non-blocking is intentional");
   const contours = asset.collision_mode === "mask"
     ? traceMaskContours(filteredMask, frame.width, frame.height, asset.contour_simplify_px)
     : [];
@@ -239,7 +241,7 @@ export function buildAssetCollision(asset, imagePath) {
     alpha_threshold: asset.alpha_threshold,
     min_component_area_px: asset.min_component_area_px,
     contour_simplify_px: asset.contour_simplify_px,
-    occupied_pixels: filteredMask.reduce((sum, value) => sum + value, 0),
+    occupied_pixels: occupiedPixels,
     components: retained.map(({ area_px, bounds }) => ({ area_px, bounds })),
     contours,
     mask_bits: packMask(filteredMask),
