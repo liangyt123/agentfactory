@@ -86,7 +86,7 @@ func readSource(path string) ([]byte, error) {
 }
 
 var stamp = regexp.MustCompile(`^([0-9]{2,}):([0-5][0-9]):([0-5][0-9]),([0-9]{3})$`)
-var preservationSignal = regexp.MustCompile(`(?i)(碰撞|錨點|锚点|數量|数量|速度|幀|帧|半徑|半径|尺寸|範圍|范围|比例|閾值|阈值|距離|距离|時間|时间|間隔|间隔|攻擊|攻击|冷卻|冷却|數值|数值|配置|參數|参数|調整|调整|優化|优化|偏移|形狀|形状|圓形|圆形|矩形|無碰撞|无碰撞|anchor|collision|radius|speed|frame|cooldown|offset|parameter|tuning)`)
+var preservationSignal = regexp.MustCompile(`(?i)(碰撞|錨點|锚点|數量|数量|速度|幀|帧|半徑|半径|尺寸|範圍|范围|比例|閾值|阈值|距離|距离|時間|时间|間隔|间隔|攻擊|攻击|冷卻|冷却|數值|数值|配置|參數|参数|調整|调整|優化|优化|偏移|形狀|形状|圓形|圆形|矩形|無碰撞|无碰撞|地圖|地图|無縫|无缝|行走圖|行走图|八方位|素材|陰影|阴影|描邊|描边|姿勢|姿势|動畫|动画|格子|網格|网格|戰鬥|战斗|特效|煙霧|烟雾|光效|灰塵|灰尘|anchor|collision|radius|speed|frame|cooldown|offset|parameter|tuning|sprite|shadow|seamless|tilemap|vfx)`)
 
 func millis(s string) (int64, error) {
 	m := stamp.FindStringSubmatch(s)
