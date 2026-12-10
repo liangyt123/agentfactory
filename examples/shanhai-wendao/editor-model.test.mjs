@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
-import {cloneWorldConfig,paintTile,updateCollision,validateWorldConfig,WORLD_CONFIG_SCHEMA} from "./editor-model.mjs";
+import {cloneWorldConfig,paintTile,updateCollision,moveObject,getObjectPosition,validateWorldConfig,WORLD_CONFIG_SCHEMA} from "./editor-model.mjs";
 
 const require=createRequire(import.meta.url);
 const world=require("./world.js");
@@ -61,4 +61,24 @@ test("draft cloning prevents mutations from leaking into the runtime snapshot",(
   const source=defaults(),draft=cloneWorldConfig(source);
   draft.map[1]="T"+"P".repeat(18)+"T";
   assert.notEqual(source.map[1],draft.map[1]);
+});
+
+test("moving a world object synchronizes its visible source and collider anchor",()=>{
+  const config=defaults();
+  moveObject(config,"npc",310,386);
+  assert.deepEqual(getObjectPosition(config,"npc"),{x:310,y:386});
+  assert.deepEqual(config.collisionPolicies.find(x=>x.id==="npc").position,{x:310,y:386});
+  moveObject(config,"shrine",185,155);
+  assert.deepEqual(getObjectPosition(config,"shrine"),{x:185,y:155});
+  assert.deepEqual(config.collisionPolicies.find(x=>x.id==="shrine").position,{x:137,y:149});
+  moveObject(config,"tree-trunk-0",80,100);
+  assert.deepEqual(getObjectPosition(config,"tree-trunk-0"),{x:80,y:100});
+  assert.deepEqual(config.collisionPolicies.find(x=>x.id==="tree-trunk-0").position,{x:80,y:100});
+  assert.deepEqual(validateWorldConfig(config),[]);
+});
+
+test("object placement rejects unknown IDs and coordinates outside the world",()=>{
+  const config=defaults();
+  assert.throws(()=>moveObject(config,"missing-object",100,100),/找不到场景对象/);
+  assert.throws(()=>moveObject(config,"npc",5000,100),RangeError);
 });
