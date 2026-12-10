@@ -102,15 +102,19 @@ try{
     "test hook must expose read-only snapshots only");
   await page.locator("#game").focus();
   assert.equal(await page.evaluate(()=>document.activeElement?.id),"game","game canvas must receive keyboard focus");
-  const diagonalStart=(await snapshot(page)).player;
+  const diagonalStartState=await snapshot(page);
+  const diagonalStart=diagonalStartState.player;
   // Move left into clear space, then return right. The NPC stands to the
   // player's east, so testing eastward travel first would mix movement speed
   // with a legitimate NPC collider.
   await page.keyboard.down("ArrowLeft");
   await page.waitForTimeout(350);
-  const cardinalEnd=(await snapshot(page)).player;
+  const cardinalEndState=await snapshot(page);
+  const cardinalEnd=cardinalEndState.player;
   await page.keyboard.up("ArrowLeft");
   const cardinalDistance=diagonalStart.x-cardinalEnd.x;
+  const cardinalElapsed=cardinalEndState.gameTime-diagonalStartState.gameTime;
+  const cardinalSpeed=cardinalDistance/cardinalElapsed;
   assert.ok(cardinalDistance>30&&cardinalDistance<80,"cardinal keyboard movement must advance at the configured speed");
   await page.keyboard.down("ArrowRight");
   await page.waitForTimeout(350);
@@ -127,8 +131,10 @@ try{
   assert.equal(diagonalEnd.facing,"up-left","diagonal input must select its own eight-way facing");
   assert.ok(diagonalEnd.x<returned.player.x&&diagonalEnd.y<returned.player.y,"diagonal input must move on both world axes");
   const diagonalDistance=Math.hypot(diagonalEnd.x-returned.player.x,diagonalEnd.y-returned.player.y);
-  assert.ok(diagonalDistance>cardinalDistance*.72&&diagonalDistance<cardinalDistance*1.28,
-    `diagonal travel distance must match cardinal travel distance over equal wall-clock intervals (cardinal=${cardinalDistance.toFixed(2)}, diagonal=${diagonalDistance.toFixed(2)})`);
+  const diagonalElapsed=diagonalDuring.gameTime-returned.gameTime;
+  const diagonalSpeed=diagonalDistance/diagonalElapsed;
+  assert.ok(Math.abs(diagonalSpeed-cardinalSpeed)<cardinalSpeed*.12,
+    `diagonal and cardinal world speed must match (cardinal=${cardinalSpeed.toFixed(2)}, diagonal=${diagonalSpeed.toFixed(2)}, elapsed=${cardinalElapsed.toFixed(3)}/${diagonalElapsed.toFixed(3)} game seconds)`);
 
   const beforeSnapshotMutation=await snapshot(page);
   await page.evaluate(()=>{
