@@ -20,6 +20,34 @@
 | 25:26.010–25:27.330 | “還有這種圓形的” | A circular collision shape is mentioned. Its radius and target object are not available in the transcript. | transcript-only |
 | 25:27.330–25:32.350 | “還無碰撞 / 就直接沒有碰撞的” | At least one object/asset may intentionally have no collision. Which object is unknown. | transcript-only |
 
+## Additional source-specific clues
+
+These entries are also transcript-only. They are not a complete specification of the video, and their exact visual meaning still requires frame review.
+
+| Video time | Transcript clue | What must be preserved | What is still unknown |
+|---|---|---|---|
+| 01:33–01:47 | The tutorial praises the map and says character movement is smooth and supports eight directions. | Map presentation quality, smooth movement, eight-direction behavior. | Actual map composition, dimensions, movement speed, animation frame rate and camera behavior. |
+| 17:21–17:31 | A large seamless map is discussed. | Large-map continuity and seamless transitions are part of the outcome. | Chunking method, world dimensions, streaming strategy, edge treatment and performance target. |
+| 19:28–19:31 | Map editor and item editor are mentioned. | Map placement and item placement are distinct authoring concerns in the demonstrated workflow. | Exact editor features and whether they are runtime tools or authoring tools. |
+| 21:41–21:45 | Objects are placed on the map and previewed. | Object placement must be checked in the scene, not only generated as isolated assets. | Placement coordinates, layer order, snapping and preview rules. |
+| 33:04–35:50 | The scene and character movement are tested; an eight-direction walking image is prepared. | The character must actually walk on the map in eight directions. | Exact sprite-sheet dimensions, frame order, frame duration and diagonal animation mapping. |
+| 43:01–43:05 | Each asset inside a sprite-sheet cell must not exceed that cell. | Sprite-sheet cell boundaries are a hard asset contract. | Exact grid dimensions, padding, transparency and export settings. |
+| 49:02–49:07 | The map is judged too small and the tutorial asks to enlarge it. | Map scale is an iterated quality decision, not a fixed default. | Final dimensions and how much larger it became. |
+| 01:01:24–01:01:58 | Missing foot shadow is called unrealistic; a shadow is added, then judged too solid and adjusted. | Shadow presence and appearance are tuned by visual inspection. | Exact opacity, blur, offset, color and which asset uses this shadow. |
+| 01:10:38–01:11:19 | Combat character dynamic effects and a battle pose are discussed, including a left-facing pose. | Combat stance and directional pose are distinct from the ordinary walking pose. | Exact frame sets, timing, transition rules and effect layering. |
+| 01:19:31–01:19:36 | A monster asset is generated. | Monster art is a separate asset-generation task. | Monster identity, size, animation and collision policy. |
+| 01:20:39–01:20:51 | Smoke/light/dust around the character are removed, body-only output is retained, and a black outline is added for cutout. | Asset extraction has explicit cleanup and outline requirements. | Which final sprites use the outline and whether it remains in-game or is only a cutout aid. |
+| 01:31:06–01:31:09 | An NPC asset is generated. | NPC art is a separate asset task. | NPC count, style, animation, dimensions and interaction footprint. |
+| 01:35:15–01:35:27 | A prompt says not to include a shadow; the resulting asset has no shadow. | Some assets intentionally require no shadow. | Which asset this applies to. It must not be generalized to the player or all objects. |
+
+### Important non-generalization examples
+
+- One passage says the player foot shadow is missing and should be added/adjusted; a later passage explicitly says a particular asset should have no shadow. These are not contradictory global rules. They have different asset scopes, which are currently unknown.
+- The map is described as too small and then enlarged, but no final size is spoken. Do not invent a tile count or resolution.
+- The tutorial mentions eight-direction movement and a sprite sheet, but the transcript alone does not reveal the exact row/column layout or frame timing.
+- A battle pose is discussed separately from walking. Do not reuse one pose for all states just because the implementation is simpler.
+- Asset cleanup (remove surrounding VFX, retain body, add outline) may be a generation/cutout step rather than an in-game visual effect. Confirm from frames before applying it globally.
+
 ## Protected details — do not generalize
 
 1. Collision is configured at object/asset level, not safely assumed to be one universal shape.
