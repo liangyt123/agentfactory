@@ -1,3 +1,6 @@
+import { loadSceneAssets } from "./scene-assets.mjs";
+const sceneAssets = await loadSceneAssets();
+
 import {
   WORLD_CONFIG_KEY, WORLD_CONFIG_SCHEMA, TILE_TYPES,
   validateWorldConfig, paintTile, updateCollision, moveObject, getObjectPosition, cloneWorldConfig, summarizeConfig
