@@ -1,7 +1,7 @@
 import { loadSceneAssets } from "./scene-assets.mjs";
 import { REALM_STAGES, awardExperience, createProgressionState, experienceRequired, isProgressionState, realmProgress, realmStats } from "./progression.mjs";
 import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuestState, recordQuestObjective } from "./quest-model.mjs";
-import { ITEM_CATALOG, addItem, consumeItem, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, unequipItem } from "./inventory.mjs";
+import { ITEM_CATALOG, addItem, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, unequipItem, useConsumable } from "./inventory.mjs";
 const sceneAssets = await loadSceneAssets();
 (() => {
 "use strict";
@@ -148,7 +148,7 @@ function interact(){
  toast("附近没有可交互的事物");
 }
 function meditate(){if(mode!=="exploration")return;if(dist(player,spring)>=spring.interactionRadius){toast("靠近灵泉后再吐纳");return;}player.qi=Math.min(100,player.qi+12);player.mp=Math.min(player.maxMp,player.mp+12);player.hp=Math.min(player.maxHp,player.hp+4);if(springQuest.accepted&&!springQuest.completed)Object.assign(springQuest,recordQuestObjective(springQuest,"spring",SPRING_QUEST_OBJECTIVES));particles.push({x:spring.x,y:spring.y-16,life:1.1,kind:"aura"});updateHUD();toast("灵泉吐纳 · 灵气与灵力恢复");}
-function useItem(id){if(mode!=="exploration")return;const definition=ITEM_CATALOG[id];if(!definition||definition.kind!=="consumable"){toast("该物品无法直接使用");return;}const hpGain=Math.min(definition.effect.hp,player.maxHp-player.hp),mpGain=Math.min(definition.effect.mp,player.maxMp-player.mp);if(hpGain<=0&&mpGain<=0){toast("气血与灵力充盈，无需服丹");return;}const next=consumeItem(inventory,id);if(!next){toast("该物品数量不足");return;}inventory=next;player.hp+=hpGain;player.mp+=mpGain;updateHUD();toast("使用 "+definition.name+" · 气血 +"+hpGain+" · 灵力 +"+mpGain);}
+function useItem(id){if(mode!=="exploration")return;const definition=ITEM_CATALOG[id];if(!definition||definition.kind!=="consumable"){toast("该物品无法直接使用");return;}const result=useConsumable(inventory,id,{hp:player.hp,mp:player.mp,maxHp:player.maxHp,maxMp:player.maxMp});if(!result){toast("该物品数量不足或状态无效");return;}if(!result.consumed){toast("气血与灵力充盈，无需服丹");return;}inventory=result.state;player.hp+=result.hpGain;player.mp+=result.mpGain;updateHUD();toast("使用 "+definition.name+" · 气血 +"+result.hpGain+" · 灵力 +"+result.mpGain);}
 function usePill(){useItem("recovery-pill");}
 function attack(){
  if(mode!=="exploration"||player.attack>0)return;

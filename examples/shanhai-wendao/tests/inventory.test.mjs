@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   INVENTORY_SLOT_LIMIT, ITEM_CATALOG, addItem, consumeItem, countItem,
   createInventoryState, createLegacyInventory, createStartingInventory,
-  equipmentStats, equipItem, isInventoryState, removeItem, unequipItem
+  equipmentStats, equipItem, isInventoryState, removeItem, unequipItem, useConsumable
 } from "../inventory.mjs";
 
 test("starting and migrated inventories include valid default equipment", () => {
@@ -70,4 +70,18 @@ test("inventory rejects unknown ids, malformed stacks and excess slots", () => {
   assert.equal(isInventoryState({ items: [{ id: "spirit-herb", count: 0 }], equipment: { weapon: null, armor: null, accessory: null } }), false);
   const tooMany = { items: Array.from({ length: INVENTORY_SLOT_LIMIT + 1 }, () => ({ id: "iron-ore", count: 1 })), equipment: { weapon: null, armor: null, accessory: null } };
   assert.equal(isInventoryState(tooMany), false);
+});
+
+
+test("full resources do not waste a consumable and partial recovery consumes exactly one", () => {
+  const inventory = createStartingInventory();
+  const full = useConsumable(inventory, "recovery-pill", { hp: 100, mp: 60, maxHp: 100, maxMp: 60 });
+  assert.equal(full.consumed, false);
+  assert.strictEqual(full.state, inventory);
+  assert.equal(countItem(full.state, "recovery-pill"), 1);
+  const partial = useConsumable(inventory, "recovery-pill", { hp: 85, mp: 55, maxHp: 100, maxMp: 60 });
+  assert.equal(partial.consumed, true);
+  assert.equal(partial.hpGain, 15);
+  assert.equal(partial.mpGain, 5);
+  assert.equal(countItem(partial.state, "recovery-pill"), 0);
 });

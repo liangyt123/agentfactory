@@ -98,6 +98,19 @@ export function consumeItem(state, id, amount = 1) {
   return removeItem(state, id, amount);
 }
 
+export function useConsumable(state, id, resources) {
+  if (!isInventoryState(state) || !own(ITEM_CATALOG, id) || ITEM_CATALOG[id].kind !== "consumable" ||
+      !resources || ![resources.hp, resources.mp, resources.maxHp, resources.maxMp].every(Number.isFinite) ||
+      resources.hp < 0 || resources.mp < 0 || resources.maxHp < resources.hp || resources.maxMp < resources.mp) return null;
+  const effect = ITEM_CATALOG[id].effect;
+  const hpGain = Math.min(effect.hp, resources.maxHp - resources.hp);
+  const mpGain = Math.min(effect.mp, resources.maxMp - resources.mp);
+  if (hpGain <= 0 && mpGain <= 0) return { state, hpGain: 0, mpGain: 0, consumed: false };
+  const next = consumeItem(state, id);
+  if (!next) return null;
+  return { state: next, hpGain, mpGain, consumed: true };
+}
+
 export function equipItem(state, id) {
   if (!isInventoryState(state) || !own(ITEM_CATALOG, id)) return null;
   const definition = ITEM_CATALOG[id];
