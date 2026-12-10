@@ -210,22 +210,6 @@ try{
     "Stone Wolf must begin with its close-range strike pattern before combat advances");
   assert.equal(initialSpawn.player.x,world.locations.spawn.x,"new game must begin at the configured spawn x coordinate");
   assert.equal(initialSpawn.player.y,world.locations.spawn.y,"new game must begin at the configured spawn y coordinate");
-  // Practice through normal navigation and keyboard input, never a test-only teleport.
-  await walkTo(page,world.locations.spring,70);
-  const beforePractice=await snapshot(page);
-  await page.keyboard.press("t");
-  const afterPractice=await snapshot(page);
-  assert.equal(afterPractice.cultivation.xp,beforePractice.cultivation.xp+10,"T at the spring must grant first-stage cultivation experience");
-  assert.equal(afterPractice.cultivation.realm,beforePractice.cultivation.realm,"experience alone must never advance the realm");
-  assert.equal(afterPractice.breakthroughReady,false,"the first practice must remain below the breakthrough threshold");
-  assert.equal(afterPractice.player.qi,beforePractice.player.qi-8,"cultivation practice must spend eight qi");
-  assert.ok(afterPractice.meditation.cooldown>24&&afterPractice.meditation.cooldown<=25,"successful practice must start a 25-second cooldown (allowing one second for real browser frame scheduling)");
-  assert.equal(afterPractice.meditation.sessions,1,"successful practice must record one session");
-  await page.keyboard.press("t");
-  const duringCooldown=await snapshot(page);
-  assert.equal(duringCooldown.cultivation.xp,afterPractice.cultivation.xp,"practice cannot be spammed during cooldown");
-  await page.keyboard.press("r");
-
   await page.waitForFunction(()=>{const s=window.__GAME_TEST__?.snapshot();return s?.playerSpriteReady===true&&s?.npcSpriteReady===true&&s?.foxSpriteReady===true&&s?.wolfSpriteReady===true&&s?.slashVfxReady===true&&s?.fireVfxReady===true&&s?.treeObjectReady===true&&s?.rockObjectReady===true&&s?.shrineObjectReady===true&&s?.springObjectReady===true&&s?.chestObjectReady===true&&s?.chestOpenObjectReady===true&&s?.herbObjectReady===true;},{timeout:5000});
   state=await snapshot(page);
   assert.equal(state.playerSpriteReady,true,"original player sprite must load before gameplay");
@@ -448,6 +432,22 @@ try{
   assert.ok(state.player.y>=201,"player radius must not overlap the water tile");
   assert.ok(state.player.y<210,"player should be able to approach the water edge");
   await page.screenshot({path:path.join(artifacts,"02-collision-shoreline.png"),fullPage:true});
+
+  // Practice through normal navigation and keyboard input, never a test-only teleport.
+  await walkTo(page,world.locations.spring,70);
+  const beforePractice=await snapshot(page);
+  await page.keyboard.press("t");
+  const afterPractice=await snapshot(page);
+  assert.equal(afterPractice.cultivation.xp,beforePractice.cultivation.xp+10,"T at the spring must grant first-stage cultivation experience");
+  assert.equal(afterPractice.cultivation.realm,beforePractice.cultivation.realm,"experience alone must never advance the realm");
+  assert.equal(afterPractice.breakthroughReady,false,"the first practice must remain below the breakthrough threshold");
+  assert.equal(afterPractice.player.qi,beforePractice.player.qi-8,"cultivation practice must spend eight qi");
+  assert.ok(afterPractice.meditation.cooldown>24&&afterPractice.meditation.cooldown<=25,"successful practice must start a 25-second cooldown (allowing one second for real browser frame scheduling)");
+  assert.equal(afterPractice.meditation.sessions,1,"successful practice must record one session");
+  await page.keyboard.press("t");
+  const duringCooldown=await snapshot(page);
+  assert.equal(duringCooldown.cultivation.xp,afterPractice.cultivation.xp,"practice cannot be spammed during cooldown");
+  await page.keyboard.press("r");
 
   // Start the quest through proximity interaction; no test API may mutate game state.
   await walkTo(page,world.locations.npc,70,30000);
