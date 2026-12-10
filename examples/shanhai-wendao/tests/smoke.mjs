@@ -341,8 +341,8 @@ try{
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().enemyTelegraphs.some(enemy=>enemy.windup>0),null,{timeout:10000});
   const telegraphState=await snapshot(page);
   const telegraphEnemy=enemyReader(telegraphState);
-  const windup=telegraphState.enemyTelegraphs.find(enemy=>enemy.id==="mist-fox");
-  assert.ok(windup?.windup>0,"enemy must visibly enter a telegraphed wind-up before dealing damage");
+  const telegraphAttack=telegraphState.enemyTelegraphs.find(enemy=>enemy.id==="mist-fox");
+  assert.ok(telegraphAttack?.windup>0,"enemy must visibly enter a telegraphed wind-up before dealing damage");
   const awayDistance=Math.hypot(telegraphState.player.x-telegraphEnemy.x,telegraphState.player.y-telegraphEnemy.y)||1;
   const evadeTarget={x:telegraphState.player.x+(telegraphState.player.x-telegraphEnemy.x)/awayDistance*90,y:telegraphState.player.y+(telegraphState.player.y-telegraphEnemy.y)/awayDistance*90};
   await walkTo(page,evadeTarget,18,12000);
