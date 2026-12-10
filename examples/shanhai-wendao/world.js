@@ -409,7 +409,7 @@
     });
     if(map[0]?.includes("G")||map[0]?.includes("P")||map[0]?.includes("W"))errors.push("north boundary must be solid");
     if(map[heightInTiles-1]?.includes("G")||map[heightInTiles-1]?.includes("P")||map[heightInTiles-1]?.includes("W"))errors.push("south boundary must be solid");
-    if(isBlocked(locations.spawn.x,locations.spawn.y,10))errors.push("player spawn is blocked");
+    if(isBlocked(locations.spawn.x,locations.spawn.y,playerRadius))errors.push("player spawn is blocked");
     errors.push(...validateCollisionPolicies());
     errors.push(...validateAssetCollisionData());
     return errors;

@@ -209,6 +209,13 @@ try{
   const moved=await page.evaluate(()=>window.ShGameWorld.moveCircle(320,396,40,0,window.ShGameWorld.playerRadius));
   assert.ok(moved.x<340&&moved.x>320,"keyboard movement resolver must stop at the relocated runtime collider");
   await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
+  const spawn={x:235,y:410};
+  await page.locator("#spawnX").fill(String(spawn.x));
+  await page.locator("#spawnY").fill("59");
+  await page.getByRole("button",{name:"应用出生点"}).click();
+  assert.match(await page.locator("#validationMessages").textContent(),/玩家出生点被地图或碰撞体阻挡/);
+  await page.locator("#spawnY").fill(String(spawn.y));
+  await page.getByRole("button",{name:"应用出生点"}).click();
   await page.getByRole("button",{name:"碰撞调校"}).click();
   await page.getByRole("button",{name:/雾尾灵狐/}).click();
   await page.locator("#objectX").fill("235");
@@ -228,6 +235,7 @@ try{
   const snapshot=()=>page.evaluate(()=>window.__GAME_TEST__.snapshot());
   const fox=state=>state.enemies.find(enemy=>enemy.id==="mist-fox");
   const live=await snapshot();
+  assert.deepEqual({x:live.player.x,y:live.player.y},spawn,"the game starts at the scene editor spawn");
   assert.ok(fox(live).y>345,"configured enemy still chases the player despite its own collider");
   const footprints=await page.evaluate(enemy=>{
     const world=window.ShGameWorld,objects=new Map([[enemy.id,enemy]]);
@@ -245,6 +253,7 @@ try{
   await page.getByRole("button",{name:"保存修为"}).click();
   await page.getByRole("button",{name:"读取存档"}).click();
   assert.match(await page.locator("#toast").textContent(),/读取成功/);
+  const contactSave=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v2")));
   await page.keyboard.press("j");
   await page.clock.runFor(320);
   await page.keyboard.press("j");
@@ -254,8 +263,33 @@ try{
   await page.clock.runFor(270);
   await page.keyboard.up("w");
   assert.ok((await snapshot()).player.y<fox(blocked).y+5,"defeated enemy must no longer block real movement");
+  async function defeatFrom(save){
+    save.player.hp=7;
+    await page.evaluate(data=>localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(data)),save);
+    await page.getByRole("button",{name:"读取存档"}).click();
+    assert.equal((await snapshot()).player.hp,7,"the low-HP fixture must load before the enemy attacks");
+    await page.clock.runFor(64);
+    const state=await snapshot();
+    assert.equal(state.player.hp,55,"the enemy hit must trigger defeat and recovery");
+    return state;
+  }
+  const regular=await defeatFrom(structuredClone(contactSave));
+  assert.deepEqual({x:regular.player.x,y:regular.player.y},spawn,"defeat returns to the edited spawn");
+  const obstructed=structuredClone(contactSave);
+  Object.assign(obstructed.player,{x:235,y:510});
+  Object.assign(obstructed.enemies.find(e=>e.id==="mist-fox"),spawn);
+  Object.assign(obstructed.enemies.find(e=>e.id==="stone-wolf"),{x:235,y:480});
+  const recovered=await defeatFrom(obstructed);
+  const clearance=await page.evaluate(({state,spawn})=>{
+    const world=window.ShGameWorld,objects=new Map(state.enemies.map(e=>[e.id,e]));
+    const {x,y}=state.player;
+    return [world.isBlocked(spawn.x,spawn.y,world.playerRadius,{objects}),
+      world.isBlocked(x,y,world.playerRadius,{objects}),Math.hypot(x-spawn.x,y-spawn.y)];
+  },{state:recovered,spawn});
+  assert.deepEqual(clearance.slice(0,2),[true,false],"live collision must reject the nominal spawn and allow the fallback");
+  assert.ok(clearance[2]>0&&clearance[2]<=96,"fallback remains within two tiles of the edited spawn");
   assert.deepEqual(errors,[],"editor and game must not throw browser runtime errors");
-  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, independent display and collision anchors, live per-object shadow, moving enemy collision and removal on defeat, navigation.\n");
+  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, independent display and collision anchors, live per-object shadow, moving enemy collision and removal on defeat, authored spawn and blocked-spawn fallback, navigation.\n");
 }finally{
   await context.close();await browser.close();await new Promise(resolve=>server.close(resolve));
 }

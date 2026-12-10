@@ -207,6 +207,10 @@ function updateAppearance(event){
 }
 $("appearanceFields").addEventListener("input",updateAppearance);
 function render(){
+  $("spawnX").max=config.width;
+  $("spawnY").max=config.height;
+  $("spawnX").value=config.locations.spawn.x;
+  $("spawnY").value=config.locations.spawn.y;
   renderPalette();renderObjectList();renderInspector();drawMap();validate(false);
 }
 function selectPolicy(id){selectedPolicy=id;renderObjectList();renderInspector();drawMap();}
@@ -289,6 +293,12 @@ function selectAtPoint(point){
 $("mapMode").addEventListener("click",()=>setMode("map"));
 $("collisionMode").addEventListener("click",()=>setMode("collision"));
 $("applyDimensions").addEventListener("click",resizeMap);
+$("applySpawn").addEventListener("click",()=>{
+  const x=$("spawnX"),y=$("spawnY");
+  if(!x.reportValidity()||!y.reportValidity())return;
+  config.locations.spawn={x:x.valueAsNumber,y:y.valueAsNumber};
+  markDirty();drawMap();validate();
+});
 $("applyObjectPosition").addEventListener("click",applyObjectPosition);
 $("collisionForm").addEventListener("submit",applyCollision);
 $("collisionShape").addEventListener("change",()=>{

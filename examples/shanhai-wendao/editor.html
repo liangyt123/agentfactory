@@ -51,6 +51,11 @@
     <div class="panel-heading"><span>属性检查器</span><small>INSPECTOR</small></div>
     <section id="mapInspector">
       <div class="inspector-card"><strong>地图尺寸</strong><div class="field-grid"><label>宽度<input id="worldWidth" type="number" min="320" max="4096" step="48"></label><label>高度<input id="worldHeight" type="number" min="240" max="4096" step="48"></label><label>图块尺寸<input id="tileSize" type="number" min="8" max="128" step="1"></label></div><button id="applyDimensions" class="apply-button">应用地图尺寸</button><p class="hint">当前游戏角色、镜头和任务坐标仍按既有场景设计。修改地图尺寸不会自动移动这些对象；如果边界或路径被破坏，校验会阻止应用。</p></div>
+      <div class="inspector-card">
+        <strong>玩家出生点</strong>
+        <div class="field-grid"><label>X<input id="spawnX" type="number" min="0" step="any" required></label><label>Y<input id="spawnY" type="number" min="0" step="any" required></label></div>
+        <button id="applySpawn" class="apply-button">应用出生点</button>
+      </div>
       <div class="inspector-card"><strong>当前绘制图块</strong><div id="selectedTileInfo" class="selected-tile-info">草地 · 可通行</div></div>
     </section>
     <section id="collisionInspector" class="hidden">

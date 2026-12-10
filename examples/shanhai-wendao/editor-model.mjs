@@ -122,7 +122,7 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
     if(source&&p.position&&(Math.abs(source.x-p.position.x)>1e-6||Math.abs(source.y-p.position.y)>1e-6))errors.push(p.id+" 的碰撞位置与可见对象位置不一致");
   }
   if(!errors.length&&checkReachability){
-    if(pointBlocked(c,locations.spawn.x,locations.spawn.y,10))errors.push("玩家出生点被地图或碰撞体阻挡");
+    if(pointBlocked(c,locations.spawn.x,locations.spawn.y,world.playerRadius))errors.push("玩家出生点被地图或碰撞体阻挡");
     const targets=[
       [locations.npc,locations.npc.interactionRadius||76,"玄清道人"],
       ...(locations.herbs||[]).map(x=>[x,x.interactionRadius||24,x.id]),
