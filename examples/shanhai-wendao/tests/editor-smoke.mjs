@@ -255,9 +255,11 @@ try{
   assert.equal(await overlay.getAttribute("aria-pressed"),"false");
   assert.deepEqual(await page.evaluate(()=>window.collisionOutlines),[]);
   await overlay.click();
-  await advanceSimulation(page,900);
   const snapshot=()=>page.evaluate(()=>window.__GAME_TEST__.snapshot());
   const fox=state=>state.enemies.find(enemy=>enemy.id==="mist-fox");
+  await waitForSnapshot(page,snapshot,state=>fox(state).y>275,{
+    timeoutMs:5000,frameMs:16,description:"configured enemy pursuit despite its own collider"
+  });
   const live=await snapshot();
   assert.deepEqual({x:live.player.x,y:live.player.y},spawn,"the game starts at the scene editor spawn");
   assert.ok(fox(live).y>275,"configured enemy still chases the player despite its own collider");
