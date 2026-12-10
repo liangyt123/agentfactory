@@ -20,7 +20,7 @@ export function createStarterProject(id="new-game", title="新游戏") {
 export function recordTemplate(section,id) {
   const common={id};
   const templates={
-    scenes:{...common,width:960,height:576,tile_size:48,tiles:{G:{walkable:true},W:{walkable:false}},layers:[{id:"ground",kind:"tilemap",visible:true,collision:true,rows:["GGGGGGGGGG","GGGGGGGGGG","GGGGGGGGGG","GGGGGGGGGG","GGGGGGGGGG","GGGGGGGGGG"]}]},
+    scenes:{...common,width:960,height:576,tile_size:48,tiles:{G:{walkable:true},W:{walkable:false}},layers:[{id:"ground",kind:"tilemap",visible:true,collision:true,rows:Array.from({length:12},()=> "G".repeat(20))}]},
     assets:{...common,path:"assets/replace-me.png",kind:"character",width:64,height:64,sha256:"",collision:{mode:"alpha_mask",alpha_threshold:96,anchor:{x:.5,y:.9},offset:{x:0,y:0}}},
     entities:{...common,scene_id:"first-scene",kind:"npc",asset_id:"",x:100,y:100,dialogue_id:"",quest_id:""},
     dialogues:{...common,start:"start-node",nodes:[{id:"start-node",text:"输入对话内容",options:[]}]},
