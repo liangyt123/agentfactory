@@ -283,3 +283,17 @@ test("older persisted editor worlds gain the new guardian without losing authore
   assert.equal(legacy.locations.enemies.some(enemy=>enemy.id==="qingluan-warden"),false,
     "candidate migration must not mutate the source editor document");
 });
+
+
+test("spawn supports all eight runtime keyboard movement directions", () => {
+  const spawn = world.locations.spawn;
+  assert.equal(world.isBlocked(spawn.x, spawn.y, world.playerRadius), false, "spawn must be clear");
+  for (const [dx, dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]) {
+    const stride = 168 * 0.016 / Math.hypot(dx, dy);
+    const moved = world.moveCircle(spawn.x, spawn.y, dx * stride * 4, dy * stride * 4, world.playerRadius);
+    assert.ok(Math.hypot(moved.x - spawn.x, moved.y - spawn.y) > 1,
+      "spawn should permit direction " + dx + "," + dy + "; got " + JSON.stringify(moved));
+    assert.equal(world.isBlocked(moved.x, moved.y, world.playerRadius), false,
+      "runtime movement must end outside collision geometry");
+  }
+});
