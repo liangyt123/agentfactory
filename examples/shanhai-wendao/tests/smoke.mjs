@@ -419,7 +419,27 @@ try{
   await page.keyboard.press("e");
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
   await page.keyboard.press("Enter");
-  assert.equal((await snapshot(page)).player.stones,stonesAfterSecondReward,"completed second quest must not duplicate rewards");
+  state=await snapshot(page);
+  assert.equal(state.player.stones,stonesAfterSecondReward,"completed second quest must not duplicate rewards");
+  assert.equal(state.sideQuest.accepted,true,"the NPC should offer the optional spring afterglow quest");
+  await walkTo(page,world.locations.spring,70,45000);
+  await page.keyboard.press("r");
+  await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().sideQuest.objectives.meditation);
+  await walkTo(page,world.locations.npc,70,45000);
+  const stonesBeforeSideReward=(await snapshot(page)).player.stones;
+  await page.keyboard.press("e");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().sideQuest.completed);
+  state=await snapshot(page);
+  assert.equal(state.player.stones,stonesBeforeSideReward+20,"the optional quest must grant its reward once");
+  assert.equal(state.inventory.items.find(item=>item.id==="spirit-robe")?.count,1,"the optional quest must grant the cultivation robe");
+  const hpBeforeRobe=state.player.maxHp;
+  await page.locator("[data-item-action=equip][data-item-id=spirit-robe]").click();
+  state=await snapshot(page);
+  assert.equal(state.inventory.equipment.armor,"spirit-robe");
+  assert.equal(state.combatStats.defense,4,"the cultivation robe must replace the starter armor with higher defense");
+  assert.equal(state.player.maxHp,hpBeforeRobe+8,"the cultivation robe must increase the HP ceiling");
   await page.screenshot({path:path.join(artifacts,"04-quest-complete-desktop.png"),fullPage:true});
 
   // Save a moving, wounded enemy and load into paused gameplay so a new
@@ -476,11 +496,11 @@ try{
   state=await reloadPaused();
   assert.deepEqual(state.enemies,postQuest.enemies);
   assert.deepEqual(state.quest,postQuest.quest);
-  const beforeCorruptLoad={player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,enemies:state.enemies};
-  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v5")));
-  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v5",JSON.stringify(value)),data);
+  const beforeCorruptLoad={player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,sideQuest:state.sideQuest,enemies:state.enemies};
+  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v6")));
+  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v6",JSON.stringify(value)),data);
   const valid=await readStored();
-  assert.equal(valid.version,5,"new saves must use the version 5 schema");
+  assert.equal(valid.version,6,"new saves must use the version 6 schema");
   const corrupt=structuredClone(valid);
   corrupt.player.stones+=100;
   corrupt.enemies[1].x=-1;
@@ -490,14 +510,23 @@ try{
   corruptQuest.springQuest.objectives.shrine=false;
   const corruptInventory=structuredClone(valid);
   corruptInventory.inventory.equipment.accessory="iron-sword";
-  for(const record of [corrupt,corruptCultivation,corruptQuest,corruptInventory,{...valid,version:1}]){
+  const corruptSideQuest=structuredClone(valid);
+  corruptSideQuest.sideQuest.objectives.meditation="yes";
+  for(const record of [corrupt,corruptCultivation,corruptQuest,corruptInventory,corruptSideQuest,{...valid,version:1}]){
     await setStored(record);
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
-    assert.deepEqual({player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,enemies:state.enemies},beforeCorruptLoad,
+    assert.deepEqual({player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,sideQuest:state.sideQuest,enemies:state.enemies},beforeCorruptLoad,
       "an invalid save must leave player, quest and enemies untouched");
     assert.match(await page.locator("#toast").textContent(),/尚无可用存档/);
   }
+  const legacyV5=structuredClone(valid);
+  legacyV5.version=5;
+  delete legacyV5.sideQuest;
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v6");localStorage.setItem("shanhai-wendao-save-v5",JSON.stringify(value));},legacyV5);
+  await page.getByRole("button",{name:"读取存档"}).click();
+  state=await snapshot(page);
+  assert.deepEqual(state.sideQuest,{accepted:false,completed:false,objectives:{meditation:false}},"v5 saves must initialize the optional quest safely");
   const legacyV4=structuredClone(valid);
   legacyV4.version=4;
   delete legacyV4.inventory;
@@ -505,7 +534,7 @@ try{
   legacyV4.player.pills=valid.inventory.items.find(item=>item.id==="recovery-pill")?.count??0;
   legacyV4.player.hp=Math.min(124,legacyV4.player.hp);
   legacyV4.player.mp=Math.min(72,legacyV4.player.mp);
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v5");localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value));},legacyV4);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value));},legacyV4);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.equal(state.player.herbCount,legacyV4.player.herbCount,"v4 herb counters must migrate into inventory stacks");
@@ -514,7 +543,7 @@ try{
   const legacyV3=structuredClone(legacyV4);
   legacyV3.version=3;
   delete legacyV3.springQuest;
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.equal(state.cultivation.realm,valid.cultivation.realm,"v3 saves must retain cultivation progress");
@@ -526,7 +555,7 @@ try{
   legacy.player.hp=Math.min(100,legacy.player.hp);
   legacy.player.mp=Math.min(60,legacy.player.mp);
   for(const enemy of legacy.enemies){delete enemy.x;delete enemy.y;}
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v4");localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.enemies.map(({id,x,y})=>({id,x,y})),world.locations.enemies.map(({id,x,y})=>({id,x,y})),
