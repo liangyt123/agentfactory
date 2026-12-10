@@ -190,7 +190,197 @@
         "y": 60
       },
       "attribution": "Original AgentFactory-created replacement art; not copied from tutorial footage."
+    },
+    {
+      "id": "mist-fox",
+      "image": "sprites/monster-mist-fox-8way.svg",
+      "frame_width": 64,
+      "frame_height": 64,
+      "columns": 4,
+      "rows": 4,
+      "alpha_threshold": 0,
+      "safe_inset_px": 2,
+      "require_nonempty_frames": true,
+      "required_clips": [
+        "idle",
+        "walk"
+      ],
+      "clips": {
+        "idle": {
+          "directions": {
+            "up": [
+              8
+            ],
+            "up-right": [
+              6
+            ],
+            "right": [
+              4
+            ],
+            "down-right": [
+              2
+            ],
+            "down": [
+              0
+            ],
+            "down-left": [
+              14
+            ],
+            "left": [
+              12
+            ],
+            "up-left": [
+              10
+            ]
+          }
+        },
+        "walk": {
+          "directions": {
+            "up": [
+              9
+            ],
+            "up-right": [
+              7
+            ],
+            "right": [
+              5
+            ],
+            "down-right": [
+              3
+            ],
+            "down": [
+              1
+            ],
+            "down-left": [
+              15
+            ],
+            "left": [
+              13
+            ],
+            "up-left": [
+              11
+            ]
+          }
+        }
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 10
+        },
+        "scale": {
+          "x": 0.72,
+          "y": 0.26
+        },
+        "opacity": 0.25,
+        "blur": 2
+      },
+      "anchor": {
+        "x": 32,
+        "y": 60
+      },
+      "scale": {
+        "x": 52,
+        "y": 52
+      },
+      "attribution": "Original AgentFactory-created replacement art; not copied from tutorial footage."
+    },
+    {
+      "id": "stone-wolf",
+      "image": "sprites/monster-stone-wolf-8way.svg",
+      "frame_width": 64,
+      "frame_height": 64,
+      "columns": 4,
+      "rows": 4,
+      "alpha_threshold": 0,
+      "safe_inset_px": 2,
+      "require_nonempty_frames": true,
+      "required_clips": [
+        "idle",
+        "walk"
+      ],
+      "clips": {
+        "idle": {
+          "directions": {
+            "up": [
+              8
+            ],
+            "up-right": [
+              6
+            ],
+            "right": [
+              4
+            ],
+            "down-right": [
+              2
+            ],
+            "down": [
+              0
+            ],
+            "down-left": [
+              14
+            ],
+            "left": [
+              12
+            ],
+            "up-left": [
+              10
+            ]
+          }
+        },
+        "walk": {
+          "directions": {
+            "up": [
+              9
+            ],
+            "up-right": [
+              7
+            ],
+            "right": [
+              5
+            ],
+            "down-right": [
+              3
+            ],
+            "down": [
+              1
+            ],
+            "down-left": [
+              15
+            ],
+            "left": [
+              13
+            ],
+            "up-left": [
+              11
+            ]
+          }
+        }
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 10
+        },
+        "scale": {
+          "x": 0.72,
+          "y": 0.26
+        },
+        "opacity": 0.3,
+        "blur": 2
+      },
+      "anchor": {
+        "x": 32,
+        "y": 60
+      },
+      "scale": {
+        "x": 52,
+        "y": 52
+      },
+      "attribution": "Original AgentFactory-created replacement art; not copied from tutorial footage."
     }
   ],
-  "notes": "The live player and Xuanqing NPC use original replacement sprite sheets. The NPC has a separate eight-direction sheet and its own shadow and anchor settings. Enemy, VFX and world-object replacement art remain follow-on passes."
+  "notes": "The player, Xuanqing NPC, Mist Fox and Stone Wolf use original replacement sprite sheets. Each has independent frame, anchor and shadow settings. Skill VFX and world-object replacement art remain follow-on passes."
 }
