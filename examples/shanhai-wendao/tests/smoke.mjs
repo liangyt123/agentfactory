@@ -352,12 +352,15 @@ try{
   assert.deepEqual(armed.body.frame,[0,64],"ready stance follows the current direction after the swing");
   assert.ok(Number.isFinite(armed.sword),"ready stance stays armed");
   await page.clock.runFor(650);
-  // The expiry update can land on the final clock boundary after the last RAF
-  // paint. Advance one render interval before asserting the visible idle pose.
-  await page.clock.runFor(32);
-  const relaxed=await readPose();
+  // Invulnerability deliberately blinks the player by skipping every other
+  // actor paint. Sample complete RAF frames until the visible half-cycle.
+  let relaxed=await readPose();
+  for(let frame=0;frame<8&&!relaxed.body;frame++){
+    await page.clock.runFor(16);
+    relaxed=await readPose();
+  }
   assert.equal(relaxed.sword,null,"sword clears when the ready stance expires");
-  assert.ok(relaxed.body,"the player sprite must be painted after the ready stance expires; pose="+JSON.stringify(relaxed)+"; game="+JSON.stringify(await snapshot(page)));
+  assert.ok(relaxed.body,"the player sprite must be painted on a visible invulnerability frame; pose="+JSON.stringify(relaxed)+"; game="+JSON.stringify(await snapshot(page)));
   assert.equal(relaxed.body.d,1,"player returns to the exploration pose");
   await page.clock.resume();
   const beforeSnapshotMutation=await snapshot(page);
