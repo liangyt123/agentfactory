@@ -68,3 +68,12 @@ These entries are also transcript-only. They are not a complete specification of
 ## Acceptance rule
 
 This ledger remains **incomplete** until the missing frames are reviewed and the object-specific settings are mapped to executable tests. A different implementation technology is allowed, but the resulting collision, placement, and interaction behavior must match the observed reference.
+
+
+## User-confirmed project requirement (separate from video evidence)
+
+The project owner clarified in the implementation discussion that object collision is based on the shape/edge of the image itself, rather than assuming a circle or rectangle for every object. The tutorial's specific implementation method is not mandatory: a different or better technical route is allowed if the observable collision result is preserved.
+
+This is a confirmed project requirement, **not additional visual evidence from the source video**. The original video frames and actual world-object sprite files are still missing. Do not assign image-specific thresholds, anchors, offsets, object identities, shadow treatment or collision policies until the corresponding assets and reference observations are available.
+
+The implementation route added to this branch uses an offline per-asset PNG pipeline. It preserves the exact thresholded pixel mask for runtime collision and emits contours/debug overlays for review. It does not replace the source evidence ledger or mark the tutorial's collision settings as learned.
