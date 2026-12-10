@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  INVENTORY_SLOT_LIMIT, ITEM_CATALOG, addItem, consumeItem, countItem,
+  INVENTORY_SLOT_LIMIT, ITEM_CATALOG, addItem, addItems, consumeItem, countItem,
   createInventoryState, createLegacyInventory, createStartingInventory,
   equipmentStats, equipItem, isInventoryState, listInventoryItems, removeItem, unequipItem, useConsumable
 } from "../inventory.mjs";
@@ -115,4 +115,24 @@ test("inventory view rejects unknown filters and sort modes", () => {
   assert.throws(() => listInventoryItems(inventory, { filter: "quest" }), /invalid inventory view options/);
   assert.throws(() => listInventoryItems(inventory, { sort: "rarity" }), /invalid inventory view options/);
   assert.deepEqual(listInventoryItems({ items: [], equipment: {} }), []);
+});
+
+
+test("multi-item rewards commit atomically and preserve the original inventory on failure", () => {
+  const inventory = addItem(createInventoryState(), "spirit-herb", 98);
+  const before = structuredClone(inventory);
+  assert.equal(addItems(inventory, [{ id: "spirit-herb", amount: 2 }, { id: "iron-ore" }]), null);
+  assert.deepEqual(inventory, before);
+  const rewarded = addItems(inventory, [{ id: "spirit-herb" }, { id: "iron-ore", amount: 3 }]);
+  assert.equal(countItem(rewarded, "spirit-herb"), 99);
+  assert.equal(countItem(rewarded, "iron-ore"), 3);
+  assert.equal(countItem(inventory, "iron-ore"), 0);
+});
+
+test("multi-item rewards reject malformed and empty reward batches", () => {
+  const inventory = createStartingInventory();
+  assert.equal(addItems(inventory, []), null);
+  assert.equal(addItems(inventory, [{ id: "unknown-item" }]), null);
+  assert.equal(addItems(inventory, [{ id: "spirit-herb", amount: 0 }]), null);
+  assert.equal(addItems(inventory, [null]), null);
 });

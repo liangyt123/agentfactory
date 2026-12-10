@@ -107,3 +107,12 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Added model tests and Playwright smoke assertions for filtered empty states, stable acquisition order, localized name sorting and the guarantee that view controls do not mutate inventory.
 - Self-test checkpoint after this change: inventory 10/10, world 14/14, editor model 10/10; 34/34 passed. Game/editor and both browser smoke files pass syntax checks. Chromium tests remain unexecuted here; no CI was dispatched.
 - Next: unify item pickup/reward feedback and stop repeated full-bag notifications, then continue with meaningful side quests, a second explorable region and a tested elite/boss encounter.
+
+
+## Item pickup and reward feedback — 2026-12-10
+
+- Added immutable `addItems` to apply a batch of rewards all-or-nothing; invalid or capacity-exceeding batches cannot partially mutate inventory.
+- Centralized game rewards in `grantItems`, including floating item labels for herbs, chest loot and quest equipment rewards.
+- Full-bag herb warnings are now throttled per nearby herb instead of resetting the toast every frame; the player can still collect after freeing a slot without needing to leave and re-enter the area.
+- Strengthened the keyboard-only Chromium smoke path to assert that each herb collection actually increments the stack and shows pickup feedback.
+- Next: build meaningful side-quest choices/rewards and expand the first chapter into a second explorable area with an elite/boss encounter.

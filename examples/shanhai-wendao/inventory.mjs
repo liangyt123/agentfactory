@@ -82,6 +82,17 @@ export function addItem(state, id, amount = 1) {
   return next;
 }
 
+export function addItems(state, rewards) {
+  if (!isInventoryState(state) || !Array.isArray(rewards) || rewards.length === 0) return null;
+  let next = state;
+  for (const reward of rewards) {
+    if (!reward || typeof reward !== "object" || Array.isArray(reward) || typeof reward.id !== "string") return null;
+    next = addItem(next, reward.id, reward.amount ?? 1);
+    if (!next) return null;
+  }
+  return next;
+}
+
 export function removeItem(state, id, amount = 1) {
   if (!isInventoryState(state) || !own(ITEM_CATALOG, id) || !Number.isSafeInteger(amount) || amount <= 0 || countItem(state, id) < amount) return null;
   const definition = ITEM_CATALOG[id];

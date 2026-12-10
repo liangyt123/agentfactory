@@ -316,8 +316,10 @@ try{
   assert.equal((await snapshot(page)).mode,"exploration");
 
   for(const herb of world.locations.herbs){
+    const previousCount=(await snapshot(page)).player.herbCount;
     await walkTo(page,herb,22,45000);
-    await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().player.herbCount>=1);
+    await page.waitForFunction(previous=>window.__GAME_TEST__?.snapshot().player.herbCount>previous,previousCount);
+    assert.match(await page.locator("#toast").textContent(),/获得灵息草/,"every collected herb must produce a single clear pickup confirmation");
   }
   state=await snapshot(page);
   assert.equal(state.player.herbCount,3,"all three herbs must be collected through movement");

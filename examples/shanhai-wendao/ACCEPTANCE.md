@@ -236,3 +236,10 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Equipment descriptions include stat bonuses; consumables show their HP/MP recovery effects; equipped items are explicitly marked.
 - The inventory view is derived from the validated state and does not mutate or persist changes to item stacks.
 - The inventory model suite passes 10/10 tests, including filtering, deterministic sorting and invalid view options. The combined inventory/world/editor-model suites pass 34/34. Game and editor browser smoke sources pass syntax checks; Chromium execution has not been run in this session.
+
+
+## Item pickup and reward feedback — 2026-12-10
+
+- Item pickups and quest/chest rewards now share one atomic grant path. Each granted item produces a floating pickup label; failed multi-item rewards leave both inventory and chest/quest state unchanged.
+- Full-inventory herb feedback is throttled per herb while the player remains nearby, and becomes eligible again after leaving and returning. Successful pickup remains retryable after inventory space is freed.
+- Added atomic multi-item reward tests and strengthened the real-input herb playthrough to verify each pickup advances the stack and confirms the item.

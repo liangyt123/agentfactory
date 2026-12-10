@@ -1,7 +1,7 @@
 import { loadSceneAssets } from "./scene-assets.mjs";
 import { REALM_STAGES, awardExperience, createProgressionState, experienceRequired, isProgressionState, realmProgress, realmStats } from "./progression.mjs";
 import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuestState, recordQuestObjective } from "./quest-model.mjs";
-import { ITEM_CATALOG, addItem, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, listInventoryItems, unequipItem, useConsumable } from "./inventory.mjs";
+import { ITEM_CATALOG, addItems, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, listInventoryItems, unequipItem, useConsumable } from "./inventory.mjs";
 const sceneAssets = await loadSceneAssets();
 (() => {
 "use strict";
@@ -11,6 +11,7 @@ const $=id=>document.getElementById(id),keys=Object.create(null);
 const map=world.map,obstacles=world.rocks,trees=world.trees;
 const npc={...world.locations.npc,name:"玄清道人"},spring={...world.locations.spring},chest={...world.locations.chest,opened:false};
 const herbs=world.locations.herbs.map(h=>({...h,taken:false}));
+const blockedPickupNotices=new Set();
 const enemyProfiles=[
   {name:"雾尾灵狐",kind:"fox",hp:70,maxHp:70,speed:38},
   {name:"山魈",kind:"wolf",hp:90,maxHp:90,speed:31}
@@ -41,6 +42,17 @@ let swordReady=0, swordFacing=player.facing;
 const modeTransitions={title:["exploration"],exploration:["dialogue","paused"],dialogue:["exploration"],paused:["exploration"]};
 function setMode(next){if(!modeTransitions[mode]?.includes(next))return false;mode=next;if(mode!=="exploration"){player.moving=false;enemies.forEach(enemy=>enemy.moving=false);}document.body.dataset.gameMode=mode;const overlay=$("pauseOverlay");if(overlay)overlay.classList.toggle("hidden",mode!=="paused");return true;}
 function toast(message){const n=$("toast");n.textContent=message;n.classList.add("show");toastTimer=2.1;}
+function grantItems(rewards,{x=player.x,y=player.y,failureMessage="行囊已满，无法收取物品"}={}){
+ const next=addItems(inventory,rewards);
+ if(!next){if(failureMessage)toast(failureMessage);return false;}
+ inventory=next;
+ for(const reward of rewards){
+  const definition=ITEM_CATALOG[reward.id],amount=reward.amount??1;
+  floating.push({x,y:y-14,text:"+ "+definition.name+(amount>1?" × "+amount:""),life:1.2});
+ }
+ updateHUD();
+ return true;
+}
 function openDialog(name,text,action=null,avatar="玄"){$("dialogueName").textContent=name;$("dialogueText").textContent=text;$("dialogueAvatar").textContent=avatar;$("dialogue").classList.remove("hidden");setMode("dialogue");dialogAction=action;Object.keys(keys).forEach(k=>keys[k]=false);}
 function closeDialog(){$("dialogue").classList.add("hidden");setMode("exploration");const action=dialogAction;dialogAction=null;if(action)action();}
 $("dialogueNext").addEventListener("click",closeDialog);
@@ -127,20 +139,34 @@ function movePlayer(dx,dy,dt){
  player.moving=Math.hypot(next.x-previousX,next.y-previousY)>1e-4;
  if(player.moving)player.walk+=dt*10;
 }
-function collectNearby(){if(!quest.accepted||quest.completed)return;herbs.forEach(h=>{if(!h.taken&&dist(player,h)<h.interactionRadius){const next=addItem(inventory,"spirit-herb");if(!next){toast("行囊已满，无法采集灵息草");return;}inventory=next;h.taken=true;floating.push({x:h.x,y:h.y-12,text:"+ 灵息草",life:1.2});toast("获得灵息草");updateHUD();}});}
+function collectNearby(){
+ if(!quest.accepted||quest.completed){blockedPickupNotices.clear();return;}
+ for(const herb of herbs){
+  if(herb.taken)continue;
+  if(dist(player,herb)>=herb.interactionRadius){blockedPickupNotices.delete(herb.id);continue;}
+  if(!grantItems([{id:"spirit-herb"}],{x:herb.x,y:herb.y,failureMessage:null})){
+   if(!blockedPickupNotices.has(herb.id))toast("行囊已满，无法采集灵息草");
+   blockedPickupNotices.add(herb.id);
+   continue;
+  }
+  blockedPickupNotices.delete(herb.id);
+  herb.taken=true;
+  toast("获得灵息草");
+ }
+}
 function interact(){
  if(mode!=="exploration")return;
  if(dist(player,npc)<npc.interactionRadius){
   if(!quest.accepted){
    openDialog("玄清道人","近来谷中灵气紊乱，雾尾灵狐与山魈也受了邪气侵染。替我采来三株灵息草，再驱逐一只妖兽，我便为你引气入体。",()=>{quest.accepted=true;updateHUD();toast("接取历练：谷中初试");});
   }else if(!quest.completed&&herbCount()>=3&&quest.kills>=1){
-   openDialog("玄清道人","不错，灵草齐备，妖气也已退散。这枚青纹玉佩赠你，愿你守心明性，步步问道。",()=>{const next=addItem(inventory,"jade-pendant");if(!next){toast("行囊已满，玉佩暂无法收下");return;}inventory=next;quest.completed=true;player.stones+=30;player.qi=Math.min(100,player.qi+15);const advancement=grantExperience(80,npc);updateHUD();toast("历练完成 · 青纹玉佩、灵石 +30"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +80"));});
+   openDialog("玄清道人","不错，灵草齐备，妖气也已退散。这枚青纹玉佩赠你，愿你守心明性，步步问道。",()=>{if(!grantItems([{id:"jade-pendant"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，玉佩暂无法收下"}))return;quest.completed=true;player.stones+=30;player.qi=Math.min(100,player.qi+15);const advancement=grantExperience(80,npc);updateHUD();toast("历练完成 · 青纹玉佩、灵石 +30"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +80"));});
   }else if(!quest.completed){
    openDialog("玄清道人","历练尚未完成。灵息草 "+herbCount()+"/3，驱逐妖兽 "+quest.kills+"/1。记得善用灵泉吐纳。");
   }else if(!springQuest.accepted){
    openDialog("玄清道人","山神祠的古阵近日异动，灵泉也因此灵息不稳。去山神祠查看阵纹，再到灵泉吐纳，确认谷中灵脉是否恢复。",()=>{Object.assign(springQuest,acceptQuest(springQuest,SPRING_QUEST_OBJECTIVES));updateHUD();toast("接取历练：灵泉异象");});
   }else if(canCompleteQuest(springQuest,SPRING_QUEST_OBJECTIVES)){
-   openDialog("玄清道人","阵纹已复，灵泉重归清明。你已能独自辨识灵脉变化，这柄玄铁剑与灵石便作此次历练的奖赏。",()=>{const next=addItem(inventory,"iron-sword");if(!next){toast("行囊已满，玄铁剑暂无法收下");return;}inventory=next;Object.assign(springQuest,completeQuest(springQuest,SPRING_QUEST_OBJECTIVES));player.stones+=50;const advancement=grantExperience(160,npc);updateHUD();toast("灵泉异象已平息 · 玄铁剑、灵石 +50"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +160"));});
+   openDialog("玄清道人","阵纹已复，灵泉重归清明。你已能独自辨识灵脉变化，这柄玄铁剑与灵石便作此次历练的奖赏。",()=>{if(!grantItems([{id:"iron-sword"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，玄铁剑暂无法收下"}))return;Object.assign(springQuest,completeQuest(springQuest,SPRING_QUEST_OBJECTIVES));player.stones+=50;const advancement=grantExperience(160,npc);updateHUD();toast("灵泉异象已平息 · 玄铁剑、灵石 +50"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +160"));});
   }else if(springQuest.completed){
    openDialog("玄清道人","青岚谷的灵脉已恢复。若想继续问道，便去山外看看更广阔的天地。");
   }else{
@@ -155,7 +181,7 @@ function interact(){
   }else toast("古祠阵纹沉寂，暂时没有新的线索");
   return;
  }
- if(dist(player,chest)<chest.interactionRadius){if(!chest.opened){const withPill=addItem(inventory,"recovery-pill");const withOre=withPill&&addItem(withPill,"iron-ore");if(!withOre){toast("行囊已满，无法收取木匣物品");return;}inventory=withOre;chest.opened=true;player.stones+=8;grantExperience(10,chest);updateHUD();toast("开启旧木匣 · 灵石 +8，回气散 +1，玄铁矿 +1 · 修为 +10");}else toast("木匣已经空了");return;}
+ if(dist(player,chest)<chest.interactionRadius){if(!chest.opened){if(!grantItems([{id:"recovery-pill"},{id:"iron-ore"}],{x:chest.x,y:chest.y,failureMessage:"行囊已满，无法收取木匣物品"}))return;chest.opened=true;player.stones+=8;grantExperience(10,chest);updateHUD();toast("开启旧木匣 · 灵石 +8，回气散 +1，玄铁矿 +1 · 修为 +10");}else toast("木匣已经空了");return;}
  if(dist(player,spring)<spring.interactionRadius){meditate();return;}
  toast("附近没有可交互的事物");
 }
