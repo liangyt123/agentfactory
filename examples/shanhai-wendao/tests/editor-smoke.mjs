@@ -277,14 +277,39 @@ try{
   assert.ok(same(foxOutline.translation[0],-live.camera.x)&&same(foxOutline.translation[1],-live.camera.y),"the overlay scrolls with the camera");
   assert.ok(initialOutlines.some(shape=>shape.type==="rect"&&String(shape.geometry)==="340,386,24,20"),"the NPC rectangle uses the saved policy");
   await page.screenshot({path:path.join(root,"artifacts","object-collision-overlay.png")});
-  await page.keyboard.down("w");
-  await advanceSimulation(page,350);
-  await page.keyboard.up("w");
-  const blocked=await snapshot();
   const radius=await page.evaluate(()=>window.ShGameWorld.playerRadius);
-  const edge=fox(blocked).y+5+18+radius;
-  assert.ok(blocked.player.y>=edge-.01&&blocked.player.y<edge+4,"real input must stop against the moved collider");
-  const hpAtColliderEdge=blocked.player.hp;
+  let blocked=null;
+  await page.keyboard.down("w");
+  try{
+    // Follow the moving enemy until the real movement resolver reaches its
+    // live collider. A fixed 350ms interval only moved partway to the edge.
+    for(let frame=0;frame<240;frame++){
+      await advanceSimulation(page,16,16);
+      const state=await snapshot(),enemy=fox(state);
+      const edge=enemy.y+5+18+radius;
+      const clearance=state.player.y-edge;
+      if(state.input.up&&!state.player.moving&&clearance>=-.01&&clearance<=1.5){
+        blocked=state;
+        break;
+      }
+    }
+    assert.ok(blocked,"real keyboard input must reach the moving collider edge; last snapshot="+JSON.stringify(await snapshot()));
+    const edge=fox(blocked).y+5+18+radius;
+    assert.ok(blocked.player.y>=edge-.01&&blocked.player.y<=edge+1.5,
+      "real input must stop at the live collider boundary; player="+blocked.player.y+" edge="+edge);
+    assert.equal(blocked.input.up,true,"the movement key must still be held when collision stops displacement");
+    assert.equal(blocked.player.moving,false,"the player must stop because the live collider blocks the next movement step");
+    // Keep the key held after contact: continued real input must not tunnel
+    // through the moving collider on later animation frames.
+    await advanceSimulation(page,250);
+    const held=await snapshot();
+    assert.ok(Math.hypot(held.player.x-blocked.player.x,held.player.y-blocked.player.y)<=.5,
+      "continued keyboard input must not penetrate the moving collider; before="+JSON.stringify(blocked.player)+" after="+JSON.stringify(held.player));
+    assert.equal(held.player.moving,false,"blocked movement remains stationary while input is held");
+  }finally{
+    await page.keyboard.up("w");
+  }
+  const hpAtColliderEdge=(await snapshot()).player.hp;
   for(let frame=0;frame<24;frame++){
     if((await snapshot()).player.hp<hpAtColliderEdge)break;
     await advanceSimulation(page,100);
