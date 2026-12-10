@@ -87,3 +87,6 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Executed the actual pure-JavaScript test cases through an isolated JavaScript harness: inventory 7/7, world 14/14, editor model 10/10; 31/31 passed.
 - Game source, world tests, editor-model tests and Playwright smoke source passed syntax checks. The browser smoke includes real input, movement, collision, quest, combat, inventory, save migration, mobile controls and sprite-frame assertions, but has not been run in Chromium here.
 - No GitHub Actions workflow was manually dispatched or used as an acceptance signal.
+
+
+- Follow-up self-test harness correction: the Playwright navigator's eight-direction movement scorer now receives the same current enemy collision map as `findPath`, matching the game runtime's movement resolver on both sides of the test.

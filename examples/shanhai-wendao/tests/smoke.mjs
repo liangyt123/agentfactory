@@ -21,7 +21,7 @@ const listen=()=>new Promise(resolve=>server.listen(0,"127.0.0.1",()=>resolve(se
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const snapshot=page=>page.evaluate(()=>window.__GAME_TEST__?.snapshot());
 
-async function tapToward(page,from,to,failedDirections,simulationTime){
+async function tapToward(page,from,to,failedDirections,simulationTime,collision){
   // A continuous path edge may need a cardinal tap to clear a corner. Score
   // the actual eight keyboard directions with the runtime movement resolver.
   let best;
@@ -31,7 +31,7 @@ async function tapToward(page,from,to,failedDirections,simulationTime){
     const stride=168*.016/Math.hypot(dx,dy);
     let point=from;
     for(let frames=1;frames<=4;frames++){
-      point=world.moveCircle(point.x,point.y,dx*stride,dy*stride);
+      point=world.moveCircle(point.x,point.y,dx*stride,dy*stride,world.playerRadius,collision);
       if(distance(point,from)<.5)continue;
       const remaining=distance(point,to);
       if(!best||remaining<best.remaining)best={dx,dy,frames,remaining,direction};
@@ -69,11 +69,12 @@ async function walkWithControlledClock(page,targetOrReader,range,timeout){
     const position=state.player;
     if(distance(position,target)<=range)return state;
     const liveObjects=new Map(state.enemies.map(enemy=>[enemy.id,enemy]));
-    const path=world.findPath(position,target,range,world.playerRadius,12,{objects:liveObjects});
+    const collision={objects:liveObjects};
+    const path=world.findPath(position,target,range,world.playerRadius,12,collision);
     assert.ok(path&&path.length>0,"no collision-safe map path to "+JSON.stringify(target));
     lastPath=path.slice(0,6);history.push({x:position.x,y:position.y});if(history.length>12)history.shift();
     const waypoint=path[Math.min(failedDirections.size?1:2,path.length-1)];
-    const direction=await tapToward(page,position,waypoint,failedDirections,state.gameTime);
+    const direction=await tapToward(page,position,waypoint,failedDirections,state.gameTime,collision);
     const after=await snapshot(page);
     if(distance(position,after.player)<1e-6)failedDirections.add(direction);
     else failedDirections.clear();
