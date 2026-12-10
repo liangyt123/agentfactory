@@ -291,6 +291,11 @@
     return !!source&&colliderBlocksCircle(source,x,y,radius,object);
   }
 
+  function isSolidTile(row,col){
+    const tile=map[row]?.[col];
+    return tile==="T"||tile==="W"||tile===undefined;
+  }
+
   function isBlocked(x, y, radius = playerRadius, {objects, ignoreId} = {}) {
     if (![x,y,radius].every(Number.isFinite) || radius < 0) return true;
     if (x - radius < 0 || y - radius < 0 || x + radius > width || y + radius > height) return true;
@@ -301,8 +306,7 @@
     const maxRow = Math.floor((y+radius)/tileSize);
     for (let row=minRow; row<=maxRow; row++) {
       for (let col=minCol; col<=maxCol; col++) {
-        const tile = map[row] && map[row][col];
-        if (tile === "T" || tile === "W" || tile === undefined) {
+        if (isSolidTile(row,col)) {
           if (circleIntersectsRect(x,y,radius,{x:col*tileSize,y:row*tileSize,width:tileSize,height:tileSize})) return true;
         }
       }
@@ -439,5 +443,5 @@
     return snapshotConfig({width:defaultWidth,height:defaultHeight,tileSize:defaultTileSize,map:defaultMap,rocks:defaultRocks,trees:defaultTrees,locations:defaultLocations,collisionPolicies:defaultCollisionPolicies});
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,objectBlocksCircle,activeObjectColliders,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,isSolidTile,objectBlocksCircle,activeObjectColliders,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
 });

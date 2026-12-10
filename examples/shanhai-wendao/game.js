@@ -224,6 +224,15 @@ function drawEffects(){particles.forEach(p=>{const a=Math.max(.05,p.life);ctx.gl
 function updateCamera(){camera.x=Math.max(0,Math.min(WORLD_WIDTH-W,player.x-W/2));camera.y=Math.max(0,Math.min(WORLD_HEIGHT-H,player.y-H/2));}
 function drawCollisionOverlay(){
  ctx.save();
+ const left=Math.floor(camera.x/TILE),right=Math.min(map[0].length,Math.ceil((camera.x+W)/TILE));
+ const top=Math.floor(camera.y/TILE),bottom=Math.min(map.length,Math.ceil((camera.y+H)/TILE));
+ ctx.lineWidth=1;
+ ctx.strokeStyle="#e7a28d";
+ ctx.fillStyle="#e7a28d33";
+ for(let row=top;row<bottom;row++)for(let col=left;col<right;col++){
+  if(!world.isSolidTile(row,col))continue;
+  ctx.beginPath();ctx.rect(col*TILE,row*TILE,TILE,TILE);ctx.fill();ctx.stroke();
+ }
  ctx.lineWidth=2;
  ctx.strokeStyle="#a9dbcf";
  ctx.fillStyle="#a9dbcf26";
@@ -233,6 +242,8 @@ function drawCollisionOverlay(){
   else ctx.rect(shape.x,shape.y,shape.width,shape.height);
   ctx.fill();ctx.stroke();
  }
+ ctx.strokeStyle="#f4d17c";
+ ctx.beginPath();ctx.arc(player.x,player.y,world.playerRadius,0,Math.PI*2);ctx.stroke();
  ctx.restore();
 }
 function render(){

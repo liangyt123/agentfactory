@@ -29,9 +29,10 @@ await context.addInitScript(()=>{
     return clearRect.apply(this,args);
   };
   const remember=(ctx,type,geometry)=>{
-    if(ctx.canvas.id!=="game"||ctx.strokeStyle!=="#a9dbcf")return;
+    const layer=({"#a9dbcf":"object","#e7a28d":"terrain","#f4d17c":"player"})[ctx.strokeStyle];
+    if(ctx.canvas.id!=="game"||!layer)return;
     const {e,f}=ctx.getTransform();
-    window.collisionOutlines.push({type,geometry,translation:[e,f]});
+    window.collisionOutlines.push({layer,type,geometry,translation:[e,f]});
   };
   proto.arc=function(...args){remember(this,"circle",args.slice(0,3));return arc.apply(this,args);};
   proto.rect=function(...args){remember(this,"rect",args);return traceRect.apply(this,args);};
@@ -244,7 +245,7 @@ try{
   await page.goto("http://127.0.0.1:"+port+"/index.html?test=1",{waitUntil:"networkidle"});
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
   await page.getByRole("button",{name:/开始修行/}).click();
-  const overlay=page.getByRole("button",{name:"对象碰撞"});
+  const overlay=page.getByRole("button",{name:"碰撞轮廓"});
   assert.equal(await overlay.getAttribute("aria-pressed"),"false");
   assert.deepEqual(await page.evaluate(()=>window.collisionOutlines),[]);
   await overlay.click();
@@ -261,6 +262,9 @@ try{
   assert.deepEqual(footprints,[false,true],"the spawn footprint clears and collision follows the anchor plus offset");
   const outlines=()=>page.evaluate(()=>window.collisionOutlines);
   const initialOutlines=await outlines();
+  assert.ok(initialOutlines.some(shape=>shape.layer==="player"&&String(shape.geometry)===[live.player.x,live.player.y,12].join(",")),"player outline uses its movement radius");
+  assert.ok(initialOutlines.some(shape=>shape.layer==="terrain"&&String(shape.geometry)==="528,144,48,48"),"water collision is shown");
+  assert.ok(!initialOutlines.some(shape=>shape.layer==="terrain"&&String(shape.geometry)==="240,384,48,48"),"walkable ground stays unmarked");
   const same=(value,expected)=>Math.abs(value-expected)<1e-4;
   const foxOutline=initialOutlines.find(shape=>shape.type==="circle"&&shape.geometry[2]===18&&same(shape.geometry[0],fox(live).x));
   assert.ok(foxOutline&&same(foxOutline.geometry[1],fox(live).y+5),"the circle uses the live enemy origin plus anchor and offset");
@@ -329,7 +333,7 @@ try{
   try{
     await preview.getByRole("button",{name:/开始修行/}).click();
     assert.equal(new URL(preview.url()).searchParams.get("collision"),"1");
-    assert.equal(await preview.getByRole("button",{name:"对象碰撞"}).getAttribute("aria-pressed"),"true");
+    assert.equal(await preview.getByRole("button",{name:"碰撞轮廓"}).getAttribute("aria-pressed"),"true");
     await preview.waitForFunction(()=>window.collisionOutlines.some(shape=>shape.type==="rect"&&String(shape.geometry)==="340,386,26,20"));
   }finally{await preview.close();}
   assert.deepEqual(errors,[],"editor and game must not throw browser runtime errors");
