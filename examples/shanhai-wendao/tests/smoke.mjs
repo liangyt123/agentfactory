@@ -95,6 +95,29 @@ try{
   traceStarted=true;
   page=await context.newPage();
   await page.clock.install();
+  await page.addInitScript(()=>{
+    const proto=CanvasRenderingContext2D.prototype;
+    const {clearRect,fill,drawImage}=proto;
+    const pose=window.playerPose={sword:null,body:null};
+    proto.clearRect=function(...args){
+      if(this.canvas.id==="game"){pose.sword=null;pose.body=null;}
+      return clearRect.apply(this,args);
+    };
+    proto.fill=function(...args){
+      if(this.canvas.id==="game"&&this.fillStyle==="#e6ead9"){
+        const {a,b}=this.getTransform();
+        pose.sword=Math.atan2(b,a);
+      }
+      return fill.apply(this,args);
+    };
+    proto.drawImage=function(image,...args){
+      if(this.canvas.id==="game"&&image.src?.endsWith("/player-8way-2frame.png")){
+        const {c,d}=this.getTransform();
+        pose.body={c,d,frame:[args[0],args[1]]};
+      }
+      return drawImage.call(this,image,...args);
+    };
+  });
   page.on("pageerror",error=>errors.push(error.message));
   page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
   await page.goto("http://127.0.0.1:"+port+"/?test=1");
@@ -160,6 +183,31 @@ try{
   assert.ok(Math.abs(diagonalSpeed-cardinalSpeed)<cardinalSpeed*.12,
     `diagonal and cardinal world speed must match (cardinal=${cardinalSpeed.toFixed(2)}, diagonal=${diagonalSpeed.toFixed(2)}, elapsed=${cardinalElapsed.toFixed(3)}/${diagonalElapsed.toFixed(3)} game seconds)`);
 
+  const readPose=()=>page.evaluate(()=>window.playerPose);
+  assert.equal((await readPose()).sword,null,"walking has no drawn sword");
+  await page.keyboard.press("j");
+  await page.clock.runFor(48);
+  const windup=await readPose();
+  assert.ok(Math.abs(windup.body.d-.93)<1e-6,"attack uses a visibly different body pose");
+  assert.deepEqual(windup.body.frame,[128,128],"attack begins using the up-left sprite");
+  assert.ok(Number.isFinite(windup.sword),"the sword must render on the canvas");
+  await page.keyboard.down("ArrowRight");
+  await page.clock.runFor(96);
+  await page.keyboard.up("ArrowRight");
+  const swing=await readPose();
+  assert.equal((await snapshot(page)).player.facing,"right");
+  assert.deepEqual(swing.body.frame,windup.body.frame,"an active swing holds its original direction");
+  assert.ok(Number.isFinite(swing.sword)&&Math.abs(swing.sword-windup.sword)>.5,"blade angle advances during the swing");
+  await page.screenshot({path:path.join(artifacts,"blade-swing.png")});
+  await page.clock.runFor(192);
+  const armed=await readPose();
+  assert.equal((await snapshot(page)).player.attack,0);
+  assert.deepEqual(armed.body.frame,[0,64],"ready stance follows the current direction after the swing");
+  assert.ok(Number.isFinite(armed.sword),"ready stance stays armed");
+  await page.clock.runFor(650);
+  const relaxed=await readPose();
+  assert.equal(relaxed.sword,null,"sword clears when the ready stance expires");
+  assert.equal(relaxed.body.d,1,"player returns to the exploration pose");
   await page.clock.resume();
   const beforeSnapshotMutation=await snapshot(page);
   await page.evaluate(()=>{
@@ -288,7 +336,7 @@ try{
   assert.ok(layout.scrollWidth<=layout.innerWidth,"mobile layout must not overflow horizontally");
   await page.screenshot({path:path.join(artifacts,"05-mobile-layout.png"),fullPage:true});
   assert.deepEqual(errors,[],"browser must not emit runtime or console errors");
-  console.log("PASS: spec observer only; keyboard-only movement; tree/water collision; pause/resume; NPC quest; herb collection; spell costs; enemy combat; spring; one-time reward; valid/corrupt save; mobile layout.");
+  console.log("PASS: spec observer only; keyboard-only movement; sword swing and ready pose; tree/water collision; pause/resume; NPC quest; herb collection; spell costs; enemy combat; spring; one-time reward; valid/corrupt save; mobile layout.");
 }catch(error){
   if(page)await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
   throw error;
