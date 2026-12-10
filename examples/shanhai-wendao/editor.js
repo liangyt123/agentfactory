@@ -127,7 +127,7 @@ function renderInspector(){
   $("collisionShape").value=p.shape;$("collisionAnchor").value=p.anchor;
   $("offsetX").value=p.offset.x;$("offsetY").value=p.offset.y;
   $("collisionRadius").value=p.radius??12;$("collisionWidth").value=p.width??24;$("collisionHeight").value=p.height??24;
-  $("collisionReason").value=p.reason||"";$("referenceStatus").value=p.referenceStatus;
+  $("collisionReason").value=p.reason||"";$("referenceStatusLabel").textContent=p.referenceStatus==="verified_by_frames"?"视频帧已验证":p.referenceStatus==="verified_by_runtime"?"运行时已验证":"未验证";
   $("objectPosition").textContent="("+p.position.x+", "+p.position.y+")";
   const shape=p.shape;
   $("circleFields").classList.toggle("hidden",shape!=="circle");
@@ -169,7 +169,7 @@ function resizeMap(){
 function applyCollision(event){
   event.preventDefault();
   const shape=$("collisionShape").value;
-  const patch={shape,anchor:$("collisionAnchor").value.trim(),offset:{x:Number($("offsetX").value),y:Number($("offsetY").value)},referenceStatus:$("referenceStatus").value};
+  const patch={shape,anchor:$("collisionAnchor").value.trim(),offset:{x:Number($("offsetX").value),y:Number($("offsetY").value)}};
   if(shape==="circle")patch.radius=Number($("collisionRadius").value);
   if(shape==="rect"){patch.width=Number($("collisionWidth").value);patch.height=Number($("collisionHeight").value);}
   if(shape==="none")patch.reason=$("collisionReason").value.trim();
