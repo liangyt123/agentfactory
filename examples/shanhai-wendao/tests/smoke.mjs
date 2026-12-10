@@ -23,8 +23,10 @@ const snapshot=page=>page.evaluate(()=>window.__GAME_TEST__?.snapshot());
 
 async function tapToward(page,from,to){
   const dx=to.x-from.x,dy=to.y-from.y,keys=[];
-  if(dx>2)keys.push("d");else if(dx< -2)keys.push("a");
-  if(dy>2)keys.push("s");else if(dy< -2)keys.push("w");
+  // Keep small-axis corrections: a sub-pixel shoreline clearance can be
+  // necessary before the other axis becomes traversable.
+  if(dx>0.5)keys.push("d");else if(dx< -0.5)keys.push("a");
+  if(dy>0.5)keys.push("s");else if(dy< -0.5)keys.push("w");
   if(!keys.length)return;
   for(const key of keys)await page.keyboard.down(key);
   await page.waitForTimeout(85);
