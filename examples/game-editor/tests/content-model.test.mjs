@@ -1,59 +1,63 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  GAME_CONTENT_SCHEMA, createGameContent, validateGameContent,
-  normalizeGameContent, assertValidGameContent
+  EDITOR_DOCUMENT_ENVELOPE, createEditorDocument,
+  validateEditorEnvelope, validateWithGameModule,
+  normalizeEditorDocument, cloneEditorDocument
 } from "../content-model.mjs";
 
-test("creates a valid empty versioned project", () => {
-  const content = createGameContent({id:"qinglan",name:"青岚谷"});
-  assert.equal(content.schema, GAME_CONTENT_SCHEMA);
-  assert.deepEqual(validateGameContent(content), []);
+const rpgModule = {
+  id:"qinglan.rpg",
+  schemas:[{id:"qinglan.world",version:"2"}],
+  validate(payload) {
+    return Array.isArray(payload.map) && payload.map.every(row=>typeof row==="string")
+      ? [] : ["RPG world map must be an array of strings"];
+  }
+};
+const rtsModule = {
+  id:"ironfront.rts",
+  schemas:[{id:"ironfront.tech-tree",version:"1"}],
+  validate(payload) {
+    return Array.isArray(payload.technologies) ? [] : ["RTS technologies must be an array"];
+  }
+};
+
+test("shell creates and validates an opaque versioned document envelope",()=>{
+  const doc=createEditorDocument({projectId:"qinglan",moduleId:rpgModule.id,schemaId:"qinglan.world",schemaVersion:"2",payload:{map:["GG","PP"]}});
+  assert.equal(doc.envelope,EDITOR_DOCUMENT_ENVELOPE);
+  assert.deepEqual(validateEditorEnvelope(doc),[]);
 });
 
-test("keeps reusable definitions separate from scene instances", () => {
-  const content = createGameContent({id:"qinglan",name:"青岚谷"});
-  content.definitions.npc.push({id:"npc.mentor",name:"玄清道人",type:"npc"});
-  content.scenes.push({id:"scene.valley",name:"青岚谷",instances:[
-    {id:"instance.mentor.entry",definition_id:"npc.mentor",transform:{x:300,y:386}}
-  ]});
-  assert.deepEqual(validateGameContent(content), []);
+test("game module owns its schema and payload validation",()=>{
+  const rpg=createEditorDocument({projectId:"qinglan",moduleId:rpgModule.id,schemaId:"qinglan.world",schemaVersion:"2",payload:{map:["GG"]}});
+  const rts=createEditorDocument({projectId:"ironfront",moduleId:rtsModule.id,schemaId:"ironfront.tech-tree",schemaVersion:"1",payload:{technologies:["mining"]}});
+  assert.deepEqual(validateWithGameModule(rpg,rpgModule),[]);
+  assert.deepEqual(validateWithGameModule(rts,rtsModule),[]);
 });
 
-test("reports broken references and invalid transforms with paths", () => {
-  const content = createGameContent();
-  content.scenes.push({id:"scene.one",name:"One",instances:[
-    {id:"instance.one",definition_id:"npc.missing",transform:{x:"bad",y:2}}
-  ]});
-  const errors = validateGameContent(content).join("\n");
-  assert.match(errors,/不存在的定义/);
-  assert.match(errors,/transform/);
+test("shell does not assume RPG concepts and rejects module/schema mismatch",()=>{
+  const rts=createEditorDocument({projectId:"ironfront",moduleId:rtsModule.id,schemaId:"ironfront.tech-tree",schemaVersion:"1",payload:{technologies:[]}});
+  assert.deepEqual(validateWithGameModule(rts,rpgModule),["找不到匹配的游戏编辑模块或 schema validator"]);
 });
 
-test("rejects duplicate definition IDs and duplicate instance IDs", () => {
-  const content = createGameContent();
-  content.definitions.item.push({id:"item.potion",name:"Potion"});
-  content.definitions.skill.push({id:"item.potion",name:"Duplicate"});
-  content.scenes.push({id:"scene.one",name:"One",instances:[
-    {id:"instance.same",definition_id:"item.potion",transform:{x:1,y:2}},
-    {id:"instance.same",definition_id:"item.potion",transform:{x:3,y:4}}
-  ]});
-  const errors = validateGameContent(content).join("\n");
-  assert.match(errors,/ID 重复/);
-  assert.match(errors,/实例 ID 重复/);
+test("game validation errors are returned without shell interpreting payload",()=>{
+  const doc=createEditorDocument({projectId:"qinglan",moduleId:rpgModule.id,schemaId:"qinglan.world",schemaVersion:"2",payload:{npc:[{id:"npc1"}]}});
+  assert.deepEqual(validateWithGameModule(doc,rpgModule),["RPG world map must be an array of strings"]);
 });
 
-test("normalization is deterministic and does not mutate input", () => {
-  const content = createGameContent();
-  content.project.extra = {z:1,a:2};
-  const normalized = normalizeGameContent(content);
-  assert.deepEqual(Object.keys(normalized),Object.keys(normalized).sort());
-  assert.deepEqual(Object.keys(content),["schema","project","definitions","scenes","metadata"]);
-  assert.deepEqual(validateGameContent(assertValidGameContent(content)),[]);
+test("unknown payload fields survive clone and normalization",()=>{
+  const payload={map:["GG"],future_feature:{enabled:true,opaque:["x"]}};
+  const doc=createEditorDocument({projectId:"qinglan",moduleId:rpgModule.id,schemaId:"qinglan.world",schemaVersion:"2",payload});
+  const copied=cloneEditorDocument(doc);
+  assert.deepEqual(copied.payload.future_feature,payload.future_feature);
+  assert.deepEqual(normalizeEditorDocument(doc).payload.future_feature,payload.future_feature);
+  assert.deepEqual(validateWithGameModule(copied,rpgModule),[]);
 });
 
-test("rejects unsupported schema versions", () => {
-  const content = createGameContent();
-  content.schema = "agentfactory.game-content/v0";
-  assert.match(validateGameContent(content)[0],/schema/);
+test("envelope rejects invalid revision and missing identifiers",()=>{
+  const doc=createEditorDocument({projectId:"",moduleId:"m",schemaId:"s",schemaVersion:"1",payload:{}});
+  doc.revision=0;
+  const errors=validateEditorEnvelope(doc).join("\n");
+  assert.match(errors,/project_id/);
+  assert.match(errors,/revision/);
 });
