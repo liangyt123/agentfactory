@@ -3,7 +3,7 @@
   "sheets": [
     {
       "id": "linyan-player",
-      "image": "sprites/player-8way.svg",
+      "image": "sprites/player-8way-2frame.png",
       "frame_width": 64,
       "frame_height": 64,
       "columns": 4,
@@ -94,8 +94,8 @@
         "x": 48,
         "y": 60
       },
-      "attribution": "Original AgentFactory-created substitute art; not copied from tutorial footage."
+      "attribution": "Original AI-generated replacement artwork created for this project; not copied from tutorial footage."
     }
   ],
-  "notes": "The player sprite is original substitute art created for this project. It uses an 8-direction, 2-frame-per-direction SVG sheet. NPC, enemy, VFX and world-object replacement art will be added in follow-on asset passes."
+  "notes": "The live player uses an original generated PNG sprite sheet, 8 directions × idle/walk pairs. The SVG variant is retained as an editable art-direction prototype. NPC, enemy, VFX and world-object replacement art will be added in follow-on asset passes."
 }
