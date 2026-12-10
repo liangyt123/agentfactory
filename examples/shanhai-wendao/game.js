@@ -111,7 +111,8 @@ function validateSave(d){
  if(typeof p.facing!=="string"||!Object.hasOwn(spriteDirections,p.facing))return false;
  if(typeof q.accepted!=="boolean"||typeof q.completed!=="boolean"||!Number.isInteger(q.kills)||q.kills<0||q.kills>enemies.length)return false;
  if(!Array.isArray(d.herbs)||d.herbs.length!==herbs.length||!d.herbs.every(v=>typeof v==="boolean"))return false;
- if(d.herbs.filter(Boolean).length!==savedHerbs||(!q.accepted&&savedHerbs>0))return false;
+ const gatheredHerbs=d.herbs.filter(Boolean).length;
+ if(savedHerbs>gatheredHerbs||(!q.accepted&&gatheredHerbs>0))return false;
  const legacyBoss=d.version<7;
  const expectedEnemyCount=legacyBoss?enemies.length-1:enemies.length;
  if(!Array.isArray(d.enemies)||d.enemies.length!==expectedEnemyCount)return false;
@@ -125,7 +126,7 @@ function validateSave(d){
   dead+=saved.alive?0:1;
  }
  if(q.kills>dead||(!q.completed&&q.kills!==dead))return false;
- if(q.completed&&(!q.accepted||savedHerbs<3||q.kills<1))return false;
+ if(q.completed&&(!q.accepted||gatheredHerbs<3||q.kills<1))return false;
  if(!legacyBoss){
   const savedGuardian=d.enemies.find(e=>e.id===guardian.id);
   if(!savedGuardian||savedGuardian.alive===savedGuardianQuest.objectives["guardian-defeated"])return false;
