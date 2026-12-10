@@ -305,13 +305,15 @@ try{
   await page.keyboard.up("w");
   assert.ok((await snapshot()).player.y<fox(blocked).y+5,"defeated enemy must no longer block real movement");
   async function defeatFrom(save){
-    save.player.hp=7;
+    save.player.hp=1;
     await writeGameSave(page,saveKey,save);
     await page.getByRole("button",{name:"读取存档"}).click();
-    assert.equal((await snapshot()).player.hp,7,"the low-HP fixture must load before the enemy attacks");
-    return await waitForSnapshot(page,snapshot,state=>state?.player?.hp===55,{
-      timeoutMs:5000,frameMs:16,description:"enemy hit and defeat recovery to 55 HP"
+    assert.equal((await snapshot()).player.hp,1,"the lethal-hit fixture must load before the enemy attacks");
+    const recovered=await waitForSnapshot(page,snapshot,state=>state?.player?.hp>1,{
+      timeoutMs:5000,frameMs:16,description:"lethal enemy hit and defeat recovery"
     });
+    assert.equal(recovered.player.hp,55,"a lethal hit must restore the documented recovery HP");
+    return recovered;
   }
   const regular=await defeatFrom(structuredClone(contactSave));
   assert.deepEqual({x:regular.player.x,y:regular.player.y},spawn,"defeat returns to the edited spawn");
