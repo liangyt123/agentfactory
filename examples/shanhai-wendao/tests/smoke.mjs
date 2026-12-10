@@ -108,7 +108,9 @@ async function walkWithControlledClock(page,targetOrReader,range,timeout){
     const path=world.findPath(position,target,range,world.playerRadius,12,collision);
     assert.ok(path&&path.length>0,"no collision-safe map path to "+JSON.stringify(target));
     lastPath=path.slice(0,6);history.push({x:position.x,y:position.y});if(history.length>12)history.shift();
-    const waypoint=path[Math.min(failedDirections.size?1:2,path.length-1)];
+    // Follow the immediate verified path edge. Skipping nodes can cut across
+    // obstacle corners and create a locally valid but physically blocked tap.
+    const waypoint=path[Math.min(1,path.length-1)];
     const direction=await tapToward(page,position,waypoint,failedDirections,state.gameTime,collision);
     const after=await snapshot(page);
     if(distance(position,after.player)<1e-6)failedDirections.add(direction);
