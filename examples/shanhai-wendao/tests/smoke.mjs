@@ -82,10 +82,12 @@ try{
 
   await page.getByRole("button",{name:/开始修行/}).click();
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="exploration");
-  await page.waitForFunction(()=>{const s=window.__GAME_TEST__?.snapshot();return s?.playerSpriteReady===true&&s?.npcSpriteReady===true;},{timeout:5000});
+  await page.waitForFunction(()=>{const s=window.__GAME_TEST__?.snapshot();return s?.playerSpriteReady===true&&s?.npcSpriteReady===true&&s?.foxSpriteReady===true&&s?.wolfSpriteReady===true;},{timeout:5000});
   state=await snapshot(page);
   assert.equal(state.playerSpriteReady,true,"original player sprite must load before gameplay");
   assert.equal(state.npcSpriteReady,true,"original Xuanqing NPC sprite must load before gameplay");
+  assert.equal(state.foxSpriteReady,true,"original Mist Fox sprite must load before gameplay");
+  assert.equal(state.wolfSpriteReady,true,"original Stone Wolf sprite must load before gameplay");
   assert.equal(state.mode,"exploration");
   assert.equal(state.player.x,world.locations.spawn.x);
   assert.equal(state.player.y,world.locations.spawn.y);
