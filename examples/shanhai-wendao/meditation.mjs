@@ -1,4 +1,4 @@
-import { awardExperience, createProgressionState, isProgressionState } from "./progression.mjs";
+import { awardExperience, createProgressionState, experienceRequired, isProgressionState } from "./progression.mjs";
 
 export const MEDITATION_QI_COST = 8;
 export const MEDITATION_COOLDOWN_SECONDS = 25;
@@ -27,6 +27,7 @@ export function practiceMeditation(state, progression, qi) {
       !Number.isFinite(qi) || qi < 0 || qi > 100) {
     throw new TypeError("meditation inputs must be valid");
   }
+  if (progression.realm < 11 && progression.xp >= experienceRequired(progression.realm)) return { ok: false, reason: "breakthrough", state, progression, qi, gained: 0, breakthroughs: [] };
   if (state.cooldown > 0) return { ok: false, reason: "cooldown", state, progression, qi, gained: 0, breakthroughs: [] };
   if (qi < MEDITATION_QI_COST) return { ok: false, reason: "qi", state, progression, qi, gained: 0, breakthroughs: [] };
   if (progression.realm >= 11) return { ok: false, reason: "mastery", state, progression, qi, gained: 0, breakthroughs: [] };
