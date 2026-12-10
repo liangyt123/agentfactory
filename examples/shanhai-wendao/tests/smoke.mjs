@@ -281,7 +281,8 @@ try{
   await page.keyboard.up("ArrowRight");
   const returned=await snapshot(page);
   assert.ok(Math.abs(returned.player.x-diagonalStart.x)<12,"opposite cardinal input must return near the original position");
-  const animationFrameStart=await page.evaluate(()=>window.playerPose.bodyFrames.length);
+  await page.evaluate(()=>{window.playerPose.bodyFrames.length=0;});
+  const animationFrameStart=0;
   await page.keyboard.down("ArrowLeft");
   await page.keyboard.down("ArrowUp");
   await page.clock.runFor(350);
