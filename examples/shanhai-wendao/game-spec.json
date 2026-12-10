@@ -261,9 +261,9 @@
       },
       {
         "id": "map-item-authoring",
-        "status": "unknown",
+        "status": "partial",
         "source_time": "19:28-19:31; 21:41-21:45",
-        "gap": "Map and item editors are mentioned; whether editor functionality is part of the required product output is not established."
+        "gap": "A purpose-built map and collision editor now exists and feeds the game runtime. The source editor video/frames remain unavailable; item-editor behavior is not implemented or inferred."
       }
     ],
     "acceptance_standard": "ACCEPTANCE.md",
