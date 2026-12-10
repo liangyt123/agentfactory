@@ -34,7 +34,7 @@ export function createShanhaiWendaoEditorModule() {
           moveObject(candidate,command.objectId,command.x,command.y);
           break;
         case "world.resize":
-          resizeWorld(candidate,command.width,command.height,command.tileSize??candidate.tileSize);
+          Object.assign(candidate,resizeWorld(candidate,command.width,command.height,command.tileSize??candidate.tileSize));
           break;
         case "world.update-collision":
           updateCollision(candidate,command.objectId,command.patch);
