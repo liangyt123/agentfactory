@@ -27,7 +27,9 @@ function refreshDerivedStats({restoreGrowth=false}={}){const previousHp=player.m
 function herbCount(){return countItem(inventory,"spirit-herb");}
 function pillCount(){return countItem(inventory,"recovery-pill");}
 const SPRING_QUEST_OBJECTIVES=["shrine","spring"];
+const SIDE_QUEST_OBJECTIVES=["meditation"];
 const springQuest=createQuestState(SPRING_QUEST_OBJECTIVES);
+const sideQuest=createQuestState(SIDE_QUEST_OBJECTIVES);
 const shrine={...world.locations.shrine,interactionRadius:90};
 const collisionOverlay=$("collisionOverlayBtn");
 collisionOverlay.setAttribute("aria-pressed",String(new URLSearchParams(location.search).get("collision")==="1"));
@@ -62,17 +64,19 @@ $("resumeBtn").addEventListener("click",()=>{if(mode==="paused")setMode("explora
 $("startBtn").disabled=false;
 $("saveBtn").addEventListener("click",saveGame);
 $("loadBtn").addEventListener("click",()=>{if(loadGame())toast("存档读取成功");else toast("尚无可用存档");});
-const SAVE_KEY="shanhai-wendao-save-v5";
-const LEGACY_SAVE_KEYS=["shanhai-wendao-save-v4","shanhai-wendao-save-v3","shanhai-wendao-save-v2"];
-function saveGame(){const data={version:5,cultivation:{...cultivation},springQuest:{...springQuest,objectives:{...springQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));toast("修行记录已保存");return true;}catch(e){toast("浏览器不允许写入本地存档");return false;}}
+const SAVE_KEY="shanhai-wendao-save-v6";
+const LEGACY_SAVE_KEYS=["shanhai-wendao-save-v5","shanhai-wendao-save-v4","shanhai-wendao-save-v3","shanhai-wendao-save-v2"];
+function saveGame(){const data={version:6,cultivation:{...cultivation},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));toast("修行记录已保存");return true;}catch(e){toast("浏览器不允许写入本地存档");return false;}}
 function validateSave(d){
- if(!d||![2,3,4,5].includes(d.version)||!d.player||!d.quest)return false;
+ if(!d||![2,3,4,5,6].includes(d.version)||!d.player||!d.quest)return false;
  const p=d.player,q=d.quest;
  const savedCultivation=d.version>=3?d.cultivation:createProgressionState();
  const savedSpringQuest=d.version>=4?d.springQuest:createQuestState(SPRING_QUEST_OBJECTIVES);
- const savedInventory=d.version===5?d.inventory:createLegacyInventory(p);
- if(!isProgressionState(savedCultivation)||!isQuestState(savedSpringQuest,SPRING_QUEST_OBJECTIVES)||!isInventoryState(savedInventory))return false;
+ const savedSideQuest=d.version>=6?d.sideQuest:createQuestState(SIDE_QUEST_OBJECTIVES);
+ const savedInventory=d.version>=5?d.inventory:createLegacyInventory(p);
+ if(!isProgressionState(savedCultivation)||!isQuestState(savedSpringQuest,SPRING_QUEST_OBJECTIVES)||!isQuestState(savedSideQuest,SIDE_QUEST_OBJECTIVES)||!isInventoryState(savedInventory))return false;
  if(savedSpringQuest.accepted&&!q.completed)return false;
+ if(savedSideQuest.accepted&&!savedSpringQuest.completed)return false;
  const gear=equipmentStats(savedInventory),base=realmStats(savedCultivation.realm);
  const maxHp=base.maxHp+gear.maxHp,maxMp=base.maxMp+gear.maxMp;
  const savedHerbs=countItem(savedInventory,"spirit-herb"),savedPills=countItem(savedInventory,"recovery-pill");
@@ -108,12 +112,14 @@ function loadGame(){
   try{const raw=localStorage.getItem(key);if(!raw)continue;const candidate=JSON.parse(raw);if(validateSave(candidate)){d=candidate;break;}}catch(_){}
  }
  if(!d)return false;
- const nextInventory=d.version===5?{items:d.inventory.items.map(item=>({...item})),equipment:{...d.inventory.equipment}}:createLegacyInventory(d.player);
+ const nextInventory=d.version>=5?{items:d.inventory.items.map(item=>({...item})),equipment:{...d.inventory.equipment}}:createLegacyInventory(d.player);
  if(!isInventoryState(nextInventory))return false;
  inventory=nextInventory;
  Object.assign(cultivation,d.version>=3?d.cultivation:createProgressionState());
  Object.assign(springQuest,d.version>=4?d.springQuest:createQuestState(SPRING_QUEST_OBJECTIVES));
  springQuest.objectives={...springQuest.objectives};
+ Object.assign(sideQuest,d.version>=6?d.sideQuest:createQuestState(SIDE_QUEST_OBJECTIVES));
+ sideQuest.objectives={...sideQuest.objectives};
  refreshDerivedStats();
  for(const key of ["x","y","hp","mp","qi","stones","facing"])player[key]=d.player[key];
  player.attack=0;swordReady=0;swordFacing=player.facing;player.skill=0;player.invulnerable=0;player.walk=0;player.moving=false;
@@ -168,8 +174,21 @@ function interact(){
    openDialog("玄清道人","山神祠的古阵近日异动，灵泉也因此灵息不稳。去山神祠查看阵纹，再到灵泉吐纳，确认谷中灵脉是否恢复。",()=>{Object.assign(springQuest,acceptQuest(springQuest,SPRING_QUEST_OBJECTIVES));updateHUD();toast("接取历练：灵泉异象");});
   }else if(canCompleteQuest(springQuest,SPRING_QUEST_OBJECTIVES)){
    openDialog("玄清道人","阵纹已复，灵泉重归清明。你已能独自辨识灵脉变化，这柄玄铁剑与灵石便作此次历练的奖赏。",()=>{if(!grantItems([{id:"iron-sword"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，玄铁剑暂无法收下"}))return;Object.assign(springQuest,completeQuest(springQuest,SPRING_QUEST_OBJECTIVES));player.stones+=50;const advancement=grantExperience(160,npc);updateHUD();toast("灵泉异象已平息 · 玄铁剑、灵石 +50"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +160"));});
+  }else if(springQuest.completed&&!sideQuest.accepted){
+   openDialog("玄清道人","灵泉虽已恢复，余韵仍可淬炼经脉。再到灵泉吐纳一次，我便传你一件凝气法衣。",()=>{
+    Object.assign(sideQuest,acceptQuest(sideQuest,SIDE_QUEST_OBJECTIVES));updateHUD();toast("接取支线：灵泉余韵");
+   });
+  }else if(canCompleteQuest(sideQuest,SIDE_QUEST_OBJECTIVES)){
+   openDialog("玄清道人","灵泉余韵已纳入经脉，这件凝气法衣赠你护身。修行之路，贵在循序渐进。",()=>{
+    if(!grantItems([{id:"spirit-robe"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，凝气法衣暂无法收下"}))return;
+    Object.assign(sideQuest,completeQuest(sideQuest,SIDE_QUEST_OBJECTIVES));player.stones+=20;
+    const advancement=grantExperience(60,npc);updateHUD();
+    toast("支线完成 · 凝气法衣、灵石 +20"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +60"));
+   });
+  }else if(sideQuest.completed){
+   openDialog("玄清道人","灵泉余韵已稳固，凝气法衣也已赠予你。青岚谷的历练暂告一段落。");
   }else if(springQuest.completed){
-   openDialog("玄清道人","青岚谷的灵脉已恢复。若想继续问道，便去山外看看更广阔的天地。");
+   openDialog("玄清道人","前往灵泉再次吐纳，完成余韵淬炼。");
   }else{
    openDialog("玄清道人","先探查山神祠的阵纹，再到灵泉吐纳。山神祠："+(springQuest.objectives.shrine?"已探查":"未探查")+"；灵泉："+(springQuest.objectives.spring?"已吐纳":"未吐纳")+"。");
   }
@@ -186,7 +205,7 @@ function interact(){
  if(dist(player,spring)<spring.interactionRadius){meditate();return;}
  toast("附近没有可交互的事物");
 }
-function meditate(){if(mode!=="exploration")return;if(dist(player,spring)>=spring.interactionRadius){toast("靠近灵泉后再吐纳");return;}player.qi=Math.min(100,player.qi+12);player.mp=Math.min(player.maxMp,player.mp+12);player.hp=Math.min(player.maxHp,player.hp+4);if(springQuest.accepted&&!springQuest.completed)Object.assign(springQuest,recordQuestObjective(springQuest,"spring",SPRING_QUEST_OBJECTIVES));particles.push({x:spring.x,y:spring.y-16,life:1.1,kind:"aura"});updateHUD();toast("灵泉吐纳 · 灵气与灵力恢复");}
+function meditate(){if(mode!=="exploration")return;if(dist(player,spring)>=spring.interactionRadius){toast("靠近灵泉后再吐纳");return;}player.qi=Math.min(100,player.qi+12);player.mp=Math.min(player.maxMp,player.mp+12);player.hp=Math.min(player.maxHp,player.hp+4);if(springQuest.accepted&&!springQuest.completed)Object.assign(springQuest,recordQuestObjective(springQuest,"spring",SPRING_QUEST_OBJECTIVES));if(sideQuest.accepted&&!sideQuest.completed)Object.assign(sideQuest,recordQuestObjective(sideQuest,"meditation",SIDE_QUEST_OBJECTIVES));particles.push({x:spring.x,y:spring.y-16,life:1.1,kind:"aura"});updateHUD();toast("灵泉吐纳 · 灵气与灵力恢复");}
 function useItem(id){if(mode!=="exploration")return;const definition=ITEM_CATALOG[id];if(!definition||definition.kind!=="consumable"){toast("该物品无法直接使用");return;}const result=useConsumable(inventory,id,{hp:player.hp,mp:player.mp,maxHp:player.maxHp,maxMp:player.maxMp});if(!result){toast("该物品数量不足或状态无效");return;}if(!result.consumed){toast("气血与灵力充盈，无需服丹");return;}inventory=result.state;player.hp+=result.hpGain;player.mp+=result.mpGain;updateHUD();toast("使用 "+definition.name+" · 气血 +"+result.hpGain+" · 灵力 +"+result.mpGain);}
 function usePill(){useItem("recovery-pill");}
 function attack(){
@@ -335,7 +354,7 @@ document.querySelectorAll("[data-inventory-filter]").forEach(button=>button.addE
 }));
 $("inventorySort").addEventListener("change",event=>{inventorySort=event.target.value;renderInventory();});
 function updateHUD(){
- const xp=realmProgress(cultivation),followup=quest.completed,stats=derivedCombatStats();
+ const xp=realmProgress(cultivation),followup=quest.completed,sideActive=sideQuest.accepted&&!sideQuest.completed,stats=derivedCombatStats();
  $("realmText").textContent=REALM_STAGES[cultivation.realm];
  $("xpText").textContent=xp.required?cultivation.xp+" / "+xp.required:"已臻圆满";
  $("xpFill").style.width=(xp.fraction*100)+"%";
@@ -345,15 +364,15 @@ function updateHUD(){
  $("stoneText").textContent=player.stones;$("inventoryStone").textContent=player.stones;
  $("inventoryHerb").textContent=herbCount();$("inventoryPill").textContent=pillCount();
  $("attackValue").textContent=stats.attack;$("defenseValue").textContent=stats.defense;
- $("herbCount").textContent=followup?(springQuest.objectives.shrine?"1 / 1":"0 / 1"):herbCount()+" / 3";
- $("killCount").textContent=followup?(springQuest.objectives.spring?"1 / 1":"0 / 1"):quest.kills+" / 1";
- $("objectiveOneLabel").textContent=followup?"探查山神祠":"采集灵息草";
- $("objectiveTwoLabel").textContent=followup?"灵泉吐纳":"驱逐妖兽";
- $("questState").textContent=followup?(springQuest.completed?"已完成":springQuest.accepted?"进行中":"未接取"):(quest.completed?"已完成":quest.accepted?"进行中":"未接取");
- $("questTitle").textContent=followup?"灵泉异象":"谷中初试";
- $("questDescription").textContent=followup?(springQuest.completed?"你已平息灵泉异象，青岚谷的灵脉恢复稳定。":springQuest.accepted?"探查山神祠阵纹，并在灵泉完成一次吐纳。":"完成初次历练后，继续调查青岚谷的灵脉异象。"):(quest.completed?"你已平息谷中异动，获得守谷人的认可。":quest.accepted?"采集灵息草，并驱逐一只受邪气侵染的妖兽。":"与玄清道人交谈，了解青岚谷的异动。");
- $("questHint").textContent=followup?(springQuest.completed?"灵泉异象已平息，继续探索山谷。":!springQuest.accepted?"与玄清道人交谈，接取下一段历练。":"前往山神祠探查阵纹，再到灵泉吐纳。"):(quest.completed?"初次历练已完成。玄清道人还有新的委托。":!quest.accepted?"靠近守谷人，按 E 交谈。":herbCount()>=3&&quest.kills>=1?"返回玄清道人处交付历练。":"探索山谷，靠近灵息草即可采集。");
- const progress=followup?(springQuest.completed?1:springQuest.accepted?(Number(springQuest.objectives.shrine)+Number(springQuest.objectives.spring))/2:0):(quest.completed?1:quest.accepted?Math.min(herbCount(),3)/3*.65+Math.min(quest.kills,1)*.35:0);
+ $("herbCount").textContent=sideActive?(sideQuest.objectives.meditation?"1 / 1":"0 / 1"):followup?(springQuest.objectives.shrine?"1 / 1":"0 / 1"):herbCount()+" / 3";
+ $("killCount").textContent=sideActive?(sideQuest.objectives.meditation?"待交付":"未完成"):followup?(springQuest.objectives.spring?"1 / 1":"0 / 1"):quest.kills+" / 1";
+ $("objectiveOneLabel").textContent=sideActive?"灵泉再次吐纳":followup?"探查山神祠":"采集灵息草";
+ $("objectiveTwoLabel").textContent=sideActive?"返回交付凝气法衣":followup?"灵泉吐纳":"驱逐妖兽";
+ $("questState").textContent=sideActive?"进行中":sideQuest.completed?"已完成":followup?(springQuest.completed?"已完成":springQuest.accepted?"进行中":"未接取"):(quest.completed?"已完成":quest.accepted?"进行中":"未接取");
+ $("questTitle").textContent=sideActive||sideQuest.completed?"灵泉余韵":followup?"灵泉异象":"谷中初试";
+ $("questDescription").textContent=sideActive?"再到灵泉吐纳一次，稳固灵脉余韵，完成后可获得凝气法衣。":sideQuest.completed?"你已稳固灵泉余韵，获得凝气法衣与灵石奖励。":followup?(springQuest.completed?"你已平息灵泉异象，青岚谷的灵脉恢复稳定。":springQuest.accepted?"探查山神祠阵纹，并在灵泉完成一次吐纳。":"完成初次历练后，继续调查青岚谷的灵脉异象。"):(quest.completed?"你已平息谷中异动，获得守谷人的认可。":quest.accepted?"采集灵息草，并驱逐一只受邪气侵染的妖兽。":"与玄清道人交谈，了解青岚谷的异动。");
+ $("questHint").textContent=sideActive?(sideQuest.objectives.meditation?"返回玄清道人处领取凝气法衣。":"前往灵泉再次吐纳。"):sideQuest.completed?"灵泉余韵已稳固，继续探索青岚谷。":followup?(springQuest.completed?"与玄清道人交谈，接取支线：灵泉余韵。":!springQuest.accepted?"与玄清道人交谈，接取下一段历练。":"前往山神祠探查阵纹，再到灵泉吐纳。"):(quest.completed?"初次历练已完成。玄清道人还有新的委托。":!quest.accepted?"靠近守谷人，按 E 交谈。":herbCount()>=3&&quest.kills>=1?"返回玄清道人处交付历练。":"探索山谷，靠近灵息草即可采集。");
+ const progress=sideActive?(sideQuest.objectives.meditation?1:0):sideQuest.completed?1:followup?(springQuest.completed?1:springQuest.accepted?(Number(springQuest.objectives.shrine)+Number(springQuest.objectives.spring))/2:0):(quest.completed?1:quest.accepted?Math.min(herbCount(),3)/3*.65+Math.min(quest.kills,1)*.35:0);
  $("questFill").style.width=(progress*100)+"%";
  renderInventory();
 }
@@ -538,5 +557,5 @@ if(touchControls){
 }
 window.addEventListener("blur",()=>{Object.keys(keys).forEach(k=>keys[k]=false);touchPointerKeys.clear();});
 updateHUD();requestAnimationFrame(frame);
-if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player,herbCount:herbCount(),pills:pillCount()},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},equipmentStats:equipmentStats(inventory),combatStats:derivedCombatStats(),cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm)},quest:{...quest},springQuest:{...springQuest,objectives:{...springQuest.objectives}},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),enemyTelegraphs:enemies.map(e=>({id:e.id,windup:e.windup,cooldown:e.cooldown,recovery:e.recovery,pattern:e.attackType||e.nextAttackType})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
+if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player,herbCount:herbCount(),pills:pillCount()},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},equipmentStats:equipmentStats(inventory),combatStats:derivedCombatStats(),cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm)},quest:{...quest},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),enemyTelegraphs:enemies.map(e=>({id:e.id,windup:e.windup,cooldown:e.cooldown,recovery:e.recovery,pattern:e.attackType||e.nextAttackType})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
 })();
