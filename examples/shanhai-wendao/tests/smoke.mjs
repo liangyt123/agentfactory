@@ -234,6 +234,11 @@ try{
     // A moving creature alternates between its idle and walk cells; the
     // current animation phase may legitimately be either parity.
   }
+  // Move by normal keyboard/path navigation to a roomy patch of ground.
+  // The spring interaction point sits beside decorative collision geometry;
+  // an animation test must not accidentally start with its diagonal vector
+  // pressed into that collider.
+  await walkTo(page,{x:450,y:650},24,45000);
   const diagonalStartState=await snapshot(page);
   const diagonalStart=diagonalStartState.player;
   // Move left into clear space, then return right. The NPC stands to the
