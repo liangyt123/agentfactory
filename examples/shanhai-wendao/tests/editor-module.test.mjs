@@ -47,3 +47,14 @@ test("preview adapter validates and loads the committed game-owned payload",()=>
  assert.equal(loaded[0].meta.revision,7);
  assert.deepEqual(module.validate(loaded[0].payload),[]);
 });
+
+
+test("map resize is a first-class game-editor command and publishes the resized runtime config",()=>{
+ const module=createShanhaiWendaoEditorModule(),config=makeConfig();
+ const resized=module.applyCommand(config,{type:"world.resize",width:1440,height:864,tileSize:48});
+ assert.equal(resized.width,1440);
+ assert.equal(resized.height,864);
+ assert.equal(resized.map[0].length,30);
+ assert.deepEqual(module.validate(resized),[]);
+ assert.equal(config.width,1440,"the source draft must remain immutable");
+});

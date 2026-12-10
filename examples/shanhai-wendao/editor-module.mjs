@@ -1,6 +1,6 @@
 import {
   WORLD_CONFIG_SCHEMA, validateWorldConfig, paintTile,
-  updateCollision, moveObject, cloneWorldConfig
+  updateCollision, moveObject, resizeWorld, cloneWorldConfig
 } from "./editor-model.mjs";
 
 const clone=value=>JSON.parse(JSON.stringify(value));
@@ -32,6 +32,9 @@ export function createShanhaiWendaoEditorModule() {
           break;
         case "world.move-object":
           moveObject(candidate,command.objectId,command.x,command.y);
+          break;
+        case "world.resize":
+          resizeWorld(candidate,command.width,command.height,command.tileSize??candidate.tileSize);
           break;
         case "world.update-collision":
           updateCollision(candidate,command.objectId,command.patch);
