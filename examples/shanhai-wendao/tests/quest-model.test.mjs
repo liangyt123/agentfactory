@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuestState, recordQuestObjective } from "../quest-model.mjs";
+
+const ids=["shrine","spring"];
+
+test("quest state starts locked and validates its declared objectives",()=>{
+  const state=createQuestState(ids);
+  assert.deepEqual(state,{accepted:false,completed:false,objectives:{shrine:false,spring:false}});
+  assert.equal(isQuestState(state,ids),true);
+  assert.equal(canCompleteQuest(state,ids),false);
+});
+
+test("objectives cannot progress before acceptance",()=>{
+  const state=createQuestState(ids);
+  assert.equal(recordQuestObjective(state,"shrine",ids),state);
+  assert.equal(state.objectives.shrine,false);
+});
+
+test("accepted quests record each objective idempotently",()=>{
+  const accepted=acceptQuest(createQuestState(ids),ids);
+  const one=recordQuestObjective(accepted,"shrine",ids);
+  const repeated=recordQuestObjective(one,"shrine",ids);
+  assert.deepEqual(one.objectives,{shrine:true,spring:false});
+  assert.deepEqual(repeated,one);
+  assert.equal(canCompleteQuest(one,ids),false);
+  assert.equal(recordQuestObjective(one,"unknown",ids),one);
+});
+
+test("a quest completes only after every required objective is recorded",()=>{
+  const accepted=acceptQuest(createQuestState(ids),ids);
+  const first=recordQuestObjective(accepted,"shrine",ids);
+  const ready=recordQuestObjective(first,"spring",ids);
+  assert.equal(canCompleteQuest(ready,ids),true);
+  const completed=completeQuest(ready,ids);
+  assert.equal(completed.completed,true);
+  assert.equal(isQuestState(completed,ids),true);
+  assert.equal(completeQuest(completed,ids),completed);
+});
+
+test("invalid or incomplete quest states cannot be completed",()=>{
+  assert.throws(()=>acceptQuest({accepted:false,completed:false,objectives:{}},ids),TypeError);
+  assert.throws(()=>createQuestState(["same","same"]),TypeError);
+  const accepted=acceptQuest(createQuestState(ids),ids);
+  assert.equal(completeQuest(accepted,ids),accepted);
+  assert.equal(isQuestState({...accepted,completed:true},ids),false);
+});

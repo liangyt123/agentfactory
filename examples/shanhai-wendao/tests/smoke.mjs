@@ -311,7 +311,31 @@ try{
   await page.keyboard.press("e");
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
   await page.keyboard.press("Enter");
-  assert.equal((await snapshot(page)).player.stones,rewardAfterCompletion,"completed quest must not grant duplicate rewards");
+  state=await snapshot(page);
+  assert.equal(state.player.stones,rewardAfterCompletion,"completed first quest must not grant duplicate rewards");
+  assert.equal(state.springQuest.accepted,true,"the next NPC interaction must offer the second quest");
+  await walkTo(page,world.locations.shrine,82,45000);
+  await page.keyboard.press("e");
+  await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().springQuest.objectives.shrine);
+  await walkTo(page,world.locations.spring,70,45000);
+  await page.keyboard.press("r");
+  await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().springQuest.objectives.spring);
+  await walkTo(page,world.locations.npc,70,45000);
+  const stonesBeforeSecondReward=(await snapshot(page)).player.stones;
+  await page.keyboard.press("e");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().springQuest.completed);
+  state=await snapshot(page);
+  assert.equal(state.player.stones,stonesBeforeSecondReward+50,"the second quest must grant its reward once");
+  assert.equal(state.cultivation.realm,2,"the second quest reward must advance cultivation into the third Qi stage");
+  assert.equal(state.player.maxHp,124);
+  assert.equal(state.player.maxMp,72);
+  const stonesAfterSecondReward=state.player.stones;
+  await page.keyboard.press("e");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
+  await page.keyboard.press("Enter");
+  assert.equal((await snapshot(page)).player.stones,stonesAfterSecondReward,"completed second quest must not duplicate rewards");
   await page.screenshot({path:path.join(artifacts,"04-quest-complete-desktop.png"),fullPage:true});
 
   // Save a moving, wounded enemy and load into paused gameplay so a new
@@ -345,6 +369,7 @@ try{
   assert.equal(state.player.herbCount,saved.player.herbCount);
   assert.equal(state.player.stones,saved.player.stones);
   assert.deepEqual(state.cultivation,saved.cultivation,"cultivation realm and experience must survive reload");
+  assert.deepEqual(state.springQuest,saved.springQuest,"second quest objective progress must survive reload");
   assert.equal(state.player.maxHp,saved.player.maxHp,"derived health ceiling must survive reload");
   assert.deepEqual(state.enemies,saved.enemies,"enemy positions, health and defeat flags must survive reload");
 
@@ -364,37 +389,49 @@ try{
   state=await reloadPaused();
   assert.deepEqual(state.enemies,postQuest.enemies);
   assert.deepEqual(state.quest,postQuest.quest);
-  const beforeCorruptLoad={player:state.player,cultivation:state.cultivation,quest:state.quest,enemies:state.enemies};
-  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v3")));
-  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value)),data);
+  const beforeCorruptLoad={player:state.player,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,enemies:state.enemies};
+  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v4")));
+  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value)),data);
   const valid=await readStored();
-  assert.equal(valid.version,3,"new saves must use the version 3 schema");
+  assert.equal(valid.version,4,"new saves must use the version 4 schema");
   const corrupt=structuredClone(valid);
   corrupt.player.stones+=100;
   corrupt.enemies[1].x=-1;
   const corruptCultivation=structuredClone(valid);
   corruptCultivation.cultivation.realm=999;
-  for(const record of [corrupt,corruptCultivation,{...valid,version:1}]){
+  const corruptQuest=structuredClone(valid);
+  corruptQuest.springQuest.objectives.shrine=false;
+  for(const record of [corrupt,corruptCultivation,corruptQuest,{...valid,version:1}]){
     await setStored(record);
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
-    assert.deepEqual({player:state.player,cultivation:state.cultivation,quest:state.quest,enemies:state.enemies},beforeCorruptLoad,
+    assert.deepEqual({player:state.player,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,enemies:state.enemies},beforeCorruptLoad,
       "an invalid save must leave player, quest and enemies untouched");
     assert.match(await page.locator("#toast").textContent(),/尚无可用存档/);
   }
+  const legacyV3=structuredClone(valid);
+  legacyV3.version=3;
+  delete legacyV3.springQuest;
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
+  await page.getByRole("button",{name:"读取存档"}).click();
+  state=await snapshot(page);
+  assert.equal(state.cultivation.realm,valid.cultivation.realm,"v3 saves must retain cultivation progress");
+  assert.deepEqual(state.springQuest,{accepted:false,completed:false,objectives:{shrine:false,spring:false}},"v3 saves must initialize the new quest chain safely");
   const legacy=structuredClone(valid);
   legacy.version=2;
   delete legacy.cultivation;
+  delete legacy.springQuest;
   legacy.player.hp=Math.min(100,legacy.player.hp);
   legacy.player.mp=Math.min(60,legacy.player.mp);
   for(const enemy of legacy.enemies){delete enemy.x;delete enemy.y;}
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v4");localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.enemies.map(({id,x,y})=>({id,x,y})),world.locations.enemies.map(({id,x,y})=>({id,x,y})),
     "coordinate-less v2 saves must use scene spawn positions");
   assert.deepEqual(state.enemies.map(e=>e.alive),postQuest.enemies.map(e=>e.alive));
   assert.deepEqual(state.cultivation,{realm:0,xp:0,realmName:"炼气一层",nextXp:100},"v2 saves migrate into the first-stage baseline");
+  assert.deepEqual(state.springQuest,{accepted:false,completed:false,objectives:{shrine:false,spring:false}},"v2 saves must initialize the new quest chain safely");
   await page.keyboard.press("Escape");
 
   // The game and primary HUD must remain usable at a narrow mobile viewport.
@@ -429,7 +466,7 @@ try{
   assert.ok(layout.scrollWidth<=layout.innerWidth,"mobile layout must not overflow horizontally");
   await page.screenshot({path:path.join(artifacts,"05-mobile-layout.png"),fullPage:true});
   assert.deepEqual(errors,[],"browser must not emit runtime or console errors");
-  console.log("PASS: read-only observer; keyboard movement and combat pose; collision; pause/resume; quest and collection; spell and potion costs; enemy combat; spring; XP and realm breakthrough; one-time reward; progression save/load; corrupt and v2 legacy migration; mobile touch movement/actions; mobile layout.");
+  console.log("PASS: read-only observer; keyboard and touch movement/actions; collision; pause/resume; two linked quests; shrine investigation and spring meditation; combat; consumables; XP and realm breakthroughs; one-time rewards; v4 save/load; v3/v2 migration; corrupt-state rejection; mobile layout.");
 }catch(error){
   if(page)await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
   throw error;

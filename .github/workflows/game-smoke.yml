@@ -33,6 +33,8 @@ jobs:
           node --input-type=module --check < game.js
           node --check scene-assets.mjs
           node --check progression.mjs
+          node --check quest-model.mjs
+          node --check tests/quest-model.test.mjs
           node --check tests/progression.test.mjs
           node --check world.js
           node --check scripts/build-colliders.mjs
@@ -53,6 +55,7 @@ jobs:
         run: |
           npm run test:spec
           npm run test:progression
+          npm run test:quests
           npm run test:scene-assets
           npm run test:sprites
           npm run validate:sprites
