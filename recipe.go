@@ -413,7 +413,7 @@ func collectRecipeKnowledge(ctx context.Context, store artifact.Store, learningR
 	provenance.Inventory = learning.Inventory
 	for i, limitation := range learning.EvidenceLimitations {
 		appendRecipeGap(&input.Gaps, recipeGap{
-			ID: "gap-" + digest([]byte(learning.Inventory.SHA256+"\x00evidence-limitation\x00"+strconv.Itoa(i)))[:16],
+			ID:   "gap-" + digest([]byte(learning.Inventory.SHA256 + "\x00evidence-limitation\x00" + strconv.Itoa(i)))[:16],
 			Kind: "missing_visual_evidence", Question: limitation, Status: "context_unresolved",
 			Reason: "The source inventory does not contain the missing modality; do not infer visual-only details.",
 		})
