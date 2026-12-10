@@ -327,27 +327,37 @@ try{
     `diagonal and cardinal world speed must match (cardinal=${cardinalSpeed.toFixed(2)}, diagonal=${diagonalSpeed.toFixed(2)}, elapsed=${cardinalElapsed.toFixed(3)}/${diagonalElapsed.toFixed(3)} game seconds)`);
 
   const readPose=()=>page.evaluate(()=>window.playerPose);
+  const readVisiblePose=async()=>{
+    let pose=await readPose();
+    // Damage invulnerability intentionally skips alternate actor paints. A
+    // pose assertion must inspect a visible complete frame, not the blink gap.
+    for(let frame=0;frame<8&&!pose.body;frame++){
+      await page.clock.runFor(16);
+      pose=await readPose();
+    }
+    assert.ok(pose.body,"player pose must be visible within one invulnerability blink cycle; pose="+JSON.stringify(pose)+"; game="+JSON.stringify(await snapshot(page)));
+    return pose;
+  };
   assert.equal((await readPose()).sword,null,"walking has no drawn sword");
   await page.keyboard.press("j");
   await page.clock.runFor(48);
   // Canvas clear and actor paint are separate operations in one RAF. Sample
   // after a complete paint boundary, never between clearRect and drawImage.
   await page.clock.runFor(16);
-  const windup=await readPose();
-  assert.ok(windup.body,"attack pose must be painted after a complete frame; pose="+JSON.stringify(windup)+"; game="+JSON.stringify(await snapshot(page)));
+  const windup=await readVisiblePose();
   assert.ok(Math.abs(windup.body.d-.93)<1e-6,"attack uses a visibly different body pose");
   assert.deepEqual(windup.body.frame,[128,128],"attack begins using the up-left sprite");
   assert.ok(Number.isFinite(windup.sword),"the sword must render on the canvas");
   await page.keyboard.down("ArrowRight");
   await page.clock.runFor(96);
   await page.keyboard.up("ArrowRight");
-  const swing=await readPose();
+  const swing=await readVisiblePose();
   assert.equal((await snapshot(page)).player.facing,"right");
   assert.deepEqual(swing.body.frame,windup.body.frame,"an active swing holds its original direction");
   assert.ok(Number.isFinite(swing.sword)&&Math.abs(swing.sword-windup.sword)>.5,"blade angle advances during the swing");
   await page.screenshot({path:path.join(artifacts,"blade-swing.png")});
   await page.clock.runFor(192);
-  const armed=await readPose();
+  const armed=await readVisiblePose();
   assert.equal((await snapshot(page)).player.attack,0);
   assert.deepEqual(armed.body.frame,[0,64],"ready stance follows the current direction after the swing");
   assert.ok(Number.isFinite(armed.sword),"ready stance stays armed");
