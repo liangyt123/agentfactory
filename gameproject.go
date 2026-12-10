@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"path"
 	"regexp"
@@ -27,8 +28,8 @@ type GamePoint struct {
 type GameCollision struct {
 	Mode           string      `json:"mode"`
 	AlphaThreshold int         `json:"alpha_threshold,omitempty"`
-	Anchor         GamePoint   `json:"anchor"`
-	Offset         GamePoint   `json:"offset"`
+	Anchor         *GamePoint  `json:"anchor"`
+	Offset         *GamePoint  `json:"offset"`
 	Radius         float64     `json:"radius,omitempty"`
 	Width          float64     `json:"width,omitempty"`
 	Height         float64     `json:"height,omitempty"`
@@ -196,11 +197,11 @@ func safeAssetPath(p string) bool {
 		return false
 	}
 	clean := path.Clean(p)
-	return clean == p && clean != "." && clean != ".." && !strings.HasPrefix(clean, "../")
+	return clean == p && fs.ValidPath(p) && clean != "." && clean != ".." && !strings.HasPrefix(clean, "../")
 }
 
 func validateCollision(c GameCollision) error {
-	if !finite(c.Anchor.X) || !finite(c.Anchor.Y) || c.Anchor.X < 0 || c.Anchor.X > 1 || c.Anchor.Y < 0 || c.Anchor.Y > 1 || !finite(c.Offset.X) || !finite(c.Offset.Y) {
+	if c.Anchor == nil || c.Offset == nil || !finite(c.Anchor.X) || !finite(c.Anchor.Y) || c.Anchor.X < 0 || c.Anchor.X > 1 || c.Anchor.Y < 0 || c.Anchor.Y > 1 || !finite(c.Offset.X) || !finite(c.Offset.Y) {
 		return errors.New("collision anchor must be normalized and offsets finite")
 	}
 	switch c.Mode {
@@ -251,7 +252,7 @@ func ValidateGameProject(p GameProject) error {
 			return fmt.Errorf("asset %s requires a safe path, dimensions and SHA-256", a.ID)
 		}
 		switch a.Kind {
-		case "tile", "character", "object", "effect", "ui", "audio":
+		case "tile", "character", "object", "item", "effect", "ui", "audio":
 		default:
 			return fmt.Errorf("asset %s has unsupported kind", a.ID)
 		}
