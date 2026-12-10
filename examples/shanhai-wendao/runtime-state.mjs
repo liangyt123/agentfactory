@@ -49,3 +49,23 @@ export function deriveQuestLifecycle({ accepted, completed, objectivesComplete, 
   if (!accepted) return "available";
   return objectivesComplete ? "ready" : "active";
 }
+
+export function deriveEnemyLifecycle({ alive = true, dormant = false, windup = 0, recovery = 0, cooldown = 0, moving = false } = {}) {
+  if (!alive) return "dead";
+  if (dormant) return "dormant";
+  if (windup > 0) return "windup";
+  if (recovery > 0) return "recovery";
+  if (cooldown > 0) return "cooldown";
+  return moving ? "chasing" : "idle";
+}
+
+export function deriveCultivationLifecycle({ realm, maxRealm, xp, requiredXp, atRitualSite = false, resourcesAvailable = false } = {}) {
+  if (![realm, maxRealm, xp, requiredXp].every(Number.isFinite) || realm < 0 || maxRealm < 0 || realm > maxRealm || xp < 0 || requiredXp < 0) {
+    return "invalid";
+  }
+  if (realm === maxRealm) return "mastered";
+  if (xp < requiredXp) return "cultivating";
+  if (!resourcesAvailable) return "awaiting_materials";
+  if (!atRitualSite) return "awaiting_ritual_site";
+  return "ready_to_breakthrough";
+}
