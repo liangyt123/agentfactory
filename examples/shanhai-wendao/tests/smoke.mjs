@@ -40,7 +40,7 @@ async function walkTo(page,targetOrReader,range=20,timeout=30000){
     const target=typeof targetOrReader==="function"?targetOrReader(state):targetOrReader;
     const position=state.player;
     if(distance(position,target)<=range)return state;
-    const path=world.findPath(position,target,range,10);
+    const path=world.findPath(position,target,range,world.playerRadius);
     assert.ok(path&&path.length>0,"no collision-safe map path to "+JSON.stringify(target));
     const waypoint=path[Math.min(2,path.length-1)];
     await tapToward(page,position,waypoint);
