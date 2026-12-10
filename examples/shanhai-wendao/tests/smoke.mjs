@@ -601,7 +601,7 @@ try{
   assert.ok(layout.scrollWidth<=layout.innerWidth,"mobile layout must not overflow horizontally");
   await page.screenshot({path:path.join(artifacts,"05-mobile-layout.png"),fullPage:true});
   assert.deepEqual(errors,[],"browser must not emit runtime or console errors");
-  console.log("PASS: read-only observer; keyboard and CDP touch movement/actions; collision; pause/resume; two linked quests; shrine investigation and spring meditation; inventory stacks; equipment-derived attack/defense/HP/MP; consumables; XP and realm breakthroughs; one-time rewards; v5 save/load; v4/v3/v2 migration; corrupt inventory rejection; mobile layout.");
+  console.log("PASS: read-only observer; keyboard and CDP touch movement/actions; collision; pause/resume; two linked quests; shrine investigation and spring meditation; inventory stacks; equipment-derived attack/defense/HP/MP; consumables; XP and realm breakthroughs; one-time rewards; optional spring afterglow quest; v6 save/load; v5/v4/v3/v2 migration; corrupt inventory rejection; mobile layout.");
 }catch(error){
   if(page)await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
   throw error;

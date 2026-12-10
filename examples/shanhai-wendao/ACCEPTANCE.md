@@ -186,7 +186,7 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Inventory v1 defines bounded item stacks, a 20-slot limit, consumables and weapon/armor/accessory slots. Unknown IDs, duplicate stacks, invalid counts, invalid slot references and over-capacity stacks are rejected.
 - The starter bamboo sword and training robe affect physical attack and incoming damage. The first quest grants an actual jade pendant; equipping it increases maximum HP/MP. The second quest grants an iron sword; equipping it replaces the starter weapon and raises physical attack.
 - Recovery pills are stored as consumables. Using one removes exactly one item only when HP or MP is missing; full resources do not consume the item.
-- Save v5 persists inventory and equipment. Valid v4/v3/v2 saves migrate old herb/pill counters into the new item model and receive the default starter gear.
+- Save v6 persists inventory, equipment and the optional spring afterglow quest. Valid v5 saves initialize the side quest as unaccepted; v4/v3/v2 saves migrate legacy herb/pill counters and receive default starter gear.
 - Unit and browser tests cover stack bounds, equip replacement, derived stats, consumable use and save migration. Do not claim browser acceptance until the local Chromium suite is actually run.
 
 
@@ -297,3 +297,11 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Save schema v6 persists the optional quest and validates its prerequisite. Version 5 saves migrate with the side quest unaccepted; v4/v3/v2 migrations remain covered by the browser smoke.
 - The default world has expanded to 1440×864 with an eastern forest, river, bridges and lake. World tests now include the bridge route and executable path edges.
 - Current pure-model self-test checkpoint: progression 6/6, quests 5/5, inventory 12/12, combat 9/9, world 15/15, editor model 10/10; 57/57 passed. Game/editor and both browser smoke files pass syntax checks. Chromium execution remains unrun here; no CI workflow was dispatched.
+
+
+## Optional side-quest acceptance — 2026-12-10
+
+- After completing the second main quest, the NPC offers the optional 「灵泉余韵」 quest. It requires another spirit-spring meditation and grants an equippable 凝气法衣 plus 20 灵石 and 60 修为 exactly once.
+- Equipping 凝气法衣 replaces the starter robe, raises defense and maximum HP, and preserves the unequipped item in the bag.
+- Version 6 saves persist the optional quest; v5 saves migrate with the side quest unaccepted. Existing v4/v3/v2 migration paths remain covered by browser regression.
+- Inventory now supports category filters and sorting by acquisition order, Chinese item name or stack count; view sorting does not mutate saved inventory state.

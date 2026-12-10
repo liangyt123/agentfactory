@@ -35,7 +35,9 @@
     "shrine investigation and spirit-spring quest interactions",
     "stacked inventory with consumables and equipment slots",
     "equipment-derived attack, defense and resource ceilings",
-    "30×18 default tile world with eastern river, dual bridges, lake and forest clearing"
+    "30×18 default tile world with eastern river, dual bridges, lake and forest clearing",
+    "optional spring afterglow side quest unlocked after the second main quest",
+    "inventory filtering and sorting by category, name and stack count"
   ],
   "art_direction": {
     "style": "original stylized top-down Chinese fantasy",
@@ -93,8 +95,9 @@
     "equipment replacement and removal update derived attack, defense, maximum HP and maximum MP while unequipped items remain in the bag",
     "consumables are removed exactly once and are not consumed when their effects restore no missing resource",
     "the first quest grants a real jade pendant and the second quest grants a real iron sword; both can be equipped through the inventory UI",
-    "version 5 saves persist inventory stacks and equipment; valid v4/v3/v2 saves migrate old herb and pill counters into the item model",
-    "The default map is 1440×864 and the scene editor can expand it to 1920×1152; real keyboard navigation must reach the far region with a clamped 960×576 camera."
+    "version 6 saves persist inventory, equipment and the optional side quest; valid v5/v4/v3/v2 saves migrate safely",
+    "The default map is 1440×864 and the scene editor can expand it to 1920×1152; real keyboard navigation must reach the far region with a clamped 960×576 camera.",
+    "the optional spring afterglow quest cannot be accepted before the second main quest is complete, requires spirit-spring meditation, and grants the cultivation robe and spirit stones exactly once"
   ],
   "scope_exclusions": [
     "multiplayer",
