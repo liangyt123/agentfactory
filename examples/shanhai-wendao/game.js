@@ -740,6 +740,7 @@ if(touchControls){
   });
   for(const type of ["pointerup","pointercancel","lostpointercapture"])button.addEventListener(type,release);
  });
+ $("breakthroughBtn").addEventListener("click",attemptBreakthrough);
  const actions={interact,attack,skill:castSkill,meditate,cultivate,breakthrough:attemptBreakthrough,pill:usePill};
  touchControls.querySelectorAll("[data-action]").forEach(button=>{
   button.addEventListener("pointerdown",event=>{
