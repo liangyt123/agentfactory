@@ -1,4 +1,5 @@
 import { loadSceneAssets } from "./scene-assets.mjs";
+import { EDITOR_FLOW_TRANSITIONS, transitionState } from "./runtime-state.mjs";
 const sceneAssets = await loadSceneAssets();
 
 import {
@@ -45,7 +46,11 @@ function validate(show=true){
   return errors;
 }
 function setMode(next){
-  mode=next;
+  if(next===mode)return true;
+  const event=next==="collision"?"OPEN_COLLISION":next==="map"?"OPEN_MAP":null;
+  const transition=event?transitionState(mode,event,EDITOR_FLOW_TRANSITIONS):{accepted:false};
+  if(!transition.accepted)return false;
+  mode=transition.state;
   $("runGame").href=mode==="collision"?"./index.html?collision=1":"./index.html";
   $("mapMode").classList.toggle("active",mode==="map");
   $("collisionMode").classList.toggle("active",mode==="collision");
@@ -55,6 +60,7 @@ function setMode(next){
   $("collisionInspector").classList.toggle("hidden",mode!=="collision");
   $("canvasHint").textContent=mode==="map"?"地图模式：选择地形后点击或拖动绘制":"碰撞模式：选择对象查看形状、锚点与偏移";
   render();
+  return true;
 }
 function renderPalette(){
   const root=$("tilePalette");root.replaceChildren();
