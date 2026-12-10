@@ -26,11 +26,11 @@ Therefore this repository snapshot must not be represented as proof that AgentFa
 
 ## Acceptance status
 
-- Playwright Chromium smoke: **passed** on GitHub Actions run `48365546541` (commit `69b35e29d0936838726d2fc6a04e17dcaee12ec3`). The run exercised startup, keyboard movement, diagonal movement, NPC quest acceptance, all three herb pickups, fire talisman resource cost, sword combat, spirit-spring recovery, quest turn-in, and save/load.
-- AgentFactory CI (`gofmt`, `go vet`, `go test -race ./...`): **passed** on the same commit.
-- StepHarbor consumer quality check: **passed** on the same commit.
-- Playable ZIP and browser screenshot artifact: `shanhai-wendao-playable-build` attached to Actions run `48365546541`.
-- Manual playtest and visual comparison remain pending.
+- The earlier Playwright smoke (`48365546541`) is retained as historical evidence only. It used five `teleport` calls and therefore did **not** validate real map traversal or collision; it is no longer accepted as end-to-end gameplay evidence.
+- A new layered quality pipeline is being introduced: spec/asset contract, map reachability and collision geometry, real-keyboard browser playthrough, save/state validation, and desktop/mobile layout checks.
+- The first geometry CI run found a zero-radius point-probe edge case in the new collision module; the implementation was corrected. The new browser playthrough has not yet passed and acceptance remains pending.
+- Earlier AgentFactory CI (`gofmt`, `go vet`, `go test -race ./...`) and StepHarbor consumer quality checks passed before this QA refactor; current-head checks must be re-run.
+- Manual playtest and visual comparison remain pending. Do not mark the game accepted until all new quality gates pass.
 - Manual playtest and visual comparison remain pending.
 
 Do not mark the game fully accepted until a human can open the game and complete the loop. Do not mark autonomous AgentFactory generation as passed until the missing code-generation/execution stage is implemented and run.
