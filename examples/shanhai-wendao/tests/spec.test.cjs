@@ -9,7 +9,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
   assert.equal(spec.game_id,"shanhai-wendao");
   assert.ok(spec.game_modes.includes("single_player_exploration"));
   assert.deepEqual(spec.quality_gates.map(g=>g.id),[
-    "spec_contract","map_geometry","asset_silhouette_collision","collision_rules","browser_playthrough","state_and_save","visual_layout","source_fidelity_ledger","observable_outcome_comparison"
+    "spec_contract","map_geometry","scene_editor","asset_silhouette_collision","collision_rules","browser_playthrough","state_and_save","visual_layout","source_fidelity_ledger","observable_outcome_comparison"
   ]);
   assert.equal(spec.reference_fidelity.status,"incomplete_transcript_only");
   assert.equal(spec.reference_fidelity.evidence_status.video_frames,"missing");
@@ -28,10 +28,13 @@ test("game spec declares a single-player exploration mode and explicit quality g
 });
 
 test("required browser assets and test layers exist",()=>{
-  for(const file of ["index.html","style.css","world.js","game.js","README.md","tutorial-evidence.md","ACCEPTANCE.md","ASSET-COLLISION.md","assets/seal.svg","assets/collision-manifest.json","assets/collision-data.js","scripts/build-colliders.mjs","tests/collider-generator.test.mjs","tests/world.test.cjs","tests/smoke.mjs"]){
+  for(const file of ["index.html","style.css","world.js","game.js","README.md","tutorial-evidence.md","ACCEPTANCE.md","ASSET-COLLISION.md","assets/seal.svg","assets/collision-manifest.json","assets/collision-data.js","scripts/build-colliders.mjs","tests/collider-generator.test.mjs","tests/world.test.cjs","tests/smoke.mjs","editor.html","editor.css","editor.js","editor-model.mjs","editor-model.test.mjs","tests/editor-smoke.mjs"]){
     assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
   }
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
+  const editor=fs.readFileSync(path.join(root,"editor.html"),"utf8");
+  assert.match(html,/editor.html/,"game must expose the scene editor");
+  assert.match(editor,/world.js[\\s\\S]*editor.js/,"editor must use the same world runtime contract as the game");
   const productionRequest=fs.readFileSync(path.join(root,"production-request.md"),"utf8");
   assert.match(productionRequest,/exact packed pixel mask/,"production request must preserve image silhouette as the runtime collision source");
   assert.match(productionRequest,/mask_image/,"production request must support per-asset manual collision mattes");
