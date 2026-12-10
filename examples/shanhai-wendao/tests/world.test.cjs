@@ -266,3 +266,20 @@ test("the sealed eastern guardian is reachable through the two-bridge forest rou
     assert.ok(Math.hypot(moved.x-path[i].x,moved.y-path[i].y)<=1.5);
   }
 });
+
+
+test("older persisted editor worlds gain the new guardian without losing authored layout",()=>{
+  const legacy=world.defaultConfig();
+  legacy.locations.enemies=legacy.locations.enemies.filter(enemy=>enemy.id!=="qingluan-warden");
+  legacy.collisionPolicies=legacy.collisionPolicies.filter(policy=>policy.id!=="qingluan-warden");
+  legacy.map[5]=legacy.map[5].slice(0,8)+"P"+legacy.map[5].slice(9);
+  const migrated=world.createWorld(legacy);
+  const guardian=migrated.locations.enemies.find(enemy=>enemy.id==="qingluan-warden");
+  const policy=migrated.collisionPolicies.find(item=>item.id==="qingluan-warden");
+  assert.ok(guardian&&policy,"legacy scene migration must add both the enemy and its explicit policy");
+  assert.deepEqual(policy.position,{x:guardian.x,y:guardian.y});
+  assert.equal(migrated.map[5][8],"P","existing authored terrain must survive migration");
+  assert.deepEqual(migrated.validateMap(),[]);
+  assert.equal(legacy.locations.enemies.some(enemy=>enemy.id==="qingluan-warden"),false,
+    "candidate migration must not mutate the source editor document");
+});

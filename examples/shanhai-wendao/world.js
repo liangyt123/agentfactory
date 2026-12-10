@@ -180,6 +180,19 @@
   const trees = cloneData(persistedConfig?.trees ?? defaultTrees);
   const locations = cloneData(persistedConfig?.locations ?? defaultLocations);
   const collisionPolicies = cloneData(persistedConfig?.collisionPolicies ?? defaultCollisionPolicies);
+  // Existing browser drafts predate the final encounter. Preserve their
+  // authored map and objects while adding the new chapter-owned guardian.
+  const guardianId="qingluan-warden";
+  let guardianLocation=locations.enemies.find(enemy=>enemy.id===guardianId);
+  if(!guardianLocation){
+    const authored=defaultLocations.enemies.find(enemy=>enemy.id===guardianId);
+    guardianLocation={...authored,x:Math.min(authored.x,width-72),y:Math.min(authored.y,height-72)};
+    locations.enemies.push(guardianLocation);
+  }
+  if(!collisionPolicies.some(policy=>policy.id===guardianId)){
+    const authored=defaultCollisionPolicies.find(policy=>policy.id===guardianId);
+    collisionPolicies.push({...authored,position:{x:guardianLocation.x,y:guardianLocation.y}});
+  }
 
   const colliders = collisionPolicies.filter(p=>p.shape!=="none").map(p=>{
     const {x,y}=collisionOrigin(p);
