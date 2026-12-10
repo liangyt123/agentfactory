@@ -9,7 +9,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
   assert.equal(spec.game_id,"shanhai-wendao");
   assert.ok(spec.game_modes.includes("single_player_exploration"));
   assert.deepEqual(spec.quality_gates.map(g=>g.id),[
-    "spec_contract","map_geometry","collision_rules","browser_playthrough","state_and_save","visual_layout","source_fidelity_ledger","observable_outcome_comparison"
+    "spec_contract","map_geometry","asset_silhouette_collision","collision_rules","browser_playthrough","state_and_save","visual_layout","source_fidelity_ledger","observable_outcome_comparison"
   ]);
   assert.equal(spec.reference_fidelity.status,"incomplete_transcript_only");
   assert.equal(spec.reference_fidelity.evidence_status.video_frames,"missing");
@@ -28,10 +28,13 @@ test("game spec declares a single-player exploration mode and explicit quality g
 });
 
 test("required browser assets and test layers exist",()=>{
-  for(const file of ["index.html","style.css","world.js","game.js","README.md","tutorial-evidence.md","ACCEPTANCE.md","assets/seal.svg","tests/world.test.cjs","tests/smoke.mjs"]){
+  for(const file of ["index.html","style.css","world.js","game.js","README.md","tutorial-evidence.md","ACCEPTANCE.md","assets/seal.svg","assets/collision-manifest.json","assets/collision-data.js","scripts/build-colliders.mjs","tests/collider-generator.test.mjs","tests/world.test.cjs","tests/smoke.mjs"]){
     assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
   }
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
+  const collisionData=fs.readFileSync(path.join(root,"assets/collision-data.js"),"utf8");
+  assert.match(collisionData,/ShGameCollisionData/,"generated collision data bootstrap must exist");
+  assert.ok(html.indexOf("collision-data.js")<html.indexOf("world.js"),"generated masks must load before world collision rules");
   const game=fs.readFileSync(path.join(root,"game.js"),"utf8");
   assert.ok(game.includes("obstacles.forEach(drawRock)"),"every rock collider must have a visible renderer");
   assert.ok(game.includes("function drawRock("),"rock geometry must be rendered, not invisible collision");
