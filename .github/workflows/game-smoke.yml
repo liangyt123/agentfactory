@@ -5,6 +5,7 @@ on:
       - "feat/shanhai-wendao-first-playable"
     paths:
       - "examples/shanhai-wendao/**"
+      - "examples/game-editor/**"
       - ".github/workflows/game-smoke.yml"
   pull_request:
     paths:
@@ -48,6 +49,7 @@ jobs:
         run: |
           npm run test:spec
           npm run test:editor-model
+          npm run test:content-model
 
   world-geometry:
     name: "02 · Map reachability and collision geometry"
