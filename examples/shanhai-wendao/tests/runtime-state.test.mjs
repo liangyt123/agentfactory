@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  GAME_FLOW_TRANSITIONS, transitionState, normalizeMovementInput,
+  GAME_FLOW_TRANSITIONS, EDITOR_FLOW_TRANSITIONS, transitionState, normalizeMovementInput,
   resolvePlayerMotionState, shouldChaseEnemy, deriveQuestLifecycle,
   isValidQuestLifecycle, deriveEnemyLifecycle, deriveCultivationLifecycle
 } from "../runtime-state.mjs";
@@ -77,4 +77,10 @@ test("cultivation lifecycle distinguishes experience, materials and ritual-site 
   assert.equal(deriveCultivationLifecycle({ ...base, xp: 99, resourcesAvailable: true, atRitualSite: true }), "cultivating");
   assert.equal(deriveCultivationLifecycle({ ...base, realm: 11, resourcesAvailable: true, atRitualSite: true }), "mastered");
   assert.equal(deriveCultivationLifecycle({ ...base, xp: -1 }), "invalid");
+});
+
+test("editor mode changes are explicit and cannot enter unknown tools", () => {
+  assert.equal(transitionState("map", "OPEN_COLLISION", EDITOR_FLOW_TRANSITIONS).state, "collision");
+  assert.equal(transitionState("collision", "OPEN_MAP", EDITOR_FLOW_TRANSITIONS).state, "map");
+  assert.equal(transitionState("map", "OPEN_PREVIEW", EDITOR_FLOW_TRANSITIONS).accepted, false);
 });
