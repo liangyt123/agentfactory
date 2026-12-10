@@ -1,9 +1,13 @@
 # AgentFactory Game Editor
 
-This directory contains the reusable game-editor architecture and shared content-model foundation for AgentFactory. It is intentionally separate from `examples/shanhai-wendao`: the sample game is the first consumer, not the definition of the editor product.
+The editor lives inside AgentFactory. Its shell is reusable, but game-domain editors are contributed by each game project. The shell does not impose a universal NPC/quest/item schema.
 
-- [`EDITOR-ARCHITECTURE.md`](./EDITOR-ARCHITECTURE.md) — product boundaries, information architecture, data principles, workflow and delivery gates.
-- [`content-model.mjs`](./content-model.mjs) — versioned content document, reusable definitions, scene instances, provenance and validation.
-- [`tests/content-model.test.mjs`](./tests/content-model.test.mjs) — schema, reference and normalization tests.
+- [EDITOR-ARCHITECTURE.md](./EDITOR-ARCHITECTURE.md) — extension boundary, ownership, data flow, runtime feedback and delivery plan.
+- [content-model.mjs](./content-model.mjs) — opaque versioned document envelope and game-module validation contract.
+- [tests/content-model.test.mjs](./tests/content-model.test.mjs) — contract tests proving separate RPG and RTS modules can own different schemas.
 
-Run the model tests from `examples/shanhai-wendao` with `npm run test:content-model`. The next integration step is to adapt the existing Qinglan Valley map/collider editor to this shared document model, then add system editors incrementally. No video-editing functionality belongs in this editor.
+The first consumer is 山海问道. Its map/collision, NPC, enemy, quest, item and skill tools belong to its RPG-specific editor module and use the actual game runtime data. A different game registers its own domain tools and validators.
+
+The generic shell preserves unknown payload fields and only validates envelope invariants. Game modules own payload schemas, migrations and semantic validation. Human edits and AI proposals must pass through the same module adapter.
+
+Run contract tests from `examples/shanhai-wendao` with `npm run test:content-model`. Video ingestion is a separate knowledge-input workflow; video editing does not belong in the game editor.
