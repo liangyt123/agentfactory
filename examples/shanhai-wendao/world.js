@@ -105,14 +105,14 @@
   // Every visible/interactive object has an explicit, object-scoped policy.
   // These are current game design choices, not yet verified against tutorial frames.
   const defaultCollisionPolicies = [
-    ...rocks.map(c => ({id:c.id,shape:"circle",anchor:"center",position:{x:c.x,y:c.y},offset:{x:0,y:0},radius:c.r,referenceStatus:"unverified"})),
-    ...trees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},offset:{x:0,y:6*s},radius:7*s,referenceStatus:"unverified"})),
+    ...defaultRocks.map(c => ({id:c.id,shape:"circle",anchor:"center",position:{x:c.x,y:c.y},offset:{x:0,y:0},radius:c.r,referenceStatus:"unverified"})),
+    ...defaultTrees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},offset:{x:0,y:6*s},radius:7*s,referenceStatus:"unverified"})),
     {id:"shrine",shape:"rect",anchor:"top-left",position:{x:132,y:144},offset:{x:0,y:0},width:96,height:48,referenceStatus:"unverified"},
-    {id:"chest",shape:"circle",anchor:"interaction-point",position:locations.chest,offset:{x:0,y:2},radius:13,referenceStatus:"unverified"},
-    {id:"spring",shape:"circle",anchor:"interaction-point",position:locations.spring,offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
-    {id:"npc",shape:"circle",anchor:"foot",position:locations.npc,offset:{x:0,y:5},radius:11,referenceStatus:"unverified"},
-    ...locations.herbs.map(h=>({id:h.id,shape:"none",anchor:"center",position:{x:h.x,y:h.y},offset:{x:0,y:0},reason:"Collectibles are non-blocking; pickup uses a separate proximity radius.",referenceStatus:"unverified"})),
-    ...locations.enemies.map(e=>({id:e.id,shape:"none",anchor:"center",position:{x:e.x,y:e.y},offset:{x:0,y:0},reason:"Enemies are non-blocking; combat uses separate attack/proximity ranges.",referenceStatus:"unverified"}))
+    {id:"chest",shape:"circle",anchor:"interaction-point",position:defaultLocations.chest,offset:{x:0,y:2},radius:13,referenceStatus:"unverified"},
+    {id:"spring",shape:"circle",anchor:"interaction-point",position:defaultLocations.spring,offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
+    {id:"npc",shape:"circle",anchor:"foot",position:defaultLocations.npc,offset:{x:0,y:5},radius:11,referenceStatus:"unverified"},
+    ...defaultLocations.herbs.map(h=>({id:h.id,shape:"none",anchor:"center",position:{x:h.x,y:h.y},offset:{x:0,y:0},reason:"Collectibles are non-blocking; pickup uses a separate proximity radius.",referenceStatus:"unverified"})),
+    ...defaultLocations.enemies.map(e=>({id:e.id,shape:"none",anchor:"center",position:{x:e.x,y:e.y},offset:{x:0,y:0},reason:"Enemies are non-blocking; combat uses separate attack/proximity ranges.",referenceStatus:"unverified"}))
   ];
 
   const persistedConfig = readPersistedConfig();
