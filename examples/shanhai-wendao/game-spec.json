@@ -59,7 +59,10 @@
     "the player can pause and resume without world simulation advancing",
     "the complete quest can be finished through normal keyboard movement without test-only teleport",
     "invalid or outdated saves are rejected without partially mutating game state",
-    "desktop and mobile layouts keep the game canvas and primary HUD visible"
+    "desktop and mobile layouts keep the game canvas and primary HUD visible",
+    "reference-visible gameplay and visual outcomes match the source-specific fidelity ledger even when the implementation technology differs",
+    "per-object collision shape, anchor/offset and intentional no-collision decisions are preserved rather than replaced by a universal default",
+    "unknown or ambiguous tutorial details remain explicit gaps until frame evidence or a controlled experiment resolves them"
   ],
   "scope_exclusions": [
     "multiplayer",
@@ -67,7 +70,7 @@
     "online services",
     "full cultivation realm progression",
     "map editor",
-    "complete tutorial feature parity"
+    "copying the tutorial's source code, engine, framework or internal implementation route"
   ],
   "game_modes": [
     "single_player_exploration"
@@ -139,6 +142,43 @@
         "no horizontal overflow or clipped primary controls"
       ],
       "failure_artifact": "desktop and mobile screenshots"
+    },
+    {
+      "id": "source_fidelity_ledger",
+      "required_checks": [
+        "every tuning-sensitive source passage has exact locator and evidence status",
+        "transcript-only and ambiguous visual details remain unresolved rather than guessed",
+        "object-specific collision/anchor/no-collision clues are retained separately"
+      ],
+      "failure_artifact": "tutorial-evidence.md and fidelity-ledger validation"
+    },
+    {
+      "id": "observable_outcome_comparison",
+      "required_checks": [
+        "real-input gameplay trace matches reference interactions and state outcomes",
+        "before/after screenshots compare map, objects, collider overlays and UI",
+        "different implementation route does not change observable result"
+      ],
+      "failure_artifact": "reference comparison screenshots and Playwright trace"
     }
-  ]
+  ],
+  "reference_fidelity": {
+    "target": "observable outcomes of the supplied tutorial, adapted to the requested cultivation-game target",
+    "implementation_policy": "different technology and internal architecture are allowed; externally observable behavior and quality must match",
+    "status": "incomplete_transcript_only",
+    "rules": [
+      "preserve object-specific tuned values, anchor/pivot, offsets, collision shape, conditions and no-collision decisions",
+      "do not normalize or merge values across assets or sources unless the source proves equivalence",
+      "unknown or ambiguous source details remain explicit gaps; never fill them with defaults",
+      "a setting is not verified until runtime behavior is tested",
+      "final acceptance requires real-input gameplay evidence and visual comparison against the reference"
+    ],
+    "evidence_status": {
+      "transcript": "available_with_word_timestamps",
+      "video_frames": "missing",
+      "visual_comparison": "pending",
+      "runtime_outcome_comparison": "pending"
+    },
+    "evidence_ledger": "tutorial-evidence.md"
+  }
 }
