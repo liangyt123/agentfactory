@@ -32,14 +32,21 @@ export async function waitForSnapshot(page, readSnapshot, predicate, {
 }
 
 export async function readGameSave(page) {
-  const key = await page.evaluate(() => window.__GAME_TEST__?.saveKey);
-  if (!key) throw new Error("game test contract did not expose its save key");
-  const save = await page.evaluate(storageKey => {
-    const raw = localStorage.getItem(storageKey);
-    return raw ? JSON.parse(raw) : null;
-  }, key);
-  if (!save) throw new Error("game save missing at storage key " + key);
-  return { key, save };
+  // Discover the persisted record from storage data, not from a production
+  // test hook. This keeps the runtime test API strictly observational.
+  const record = await page.evaluate(() => {
+    const candidates = Object.keys(localStorage)
+      .filter(key => key.startsWith("shanhai-wendao-save-"))
+      .map(key => {
+        try { return { key, save: JSON.parse(localStorage.getItem(key)) }; }
+        catch { return null; }
+      })
+      .filter(entry => entry?.save && Number.isInteger(entry.save.version));
+    candidates.sort((a, b) => b.save.version - a.save.version);
+    return candidates[0] || null;
+  });
+  if (!record) throw new Error("no valid versioned game save found in localStorage");
+  return record;
 }
 
 export async function writeGameSave(page, key, save) {
