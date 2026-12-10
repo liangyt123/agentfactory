@@ -80,7 +80,7 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
     if(typeof c.map.at(-1)==="string"&&c.map.at(-1).length===cols&&!/^T+$/.test(c.map.at(-1)))errors.push("地图底部必须保持封闭边界");
   }
   const locations=c.locations||{};
-  for(const key of ["spawn","npc","chest","spring"]){
+  for(const key of ["spawn","shrine","npc","chest","spring"]){
     const p=locations[key];if(!p||!finite(p.x)||!finite(p.y))errors.push("缺少有效坐标："+key);
     else if(p.x<0||p.y<0||p.x>c.width||p.y>c.height)errors.push(key+" 超出地图范围");
   }
@@ -109,7 +109,7 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
   const positions=new Map([
     ...rocks.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}]),
     ...trees.filter(o=>Array.isArray(o)&&o.length>=2&&finite(o[0])&&finite(o[1])).map((o,i)=>["tree-trunk-"+i,{x:o[0],y:o[1]}]),
-    ...[["chest",locations.chest],["spring",locations.spring],["npc",locations.npc]].filter(([,o])=>o&&finite(o.x)&&finite(o.y)),
+    ...[["shrine",locations.shrine?{x:locations.shrine.x-48,y:locations.shrine.y-6}:null],["chest",locations.chest],["spring",locations.spring],["npc",locations.npc]].filter(([,o])=>o&&finite(o.x)&&finite(o.y)),
     ...herbs.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}]),
     ...enemies.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}])
   ]);
@@ -143,6 +143,36 @@ export function updateCollision(c,id,patch){
   if(p.shape==="circle"){delete p.width;delete p.height;p.radius=p.radius||12;delete p.reason;}
   if(p.shape==="rect"){delete p.radius;p.width=p.width||24;p.height=p.height||24;delete p.reason;}
   return p;
+}
+
+export function getObjectPosition(c,id){
+  if(id==="shrine")return clone(c.locations.shrine);
+  const rock=c.rocks.find(o=>o.id===id);if(rock)return {x:rock.x,y:rock.y};
+  const tree=id.match(/^tree-trunk-(\\d+)$/);if(tree){const item=c.trees[Number(tree[1])];if(item)return {x:item[0],y:item[1]};}
+  for(const key of ["npc","chest","spring"])if(id===key)return clone(c.locations[key]);
+  for(const key of ["herbs","enemies"]){const item=c.locations[key].find(o=>o.id===id);if(item)return {x:item.x,y:item.y};}
+  return null;
+}
+export function moveObject(c,id,x,y){
+  if(!finite(x)||!finite(y)||x<0||y<0||x>c.width||y>c.height)throw new RangeError("对象坐标必须位于地图范围内");
+  const policy=c.collisionPolicies.find(p=>p.id===id);if(!policy)throw new Error("找不到场景对象："+id);
+  if(id==="shrine"){c.locations.shrine.x=x;c.locations.shrine.y=y;policy.position={x:x-48,y:y-6};}
+  else{
+    const rock=c.rocks.find(o=>o.id===id);
+    if(rock){rock.x=x;rock.y=y;}
+    else{
+      const tree=id.match(/^tree-trunk-(\\d+)$/);
+      if(tree&&c.trees[Number(tree[1])]){c.trees[Number(tree[1])][0]=x;c.trees[Number(tree[1])][1]=y;}
+      else if(["npc","chest","spring"].includes(id)){c.locations[id].x=x;c.locations[id].y=y;}
+      else{
+        const item=[...c.locations.herbs,...c.locations.enemies].find(o=>o.id===id);
+        if(!item)throw new Error("对象位置不支持编辑："+id);
+        item.x=x;item.y=y;
+      }
+      policy.position={x,y};
+    }
+  }
+  return policy;
 }
 export function cloneWorldConfig(c){return clone(c);}
 export function summarizeConfig(c){
