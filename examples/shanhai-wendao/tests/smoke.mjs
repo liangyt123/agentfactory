@@ -219,8 +219,13 @@ try{
       return [id,Array.from(new Set(frames.map(frame=>frame.join(","))))];
     }));
   });
+  // Monsters face the player, so an idle creature can legitimately use any
+  // of the eight directional idle cells. It must never use a walk cell.
+  const allowedIdleCells=new Set([8,6,4,2,0,14,12,10].map(index=>[(index%4)*64,Math.floor(index/4)*64].join(",")));
   for(const id of ["monster-mist-fox-8way.svg","monster-stone-wolf-8way.svg"]){
-    assert.equal(idleMonsterFrames[id]?.length,1,id+" must remain on its idle frame when it is not moving");
+    const observed=idleMonsterFrames[id]||[];
+    assert.ok(observed.length>0,id+" must render at least one observable sprite frame");
+    assert.ok(observed.every(frame=>allowedIdleCells.has(frame)),id+" must remain on directional idle frames when it is not moving; observed "+observed.join(" | "));
   }
   const diagonalStartState=await snapshot(page);
   const diagonalStart=diagonalStartState.player;
