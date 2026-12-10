@@ -87,6 +87,25 @@ try{
   assert.equal(state.player.x,world.locations.spawn.x);
   assert.equal(state.player.y,world.locations.spawn.y);
 
+  // The test hook is strictly observational: no teleport, setters or direct
+  // state mutation helpers may be exposed to manufacture a passing playthrough.
+  assert.deepEqual(await page.evaluate(()=>Object.keys(window.__GAME_TEST__||{}).sort()),["snapshot"],
+    "test hook must expose read-only snapshots only");
+  const beforeSnapshotMutation=await snapshot(page);
+  await page.evaluate(()=>{
+    const copy=window.__GAME_TEST__.snapshot();
+    copy.player.x=-9999;
+    copy.player.y=-9999;
+    copy.quest.accepted=true;
+    if(copy.herbs[0])copy.herbs[0].x=-9999;
+  });
+  const afterSnapshotMutation=await snapshot(page);
+  assert.deepEqual(
+    {x:afterSnapshotMutation.player.x,y:afterSnapshotMutation.player.y,accepted:afterSnapshotMutation.quest.accepted},
+    {x:beforeSnapshotMutation.player.x,y:beforeSnapshotMutation.player.y,accepted:beforeSnapshotMutation.quest.accepted},
+    "mutating a returned snapshot must not mutate live game state"
+  );
+
   // Pause must freeze simulation and block movement; resume returns to exploration.
   await page.keyboard.press("Escape");
   assert.equal((await snapshot(page)).mode,"paused");
