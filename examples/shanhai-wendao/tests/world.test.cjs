@@ -1,0 +1,54 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const world = require("../world.js");
+
+test("map is rectangular, uses known tiles, and has closed borders", () => {
+  assert.deepEqual(world.validateMap(), []);
+  assert.equal(world.map.length * world.tileSize, world.height);
+  assert.equal(world.map[0].length * world.tileSize, world.width);
+});
+
+test("circle collision respects water, rocks, trees, shrine, chest, spring and NPC", () => {
+  assert.equal(world.isBlocked(550, 180, 10), true, "water blocks the player's full radius");
+  assert.equal(world.isBlocked(550, 205, 10), false, "path immediately south of water remains walkable");
+  assert.equal(world.isBlocked(125, 210, 10), true, "rock blocks its full collision radius");
+  assert.equal(world.isBlocked(300, 106, 10), true, "tree trunk blocks movement");
+  assert.equal(world.isBlocked(180, 160, 10), true, "shrine footprint blocks movement");
+  assert.equal(world.isBlocked(260, 237, 10), true, "chest blocks movement");
+  assert.equal(world.isBlocked(795, 171, 10), true, "spring basin blocks movement");
+  assert.equal(world.isBlocked(300, 391, 10), true, "NPC blocks direct overlap");
+});
+
+test("movement slides along obstacles and cannot tunnel through water", () => {
+  const water = world.moveCircle(550, 220, 0, -100, 10);
+  assert.ok(water.y >= 202, "player radius must remain outside the water tile");
+  assert.ok(water.y < 220, "player should still move up to the shoreline");
+  const tree = world.moveCircle(300, 130, 0, -80, 10);
+  assert.ok(tree.y >= 123, "player should stop before the tree trunk");
+  assert.ok(tree.y < 130, "player should approach the tree");
+  const slide = world.moveCircle(510, 220, 90, -80, 10);
+  assert.ok(slide.x > 510 || slide.y < 220, "movement should preserve a free axis when sliding");
+});
+
+test("all first-quest locations are reachable through collision-safe paths", () => {
+  const start=world.locations.spawn;
+  const targets=[
+    [world.locations.npc,world.locations.npc.interactionRadius,"mentor"],
+    ...world.locations.herbs.map((p,i)=>[p,24,"herb-"+(i+1)]),
+    [world.locations.chest,world.locations.chest.interactionRadius,"chest"],
+    [world.locations.spring,world.locations.spring.interactionRadius,"spring"],
+    ...world.locations.enemies.map((p,i)=>[p,p.interactionRadius,"enemy-"+(i+1)])
+  ];
+  for(const [target,radius,name] of targets) {
+    const path=world.findPath(start,target,radius,10);
+    assert.ok(path && path.length>0,name+" must be reachable from the player spawn");
+    for(const point of path)assert.equal(world.isBlocked(point.x,point.y,10),false,name+" path must not cross a collider");
+  }
+});
+
+test("invalid coordinates and map boundaries are blocked", () => {
+  assert.equal(world.isBlocked(NaN,100,10),true);
+  assert.equal(world.isBlocked(-1,100,10),true);
+  assert.equal(world.isBlocked(960,300,10),true);
+  assert.equal(world.isBlocked(550,160,0),true,"solid water tile blocks even a point");
+});
