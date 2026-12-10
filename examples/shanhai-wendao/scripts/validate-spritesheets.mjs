@@ -76,10 +76,10 @@ export function validateSpriteSheetBuffer(buffer,spec){
 
 export function validateVectorSpriteSheet(svg,spec){
   const errors=[];
-  const root=svg.match(/<svg\\b[^>]*>/);
-  const width=root?.[0].match(/\\bwidth="(\\d+)"/),height=root?.[0].match(/\\bheight="(\\d+)"/);
+  const root=svg.match(/<svg\b[^>]*>/);
+  const width=root?.[0].match(/\bwidth="(\d+)"/),height=root?.[0].match(/\bheight="(\d+)"/);
   if(!width||!height||Number(width[1])!==spec.frame_width*spec.columns||Number(height[1])!==spec.frame_height*spec.rows)errors.push(spec.id+" SVG dimensions do not match the declared cell grid");
-  const frames=[...svg.matchAll(/data-frame="(\\d+)"/g)].map(m=>Number(m[1]));
+  const frames=[...svg.matchAll(/data-frame="(\d+)"/g)].map(m=>Number(m[1]));
   const total=spec.columns*spec.rows;
   if(frames.length!==total||new Set(frames).size!==total||frames.some(n=>!Number.isInteger(n)||n<0||n>=total))errors.push(spec.id+" SVG must declare every sprite cell exactly once with data-frame");
   if(!isRecord(spec.clips))errors.push(spec.id+".clips must be an object");
