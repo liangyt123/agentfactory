@@ -382,5 +382,37 @@
       "attribution": "Original AgentFactory-created replacement art; not copied from tutorial footage."
     }
   ],
-  "notes": "The player, Xuanqing NPC, Mist Fox and Stone Wolf use original replacement sprite sheets. Each has independent frame, anchor and shadow settings. Skill VFX and world-object replacement art remain follow-on passes."
+  "notes": "Original player, Xuanqing NPC, Mist Fox, Stone Wolf and combat VFX are integrated. Each character has its own sprite sheet and shadow settings; VFX use transparent vector assets. Environment-object replacement art remains a follow-on pass.",
+  "effects": [
+    {
+      "id": "sword-crescent",
+      "image": "vfx/sword-crescent.svg",
+      "anchor": {
+        "x": 64,
+        "y": 64
+      },
+      "scale": {
+        "x": 76,
+        "y": 76
+      },
+      "rotation_source": "player.facing",
+      "opacity": "particle.life",
+      "attribution": "Original AgentFactory-created VFX art."
+    },
+    {
+      "id": "fire-talisman-burst",
+      "image": "vfx/fire-talisman-burst.svg",
+      "anchor": {
+        "x": 64,
+        "y": 64
+      },
+      "scale": {
+        "x": 92,
+        "y": 92
+      },
+      "rotation_source": "player.facing",
+      "opacity": "particle.life",
+      "attribution": "Original AgentFactory-created VFX art."
+    }
+  ]
 }
