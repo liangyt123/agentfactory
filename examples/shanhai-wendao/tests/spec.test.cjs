@@ -22,5 +22,8 @@ test("required browser assets and test layers exist",()=>{
     assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
   }
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
+  const game=fs.readFileSync(path.join(root,"game.js"),"utf8");
+  assert.match(game,/obstacles\\.forEach\\(drawRock\\)/,"every rock collider must have a visible renderer");
+  assert.match(game,/function drawRock\\(/,"rock geometry must be rendered, not invisible collision");
   assert.ok(html.indexOf("world.js")<html.indexOf("game.js"),"world rules must load before the game runtime");
 });
