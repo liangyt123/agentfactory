@@ -175,7 +175,8 @@ test("manual collision matte can exclude a visual shadow without editing the ren
   const matte=fixture(t,8,8);
   matte.set(3,2,255); // collision body only; no shadow pixels
   const renderPath=render.save("render.png");
-  matte.save("collision-matte.png");
+  const mattePath=path.join(render.dir,"collision-matte.png");
+  fs.writeFileSync(mattePath,PNG.sync.write(matte.png));
   const result=buildAssetCollision(config("render.png",{mask_image:"collision-matte.png"}),renderPath);
   assert.equal(result.occupied_pixels,1);
   assert.notEqual(result.source_sha256,result.mask_source_sha256);
