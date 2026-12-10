@@ -424,7 +424,7 @@
         "y": 176
       },
       "scale": {
-        "x": 128,
+        "x": 146,
         "y": 176
       },
       "shadow": {
@@ -465,7 +465,7 @@
       "image": "objects/mountain-shrine.svg",
       "anchor": {
         "x": 100,
-        "y": 148
+        "y": 118
       },
       "scale": {
         "x": 200,
