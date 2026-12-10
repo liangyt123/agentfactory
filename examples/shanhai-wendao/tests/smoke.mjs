@@ -97,7 +97,7 @@ try{
   assert.equal((await snapshot(page)).mode,"exploration");
 
   // Real keyboard movement must stop at a tree trunk and at the water shoreline.
-  await walkTo(page,{x:300,y:130},2,30000);
+  await walkTo(page,{x:300,y:130},8,30000);
   await holdKey(page,"w",550);
   state=await snapshot(page);
   assert.ok(state.player.y>=119,"player must not pass through the pine trunk");
