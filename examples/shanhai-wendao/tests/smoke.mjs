@@ -35,7 +35,7 @@ async function tapToward(page,from,to){
 
 async function walkTo(page,targetOrReader,range=20,timeout=30000){
   const deadline=Date.now()+timeout;
-  let stuck=0,last=null;
+  let stuck=0,last=null,lastPath=[],history=[];
   while(Date.now()<deadline){
     const state=await snapshot(page);
     assert.ok(state&&state.mode==="exploration","player must be in exploration mode while walking");
@@ -44,6 +44,7 @@ async function walkTo(page,targetOrReader,range=20,timeout=30000){
     if(distance(position,target)<=range)return state;
     const path=world.findPath(position,target,range,world.playerRadius);
     assert.ok(path&&path.length>0,"no collision-safe map path to "+JSON.stringify(target));
+    lastPath=path.slice(0,6);history.push({x:position.x,y:position.y});if(history.length>12)history.shift();
     const waypoint=path[Math.min(2,path.length-1)];
     await tapToward(page,position,waypoint);
     const after=await snapshot(page);
@@ -53,7 +54,7 @@ async function walkTo(page,targetOrReader,range=20,timeout=30000){
     if(last&&distance(last,after.player)<0.5&&moved<0.5)stuck++;
     last=after.player;
   }
-  throw new Error("timed out walking to "+JSON.stringify(typeof targetOrReader==="function"?"moving target":targetOrReader));
+  const finalState=await snapshot(page);throw new Error("timed out walking to "+JSON.stringify(typeof targetOrReader==="function"?"moving target":targetOrReader)+"; player="+JSON.stringify(finalState?.player)+"; stuck="+stuck+"; recent="+JSON.stringify(history)+"; path="+JSON.stringify(lastPath));
 }
 
 async function holdKey(page,key,duration=500){
