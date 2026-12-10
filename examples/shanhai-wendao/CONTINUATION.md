@@ -258,3 +258,13 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Save schema advanced to v9. v8 and older saves migrate to a ready practice state. Validation rejects malformed cooldown/session data before mutating live state.
 - Added `meditation.mjs`, `tests/meditation.test.mjs`, npm test wiring, game-spec acceptance requirements and browser smoke coverage for the v8 migration and initial state. No tests were executed in this chat runtime.
 - Next: separate breakthrough into an explicit ritual/decision rather than automatically advancing realm when experience thresholds are crossed, then add a second-region progression gate so Qinglan Valley's cultivation systems lead naturally into 白云峰.
+
+
+## Explicit realm breakthrough loop — 2026-12-10
+
+- Removed automatic realm advancement from experience rewards. awardExperience now only accumulates experience and reports whether the threshold is ready; breakthroughProgression advances one realm only when explicitly invoked.
+- Added breakthrough.mjs: the ritual requires the player to be at 山神祠, have the current realm's experience threshold, 3 灵息草, 1 回气散 and 30 灵石. Resource consumption is atomic and deterministic; failed attempts do not consume items or currency.
+- Connected E interaction and a dedicated breakthrough button. If the player has reached the threshold but lacks materials, normal shrine quest interaction remains available. Realm stats and technique unlocks update only after a successful ritual.
+- Meditation is blocked while breakthrough is pending. Save schema advanced to v10; v9 and older saves migrate while preserving cultivation experience.
+- Added tests/breakthrough.test.mjs, updated progression/meditation tests, wired the new suite into npm test, and extended browser smoke coverage for no-auto-breakthrough and v9 migration. No tests were executed in this session.
+- Next: verify this full loop in a real browser, then design the next realm's actual breakthrough requirements and white-cloud peak access instead of adding more disconnected progression UI.
