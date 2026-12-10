@@ -100,3 +100,23 @@ test("generated image alpha masks are authoritative runtime colliders",()=>{
     require("../world.js");
   }
 });
+
+test("generated alpha mask with an invalid byte length is rejected before runtime",()=>{
+  const previous=globalThis.ShGameCollisionData;
+  const modulePath=require.resolve("../world.js");
+  try{
+    globalThis.ShGameCollisionData={
+      schema_version:1,assets:{"broken":{width:4,height:4,collision_mode:"mask",anchor:{x:0,y:0},offset:{x:0,y:0},mask_bits:Buffer.from([1]).toString("base64")}},
+      instances:[{id:"broken-instance",asset_id:"broken",x:400,y:300,scale:1}]
+    };
+    delete require.cache[modulePath];
+    const withBrokenMask=require("../world.js");
+    assert.match(withBrokenMask.validateAssetCollisionData().join("\n"),/truncated or oversized alpha mask/);
+    assert.equal(withBrokenMask.isBlocked(400.5,300.5,0.1),false,"invalid generated data must not be treated as a valid collider");
+  }finally{
+    if(previous===undefined)delete globalThis.ShGameCollisionData;
+    else globalThis.ShGameCollisionData=previous;
+    delete require.cache[modulePath];
+    require("../world.js");
+  }
+});
