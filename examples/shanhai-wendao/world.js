@@ -263,7 +263,26 @@
     return errors;
   }
 
-  function isBlocked(x, y, radius = playerRadius) {
+  const movingOrigins = new Map(locations.enemies.map(enemy=>[enemy.id,enemy]));
+
+  const collidersById = new Map(colliders.map(collider=>[collider.id,collider]));
+
+  function colliderBlocksCircle(source, x, y, radius, object) {
+    if(object?.alive===false)return false;
+    const origin=object&&movingOrigins.get(source.id);
+    const cx=source.x+(origin?object.x-origin.x:0);
+    const cy=source.y+(origin?object.y-origin.y:0);
+    if(source.type==="rect")return circleIntersectsRect(x,y,radius,{...source,x:cx,y:cy});
+    const dx=x-cx,dy=y-cy,sum=radius+source.r;
+    return dx*dx+dy*dy<sum*sum-1e-7;
+  }
+
+  function objectBlocksCircle(id, x, y, radius, object) {
+    const source=collidersById.get(id);
+    return !!source&&colliderBlocksCircle(source,x,y,radius,object);
+  }
+
+  function isBlocked(x, y, radius = playerRadius, {objects, ignoreId} = {}) {
     if (![x,y,radius].every(Number.isFinite) || radius < 0) return true;
     if (x - radius < 0 || y - radius < 0 || x + radius > width || y + radius > height) return true;
 
@@ -280,13 +299,8 @@
       }
     }
 
-    for (const collider of colliders) {
-      if (collider.type === "circle") {
-        const dx=x-collider.x, dy=y-collider.y, sum=radius+collider.r;
-        if (dx*dx+dy*dy < sum*sum-1e-7) return true;
-      } else if (collider.type === "rect" && circleIntersectsRect(x,y,radius,collider)) {
-        return true;
-      }
+    for (const source of colliders) {
+      if(source.id!==ignoreId&&colliderBlocksCircle(source,x,y,radius,objects?.get(source.id)))return true;
     }
     for (const instance of generatedCollisionData.instances || []) {
       const mask=generatedCollisionData.assets?.[instance.asset_id];
@@ -295,15 +309,15 @@
     return false;
   }
 
-  function moveCircle(x, y, dx, dy, radius = playerRadius) {
+  function moveCircle(x, y, dx, dy, radius = playerRadius, collision) {
     const distance = Math.max(Math.abs(dx), Math.abs(dy));
     const steps = Math.max(1, Math.ceil(distance / Math.max(2, radius / 2)));
     const sx = dx / steps, sy = dy / steps;
     for (let i=0; i<steps; i++) {
       const nx=x+sx;
-      if (!isBlocked(nx,y,radius)) x=nx;
+      if (!isBlocked(nx,y,radius,collision)) x=nx;
       const ny=y+sy;
-      if (!isBlocked(x,ny,radius)) y=ny;
+      if (!isBlocked(x,ny,radius,collision)) y=ny;
     }
     return {x,y};
   }
@@ -416,5 +430,5 @@
     return snapshotConfig({width:defaultWidth,height:defaultHeight,tileSize:defaultTileSize,map:defaultMap,rocks:defaultRocks,trees:defaultTrees,locations:defaultLocations,collisionPolicies:defaultCollisionPolicies});
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,objectBlocksCircle,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
 });

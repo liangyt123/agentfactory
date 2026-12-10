@@ -160,3 +160,24 @@ test("pathfinder rejects invalid movement parameters instead of creating invalid
   assert.equal(world.findPath(start,target,-1,world.playerRadius,12),null);
   assert.equal(world.findPath(start,target,10,-1,12),null);
 });
+
+test("runtime rectangle uses the live enemy origin while scene geometry keeps the authored position",()=>{
+  const config=world.defaultConfig();
+  const enemy=config.locations.enemies[0],policy=config.collisionPolicies.find(p=>p.id===enemy.id);
+  Object.assign(enemy,{x:235,y:315});
+  Object.assign(policy,{shape:"rect",position:{x:235,y:315},anchorPoint:{x:-6,y:3},offset:{x:0,y:2},width:12,height:10});
+  const {readFileSync}=require("node:fs"),{runInNewContext}=require("node:vm");
+  const sandbox={localStorage:{getItem:()=>JSON.stringify(config)}};
+  runInNewContext(readFileSync(require.resolve("../world.js"),"utf8"),sandbox);
+  const runtime=sandbox.ShGameWorld;
+  const live={id:enemy.id,x:235,y:345,alive:true};
+  const options={objects:new Map([[enemy.id,live]])};
+  assert.equal(runtime.isBlocked(235,322,1),true);
+  assert.equal(runtime.isBlocked(235,322,1,options),false);
+  assert.equal(runtime.isBlocked(235,352,1,options),true);
+  assert.equal(runtime.isBlocked(235,352,1,{...options,ignoreId:enemy.id}),false);
+  assert.equal(runtime.objectBlocksCircle(enemy.id,235,352,1,live),true);
+  live.alive=false;
+  assert.equal(runtime.isBlocked(235,352,1,options),false);
+  assert.equal(runtime.isBlocked(235,322,1),true);
+});

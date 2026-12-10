@@ -21,27 +21,31 @@ const listen=()=>new Promise(resolve=>server.listen(0,"127.0.0.1",()=>resolve(se
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const snapshot=page=>page.evaluate(()=>window.__GAME_TEST__?.snapshot());
 
-async function tapToward(page,from,to){
+async function tapToward(page,from,to,failedDirections,simulationTime){
   // A continuous path edge may need a cardinal tap to clear a corner. Score
   // the actual eight keyboard directions with the runtime movement resolver.
   let best;
   for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){
+    const direction=dx+","+dy;
+    if(failedDirections.has(direction))continue;
     const stride=168*.016/Math.hypot(dx,dy);
     let point=from;
     for(let frames=1;frames<=4;frames++){
       point=world.moveCircle(point.x,point.y,dx*stride,dy*stride);
       if(distance(point,from)<.5)continue;
       const remaining=distance(point,to);
-      if(!best||remaining<best.remaining)best={dx,dy,frames,remaining};
+      if(!best||remaining<best.remaining)best={dx,dy,frames,remaining,direction};
     }
   }
-  assert.ok(best,"path waypoint must admit a real keyboard step");
+  assert.ok(best,"no keyboard direction toward "+JSON.stringify(to)+" from "+JSON.stringify({x:from.x,y:from.y})+" after "+[...failedDirections].join(";"));
   const keys=[];
   if(best.dx)keys.push(best.dx>0?"d":"a");
   if(best.dy)keys.push(best.dy>0?"s":"w");
   for(const key of keys)await page.keyboard.down(key);
   await page.clock.runFor(best.frames*16);
+  if((await snapshot(page)).gameTime===simulationTime)await page.clock.runFor(16);
   for(const key of keys)await page.keyboard.up(key);
+  return best.direction;
 }
 
 async function walkTo(page,targetOrReader,range=20,timeout=30000){
@@ -56,7 +60,8 @@ async function walkTo(page,targetOrReader,range=20,timeout=30000){
 
 async function walkWithControlledClock(page,targetOrReader,range,timeout){
   const deadline=Date.now()+timeout;
-  let stuck=0,last=null,lastPath=[],history=[];
+  const failedDirections=new Set();
+  let lastPath=[],history=[];
   while(Date.now()<deadline){
     const state=await snapshot(page);
     assert.ok(state&&state.mode==="exploration","player must be in exploration mode while walking");
@@ -66,16 +71,13 @@ async function walkWithControlledClock(page,targetOrReader,range,timeout){
     const path=world.findPath(position,target,range,world.playerRadius);
     assert.ok(path&&path.length>0,"no collision-safe map path to "+JSON.stringify(target));
     lastPath=path.slice(0,6);history.push({x:position.x,y:position.y});if(history.length>12)history.shift();
-    const waypoint=path[Math.min(2,path.length-1)];
-    await tapToward(page,position,waypoint);
+    const waypoint=path[Math.min(failedDirections.size?1:2,path.length-1)];
+    const direction=await tapToward(page,position,waypoint,failedDirections,state.gameTime);
     const after=await snapshot(page);
-    const moved=distance(position,after.player);
-    if(moved<0.5)stuck++;else stuck=0;
-    assert.ok(stuck<12,"player became stuck while following a valid map path near "+JSON.stringify(after.player));
-    if(last&&distance(last,after.player)<0.5&&moved<0.5)stuck++;
-    last=after.player;
+    if(distance(position,after.player)<1e-6)failedDirections.add(direction);
+    else failedDirections.clear();
   }
-  const finalState=await snapshot(page);throw new Error("timed out walking to "+JSON.stringify(typeof targetOrReader==="function"?"moving target":targetOrReader)+"; player="+JSON.stringify(finalState?.player)+"; stuck="+stuck+"; recent="+JSON.stringify(history)+"; path="+JSON.stringify(lastPath));
+  const finalState=await snapshot(page);throw new Error("timed out walking to "+JSON.stringify(typeof targetOrReader==="function"?"moving target":targetOrReader)+"; player="+JSON.stringify(finalState?.player)+"; failed directions="+[...failedDirections]+"; recent="+JSON.stringify(history)+"; path="+JSON.stringify(lastPath));
 }
 
 async function holdKey(page,key,duration=500){
