@@ -170,15 +170,17 @@ test("no-collision policy is explicit and does not generate occupied pixels", t 
 test("manual collision matte can exclude a visual shadow without editing the render sprite",t=>{
   const render=fixture(t,8,8);
   render.set(3,2,255);
-  render.set(3,3,90); // soft shadow in the rendered PNG
-  render.set(4,3,90);
+  render.set(3,3,255); // opaque visual shadow: alpha threshold alone must not remove it
+  render.set(4,3,255);
   const matte=fixture(t,8,8);
   matte.set(3,2,255); // collision body only; no shadow pixels
   const renderPath=render.save("render.png");
   const mattePath=path.join(render.dir,"collision-matte.png");
   fs.writeFileSync(mattePath,PNG.sync.write(matte.png));
+  const withoutMatte=buildAssetCollision(config("render.png"),renderPath);
+  assert.equal(withoutMatte.occupied_pixels,3,"the render silhouette includes the shadow pixels");
   const result=buildAssetCollision(config("render.png",{mask_image:"collision-matte.png"}),renderPath);
-  assert.equal(result.occupied_pixels,1);
+  assert.equal(result.occupied_pixels,1,"the separate matte must exclude visual-only shadow pixels");
   assert.notEqual(result.source_sha256,result.mask_source_sha256);
   assert.equal(result.mask_image,"collision-matte.png");
 });
