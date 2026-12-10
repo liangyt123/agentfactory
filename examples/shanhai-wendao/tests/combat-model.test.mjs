@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advanceEnemyAttack, ENEMY_ATTACK_COOLDOWN_SECONDS } from "../combat-model.mjs";
+import { advanceEnemyAttack, enemyAttackProfile, ENEMY_ATTACK_COOLDOWN_SECONDS } from "../combat-model.mjs";
 
-const enemy = (patch = {}) => ({ windup: 0, cooldown: 0, windupDuration: .72, ...patch });
+const enemy = (patch = {}) => ({ kind: "fox", windup: 0, cooldown: 0, windupDuration: .72, attackType: null, nextAttackType: "strike", ...patch });
 
 test("enemy begins a visible wind-up instead of dealing immediate contact damage", () => {
   const next = advanceEnemyAttack(enemy(), true, .016);
-  assert.deepEqual(next, { windup: .72, cooldown: 0, started: true, hit: false });
+  assert.deepEqual(next, { windup: .72, cooldown: 0, attackType: "strike", nextAttackType: "strike", resolvedType: null, started: true, hit: false });
 });
 
 test("enemy attack resolves only after the wind-up expires while the player remains in range", () => {
@@ -42,4 +42,28 @@ test("invalid attack state and elapsed time are rejected", () => {
   assert.equal(advanceEnemyAttack(enemy({ windupDuration: 0 }), true, .1), null);
   assert.equal(advanceEnemyAttack(enemy(), true, -1), null);
   assert.equal(advanceEnemyAttack(enemy(), "yes", .1), null);
+});
+
+
+test("Stone Ape alternates a close strike and a wide telegraphed shockwave", () => {
+  assert.deepEqual(enemyAttackProfile("wolf", "strike"), { type: "strike", range: 34, damage: 7, label: "蓄势" });
+  assert.deepEqual(enemyAttackProfile("wolf", "shockwave"), { type: "shockwave", range: 116, damage: 14, label: "震地" });
+  assert.equal(enemyAttackProfile("fox", "shockwave"), null);
+  const started = advanceEnemyAttack(enemy({ kind: "wolf" }), true, .016);
+  assert.equal(started.attackType, "strike");
+  const strike = advanceEnemyAttack(enemy({ kind: "wolf", windup: .1, attackType: "strike" }), true, .1);
+  assert.equal(strike.resolvedType, "strike");
+  assert.equal(strike.nextAttackType, "shockwave");
+  const wave = advanceEnemyAttack(enemy({ kind: "wolf", nextAttackType: "shockwave" }), true, .016);
+  assert.equal(wave.attackType, "shockwave");
+  const impact = advanceEnemyAttack(enemy({ kind: "wolf", windup: .1, attackType: "shockwave", nextAttackType: "shockwave" }), true, .1);
+  assert.equal(impact.hit, true);
+  assert.equal(impact.resolvedType, "shockwave");
+  assert.equal(impact.nextAttackType, "strike");
+});
+
+test("Stone Ape shockwave misses when the player escapes its marked radius", () => {
+  const miss = advanceEnemyAttack(enemy({ kind: "wolf", windup: .1, attackType: "shockwave", nextAttackType: "shockwave" }), false, .12);
+  assert.equal(miss.hit, false);
+  assert.equal(miss.nextAttackType, "strike");
 });

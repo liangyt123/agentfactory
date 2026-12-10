@@ -264,3 +264,9 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Fox and Stone Ape attacks now enter a visible wind-up phase before impact. A pulsing ring and “蓄势” cue give the player time to move away; attacks miss if the player leaves range before the wind-up expires.
 - Different enemy wind-up durations and a post-attack cooldown prevent immediate repeated contact damage.
 - Combat-model unit tests pass 5/5; inventory 12/12; world 14/14; editor model 10/10 (41/41 total). Game/editor source and both Playwright smoke files pass syntax checks. The browser dodge scenario is authored but has not been executed in Chromium here.
+
+
+## Stone Ape shockwave pattern — 2026-12-10
+
+- The Stone Ape alternates its close strike with a wide-area ground shockwave. The shockwave has a larger telegraph ring and higher damage; the player must leave the marked radius before impact.
+- The current attack pattern is part of the read-only combat snapshot. Combat-model tests verify strike/shockwave selection, alternation and a shockwave miss after a successful dodge.

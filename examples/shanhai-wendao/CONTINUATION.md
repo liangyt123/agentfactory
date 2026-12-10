@@ -143,3 +143,10 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Added five combat-model tests and included `test:combat` in the default game test chain. The Playwright smoke now waits for the real enemy telegraph, moves the player away with keyboard input and asserts the attack misses.
 - Self-tests: combat 5/5, inventory 12/12, world 14/14, editor model 10/10; 41/41 passed. Game/editor and both browser smoke files pass syntax checks. Chromium execution remains pending a mounted checkout; no CI workflow was dispatched.
 - Next: use this combat contract for an elite encounter with a distinct second attack pattern and tested damage window, then add a second explorable area and optional quests.
+
+
+## Stone Ape second attack pattern — 2026-12-10
+
+- Extended the combat model with explicit attack profiles. Fox retains a close strike; Stone Ape alternates close strike and wide-radius shockwave. The profile defines telegraph label, radius and damage, so the warning geometry matches the impact range.
+- The next pattern is transient and resets to strike on save load. Read-only test snapshots expose the current pattern for browser assertions.
+- Added tests for profile selection, pattern alternation and dodging the shockwave radius. Next: use this pattern system to design an elite/boss phase with a distinct recovery window and then expand the region.
