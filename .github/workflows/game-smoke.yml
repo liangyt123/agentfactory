@@ -143,8 +143,12 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Package playable game
-        run: zip -r shanhai-wendao.zip index.html style.css world.js game.js scene-assets.mjs editor.html editor.css editor.js editor-model.mjs assets README.md game-spec.json production-request.md tutorial-evidence.md ACCEPTANCE.md ASSET-COLLISION.md assets/sprite-sheet-manifest.json scripts/validate-spritesheets.mjs
-      - name: Run real keyboard playthrough
+        run: |
+          zip -r shanhai-wendao.zip *.html *.css *.js *.mjs assets README.md game-spec.json production-request.md tutorial-evidence.md ACCEPTANCE.md ASSET-COLLISION.md scripts/validate-spritesheets.mjs -x '*.test.mjs'
+          build_dir="$(mktemp -d)"
+          unzip -q shanhai-wendao.zip -d "$build_dir"
+          echo "SHANHAI_BROWSER_ROOT=$build_dir" >> "$GITHUB_ENV"
+      - name: Run real keyboard playthrough against the packaged game
         run: npm run test:e2e
       - name: Upload screenshots, trace and playable build
         if: always()

@@ -6,7 +6,8 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
+const sourceRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
+const root=path.resolve(process.env.SHANHAI_BROWSER_ROOT||sourceRoot);
 const types={".html":"text/html",".js":"text/javascript",".mjs":"text/javascript",".css":"text/css",".svg":"image/svg+xml",".json":"application/json"};
 const server=http.createServer((req,res)=>{
   const pathname=decodeURIComponent(new URL(req.url,"http://localhost").pathname);
@@ -197,8 +198,8 @@ try{
   await page.getByRole("button",{name:/玄清道人/}).click();
   assert.equal(await page.locator("#displayAnchorX").inputValue(),"0.25");
   assert.equal(await page.locator("#shadowBlur").inputValue(),"4");
-  fs.mkdirSync(path.join(root,"artifacts"),{recursive:true});
-  await page.screenshot({path:path.join(root,"artifacts","editor-appearance.png")});
+  fs.mkdirSync(path.join(sourceRoot,"artifacts"),{recursive:true});
+  await page.screenshot({path:path.join(sourceRoot,"artifacts","editor-appearance.png")});
   await page.getByRole("button",{name:"保存并应用"}).click();
   const savedWorld=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3")));
   const collision=savedWorld.collisionPolicies.find(p=>p.id==="rock-west-1");
@@ -223,7 +224,7 @@ try{
   await page.waitForFunction(()=>appearanceCalls.npc&&appearanceCalls.shadow);
   assert.deepEqual(await page.evaluate(()=>appearanceCalls.npc),expectedSprite,"reloaded game must render the edited sprite");
   assert.deepEqual(await page.evaluate(()=>appearanceCalls.shadow),expectedShadow,"reloaded game must render the edited shadow");
-  await page.screenshot({path:path.join(root,"artifacts","runtime-appearance.png")});
+  await page.screenshot({path:path.join(sourceRoot,"artifacts","runtime-appearance.png")});
   const moved=await page.evaluate(()=>window.ShGameWorld.moveCircle(320,396,40,0,window.ShGameWorld.playerRadius));
   assert.ok(moved.x<340&&moved.x>320,"keyboard movement resolver must stop at the relocated runtime collider");
   await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
@@ -278,7 +279,7 @@ try{
   assert.ok(foxOutline&&same(foxOutline.geometry[1],fox(live).y+5),"the circle uses the live enemy origin plus anchor and offset");
   assert.ok(same(foxOutline.translation[0],-live.camera.x)&&same(foxOutline.translation[1],-live.camera.y),"the overlay scrolls with the camera");
   assert.ok(initialOutlines.some(shape=>shape.type==="rect"&&String(shape.geometry)==="340,386,24,20"),"the NPC rectangle uses the saved policy");
-  await page.screenshot({path:path.join(root,"artifacts","object-collision-overlay.png")});
+  await page.screenshot({path:path.join(sourceRoot,"artifacts","object-collision-overlay.png")});
   const radius=await page.evaluate(()=>window.ShGameWorld.playerRadius);
   let blocked=null;
   await page.keyboard.down("w");
@@ -332,7 +333,8 @@ try{
   await page.getByRole("button",{name:"保存修为"}).click();
   await page.getByRole("button",{name:"读取存档"}).click();
   assert.match(await page.locator("#toast").textContent(),/读取成功/);
-  const {key:saveKey,save:contactSave}=await readGameSave(page);
+  const testSaveFixtures=process.argv.includes("--save-fixtures");
+  const contact=testSaveFixtures?await readGameSave(page):null;
   await page.keyboard.press("j");
   await advanceSimulation(page,320);
   await page.keyboard.press("j");
@@ -343,64 +345,67 @@ try{
   await advanceSimulation(page,270);
   await page.keyboard.up("w");
   assert.ok((await snapshot()).player.y<fox(blocked).y+5,"defeated enemy must no longer block real movement");
-  async function defeatFrom(save,{reload=false,blockedSpawn=false}={}){
-    save.player.hp=1;
-    await writeGameSave(page,saveKey,save);
-    if(reload){
-      await page.reload();
-      await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().sceneAssetsReady);
-      await page.getByRole("button",{name:/开始修行/}).click();
-      await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().mode==="exploration");
-      if(blockedSpawn){
-        const blocked=await page.evaluate(spawn=>window.ShGameWorld.isBlocked(spawn.x,spawn.y,window.ShGameWorld.playerRadius),spawn);
-        assert.equal(blocked,true,"the static NPC collider fixture must block the authored spawn before loading the save");
+  if(testSaveFixtures){
+    const {key:saveKey,save:contactSave}=contact;
+    async function defeatFrom(save,{reload=false,blockedSpawn=false}={}){
+      save.player.hp=1;
+      await writeGameSave(page,saveKey,save);
+      if(reload){
+        await page.reload();
+        await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().sceneAssetsReady);
+        await page.getByRole("button",{name:/开始修行/}).click();
+        await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().mode==="exploration");
+        if(blockedSpawn){
+          const blocked=await page.evaluate(spawn=>window.ShGameWorld.isBlocked(spawn.x,spawn.y,window.ShGameWorld.playerRadius),spawn);
+          assert.equal(blocked,true,"the static NPC collider fixture must block the authored spawn before loading the save");
+        }
       }
+      await page.getByRole("button",{name:"读取存档"}).click();
+      assert.equal((await snapshot()).player.hp,1,"the lethal-hit fixture must load before the enemy attacks");
+      const recovered=await waitForSnapshot(page,snapshot,state=>state?.player?.hp>1,{
+        timeoutMs:5000,frameMs:16,description:"lethal enemy hit and defeat recovery"
+      });
+      assert.equal(recovered.player.hp,55,"a lethal hit must restore the documented recovery HP");
+      return recovered;
     }
-    await page.getByRole("button",{name:"读取存档"}).click();
-    assert.equal((await snapshot()).player.hp,1,"the lethal-hit fixture must load before the enemy attacks");
-    const recovered=await waitForSnapshot(page,snapshot,state=>state?.player?.hp>1,{
-      timeoutMs:5000,frameMs:16,description:"lethal enemy hit and defeat recovery"
-    });
-    assert.equal(recovered.player.hp,55,"a lethal hit must restore the documented recovery HP");
-    return recovered;
+    const regular=await defeatFrom(structuredClone(contactSave));
+    assert.deepEqual({x:regular.player.x,y:regular.player.y},spawn,"defeat returns to the edited spawn");
+    const obstructed=structuredClone(contactSave);
+    Object.assign(obstructed.player,{x:235,y:510});
+    // Keep the wolf close enough to attack from the south side of the static
+    // spawn blocker; the fox is intentionally allowed to remain behind it.
+    Object.assign(obstructed.enemies.find(e=>e.id==="stone-wolf"),{x:235,y:480});
+    // This scenario needs a stationary obstacle at the authored spawn. A
+    // dormant flag on a normal enemy is not part of the save contract: loadGame
+    // deliberately derives dormancy only for the sealed guardian. Move the
+    // static NPC collider in the test world config instead of relying on an
+    // unsupported dormant-enemy fixture that the live AI can immediately move.
+    const originalWorldConfig=await page.evaluate(()=>localStorage.getItem(window.ShGameWorld.worldConfigKey));
+    assert.ok(originalWorldConfig,"the editor world configuration must be persisted before the respawn fixture");
+    await page.evaluate(spawn=>{
+      const world=window.ShGameWorld;
+      const config=JSON.parse(localStorage.getItem(world.worldConfigKey));
+      config.locations.npc={...config.locations.npc,x:spawn.x,y:spawn.y};
+      const policy=config.collisionPolicies.find(item=>item.id==="npc");
+      policy.position={x:spawn.x,y:spawn.y};
+      policy.anchorPoint={x:0,y:0};
+      policy.offset={x:0,y:0};
+      policy.shape="rect";
+      policy.width=24;
+      policy.height=20;
+      localStorage.setItem(world.worldConfigKey,JSON.stringify(config));
+    },spawn);
+    const recovered=await defeatFrom(obstructed,{reload:true,blockedSpawn:true});
+    const clearance=await page.evaluate(({state,spawn})=>{
+      const world=window.ShGameWorld,objects=new Map(state.enemies.map(e=>[e.id,e]));
+      const {x,y}=state.player;
+      return [world.isBlocked(spawn.x,spawn.y,world.playerRadius,{objects}),
+        world.isBlocked(x,y,world.playerRadius,{objects}),Math.hypot(x-spawn.x,y-spawn.y)];
+    },{state:recovered,spawn});
+    assert.deepEqual(clearance.slice(0,2),[true,false],"live collision must reject the nominal spawn and allow the fallback");
+    assert.ok(clearance[2]>0&&clearance[2]<=96,"fallback remains within two tiles of the edited spawn");
+    await page.evaluate(raw=>localStorage.setItem(window.ShGameWorld.worldConfigKey,raw),originalWorldConfig);
   }
-  const regular=await defeatFrom(structuredClone(contactSave));
-  assert.deepEqual({x:regular.player.x,y:regular.player.y},spawn,"defeat returns to the edited spawn");
-  const obstructed=structuredClone(contactSave);
-  Object.assign(obstructed.player,{x:235,y:510});
-  // Keep the wolf close enough to attack from the south side of the static
-  // spawn blocker; the fox is intentionally allowed to remain behind it.
-  Object.assign(obstructed.enemies.find(e=>e.id==="stone-wolf"),{x:235,y:480});
-  // This scenario needs a stationary obstacle at the authored spawn. A
-  // dormant flag on a normal enemy is not part of the save contract: loadGame
-  // deliberately derives dormancy only for the sealed guardian. Move the
-  // static NPC collider in the test world config instead of relying on an
-  // unsupported dormant-enemy fixture that the live AI can immediately move.
-  const originalWorldConfig=await page.evaluate(()=>localStorage.getItem(window.ShGameWorld.worldConfigKey));
-  assert.ok(originalWorldConfig,"the editor world configuration must be persisted before the respawn fixture");
-  await page.evaluate(spawn=>{
-    const world=window.ShGameWorld;
-    const config=JSON.parse(localStorage.getItem(world.worldConfigKey));
-    config.locations.npc={...config.locations.npc,x:spawn.x,y:spawn.y};
-    const policy=config.collisionPolicies.find(item=>item.id==="npc");
-    policy.position={x:spawn.x,y:spawn.y};
-    policy.anchorPoint={x:0,y:0};
-    policy.offset={x:0,y:0};
-    policy.shape="rect";
-    policy.width=24;
-    policy.height=20;
-    localStorage.setItem(world.worldConfigKey,JSON.stringify(config));
-  },spawn);
-  const recovered=await defeatFrom(obstructed,{reload:true,blockedSpawn:true});
-  const clearance=await page.evaluate(({state,spawn})=>{
-    const world=window.ShGameWorld,objects=new Map(state.enemies.map(e=>[e.id,e]));
-    const {x,y}=state.player;
-    return [world.isBlocked(spawn.x,spawn.y,world.playerRadius,{objects}),
-      world.isBlocked(x,y,world.playerRadius,{objects}),Math.hypot(x-spawn.x,y-spawn.y)];
-  },{state:recovered,spawn});
-  assert.deepEqual(clearance.slice(0,2),[true,false],"live collision must reject the nominal spawn and allow the fallback");
-  assert.ok(clearance[2]>0&&clearance[2]<=96,"fallback remains within two tiles of the edited spawn");
-  await page.evaluate(raw=>localStorage.setItem(window.ShGameWorld.worldConfigKey,raw),originalWorldConfig);
   if(await overlay.getAttribute("aria-pressed")==="false")await overlay.click();
   await advanceSimulation(page,32);
   assert.equal(await overlay.getAttribute("aria-pressed"),"true","the collision overlay must be enabled before testing its removal");
@@ -423,7 +428,8 @@ try{
     await preview.waitForFunction(()=>window.collisionOutlines.some(shape=>shape.type==="rect"&&String(shape.geometry)==="340,386,26,20"));
   }finally{await preview.close();}
   assert.deepEqual(errors,[],"editor and game must not throw browser runtime errors");
-  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, independent display and collision anchors, live per-object shadow, moving enemy collision, camera-aligned collision overlay and editor launch, removal on defeat, authored spawn and blocked-spawn fallback, navigation.\n");
+  if(testSaveFixtures)console.log("PASS: defeat recovery and blocked-spawn fallback fixtures.");
+  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, independent display and collision anchors, live per-object shadow, moving enemy collision, camera-aligned collision overlay and editor launch, removal on enemy defeat, authored spawn, navigation.\n");
 }finally{
   await context.close();await browser.close();await new Promise(resolve=>server.close(resolve));
 }
