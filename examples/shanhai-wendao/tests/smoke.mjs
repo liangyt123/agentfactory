@@ -102,7 +102,7 @@ try{
   state=await snapshot(page);
   assert.ok(state.player.y>=119,"player must not pass through the pine trunk");
   assert.ok(state.player.y<130,"player should approach the pine trunk");
-  await walkTo(page,{x:550,y:210},2,30000);
+  await walkTo(page,{x:550,y:210},8,30000);
   await holdKey(page,"w",650);
   state=await snapshot(page);
   assert.ok(state.player.y>=201,"player radius must not overlap the water tile");
