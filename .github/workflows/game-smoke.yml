@@ -68,7 +68,7 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Package playable game
-        run: zip -r shanhai-wendao.zip index.html style.css world.js game.js assets README.md game-spec.json production-request.md tutorial-evidence.md
+        run: zip -r shanhai-wendao.zip index.html style.css world.js game.js assets README.md game-spec.json production-request.md tutorial-evidence.md ACCEPTANCE.md
       - name: Run real keyboard playthrough
         run: npm run test:e2e
       - name: Upload screenshots, trace and playable build
