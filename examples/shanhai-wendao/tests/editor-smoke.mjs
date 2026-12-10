@@ -91,6 +91,8 @@ try{
 
   await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
   await page.getByRole("button",{name:"碰撞调校"}).click();
+  await page.getByRole("button",{name:/tree-trunk-0/}).click();
+  assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/ancient-pine\.svg$/,"tree selection must preview the original pine art");
   await page.getByRole("button",{name:/rock-west-1/}).click();
   assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/moss-rock\.svg$/,"rock selection must preview the original rock art");
   await page.locator("#offsetX").fill("2");
