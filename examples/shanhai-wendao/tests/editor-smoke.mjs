@@ -31,6 +31,8 @@ try{
   await page.locator("#worldCanvas").click({position:{x:5*48+24,y:5*48+24}});
   const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1-draft")));
   assert.equal(draft.map[5][5],"P","map paint must update the persisted editor draft");
+  await page.reload({waitUntil:"networkidle"});
+  assert.equal(await page.locator("#saveState").textContent(),"已恢复未应用草稿","editor must recover an interrupted local draft");
   await page.locator("#worldWidth").fill("1008");
   await page.locator("#worldHeight").fill("624");
   await page.getByRole("button",{name:"应用地图尺寸"}).click();
