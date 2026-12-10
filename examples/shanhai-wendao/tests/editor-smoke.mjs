@@ -281,7 +281,14 @@ try{
   const radius=await page.evaluate(()=>window.ShGameWorld.playerRadius);
   const edge=fox(blocked).y+5+18+radius;
   assert.ok(blocked.player.y>=edge-.01&&blocked.player.y<edge+4,"real input must stop against the moved collider");
-  assert.ok(blocked.player.hp<100,"the enemy can still attack at its configured collider edge");
+  const hpAtColliderEdge=blocked.player.hp;
+  for(let frame=0;frame<24;frame++){
+    if((await snapshot()).player.hp<hpAtColliderEdge)break;
+    await page.clock.runFor(100);
+  }
+  const attackedAtColliderEdge=await snapshot();
+  assert.ok(attackedAtColliderEdge.player.hp<hpAtColliderEdge,
+    "the enemy must complete a telegraphed attack against a stationary player at its configured collider edge; hp="+hpAtColliderEdge+"→"+attackedAtColliderEdge.player.hp+"; enemy="+JSON.stringify(fox(attackedAtColliderEdge)));
   await page.getByRole("button",{name:"保存修为"}).click();
   await page.getByRole("button",{name:"读取存档"}).click();
   assert.match(await page.locator("#toast").textContent(),/读取成功/);
