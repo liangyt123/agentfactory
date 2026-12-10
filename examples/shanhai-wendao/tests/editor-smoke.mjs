@@ -35,20 +35,20 @@ try{
   const exportedPath=await exportedFile.path();
   assert.ok(exportedPath,"export action must produce a downloadable JSON file");
   const exported=JSON.parse(fs.readFileSync(exportedPath,"utf8"));
-  assert.equal(exported.schema_version,"shanhai-wendao.world/v2");
+  assert.equal(exported.schema_version,"shanhai-wendao.world/v3");
   exported.map[4]=exported.map[4].slice(0,6)+"P"+exported.map[4].slice(7);
   await page.locator("#configFile").setInputFiles({
     name:"roundtrip-world.json",
     mimeType:"application/json",
     buffer:Buffer.from(JSON.stringify(exported))
   });
-  await page.waitForFunction(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2-draft")||"{}").map?.[4]?.[6]==="P");
-  assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2-draft")))).map[4][6],"P",
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3-draft")||"{}").map?.[4]?.[6]==="P");
+  assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3-draft")))).map[4][6],"P",
     "import must restore the edited world document");
 
   await page.getByRole("button",{name:/P · 石径/}).click();
   await page.locator("#worldCanvas").click({position:{x:5*48+24,y:5*48+24}});
-  const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2-draft")));
+  const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3-draft")));
   assert.equal(draft.map[5][5],"P","map paint must update the persisted editor draft");
   await page.reload({waitUntil:"networkidle"});
   assert.equal(await page.locator("#saveState").textContent(),"已恢复未应用草稿","editor must recover an interrupted local draft");
@@ -57,7 +57,7 @@ try{
   await page.getByRole("button",{name:"应用地图尺寸"}).click();
   assert.equal(await page.locator("#validationCount").textContent(),"通过 · 可应用");
   await page.getByRole("button",{name:"保存并应用"}).click();
-  const applied=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2")));
+  const applied=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3")));
   assert.equal(applied.map[5][5],"P","save must publish the edited map for the runtime");
   assert.equal(applied.width,1008,"editor must persist resized world dimensions");
   assert.equal(applied.height,624,"editor must persist resized world dimensions");
@@ -88,7 +88,7 @@ try{
   await page.locator("#offsetY").fill("0");
   await page.getByRole("button",{name:"应用碰撞设置"}).click();
   await page.getByRole("button",{name:"保存并应用"}).click();
-  const savedWorld=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2")));
+  const savedWorld=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3")));
   const collision=savedWorld.collisionPolicies.find(p=>p.id==="rock-west-1");
   assert.equal(collision.offset.x,2,"collision offset must persist per object");
   assert.equal(savedWorld.locations.npc.x,310,"object placement must update the game entity");
@@ -98,7 +98,7 @@ try{
   assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="rock-west-1").offset.x),2,"runtime collider must use the saved per-object offset");
   assert.equal(await page.evaluate(()=>window.ShGameWorld.locations.npc.x),310,"game runtime must use the edited NPC position");
   assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").position.x),310,"game runtime must keep the NPC collider aligned");
-  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").shape),"rect",
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").anchorPoint.x),20,"runtime must use the edited local anchor");\n  assert.equal(await page.evaluate(()=>window.ShGameWorld.isBlocked(325,396,1)),false,"anchor point must shift the rectangle away from the object origin");\n  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").shape),"rect",
     "game runtime must consume the edited collider shape");
   assert.equal(await page.evaluate(()=>window.ShGameWorld.isBlocked(310,396,1)),false,
     "the old NPC footprint must become walkable after the collider is offset");
