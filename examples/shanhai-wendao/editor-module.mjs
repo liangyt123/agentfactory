@@ -9,7 +9,7 @@ export function createShanhaiWendaoEditorModule() {
   return {
     id:"shanhai-wendao.rpg",
     version:"0.1.0",
-    schemas:[{id:WORLD_CONFIG_SCHEMA,version:"2"}],
+    schemas:[{id:WORLD_CONFIG_SCHEMA,version:"3"}],
     contributions:{
       navigation:[
         {id:"world",label:"地图",icon:"map"},
