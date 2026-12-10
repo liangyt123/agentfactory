@@ -108,7 +108,7 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	candidate := Candidate{
 		Claims: []Claim{{
 			ID: "claim-1", Statement: "The game runs in a browser.", Origin: "source",
-			Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}},
+			Evidence:         []Evidence{{ObjectID: "object-1", Quote: "browser"}},
 			PreservedDetails: []PreservedDetail{{Kind: "parameter", Text: "browser", Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}}}},
 		}},
 		Coverage: []Disposition{{ObjectID: "object-1", Status: "extracted"}},
@@ -131,7 +131,7 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	learningRef, err := saveJSON(ctx, store, learningReport{
 		Status: "candidate_only", Inventory: invRef, Model: "fixture",
 		EvidenceLimitations: []string{"Transcript-only: visual settings are not verified."},
-		ChunkReviews: []artifact.Ref{pairRef}, Reconciliations: []artifact.Ref{receiptRef},
+		ChunkReviews:        []artifact.Ref{pairRef}, Reconciliations: []artifact.Ref{receiptRef},
 	})
 	if err != nil {
 		t.Fatal(err)
