@@ -288,3 +288,12 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 
 - Stone Ape's shockwave now opens a visible 0.85-second recovery window. Player strikes and spells deal 1.5× damage during the opening; a “破绽” halo marks the opportunity.
 - Combat tests pass 9/9; inventory 12/12; world 14/14; editor model 10/10 (45/45 total). Game/editor and both browser smoke files pass syntax checks. Actual Chromium execution remains unrun in this session.
+
+
+## Optional side quest and save schema v6 — 2026-12-10
+
+- After completing the second main quest, the player can accept “灵泉余韵”, return to the spring for another meditation, and claim the equippable 凝气法衣 plus 20 spirit stones.
+- The robe replaces starter armor with defense +4 and max HP +8. It uses the same inventory/equipment stat pipeline as the other gear.
+- Save schema v6 persists the optional quest and validates its prerequisite. Version 5 saves migrate with the side quest unaccepted; v4/v3/v2 migrations remain covered by the browser smoke.
+- The default world has expanded to 1440×864 with an eastern forest, river, bridges and lake. World tests now include the bridge route and executable path edges.
+- Current pure-model self-test checkpoint: progression 6/6, quests 5/5, inventory 12/12, combat 9/9, world 15/15, editor model 10/10; 57/57 passed. Game/editor and both browser smoke files pass syntax checks. Chromium execution remains unrun here; no CI workflow was dispatched.

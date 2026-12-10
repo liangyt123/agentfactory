@@ -176,3 +176,8 @@ Stone Ape's shockwave now opens a 0.85-second recovery window after resolution. 
 ## Expanded world map — 2026-12-10
 
 The default map is now 1440×864 (30×18 tiles), with a 960×576 fixed camera viewport. The original western quest area is retained; an eastern river, two bridges, a lakeside clearing and additional forest/rock objects create a connected exploration region. The editor E2E scenario now resizes to 1920×1152 and attempts real keyboard travel to (1800, 1000), validating camera follow and bounds. World unit tests validate the bridge route and each movement edge.
+
+
+## Expanded world and optional quest — 2026-12-10
+
+The default Qinglan Valley world now spans 1440×864, adding an eastern river, two traversable bridges, a lake and a forest clearing; the editor regression also checks a 1920×1152 draft and real keyboard traversal to the far region. The game now includes an optional “灵泉余韵” quest after the second main quest, rewarding an equippable cultivation robe. Save schema v6 persists the side quest and migrates v5/v4/v3/v2. Current pure-model tests: progression 6/6, quests 5/5, inventory 12/12, combat 9/9, world 15/15, editor model 10/10 (57/57). Browser smoke sources passed syntax checks only; Chromium execution remains pending a mounted checkout.

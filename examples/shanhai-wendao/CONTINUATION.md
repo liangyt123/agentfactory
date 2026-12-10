@@ -181,3 +181,12 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Preserved the original western quest area, added an eastern river with two stone bridges, a lakeside clearing, and additional forest/rock scenery. The scene remains connected through both bridges.
 - The editor browser scenario now expands the world again to 1920×1152 and navigates to the far eastern/southern region using real keyboard input, checking camera clamping.
 - Unit coverage validates the eastern bridge route and every movement edge. Browser execution remains pending a local checkout.
+
+
+## Optional side quest and save v6 — 2026-12-10
+
+- Added “灵泉余韵” after the second main quest. It requires another real meditation at the spring and rewards 凝气法衣 (defense +4, max HP +8) and 20 spirit stones.
+- Save schema v6 persists the side quest, validates that it cannot be accepted before the second main quest is complete, and migrates v5 saves to an unaccepted side quest. v4/v3/v2 migration paths remain.
+- Expanded default Qinglan Valley to 1440×864 with a connected eastern forest, river, two bridges and lake. The world regression verifies the bridge route and every route edge.
+- Self-tests: progression 6/6, quests 5/5, inventory 12/12, combat 9/9, world 15/15, editor model 10/10; 57/57 passed. Browser smoke files were syntax-checked only, not run in Chromium.
+- Next: execute the full Chromium gameplay/editor regression in a mounted local checkout, then complete a dedicated elite/boss encounter and a second independent area before considering the first chapter complete.
