@@ -28,12 +28,15 @@ function findClearDiagonalTarget(state){
     if(distance(point,state.player)>720||world.isBlocked(x,y,world.playerRadius,collision))continue;
     const moved=world.moveCircle(x,y,-64,-64,world.playerRadius,collision);
     if(moved.x<=x-36&&moved.y<=y-36&&distance(point,moved)>=50){
-      const path=world.findPath(state.player,point,12,world.playerRadius,12,collision);
-      if(path?.length)candidates.push({point,pathLength:path.length,distance:distance(point,state.player)});
+      candidates.push({point,distance:distance(point,state.player)});
     }
   }
-  candidates.sort((a,b)=>a.distance-b.distance||a.pathLength-b.pathLength);
-  return candidates[0]?.point||null;
+  candidates.sort((a,b)=>a.distance-b.distance);
+  for(const candidate of candidates){
+    const path=world.findPath(state.player,candidate.point,12,world.playerRadius,12,collision);
+    if(path?.length)return candidate.point;
+  }
+  return null;
 }
 
 async function tapToward(page,from,to,failedDirections,simulationTime,collision){
@@ -288,9 +291,10 @@ try{
   const diagonalEnd=diagonalDuring.player;
   assert.equal(diagonalEnd.facing,"up-left","diagonal input must select its own eight-way facing");
   assert.equal(diagonalEnd.moving,true,"a moving player must expose an active movement animation state");
+  assert.equal(diagonalEnd.motionState,"moving","the player motion FSM must reflect collision-resolved displacement");
   const walkingFrames=await page.evaluate(start=>window.playerPose.bodyFrames.slice(start).map(frame=>frame.join(",")),animationFrameStart);
   assert.ok(walkingFrames.includes("128,128")&&walkingFrames.includes("192,128"),
-    "the up-left walking cycle must alternate both directional sprite frames");
+    "the up-left walking cycle must alternate both directional sprite frames; samples="+JSON.stringify(walkingFrames)+"; start="+JSON.stringify(diagonalStart)+"; end="+JSON.stringify(diagonalEnd)+"; gameTime="+diagonalStartState.gameTime+"→"+diagonalDuring.gameTime);
   await page.clock.runFor(32);
   const stopped=await snapshot(page);
   assert.equal(stopped.player.moving,false,"releasing movement must return the player to idle");
