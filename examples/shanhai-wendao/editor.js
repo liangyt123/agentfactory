@@ -239,7 +239,7 @@ $("worldCanvas").addEventListener("pointermove",event=>{
 $("worldCanvas").addEventListener("pointerup",()=>{if(painting){painting=false;validate();}});
 $("worldCanvas").addEventListener("pointercancel",()=>{painting=false;validate();});
 $("worldCanvas").addEventListener("contextmenu",event=>event.preventDefault());
-$("runGame")?.addEventListener("click",()=>{if(dirty&&!saveDraft())return;window.open("./index.html","_blank","noopener");});
+$("runGame")?.addEventListener("click",event=>{if(dirty&&!saveDraft()){event.preventDefault();return;}});
 $("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;
 restoreDraft();
 $("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;
