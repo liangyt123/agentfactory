@@ -77,7 +77,7 @@ test("all first-quest locations are reachable through collision-safe paths", () 
 test("invalid coordinates and map boundaries are blocked", () => {
   assert.equal(world.isBlocked(NaN,100,world.playerRadius),true);
   assert.equal(world.isBlocked(-1,100,world.playerRadius),true);
-  assert.equal(world.isBlocked(960,300,world.playerRadius),true);
+  assert.equal(world.isBlocked(world.width,300,world.playerRadius),true);
   assert.equal(world.isBlocked(550,160,0),true,"solid water tile blocks even a point");
 });
 
@@ -225,13 +225,31 @@ test("pathfinding uses the same live moving-object colliders as runtime movement
 
 test("candidate worlds isolate edited dimensions and collision policies from the active world",()=>{
   const config=world.defaultConfig();
-  config.width=1440;
-  config.map=config.map.map((row,index)=>index===0||index===config.map.length-1?"T".repeat(30):row.slice(0,-1)+"G".repeat(10)+"T");
+  config.width=1920;
+  config.map=config.map.map((row,index)=>index===0||index===config.map.length-1?"T".repeat(40):row.slice(0,-1)+"G".repeat(10)+"T");
   const candidate=world.createWorld(config);
-  assert.equal(candidate.width,1440);
+  assert.equal(candidate.width,1920);
   assert.equal(candidate.height,world.height);
-  assert.equal(world.width,960,"creating a candidate must not mutate the active game world");
+  assert.equal(world.width,1440,"creating a candidate must not mutate the active game world");
   assert.notStrictEqual(candidate.map,world.map);
   assert.deepEqual(candidate.validateMap(),[]);
   assert.throws(()=>world.createWorld({...config,width:0}),/invalid world configuration/);
+});
+
+
+test("expanded eastern forest is reachable through a bridge and every route edge is executable",()=>{
+  assert.equal(world.width,1440);
+  assert.equal(world.height,864);
+  const target={x:1320,y:760};
+  const path=world.findPath(world.locations.spawn,target,28,world.playerRadius);
+  assert.ok(path&&path.length>1,"eastern forest clearing must be reachable");
+  assert.ok(path.some(point=>point.x>=1056&&point.x<=1152&&
+    ((point.y>=336&&point.y<=432)||(point.y>=624&&point.y<=720))),
+    "the route must cross one of the two authored river bridges");
+  for(let i=1;i<path.length;i++){
+    assert.equal(world.canTraverse(path[i-1],path[i],world.playerRadius),true);
+    const moved=world.moveCircle(path[i-1].x,path[i-1].y,
+      path[i].x-path[i-1].x,path[i].y-path[i-1].y,world.playerRadius);
+    assert.ok(Math.hypot(moved.x-path[i].x,moved.y-path[i].y)<=1.5);
+  }
 });

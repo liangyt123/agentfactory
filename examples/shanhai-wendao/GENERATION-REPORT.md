@@ -171,3 +171,8 @@ Stone Ape now alternates a close strike and a wide ground shockwave. Each patter
 ## Combat vulnerability window — 2026-12-10
 
 Stone Ape's shockwave now opens a 0.85-second recovery window after resolution. The enemy displays a “破绽” halo, and player attacks receive 1.5× damage during the opening. The window expires on the simulation clock and is not persisted. Combat tests cover multiplier and expiry. Self-test totals: combat 9/9, inventory 12/12, world 14/14, editor model 10/10 (45/45 total). Browser smoke sources passed syntax checks only; Chromium execution remains pending a mounted checkout.
+
+
+## Expanded world map — 2026-12-10
+
+The default map is now 1440×864 (30×18 tiles), with a 960×576 fixed camera viewport. The original western quest area is retained; an eastern river, two bridges, a lakeside clearing and additional forest/rock objects create a connected exploration region. The editor E2E scenario now resizes to 1920×1152 and attempts real keyboard travel to (1800, 1000), validating camera follow and bounds. World unit tests validate the bridge route and each movement edge.

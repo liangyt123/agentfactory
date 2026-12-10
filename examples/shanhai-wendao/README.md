@@ -49,3 +49,6 @@
 ## 来源与真实性
 
 当前素材为原创替代素材，不声称是从教程视频提取的原始素材。教程视频帧和编辑器画面尚未完整纳入仓库；无法确认的具体尺寸、锚点、碰撞值和视觉效果继续标记为未知。当前游戏实现由 ChatGPT 辅助编写，不代表 AgentFactory 已经自主生成或修复了游戏。
+
+
+- Default Qinglan Valley world: 1440×864 (30×18 tiles), with an eastern river, two bridges, lake and forest clearing. The scene editor regression expands it to 1920×1152 and tests far-region keyboard traversal and camera bounds.

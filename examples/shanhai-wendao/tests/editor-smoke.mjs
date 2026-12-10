@@ -83,25 +83,25 @@ try{
   assert.equal(draft.map[5][5],"P","map paint must update the persisted editor draft");
   await page.reload({waitUntil:"networkidle"});
   assert.equal(await page.locator("#saveState").textContent(),"已恢复未应用草稿","editor must recover an interrupted local draft");
-  await page.locator("#worldWidth").fill("1440");
-  await page.locator("#worldHeight").fill("864");
+  await page.locator("#worldWidth").fill("1920");
+  await page.locator("#worldHeight").fill("1152");
   await page.getByRole("button",{name:"应用地图尺寸"}).click();
   assert.equal(await page.locator("#validationCount").textContent(),"通过 · 可应用");
   await page.getByRole("button",{name:"保存并应用"}).click();
   const applied=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3")));
   assert.equal(applied.map[5][5],"P","save must publish the edited map for the runtime");
-  assert.equal(applied.width,1440,"editor must persist resized world dimensions");
-  assert.equal(applied.height,864,"editor must persist resized world dimensions");
+  assert.equal(applied.width,1920,"editor must persist resized world dimensions");
+  assert.equal(applied.height,1152,"editor must persist resized world dimensions");
 
   await page.goto("http://127.0.0.1:"+port+"/index.html",{waitUntil:"networkidle"});
   assert.equal(await page.evaluate(()=>window.ShGameWorld.map[5][5]),"P","game runtime must load the editor's applied map");
-  assert.equal(await page.evaluate(()=>window.ShGameWorld.width),1440,"game world must consume the edited width");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.width),1920,"game world must consume the edited width");
   assert.equal(await page.locator("#game").evaluate(el=>el.width),960,"large worlds must use a fixed camera viewport width");
   assert.equal(await page.locator("#game").evaluate(el=>el.height),576,"large worlds must use a fixed camera viewport height");
   assert.ok(await page.locator('a[href="./editor.html"]').count(),"game page must link to the scene editor");
   await page.goto("http://127.0.0.1:"+port+"/index.html?test=1",{waitUntil:"networkidle"});
   await page.getByRole("button",{name:/开始修行/}).click();
-  const farTarget={x:1320,y:760},deadline=Date.now()+45000;
+  const farTarget={x:1800,y:1000},deadline=Date.now()+45000;
   while(Date.now()<deadline){
     const state=await page.evaluate(()=>window.__GAME_TEST__.snapshot());
     if(Math.hypot(state.player.x-farTarget.x,state.player.y-farTarget.y)<30)break;

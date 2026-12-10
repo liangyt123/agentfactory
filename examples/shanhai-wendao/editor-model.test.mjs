@@ -17,7 +17,7 @@ test("tile painting edits exactly one cell and rejects invalid coordinates or sy
   const config=defaults(),before=config.map[3][4];
   paintTile(config,3,4,"P");
   assert.equal(config.map[3][4],"P");
-  assert.equal(config.map[3].length,20);
+  assert.equal(config.map[3].length,30);
   assert.throws(()=>paintTile(config,-1,0,"G"),RangeError);
   assert.throws(()=>paintTile(config,0,0,"X"),/未知图块/);
   assert.equal(before,"G");
@@ -35,7 +35,7 @@ test("per-object collision profiles support circle, rectangle and explicit no-co
 });
 
 test("validation catches open boundaries, unknown tiles and malformed collision values",()=>{
-  const open=defaults();open.map[0]="T"+"G".repeat(18)+"T";
+  const open=defaults();open.map[0]="T"+"G".repeat(open.map[0].length-2)+"T";
   assert.ok(validateWorldConfig(open).some(x=>x.includes("顶部")));
   const unknown=defaults();unknown.map[5]=unknown.map[5].slice(0,4)+"X"+unknown.map[5].slice(5);
   assert.ok(validateWorldConfig(unknown).some(x=>x.includes("未知图块")));
@@ -52,7 +52,7 @@ test("validation catches missing policies and object/collider drift",()=>{
 
 test("invalid edits cannot bypass reachability checks",()=>{
   const config=defaults();
-  config.map=config.map.map((row,index)=>index===5?"T".repeat(20):row);
+  config.map=config.map.map((row,index)=>index===5?"T".repeat(config.map[0].length):row);
   const errors=validateWorldConfig(config);
   assert.ok(errors.some(x=>x.includes("无法到达")||x.includes("出生点")));
 });

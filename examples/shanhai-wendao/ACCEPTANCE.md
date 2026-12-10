@@ -30,7 +30,7 @@ A narrator saying that something works is not proof that it works. A screenshot 
 ### A. Map and world
 
 - The playable map must reproduce the reference composition and scale once reference frames establish them.
-- A 1440×864 single tile world with a fixed 960×576 camera viewport, follow behavior, clamped bounds and visible-tile rendering is implemented. This is not chunk streaming. The reference composition, final dimensions and seamless transition behavior must still be captured from frames or controlled measurement; do not guess them.
+- The shipped default world is 1440×864 (30×18 tiles) with a fixed 960×576 camera viewport, camera follow, clamped bounds and visible-tile rendering. The eastern river has two traversable stone bridges, a lake and expanded forest clearings. The editor browser regression expands this scene to 1920×1152 and verifies real keyboard travel and camera clamping. This is not chunk streaming. Reference composition and object tuning remain unverified against tutorial frames.
 - All visible landmarks, entrances, paths, interactables and encounter areas must be reachable where the reference permits.
 - No player, NPC, enemy, pickup or camera may escape the valid world bounds.
 - The map must not contain invisible blockers, accidental holes, disconnected walkable regions or visually inconsistent tile boundaries.

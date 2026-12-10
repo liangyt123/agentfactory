@@ -173,3 +173,11 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Added pure `resolvePlayerDamage` logic and tests for the multiplier, countdown, expiry and ordinary-strike behavior. Recovery is transient and resets on save loading.
 - Self-tests: combat 9/9, inventory 12/12, world 14/14, editor model 10/10; 45/45 passed. Game/editor and both browser smoke files pass syntax checks. Chromium remains unexecuted; no CI workflow was dispatched.
 - Next: complete a full elite/boss encounter around this telegraph/dodge/recovery loop, then expand the region and optional quests.
+
+
+## Expanded default world — 2026-12-10
+
+- The shipped Qinglan Valley map now measures 1440×864 (30×18 tiles), larger than the fixed 960×576 camera viewport so horizontal and vertical camera follow are meaningful in normal gameplay.
+- Preserved the original western quest area, added an eastern river with two stone bridges, a lakeside clearing, and additional forest/rock scenery. The scene remains connected through both bridges.
+- The editor browser scenario now expands the world again to 1920×1152 and navigates to the far eastern/southern region using real keyboard input, checking camera clamping.
+- Unit coverage validates the eastern bridge route and every movement edge. Browser execution remains pending a local checkout.

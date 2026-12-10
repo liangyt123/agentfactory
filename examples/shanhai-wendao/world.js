@@ -74,13 +74,13 @@
     } catch (_) { return null; }
   }
 
-  const defaultWidth = 960;
-  const defaultHeight = 576;
+  const defaultWidth = 1440;
+  const defaultHeight = 864;
   const defaultTileSize = 48;
   const playerRadius = 12;
   const generatedCollisionData = root.ShGameCollisionData || globalThis.ShGameCollisionData || { schema_version: 1, assets: {}, instances: [] };
   const collisionMaskCache = new Map();
-  const defaultMap = [
+  const legacyMap = [
     "TTTTTTTTTTTTTTTTTTTT",
     "TGGGGGGGGGGGGGGGGGGT",
     "TGGGGGGGGGGWWWWGGGGT",
@@ -94,6 +94,22 @@
     "TGGGGGGGGGGGGGGGGGGT",
     "TTTTTTTTTTTTTTTTTTTT"
   ];
+  const defaultMap = Array.from({length:18},(_,row)=>{
+    const cells=Array(30).fill("G");
+    cells[0]="T";cells[29]="T";
+    if(row===0||row===17)return "T".repeat(30);
+    if(row>=1&&row<=10){
+      for(let column=0;column<19;column++)cells[column]=legacyMap[row][column];
+    }
+    // A river divides the eastern forest. Two stone bridges keep both routes
+    // usable, while the old western valley and its pond remain intact.
+    if(row>=3&&row<=16){cells[22]="W";cells[23]="W";}
+    if(row>=2&&row<=4){for(let column=25;column<=27;column++)cells[column]="W";}
+    if(row===7||row===8){for(let column=13;column<=27;column++)cells[column]="P";}
+    if(row===13||row===14){for(let column=13;column<=27;column++)cells[column]="P";}
+    if(row>=7&&row<=14)cells[27]="P";
+    return cells.join("");
+  });
 
   const defaultRocks = [
     { id: "rock-west-1", x: 125, y: 210, r: 27 },
@@ -105,14 +121,23 @@
     { id: "rock-north-1", x: 420, y: 140, r: 22 },
     { id: "rock-south-1", x: 580, y: 520, r: 22 },
     { id: "rock-east-north", x: 885, y: 175, r: 22 },
-    { id: "rock-south-mid", x: 380, y: 515, r: 18 }
+    { id: "rock-south-mid", x: 380, y: 515, r: 18 },
+    { id: "rock-east-lake", x: 1380, y: 300, r: 22 },
+    { id: "rock-east-grove", x: 1250, y: 520, r: 24 },
+    { id: "rock-east-south", x: 1380, y: 740, r: 24 },
+    { id: "rock-south-grove-1", x: 930, y: 750, r: 20 },
+    { id: "rock-south-grove-2", x: 660, y: 760, r: 18 },
+    { id: "rock-riverbank", x: 1180, y: 760, r: 22 }
   ];
 
   const defaultTrees = [
     [70,90,1.1],[180,92,.9],[300,100,.8],[430,85,.85],[550,85,.9],
     [690,90,1.1],[875,95,1],[75,300,1],[170,280,.85],[120,430,.9],
     [225,520,.8],[355,520,.9],[540,530,.85],[680,510,1],[880,420,1],
-    [890,535,.8],[850,205,.72],[620,190,.7],[390,180,.7]
+    [890,535,.8],[850,205,.72],[620,190,.7],[390,180,.7],
+    [1010,110,.9],[1160,270,.85],[1380,150,.9],[1390,430,1],
+    [1170,500,1.05],[1380,560,.9],[1000,780,.9],[1180,780,1],
+    [1370,780,.85],[320,750,.9],[560,770,.85],[820,760,.9]
   ];
 
   const defaultLocations = {
