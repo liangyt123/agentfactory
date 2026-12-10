@@ -24,6 +24,20 @@ Therefore this repository snapshot must not be represented as proof that AgentFa
 - Quest loop, combat, cultivation resource loop, inventory and local save/load.
 - Playwright smoke test and GitHub Actions workflow.
 
+## Reference fidelity gaps
+
+The tutorial transcript reveals additional requirements that the current procedural game does not yet satisfy or cannot yet verify:
+
+- Eight-direction sprite-sheet animation and per-cell asset bounds.
+- A larger seamless map; the transcript says the first map was too small but gives no final dimensions.
+- A distinct directional battle pose, separate from walking.
+- Asset-specific shadow behavior: one passage asks to add/soften a character shadow, while another says a particular asset should have no shadow.
+- Separate monster and NPC assets.
+- Asset cleanup/cutout and outline handling.
+- Per-object collision shape and anchor/pivot tuning, including objects that intentionally have no collision.
+
+These are tracked in `game-spec.json` and `tutorial-evidence.md`. The current game does not yet pass visual/reference parity. The game CI passing below proves the current implemented slice works through the tested keyboard flow; it does not prove these reference gaps are closed.
+
 ## Acceptance status
 
 - The earlier Playwright smoke (`48365546541`) is retained as historical evidence only. It used five `teleport` calls and therefore did **not** validate real map traversal or collision; it is no longer accepted as end-to-end gameplay evidence.
@@ -32,7 +46,7 @@ Therefore this repository snapshot must not be represented as proof that AgentFa
 - A new layered quality pipeline is being introduced: spec/asset contract, map reachability and collision geometry, real-keyboard browser playthrough, save/state validation, and desktop/mobile layout checks.
 - The first geometry CI run found a zero-radius point-probe edge case in the new collision module; the implementation was corrected. The new browser playthrough has not yet passed and acceptance remains pending.
 - Earlier AgentFactory CI (`gofmt`, `go vet`, `go test -race ./...`) and StepHarbor consumer quality checks passed before this QA refactor; current-head checks must be re-run.
-- Manual playtest and visual comparison remain pending. Do not mark the game accepted until all new quality gates pass.
+- Manual playtest and visual comparison remain pending. The source-fidelity and observable-outcome comparison gates are still partial/blocked because original video frames are missing. Do not mark the game accepted until these gaps are closed.
 - Manual playtest and visual comparison remain pending.
 - Reference fidelity is **not accepted**: only subtitle-derived clues are currently available; video-frame evidence and visual comparison are missing.
 
