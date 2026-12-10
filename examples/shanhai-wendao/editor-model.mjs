@@ -1,5 +1,5 @@
-export const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v1";
-export const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v1";
+export const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v2";
+export const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v2";
 export const TILE_TYPES = [
   {id:"G",name:"草地",walkable:true,color:"#496b4d"},
   {id:"P",name:"石径",walkable:true,color:"#897d62"},
