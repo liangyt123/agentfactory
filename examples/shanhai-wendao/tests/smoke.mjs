@@ -116,44 +116,42 @@ try{
     "test hook must expose read-only snapshots only");
   await page.locator("#game").focus();
   assert.equal(await page.evaluate(()=>document.activeElement?.id),"game","game canvas must receive keyboard focus");
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
   const diagonalStartState=await snapshot(page);
   const diagonalStart=diagonalStartState.player;
   // Move left into clear space, then return right. The NPC stands to the
   // player's east, so testing eastward travel first would mix movement speed
   // with a legitimate NPC collider.
   await page.keyboard.down("ArrowLeft");
-  await page.waitForFunction(x=>window.__GAME_TEST__.snapshot().player.x<x,diagonalStart.x);
-  const cardinalSample=await snapshot(page);
-  await page.waitForFunction(x=>window.__GAME_TEST__.snapshot().player.x<x-48,diagonalStart.x);
+  await page.clock.runFor(350);
   const cardinalEndState=await snapshot(page);
   const cardinalEnd=cardinalEndState.player;
   await page.keyboard.up("ArrowLeft");
   const cardinalDistance=diagonalStart.x-cardinalEnd.x;
-  const cardinalElapsed=cardinalEndState.gameTime-cardinalSample.gameTime;
-  const cardinalSpeed=(cardinalSample.player.x-cardinalEnd.x)/cardinalElapsed;
+  const cardinalElapsed=cardinalEndState.gameTime-diagonalStartState.gameTime;
+  const cardinalSpeed=cardinalDistance/cardinalElapsed;
   assert.ok(cardinalDistance>30&&cardinalDistance<80,"cardinal keyboard movement must advance at the configured speed");
   await page.keyboard.down("ArrowRight");
-  await page.waitForFunction(x=>window.__GAME_TEST__.snapshot().player.x>=x-4,diagonalStart.x);
+  await page.clock.runFor(350);
   await page.keyboard.up("ArrowRight");
   const returned=await snapshot(page);
   assert.ok(Math.abs(returned.player.x-diagonalStart.x)<12,"opposite cardinal input must return near the original position");
   await page.keyboard.down("ArrowLeft");
   await page.keyboard.down("ArrowUp");
-  await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().player.facing==="up-left");
-  const diagonalSample=await snapshot(page);
-  await page.waitForFunction(t=>window.__GAME_TEST__.snapshot().gameTime>=t+.23,diagonalSample.gameTime);
+  await page.clock.runFor(350);
   const diagonalDuring=await snapshot(page);
   await page.keyboard.up("ArrowLeft");await page.keyboard.up("ArrowUp");
   assert.deepEqual(diagonalDuring.input,{right:false,down:false,left:true,up:true},"both real diagonal keyboard inputs must reach the game");
   const diagonalEnd=diagonalDuring.player;
   assert.equal(diagonalEnd.facing,"up-left","diagonal input must select its own eight-way facing");
   assert.ok(diagonalEnd.x<returned.player.x&&diagonalEnd.y<returned.player.y,"diagonal input must move on both world axes");
-  const diagonalDistance=distance(diagonalEnd,diagonalSample.player);
-  const diagonalElapsed=diagonalDuring.gameTime-diagonalSample.gameTime;
+  const diagonalDistance=distance(diagonalEnd,returned.player);
+  const diagonalElapsed=diagonalDuring.gameTime-returned.gameTime;
   const diagonalSpeed=diagonalDistance/diagonalElapsed;
   assert.ok(Math.abs(diagonalSpeed-cardinalSpeed)<cardinalSpeed*.12,
     `diagonal and cardinal world speed must match (cardinal=${cardinalSpeed.toFixed(2)}, diagonal=${diagonalSpeed.toFixed(2)}, elapsed=${cardinalElapsed.toFixed(3)}/${diagonalElapsed.toFixed(3)} game seconds)`);
 
+  await page.clock.resume();
   const beforeSnapshotMutation=await snapshot(page);
   await page.evaluate(()=>{
     const copy=window.__GAME_TEST__.snapshot();
