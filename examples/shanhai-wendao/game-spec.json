@@ -10,7 +10,11 @@
     "mentor": "玄清道人",
     "location": "青岚谷",
     "first_quest": "谷中初试",
-    "objective": ["collect 3 灵息草", "defeat at least 1 corrupted beast", "return to 玄清道人"]
+    "objective": [
+      "collect 3 灵息草",
+      "defeat at least 1 corrupted beast",
+      "return to 玄清道人"
+    ]
   },
   "systems": [
     "eight-direction keyboard movement",
@@ -26,12 +30,22 @@
   ],
   "art_direction": {
     "style": "original stylized top-down Chinese fantasy",
-    "palette": ["jade", "moss green", "deep teal", "parchment", "bronze"],
-    "environment": ["pine grove", "stone path", "mountain shrine", "spirit spring"],
+    "palette": [
+      "jade",
+      "moss green",
+      "deep teal",
+      "parchment",
+      "bronze"
+    ],
+    "environment": [
+      "pine grove",
+      "stone path",
+      "mountain shrine",
+      "spirit spring"
+    ],
     "asset_strategy": "procedural Canvas 2D art plus original SVG seal; no borrowed asset pack"
   },
   "acceptance": [
-    "game starts in a browser without a backend",
     "keyboard movement changes player position",
     "NPC interaction accepts the first quest",
     "three herbs can be collected and counted",
@@ -39,7 +53,92 @@
     "spirit spring increases qi and restores resources",
     "quest can be completed and reward granted",
     "save/load restores quest, inventory and enemy progress",
-    "Playwright smoke test passes without browser runtime errors"
+    "Playwright smoke test passes without browser runtime errors",
+    "the map is rectangular, bounded and all quest objectives are reachable",
+    "collision uses the full player radius for tiles and static objects",
+    "the player can pause and resume without world simulation advancing",
+    "the complete quest can be finished through normal keyboard movement without test-only teleport",
+    "invalid or outdated saves are rejected without partially mutating game state",
+    "desktop and mobile layouts keep the game canvas and primary HUD visible"
   ],
-  "scope_exclusions": ["multiplayer", "accounts", "online services", "full cultivation realm progression", "map editor", "complete tutorial feature parity"]
+  "scope_exclusions": [
+    "multiplayer",
+    "accounts",
+    "online services",
+    "full cultivation realm progression",
+    "map editor",
+    "complete tutorial feature parity"
+  ],
+  "game_modes": [
+    "single_player_exploration"
+  ],
+  "game_state_machine": {
+    "initial": "title",
+    "states": [
+      "title",
+      "exploration",
+      "dialogue",
+      "paused"
+    ],
+    "transitions": [
+      "title -> exploration",
+      "exploration -> dialogue",
+      "dialogue -> exploration",
+      "exploration -> paused",
+      "paused -> exploration"
+    ],
+    "invariant": "Movement, combat, collection and enemy simulation run only in exploration mode."
+  },
+  "quality_gates": [
+    {
+      "id": "spec_contract",
+      "required_checks": [
+        "game mode and state-machine declarations",
+        "all required source and test assets exist"
+      ],
+      "failure_artifact": "spec-contract test output"
+    },
+    {
+      "id": "map_geometry",
+      "required_checks": [
+        "rectangular tile map and closed boundary",
+        "all quest and interaction locations reachable from spawn"
+      ],
+      "failure_artifact": "world-geometry test output"
+    },
+    {
+      "id": "collision_rules",
+      "required_checks": [
+        "circle-vs-solid-tile collision",
+        "rock, tree, shrine, chest, spring and NPC colliders",
+        "substep movement and obstacle sliding"
+      ],
+      "failure_artifact": "collision test output"
+    },
+    {
+      "id": "browser_playthrough",
+      "required_checks": [
+        "start, accept quest, collect all herbs and defeat a beast using keyboard input",
+        "no test-only state mutation or teleport"
+      ],
+      "failure_artifact": "Playwright screenshot and trace"
+    },
+    {
+      "id": "state_and_save",
+      "required_checks": [
+        "title/exploration/dialogue/pause transitions",
+        "save schema validation and corrupt-save rejection",
+        "completed quest reward cannot be granted twice"
+      ],
+      "failure_artifact": "browser state and save assertions"
+    },
+    {
+      "id": "visual_layout",
+      "required_checks": [
+        "desktop and narrow viewport canvas and HUD visibility",
+        "no horizontal overflow or clipped primary controls"
+      ],
+      "failure_artifact": "desktop and mobile screenshots"
+    }
+  ]
 }
