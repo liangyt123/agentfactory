@@ -243,3 +243,10 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Item pickups and quest/chest rewards now share one atomic grant path. Each granted item produces a floating pickup label; failed multi-item rewards leave both inventory and chest/quest state unchanged.
 - Full-inventory herb feedback is throttled per herb while the player remains nearby, and becomes eligible again after leaving and returning. Successful pickup remains retryable after inventory space is freed.
 - Added atomic multi-item reward tests and strengthened the real-input herb playthrough to verify each pickup advances the stack and confirms the item.
+
+
+## Atomic item rewards and pickup feedback — 2026-12-10
+
+- Herb collection, chest loot and both quest equipment rewards now use one atomic multi-item grant path. Each successful item grant creates a floating pickup label; failed batches leave inventory and reward state untouched.
+- Full-bag herb notifications are throttled per herb while nearby and can retry automatically after capacity is freed.
+- Inventory model tests pass 12/12; world 14/14; editor model 10/10 (36/36 total). Game/editor source and both Playwright smoke files pass syntax checks. Chromium execution remains unrun in this chat session.

@@ -116,3 +116,13 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Full-bag herb warnings are now throttled per nearby herb instead of resetting the toast every frame; the player can still collect after freeing a slot without needing to leave and re-enter the area.
 - Strengthened the keyboard-only Chromium smoke path to assert that each herb collection actually increments the stack and shows pickup feedback.
 - Next: build meaningful side-quest choices/rewards and expand the first chapter into a second explorable area with an elite/boss encounter.
+
+
+## Atomic item rewards and pickup feedback — 2026-12-10
+
+- Added `addItems` for all-or-nothing multi-item rewards. If any item in a batch cannot be added, no earlier item in that batch is committed.
+- Centralized herb, chest and quest-item rewards through `grantItems`, with floating item labels. The existing reward messages remain, but the actual item acquisition now follows one path.
+- Full-bag herb warnings are throttled per nearby herb; moving away resets the notice, and freeing a slot while remaining nearby allows collection on the next simulation update.
+- Strengthened the keyboard-only Playwright scenario so every herb must increment the stack from its previous count and show the pickup toast. The Playwright file is syntax-checked only here, not executed in Chromium.
+- Self-tests: inventory 12/12, world 14/14, editor model 10/10; 36/36 passed. Game/editor and both browser smoke files pass syntax checks. No CI workflow was dispatched.
+- Next: side-quest choices and rewards, then a second explorable area and an elite/boss encounter with tested telegraphs and damage windows.

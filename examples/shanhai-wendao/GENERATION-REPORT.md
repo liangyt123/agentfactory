@@ -151,3 +151,8 @@ Player and monster sprite cycles now depend on actual movement, not merely held 
 ## Inventory UX and model verification — 2026-12-10
 
 Added pure inventory view selection with validated category filters and deterministic acquisition/name/quantity sorting. The in-game inventory now exposes filter buttons, sorting, a visible/total count, equipped labels and explicit equipment/consumable effects. The view does not mutate saved inventory. Executed inventory 10/10, world 14/14 and editor model 10/10 tests (34/34 total); game/editor and both browser smoke sources passed syntax checks. Actual Chromium execution remains pending a local checkout.
+
+
+## Atomic item reward flow — 2026-12-10
+
+Added immutable multi-item inventory grants and centralized herb, chest and quest reward acquisition through one path. Successful grants create floating item feedback; failed reward batches do not partially commit, and full-bag herb notices are throttled while the player remains nearby. Self-test totals: inventory 12/12, world 14/14, editor model 10/10 (36/36). Game/editor and browser smoke sources pass syntax checks; actual Chromium execution remains pending a local checkout.
