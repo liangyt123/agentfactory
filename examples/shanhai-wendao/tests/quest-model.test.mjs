@@ -45,3 +45,17 @@ test("invalid or incomplete quest states cannot be completed",()=>{
   assert.equal(completeQuest(accepted,ids),accepted);
   assert.equal(isQuestState({...accepted,completed:true},ids),false);
 });
+
+
+test("the guardian finale remains locked until the spring afterglow chain is completed",()=>{
+  const guardianObjectives=["guardian-defeated"];
+  const locked=createQuestState(guardianObjectives);
+  assert.equal(locked.accepted,false);
+  assert.equal(recordQuestObjective(locked,"guardian-defeated",guardianObjectives),locked);
+  const accepted=acceptQuest(locked,guardianObjectives);
+  const defeated=recordQuestObjective(accepted,"guardian-defeated",guardianObjectives);
+  assert.equal(canCompleteQuest(defeated,guardianObjectives),true);
+  const completed=completeQuest(defeated,guardianObjectives);
+  assert.equal(completed.completed,true);
+  assert.equal(recordQuestObjective(completed,"guardian-defeated",guardianObjectives),completed);
+});

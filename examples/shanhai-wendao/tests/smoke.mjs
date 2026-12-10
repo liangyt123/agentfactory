@@ -137,6 +137,10 @@ try{
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().sceneAssetsReady);
   let state=await snapshot(page);
   assert.equal(state.mode,"title","game must start in title mode");
+  assert.deepEqual(state.guardianQuest,{accepted:false,completed:false,objectives:{"guardian-defeated":false}},"the final guardian quest must start locked");
+  const sealedGuardian=state.enemies.find(enemy=>enemy.id==="qingluan-warden");
+  assert.equal(sealedGuardian.alive,true);
+  assert.equal(sealedGuardian.dormant,true,"the guardian must remain sealed until the quest chain is completed");
   await page.screenshot({path:path.join(artifacts,"01-title-desktop.png"),fullPage:true});
 
   await page.getByRole("button",{name:/开始修行/}).click();
