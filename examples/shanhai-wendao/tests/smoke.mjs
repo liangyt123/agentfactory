@@ -29,7 +29,9 @@ async function tapToward(page,from,to){
   if(dy>0.5)keys.push("s");else if(dy< -0.5)keys.push("w");
   if(!keys.length)return;
   for(const key of keys)await page.keyboard.down(key);
-  await page.waitForTimeout(85);
+  const travel=Math.hypot(dx,dy);
+  const tapDuration=Math.max(12,Math.min(42,travel/420*1000*.7));
+  await page.waitForTimeout(tapDuration);
   for(const key of keys)await page.keyboard.up(key);
 }
 
