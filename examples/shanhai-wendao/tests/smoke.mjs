@@ -60,9 +60,25 @@ async function tapToward(page,from,to,failedDirections,simulationTime,collision)
   if(best.dx)keys.push(best.dx>0?"d":"a");
   if(best.dy)keys.push(best.dy>0?"s":"w");
   for(const key of keys)await page.keyboard.down(key);
-  await page.clock.runFor(best.frames*16);
-  if((await snapshot(page)).gameTime===simulationTime)await page.clock.runFor(16);
+  const inputState=await snapshot(page);
+  const expected={right:best.dx>0, left:best.dx<0, down:best.dy>0, up:best.dy<0};
+  assert.ok(Object.entries(expected).every(([key,value])=>!value||inputState.input?.[key]),
+    "real keydown was not reflected in game input state: "+JSON.stringify({keys,input:inputState.input,mode:inputState.mode}));
+  let after=inputState;
+  // Advance one browser frame at a time while the real key remains held. This
+  // avoids assuming that a 16ms clock increment always crosses a RAF boundary.
+  for(let frame=0;frame<best.frames+3;frame++){
+    await page.clock.runFor(16);
+    after=await snapshot(page);
+    if(distance(from,after.player)>.01)break;
+  }
   for(const key of keys)await page.keyboard.up(key);
+  if(distance(from,after.player)<=.01){
+    const diagnostics={direction:best.direction,keys,input:after.input,mode:after.mode,
+      gameTimeBefore:simulationTime,gameTimeAfter:after.gameTime,from,to,after:after.player,
+      expectedFrames:best.frames};
+    throw new Error("runtime did not move for a valid collision-resolved keyboard direction: "+JSON.stringify(diagnostics));
+  }
   return best.direction;
 }
 
