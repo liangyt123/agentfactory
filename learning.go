@@ -123,6 +123,12 @@ func analyzeChunk(ctx context.Context, model learningModel, role string, inv Inv
 			e := &out.Claims[i].Evidence[j]
 			e.ObjectID = ids[e.ObjectID]
 		}
+		for j := range out.Claims[i].PreservedDetails {
+			for k := range out.Claims[i].PreservedDetails[j].Evidence {
+				e := &out.Claims[i].PreservedDetails[j].Evidence[k]
+				e.ObjectID = ids[e.ObjectID]
+			}
+		}
 	}
 	for i := range out.Coverage {
 		out.Coverage[i].ObjectID = ids[out.Coverage[i].ObjectID]
@@ -141,6 +147,14 @@ func compareCandidates(inv Inventory, a, b Candidate) []string {
 		for _, claim := range c.Claims {
 			for _, e := range claim.Evidence {
 				out[e.ObjectID][claim.Origin+"\x00"+claim.Statement+"\x00"+e.Quote] = true
+			}
+			for _, detail := range claim.PreservedDetails {
+				for _, e := range detail.Evidence {
+					if out[e.ObjectID] == nil {
+						out[e.ObjectID] = map[string]bool{}
+					}
+					out[e.ObjectID]["preserved:"+detail.Kind+"\x00"+detail.Text+"\x00"+e.Quote] = true
+				}
 			}
 		}
 		return out
