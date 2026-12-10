@@ -9,24 +9,24 @@ test("map is rectangular, uses known tiles, and has closed borders", () => {
 });
 
 test("circle collision respects water, rocks, trees, shrine, chest, spring and NPC", () => {
-  assert.equal(world.isBlocked(550, 180, 10), true, "water blocks the player's full radius");
-  assert.equal(world.isBlocked(550, 205, 10), false, "path immediately south of water remains walkable");
-  assert.equal(world.isBlocked(125, 210, 10), true, "rock blocks its full collision radius");
-  assert.equal(world.isBlocked(300, 106, 10), true, "tree trunk blocks movement");
-  assert.equal(world.isBlocked(180, 160, 10), true, "shrine footprint blocks movement");
-  assert.equal(world.isBlocked(260, 237, 10), true, "chest blocks movement");
-  assert.equal(world.isBlocked(795, 171, 10), true, "spring basin blocks movement");
-  assert.equal(world.isBlocked(300, 391, 10), true, "NPC blocks direct overlap");
+  assert.equal(world.isBlocked(550, 180, world.playerRadius), true, "water blocks the player's full radius");
+  assert.equal(world.isBlocked(550, 205, world.playerRadius), false, "path immediately south of water remains walkable");
+  assert.equal(world.isBlocked(125, 210, world.playerRadius), true, "rock blocks its full collision radius");
+  assert.equal(world.isBlocked(300, 106, world.playerRadius), true, "tree trunk blocks movement");
+  assert.equal(world.isBlocked(180, 160, world.playerRadius), true, "shrine footprint blocks movement");
+  assert.equal(world.isBlocked(260, 237, world.playerRadius), true, "chest blocks movement");
+  assert.equal(world.isBlocked(795, 171, world.playerRadius), true, "spring basin blocks movement");
+  assert.equal(world.isBlocked(300, 391, world.playerRadius), true, "NPC blocks direct overlap");
 });
 
 test("movement slides along obstacles and cannot tunnel through water", () => {
-  const water = world.moveCircle(550, 220, 0, -100, 10);
+  const water = world.moveCircle(550, 220, 0, -100, world.playerRadius);
   assert.ok(water.y >= 202, "player radius must remain outside the water tile");
   assert.ok(water.y < 220, "player should still move up to the shoreline");
-  const tree = world.moveCircle(300, 130, 0, -80, 10);
+  const tree = world.moveCircle(300, 130, 0, -80, world.playerRadius);
   assert.ok(tree.y >= 120, "player should stop before the tree trunk");
   assert.ok(tree.y < 130, "player should approach the tree");
-  const slide = world.moveCircle(510, 220, 90, -80, 10);
+  const slide = world.moveCircle(510, 220, 90, -80, world.playerRadius);
   assert.ok(slide.x > 510 || slide.y < 220, "movement should preserve a free axis when sliding");
 });
 
@@ -46,8 +46,10 @@ test("all first-quest locations are reachable through collision-safe paths", () 
   }
 });
 
+ test("pathfinding remains available beside a tree collision boundary",()=>{
   const pathAroundTree=world.findPath({x:300,y:125},{x:550,y:210},8,world.playerRadius);
   assert.ok(pathAroundTree&&pathAroundTree.length>0,"a valid position next to a tree must still be routable");
+ });
 
 test("invalid coordinates and map boundaries are blocked", () => {
   assert.equal(world.isBlocked(NaN,100,world.playerRadius),true);
