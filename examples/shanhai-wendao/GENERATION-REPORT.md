@@ -161,3 +161,8 @@ Added immutable multi-item inventory grants and centralized herb, chest and ques
 ## Telegraph-based combat update — 2026-12-10
 
 Added a pure enemy attack timing model. Enemies telegraph with a pulsing ring and “蓄势” cue before striking; leaving the attack radius during the wind-up makes the attack miss, followed by a cooldown. Fox and Stone Ape have different telegraph durations. Five combat-model tests were added to the default test chain, and the browser smoke includes a real keyboard dodge scenario. Executed self-tests: combat 5/5, inventory 12/12, world 14/14, editor model 10/10 (41/41 total). Browser smoke sources passed syntax checks only; Chromium execution remains pending a mounted checkout.
+
+
+## Stone Ape attack-pattern update — 2026-12-10
+
+Stone Ape now alternates a close strike and a wide ground shockwave. Each pattern has its own damage and range, and the telegraph ring matches the impact radius. The shockwave uses a 116 px marked area and can be dodged before impact. Combat tests verify pattern selection, alternation and misses. Current self-test totals: combat 7/7, inventory 12/12, world 14/14, editor model 10/10 (43/43 total). Browser smoke sources passed syntax checks only; Chromium execution remains pending a mounted checkout.

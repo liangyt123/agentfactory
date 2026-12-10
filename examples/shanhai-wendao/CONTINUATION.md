@@ -150,3 +150,12 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Extended the combat model with explicit attack profiles. Fox retains a close strike; Stone Ape alternates close strike and wide-radius shockwave. The profile defines telegraph label, radius and damage, so the warning geometry matches the impact range.
 - The next pattern is transient and resets to strike on save load. Read-only test snapshots expose the current pattern for browser assertions.
 - Added tests for profile selection, pattern alternation and dodging the shockwave radius. Next: use this pattern system to design an elite/boss phase with a distinct recovery window and then expand the region.
+
+
+## Stone Ape shockwave pattern — 2026-12-10
+
+- Added explicit enemy attack profiles: Fox uses a 34 px close strike; Stone Ape alternates the same strike with a 116 px ground shockwave that deals higher damage.
+- Telegraph geometry is now tied to the selected attack profile. The ring marks the real strike/shockwave radius, and the cue changes from “蓄势” to “震地”.
+- Combat pattern state alternates after a hit or a miss and resets safely to the first strike after save loading. It remains transient and is exposed only through the read-only test snapshot.
+- Self-tests: combat 7/7, inventory 12/12, world 14/14, editor model 10/10; 43/43 passed. Game/editor and both browser smoke files pass syntax checks. Chromium remains unexecuted; no CI workflow was dispatched.
+- Next: add a genuine elite/boss phase with a recovery window that rewards correctly timed player attacks, then expand the region and optional quests.

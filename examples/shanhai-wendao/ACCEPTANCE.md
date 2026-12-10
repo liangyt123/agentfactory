@@ -270,3 +270,9 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 
 - The Stone Ape alternates its close strike with a wide-area ground shockwave. The shockwave has a larger telegraph ring and higher damage; the player must leave the marked radius before impact.
 - The current attack pattern is part of the read-only combat snapshot. Combat-model tests verify strike/shockwave selection, alternation and a shockwave miss after a successful dodge.
+
+
+## Stone Ape shockwave pattern — 2026-12-10
+
+- Stone Ape now alternates a close strike with a wide-area ground shockwave. The warning ring expands to the actual 116 px impact radius and changes label to “震地”; the shockwave deals higher damage if the player remains inside the marked area.
+- The combat model test suite passes 7/7, including pattern selection, alternation and shockwave dodging. Combined combat/inventory/world/editor-model suites pass 43/43. Game/editor and both browser smoke files pass syntax checks; Chromium execution has not been run in this session.
