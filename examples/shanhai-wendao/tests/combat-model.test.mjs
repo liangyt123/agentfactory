@@ -74,7 +74,7 @@ test("Stone Ape exposes a short damage window after the shockwave resolves", () 
   assert.equal(impact.recovery, ENEMY_SHOCKWAVE_RECOVERY_SECONDS);
   assert.equal(resolvePlayerDamage(46, impact), 69);
   const during = advanceEnemyAttack(enemy({ kind: "wolf", cooldown: .8, recovery: .4, nextAttackType: "strike" }), false, .1);
-  assert.equal(during.recovery, .3);
+  assert.ok(Math.abs(during.recovery - .3) < 1e-9);
   assert.equal(resolvePlayerDamage(46, during), 69);
   const expired = advanceEnemyAttack(enemy({ kind: "wolf", cooldown: .8, recovery: .05, nextAttackType: "strike" }), false, .1);
   assert.equal(expired.recovery, 0);
