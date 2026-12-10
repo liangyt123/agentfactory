@@ -123,15 +123,17 @@ func ValidateGameProject(p GameProject) error {
 		if _,ok:=scenes[s.ID];ok||!validGameID(s.ID){return fmt.Errorf("invalid or duplicate scene id %q",s.ID)}
 		if s.Width<=0||s.Height<=0||s.TileSize<=0||s.Width%s.TileSize!=0||s.Height%s.TileSize!=0||len(s.Tiles)==0||len(s.Layers)==0 { return fmt.Errorf("scene %s has invalid dimensions, tiles or layers",s.ID) }
 		for symbol,tile:=range s.Tiles { if len([]rune(symbol))!=1{return fmt.Errorf("scene %s tile keys must be one character",s.ID)}; if tile.AssetID!=""&&!assets[tile.AssetID]{return fmt.Errorf("scene %s references unknown tile asset %s",s.ID,tile.AssetID)} }
-		layerIDs:=map[string]bool{}
+		layerIDs:=map[string]bool{}; hasTilemap:=false
 		for _,l:=range s.Layers {
 			if err:=addID(layerIDs,l.ID,"layer");err!=nil{return fmt.Errorf("scene %s: %w",s.ID,err)}
 			if l.Kind!="tilemap"&&l.Kind!="objects"&&l.Kind!="foreground"&&l.Kind!="background"{return fmt.Errorf("scene %s layer %s has invalid kind",s.ID,l.ID)}
 			if l.Kind=="tilemap" {
+				hasTilemap=true
 				if len(l.Rows)!=s.Height/s.TileSize{return fmt.Errorf("scene %s layer %s row count mismatch",s.ID,l.ID)}
 				for _,row:=range l.Rows { cells:=[]rune(row); if len(cells)!=s.Width/s.TileSize{return fmt.Errorf("scene %s layer %s column count mismatch",s.ID,l.ID)}; for _,cell:=range cells {if _,ok:=s.Tiles[string(cell)];!ok{return fmt.Errorf("scene %s layer %s uses undefined tile %q",s.ID,l.ID,string(cell))}} }
 			}
 		}
+		if !hasTilemap { return fmt.Errorf("scene %s requires a tilemap layer",s.ID) }
 		scenes[s.ID]=s
 	}
 	dialogues:=map[string]GameDialogue{}
