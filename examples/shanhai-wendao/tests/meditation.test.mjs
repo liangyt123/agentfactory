@@ -38,8 +38,9 @@ test("cooldown advances only by non-negative simulation time", () => {
 test("meditation experience carries across realm progression", () => {
   const progression = { realm: 0, xp: 95 };
   const result = practiceMeditation(createMeditationState(), progression, 20);
-  assert.deepEqual(result.progression, { realm: 1, xp: 5 });
-  assert.deepEqual(result.breakthroughs.map(item => item.name), ["炼气二层"]);
+  assert.deepEqual(result.progression, { realm: 0, xp: 105 });
+  assert.deepEqual(result.breakthroughs, []);
+  assert.equal(result.breakthroughReady, true);
   assert.equal(result.gained, 10);
 });
 
