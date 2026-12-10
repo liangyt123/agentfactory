@@ -39,7 +39,7 @@ let started=false,mode="title",dialogAction=null,last=0,toastTimer=0,particles=[
 const SWORD_ATTACK_SECONDS=.28, SWORD_READY_SECONDS=.65;
 let swordReady=0, swordFacing=player.facing;
 const modeTransitions={title:["exploration"],exploration:["dialogue","paused"],dialogue:["exploration"],paused:["exploration"]};
-function setMode(next){if(!modeTransitions[mode]?.includes(next))return false;mode=next;if(mode!=="exploration")player.moving=false;document.body.dataset.gameMode=mode;const overlay=$("pauseOverlay");if(overlay)overlay.classList.toggle("hidden",mode!=="paused");return true;}
+function setMode(next){if(!modeTransitions[mode]?.includes(next))return false;mode=next;if(mode!=="exploration"){player.moving=false;enemies.forEach(enemy=>enemy.moving=false);}document.body.dataset.gameMode=mode;const overlay=$("pauseOverlay");if(overlay)overlay.classList.toggle("hidden",mode!=="paused");return true;}
 function toast(message){const n=$("toast");n.textContent=message;n.classList.add("show");toastTimer=2.1;}
 function openDialog(name,text,action=null,avatar="玄"){$("dialogueName").textContent=name;$("dialogueText").textContent=text;$("dialogueAvatar").textContent=avatar;$("dialogue").classList.remove("hidden");setMode("dialogue");dialogAction=action;Object.keys(keys).forEach(k=>keys[k]=false);}
 function closeDialog(){$("dialogue").classList.add("hidden");setMode("exploration");const action=dialogAction;dialogAction=null;if(action)action();}
@@ -109,7 +109,7 @@ function loadGame(){
  herbs.forEach((h,i)=>h.taken=d.herbs[i]);
  enemies.forEach((enemy,i)=>{
   const saved=d.enemies.find(e=>e.id===enemy.id),spawn=world.locations.enemies[i];
-  Object.assign(enemy,{x:saved.x??spawn.x,y:saved.y??spawn.y,alive:saved.alive,hp:saved.hp,hit:0,cooldown:0});
+  Object.assign(enemy,{x:saved.x??spawn.x,y:saved.y??spawn.y,alive:saved.alive,hp:saved.hp,hit:0,cooldown:0,moving:false});
  });
  chest.opened=d.chest;updateHUD();return true;
 }
@@ -198,10 +198,11 @@ function respawnPlayer(){
  Object.assign(player,{x:destination.x,y:destination.y,hp:55,invulnerable:.9,attack:0,walk:0,moving:false});
  swordReady=0;
  for(const key of Object.keys(keys))keys[key]=false;
+ enemies.forEach(enemy=>enemy.moving=false);
  toast(destination===spawn?"气血耗尽 · 已返回出生点":"气血耗尽 · 已恢复部分气血");
  updateHUD();
 }
-function update(dt){gameTime+=dt;if(mode!=="exploration")return;if(player.invulnerable>0)player.invulnerable-=dt;player.attack=Math.max(0,player.attack-dt);swordReady=Math.max(0,swordReady-dt);if(player.skill>0)player.skill-=dt;const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);movePlayer(dx,dy,dt);enemies.forEach(e=>{if(!e.alive)return;e.moving=false;if(e.hit>0)e.hit-=dt;const d=dist(player,e);if(d<235&&d>30){const next=world.moveCircle(e.x,e.y,(player.x-e.x)/d*e.speed*dt,(player.y-e.y)/d*e.speed*dt,11,{objects:liveCollision.objects,ignoreId:e.id});if(!world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius,next)){e.moving=Math.hypot(next.x-e.x,next.y-e.y)>1e-4;e.x=next.x;e.y=next.y;}}if(e.cooldown<=0&&(d<34||world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius+4,e))){e.cooldown=1.35;if(player.invulnerable<=0){const incomingDamage=Math.max(1,7-equipmentStats(inventory).defense);player.hp=Math.max(0,player.hp-incomingDamage);player.invulnerable=.55;floating.push({x:player.x,y:player.y-30,text:"-"+incomingDamage,life:.65});if(player.hp===0)respawnPlayer();else updateHUD();}}if(e.cooldown>0)e.cooldown-=dt;});collectNearby();if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$("toast").classList.remove("show");}particles=particles.filter(p=>(p.life-=dt)>0);floating=floating.filter(f=>(f.life-=dt)>0);}
+function update(dt){if(mode!=="exploration")return;gameTime+=dt;if(player.invulnerable>0)player.invulnerable-=dt;player.attack=Math.max(0,player.attack-dt);swordReady=Math.max(0,swordReady-dt);if(player.skill>0)player.skill-=dt;const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);movePlayer(dx,dy,dt);enemies.forEach(e=>{if(!e.alive)return;e.moving=false;if(e.hit>0)e.hit-=dt;const d=dist(player,e);if(d<235&&d>30){const next=world.moveCircle(e.x,e.y,(player.x-e.x)/d*e.speed*dt,(player.y-e.y)/d*e.speed*dt,11,{objects:liveCollision.objects,ignoreId:e.id});if(!world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius,next)){e.moving=Math.hypot(next.x-e.x,next.y-e.y)>1e-4;e.x=next.x;e.y=next.y;}}if(e.cooldown<=0&&(d<34||world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius+4,e))){e.cooldown=1.35;if(player.invulnerable<=0){const incomingDamage=Math.max(1,7-equipmentStats(inventory).defense);player.hp=Math.max(0,player.hp-incomingDamage);player.invulnerable=.55;floating.push({x:player.x,y:player.y-30,text:"-"+incomingDamage,life:.65});if(player.hp===0)respawnPlayer();else updateHUD();}}if(e.cooldown>0)e.cooldown-=dt;});collectNearby();if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$("toast").classList.remove("show");}particles=particles.filter(p=>(p.life-=dt)>0);floating=floating.filter(f=>(f.life-=dt)>0);}
 function renderInventory(){
  for(const slot of ["weapon","armor","accessory"]){
   const id=inventory.equipment[slot],definition=id?ITEM_CATALOG[id]:null;

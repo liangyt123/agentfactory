@@ -167,7 +167,11 @@ try{
   await page.clock.runFor(1000);
   state=await snapshot(page);
   assert.equal(state.player.moving,false,"an idle player must not retain a walking animation state");
-  const idleMonsterFrames=await page.evaluate(()=>Object.fromEntries(Object.entries(window.playerPose.monsters).map(([id,frames])=>[id,[...new Set(frames.map(frame=>frame.join(","))]])));
+  const idleMonsterFrames=await page.evaluate(()=>{
+    return Object.fromEntries(Object.entries(window.playerPose.monsters).map(([id,frames])=>{
+      return [id,[...new Set(frames.map(frame=>frame.join(",")))]]];
+    }));
+  });
   for(const id of ["monster-mist-fox-8way.svg","monster-stone-wolf-8way.svg"]){
     assert.equal(idleMonsterFrames[id]?.length,1,id+" must remain on its idle frame when it is not moving");
   }
