@@ -140,7 +140,7 @@ try{
     await page.keyboard.press("j");
     await page.waitForTimeout(360);
   }
-  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().quest.kills>=1,{timeout:8000});
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().quest.kills>=1,null,{timeout:8000});
   state=await snapshot(page);
   assert.ok(state.quest.kills>=1,"sword combat must defeat a beast");
   await page.screenshot({path:path.join(artifacts,"03-combat.png"),fullPage:true});
