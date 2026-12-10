@@ -216,3 +216,11 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - A module-level test initially failed because the command ignored the immutable resize function's return value. Fixed by applying the returned candidate config before validation. Module suite now passes 7/7, including the 1920×960 resize and shared-store publication path.
 - Combined pure-logic tests: 69/69 (combat 12, inventory 13, world 17, editor model 14, quest 6, editor module 7). Browser smoke files pass syntax checks only; no Chromium run and no CI dispatch.
 - Next: run both real browser suites against the local game and editor; inspect the full boss fight, v7 save round-trip and v6 migration in Chromium. Do not mark the game complete or merge PR #3 until those checks pass.
+
+
+## Final spec alignment — 2026-12-10
+
+- README and game-spec now reflect the implemented final guardian encounter and v7 save/migration behavior; stale duplicate side-quest wording and the claim that Boss combat is unimplemented were corrected.
+- Spec-contract tests now check the guardian model, quest/save integration and AgentFactory map-resize command. The spec suite passes 2/2.
+- Combined executed tests: 91/91 across spec, progression, quest, inventory, combat, world, editor-model, game-editor content model, extension API and RPG editor module.
+- Remaining unexecuted gates: PNG-based collider/sprite asset suites and both real Chromium Playwright suites. No CI used. Keep PR #3 Draft; do not call the game complete until real browser playthrough and editor/game round-trip pass.

@@ -326,3 +326,11 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - The first module-level resize test caught a real integration bug: the command called `resizeWorld` but discarded its returned configuration. The module now applies the returned dimensions and map to its isolated candidate before validation/publication.
 - Executed the seven editor-module tests, including registry/store publication, preview adapter and actual 1920×960 resize: 7/7 passed. Combined with the 62 combat, inventory, world, editor-model and quest tests, the current pure-logic total is 69/69.
 - Game/editor Playwright smoke source remains syntax-checked only; browser execution is still pending.
+
+
+## Final specification consistency check — 2026-12-10
+
+- Updated README and game-spec to describe the actual first-chapter guardian finale, three attack telegraphs, phase-two pressure, unique accessory and v7 save contract. Removed the stale duplicate side-quest bullet and removed Boss combat from the unimplemented list.
+- Strengthened the spec-contract tests to require the boss model, guardian quest, v7 save key and AgentFactory `world.resize` command.
+- Executed the spec-contract checks in the isolated JS harness: 2/2 passed. Combined executed test cases now total 91/91: spec 2, progression 6, quest 6, inventory 13, combat 12, world 17, editor model 14, content model 6, extension API 8, game editor module 7.
+- Not run: raster collider generator tests (PNGJS/filesystem dependency), sprite-sheet validator tests (PNGJS), Chromium game and editor suites. Those are not counted as passed. No CI was dispatched.

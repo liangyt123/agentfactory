@@ -191,3 +191,8 @@ The first chapter now has an eastern final-trial encounter gated by completion o
 ## Editor command validation — 2026-12-10
 
 The game-owned AgentFactory editor module now exposes `world.resize`. A failing module-level test exposed that the immutable resize helper's return value had been discarded; the command now applies that result to the isolated candidate before validation. The editor module suite passes 7/7, including a real 1920×960 resize and publication through the shared content store. Combined pure-logic tests pass 69/69. Browser execution remains pending and is not included in the pass count.
+
+
+## Spec and test inventory — 2026-12-10
+
+The game spec and README were aligned with the final guardian encounter, v7 save migration and AgentFactory map-resize command. Spec tests now guard these contracts and pass 2/2. Total executed test cases in the isolated JS harness: 91/91 (spec 2, progression 6, quests 6, inventory 13, combat 12, world 17, editor model 14, content model 6, extension API 8, game editor module 7). PNG-based asset tests and Chromium Playwright game/editor tests remain unexecuted and are not represented as passing.
