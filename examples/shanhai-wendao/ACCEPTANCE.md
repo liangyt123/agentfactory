@@ -203,3 +203,11 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Candidate-world construction is isolated: validating or resizing a draft does not mutate the active game world.
 - The editor rejects candidate scenes that the runtime cannot load or whose spawn-to-interaction paths are not reachable under runtime collision rules.
 - World tests cover candidate-world isolation and live moving rectangle colliders; default-map route checks validate all eight interaction targets and every returned path edge.
+
+
+## Eight-direction animation state — 2026-12-10
+
+- Player and monsters now animate only when the runtime movement resolver reports actual displacement. Pressing into a wall no longer plays a walk cycle.
+- Player idle always uses the idle frame; the two directional frames alternate only while moving. Pausing, dialogue, respawn and save loading clear movement animation state.
+- Monsters use the walk cycle only while their chase movement actually advances; distant idle monsters no longer animate in place.
+- Browser smoke coverage records real Canvas sprite-sheet frames and asserts stable idle frames, both up-left walking frames, and an idle reset after key release.

@@ -72,3 +72,11 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Runtime navigation now passes live enemy positions to `findPath`; every route is recalculated from the latest read-only snapshot and checked with the same collision context used by keyboard movement.
 - Self-tests executed in the available JS runtime: default map validation, eight default interaction routes and 188 route edges, dynamic moving-rectangle mismatch reproduction, 59 live-aware route edges, candidate world isolation at 1440px width, editor rejection of unreachable maps, object/collider synchronization, and syntax checks for game/world/editor/browser test sources.
 - Full Playwright game/editor browser suites remain unexecuted because the repository checkout and local asset server are not mounted in this session. No CI workflow was dispatched.
+
+
+## Eight-direction animation correction — 2026-12-10
+
+- Found that the player renderer selected the two directional frames using the last walk phase even after movement stopped, so the character could remain in a walking pose while idle.
+- Added an explicit movement flag derived from actual collision-resolved displacement. Blocked movement no longer advances the walk cycle; idle always renders the idle frame.
+- Applied the same movement-driven rule to both monsters. They no longer animate while standing still merely because the player is far away.
+- Extended the browser smoke observer to capture real Canvas sprite-sheet frames and assert idle stability, both up-left walking frames, and return to idle after key release. Full browser execution remains pending a local checkout.

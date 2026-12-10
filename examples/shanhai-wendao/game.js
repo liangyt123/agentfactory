@@ -17,7 +17,7 @@ const enemyProfiles=[
 ];
 const enemies=world.locations.enemies.map((location,index)=>({...location,...enemyProfiles[index],alive:true,cooldown:0,hit:0}));
 const liveCollision={objects:new Map(enemies.map(enemy=>[enemy.id,enemy]))};
-const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0};
+const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0,moving:false};
 let inventory=createStartingInventory();
 const cultivation=createProgressionState();
 function derivedCombatStats(){const gear=equipmentStats(inventory),realm=realmStats(cultivation.realm);return {maxHp:realm.maxHp+gear.maxHp,maxMp:realm.maxMp+gear.maxMp,attack:38+gear.attack,defense:gear.defense,firePower:68+gear.firePower};}
@@ -39,7 +39,7 @@ let started=false,mode="title",dialogAction=null,last=0,toastTimer=0,particles=[
 const SWORD_ATTACK_SECONDS=.28, SWORD_READY_SECONDS=.65;
 let swordReady=0, swordFacing=player.facing;
 const modeTransitions={title:["exploration"],exploration:["dialogue","paused"],dialogue:["exploration"],paused:["exploration"]};
-function setMode(next){if(!modeTransitions[mode]?.includes(next))return false;mode=next;document.body.dataset.gameMode=mode;const overlay=$("pauseOverlay");if(overlay)overlay.classList.toggle("hidden",mode!=="paused");return true;}
+function setMode(next){if(!modeTransitions[mode]?.includes(next))return false;mode=next;if(mode!=="exploration")player.moving=false;document.body.dataset.gameMode=mode;const overlay=$("pauseOverlay");if(overlay)overlay.classList.toggle("hidden",mode!=="paused");return true;}
 function toast(message){const n=$("toast");n.textContent=message;n.classList.add("show");toastTimer=2.1;}
 function openDialog(name,text,action=null,avatar="玄"){$("dialogueName").textContent=name;$("dialogueText").textContent=text;$("dialogueAvatar").textContent=avatar;$("dialogue").classList.remove("hidden");setMode("dialogue");dialogAction=action;Object.keys(keys).forEach(k=>keys[k]=false);}
 function closeDialog(){$("dialogue").classList.add("hidden");setMode("exploration");const action=dialogAction;dialogAction=null;if(action)action();}
@@ -103,7 +103,7 @@ function loadGame(){
  springQuest.objectives={...springQuest.objectives};
  refreshDerivedStats();
  for(const key of ["x","y","hp","mp","qi","stones","facing"])player[key]=d.player[key];
- player.attack=0;swordReady=0;swordFacing=player.facing;player.skill=0;player.invulnerable=0;player.walk=0;
+ player.attack=0;swordReady=0;swordFacing=player.facing;player.skill=0;player.invulnerable=0;player.walk=0;player.moving=false;
  particles=[];floating=[];
  for(const key of ["accepted","completed","kills"])quest[key]=d.quest[key];
  herbs.forEach((h,i)=>h.taken=d.herbs[i]);
@@ -114,7 +114,19 @@ function loadGame(){
  chest.opened=d.chest;updateHUD();return true;
 }
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
-function movePlayer(dx,dy,dt){if(!dx&&!dy)return;const len=Math.hypot(dx,dy);dx/=len;dy/=len;const sx=Math.sign(dx),sy=Math.sign(dy);if(sx&&sy)player.facing=(sy<0?"up":"down")+"-"+(sx<0?"left":"right");else if(sx)player.facing=sx<0?"left":"right";else player.facing=sy<0?"up":"down";const next=world.moveCircle(player.x,player.y,dx*168*dt,dy*168*dt,world.playerRadius,liveCollision);player.x=next.x;player.y=next.y;player.walk+=dt*10;}
+function movePlayer(dx,dy,dt){
+ if(!dx&&!dy){player.moving=false;return;}
+ const len=Math.hypot(dx,dy);dx/=len;dy/=len;
+ const sx=Math.sign(dx),sy=Math.sign(dy);
+ if(sx&&sy)player.facing=(sy<0?"up":"down")+"-"+(sx<0?"left":"right");
+ else if(sx)player.facing=sx<0?"left":"right";
+ else player.facing=sy<0?"up":"down";
+ const previousX=player.x,previousY=player.y;
+ const next=world.moveCircle(player.x,player.y,dx*168*dt,dy*168*dt,world.playerRadius,liveCollision);
+ player.x=next.x;player.y=next.y;
+ player.moving=Math.hypot(next.x-previousX,next.y-previousY)>1e-4;
+ if(player.moving)player.walk+=dt*10;
+}
 function collectNearby(){if(!quest.accepted||quest.completed)return;herbs.forEach(h=>{if(!h.taken&&dist(player,h)<h.interactionRadius){const next=addItem(inventory,"spirit-herb");if(!next){toast("行囊已满，无法采集灵息草");return;}inventory=next;h.taken=true;floating.push({x:h.x,y:h.y-12,text:"+ 灵息草",life:1.2});toast("获得灵息草");updateHUD();}});}
 function interact(){
  if(mode!=="exploration")return;
@@ -183,13 +195,13 @@ function respawnPlayer(){
    }
   }
  }
- Object.assign(player,{x:destination.x,y:destination.y,hp:55,invulnerable:.9,attack:0,walk:0});
+ Object.assign(player,{x:destination.x,y:destination.y,hp:55,invulnerable:.9,attack:0,walk:0,moving:false});
  swordReady=0;
  for(const key of Object.keys(keys))keys[key]=false;
  toast(destination===spawn?"气血耗尽 · 已返回出生点":"气血耗尽 · 已恢复部分气血");
  updateHUD();
 }
-function update(dt){gameTime+=dt;if(mode!=="exploration")return;if(player.invulnerable>0)player.invulnerable-=dt;player.attack=Math.max(0,player.attack-dt);swordReady=Math.max(0,swordReady-dt);if(player.skill>0)player.skill-=dt;const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);movePlayer(dx,dy,dt);enemies.forEach(e=>{if(!e.alive)return;if(e.hit>0)e.hit-=dt;const d=dist(player,e);if(d<235&&d>30){const next=world.moveCircle(e.x,e.y,(player.x-e.x)/d*e.speed*dt,(player.y-e.y)/d*e.speed*dt,11,{objects:liveCollision.objects,ignoreId:e.id});if(!world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius,next)){e.x=next.x;e.y=next.y;}}if(e.cooldown<=0&&(d<34||world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius+4,e))){e.cooldown=1.35;if(player.invulnerable<=0){const incomingDamage=Math.max(1,7-equipmentStats(inventory).defense);player.hp=Math.max(0,player.hp-incomingDamage);player.invulnerable=.55;floating.push({x:player.x,y:player.y-30,text:"-"+incomingDamage,life:.65});if(player.hp===0)respawnPlayer();else updateHUD();}}if(e.cooldown>0)e.cooldown-=dt;});collectNearby();if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$("toast").classList.remove("show");}particles=particles.filter(p=>(p.life-=dt)>0);floating=floating.filter(f=>(f.life-=dt)>0);}
+function update(dt){gameTime+=dt;if(mode!=="exploration")return;if(player.invulnerable>0)player.invulnerable-=dt;player.attack=Math.max(0,player.attack-dt);swordReady=Math.max(0,swordReady-dt);if(player.skill>0)player.skill-=dt;const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);movePlayer(dx,dy,dt);enemies.forEach(e=>{if(!e.alive)return;e.moving=false;if(e.hit>0)e.hit-=dt;const d=dist(player,e);if(d<235&&d>30){const next=world.moveCircle(e.x,e.y,(player.x-e.x)/d*e.speed*dt,(player.y-e.y)/d*e.speed*dt,11,{objects:liveCollision.objects,ignoreId:e.id});if(!world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius,next)){e.moving=Math.hypot(next.x-e.x,next.y-e.y)>1e-4;e.x=next.x;e.y=next.y;}}if(e.cooldown<=0&&(d<34||world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius+4,e))){e.cooldown=1.35;if(player.invulnerable<=0){const incomingDamage=Math.max(1,7-equipmentStats(inventory).defense);player.hp=Math.max(0,player.hp-incomingDamage);player.invulnerable=.55;floating.push({x:player.x,y:player.y-30,text:"-"+incomingDamage,life:.65});if(player.hp===0)respawnPlayer();else updateHUD();}}if(e.cooldown>0)e.cooldown-=dt;});collectNearby();if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$("toast").classList.remove("show");}particles=particles.filter(p=>(p.life-=dt)>0);floating=floating.filter(f=>(f.life-=dt)>0);}
 function renderInventory(){
  for(const slot of ["weapon","armor","accessory"]){
   const id=inventory.equipment[slot],definition=id?ITEM_CATALOG[id]:null;
@@ -291,7 +303,7 @@ function drawPerson(x,y,type,frame=0,facing="down"){
  if(isPlayer&&playerSprite.complete&&playerSprite.naturalWidth){
   const swinging=player.attack>0, armed=swordReady>0;
   const direction=spriteDirections[swinging?swordFacing:facing]??0;
-  const frameIndex=direction*2+(armed?0:Math.floor(frame*8)%2);
+  const frameIndex=direction*2+(armed||!player.moving?0:Math.floor(frame*8)%2);
   const sx=(frameIndex%4)*64,sy=Math.floor(frameIndex/4)*64;
   ctx.save();
   ctx.globalAlpha=playerSpriteShadow.opacity;
@@ -332,7 +344,7 @@ function drawBeast(e){
  if(!e.alive)return;
  const {x,y}=e,flash=e.hit>0;
  const direction=spriteDirections[facingFromDelta(player.x-x,player.y-y)]??0;
- const frame=direction*2+(dist(player,e)>34?Math.floor(gameTime*7)%2:0);
+ const frame=direction*2+(e.moving?Math.floor(gameTime*7)%2:0);
  drawObject(e.kind==="fox"?"mist-fox":"stone-wolf",e.id,x,y,1,"default",frame);
  if(flash){ctx.save();ctx.globalAlpha=.3;ctx.fillStyle="#fff2d6";ctx.beginPath();ctx.ellipse(x,y,18,13,0,0,Math.PI*2);ctx.fill();ctx.restore();}
  ctx.fillStyle="#192b29";ctx.fillRect(x-19,y-29,38,4);ctx.fillStyle="#d57965";ctx.fillRect(x-19,y-29,38*(e.hp/e.maxHp),4);ctx.fillStyle="#d6d0bd";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText(e.name,x,y-34);

@@ -101,7 +101,7 @@ try{
   await page.addInitScript(()=>{
     const proto=CanvasRenderingContext2D.prototype;
     const {clearRect,fill,drawImage}=proto;
-    const pose=window.playerPose={sword:null,body:null};
+    const pose=window.playerPose={sword:null,body:null,bodyFrames:[],monsters:{}};
     proto.clearRect=function(...args){
       if(this.canvas.id==="game"){pose.sword=null;pose.body=null;}
       return clearRect.apply(this,args);
@@ -117,6 +117,14 @@ try{
       if(this.canvas.id==="game"&&image.src?.endsWith("/player-8way-2frame.png")){
         const {c,d}=this.getTransform();
         pose.body={c,d,frame:[args[0],args[1]]};
+        pose.bodyFrames.push([args[0],args[1]]);
+        if(pose.bodyFrames.length>160)pose.bodyFrames.shift();
+      }
+      if(this.canvas.id==="game"&&(image.src?.endsWith("/monster-mist-fox-8way.svg")||image.src?.endsWith("/monster-stone-wolf-8way.svg"))){
+        const id=image.src.split("/").pop();
+        const frames=pose.monsters[id]||(pose.monsters[id]=[]);
+        frames.push([args[0],args[1]]);
+        if(frames.length>160)frames.shift();
       }
       return drawImage.call(this,image,...args);
     };
@@ -156,6 +164,13 @@ try{
   await page.locator("#game").focus();
   assert.equal(await page.evaluate(()=>document.activeElement?.id),"game","game canvas must receive keyboard focus");
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
+  await page.clock.runFor(1000);
+  state=await snapshot(page);
+  assert.equal(state.player.moving,false,"an idle player must not retain a walking animation state");
+  const idleMonsterFrames=await page.evaluate(()=>Object.fromEntries(Object.entries(window.playerPose.monsters).map(([id,frames])=>[id,[...new Set(frames.map(frame=>frame.join(","))]])));
+  for(const id of ["monster-mist-fox-8way.svg","monster-stone-wolf-8way.svg"]){
+    assert.equal(idleMonsterFrames[id]?.length,1,id+" must remain on its idle frame when it is not moving");
+  }
   const diagonalStartState=await snapshot(page);
   const diagonalStart=diagonalStartState.player;
   // Move left into clear space, then return right. The NPC stands to the
@@ -175,6 +190,7 @@ try{
   await page.keyboard.up("ArrowRight");
   const returned=await snapshot(page);
   assert.ok(Math.abs(returned.player.x-diagonalStart.x)<12,"opposite cardinal input must return near the original position");
+  const animationFrameStart=await page.evaluate(()=>window.playerPose.bodyFrames.length);
   await page.keyboard.down("ArrowLeft");
   await page.keyboard.down("ArrowUp");
   await page.clock.runFor(350);
@@ -183,6 +199,15 @@ try{
   assert.deepEqual(diagonalDuring.input,{right:false,down:false,left:true,up:true},"both real diagonal keyboard inputs must reach the game");
   const diagonalEnd=diagonalDuring.player;
   assert.equal(diagonalEnd.facing,"up-left","diagonal input must select its own eight-way facing");
+  assert.equal(diagonalEnd.moving,true,"a moving player must expose an active movement animation state");
+  const walkingFrames=await page.evaluate(start=>window.playerPose.bodyFrames.slice(start).map(frame=>frame.join(",")),animationFrameStart);
+  assert.ok(walkingFrames.includes("128,128")&&walkingFrames.includes("192,128"),
+    "the up-left walking cycle must alternate both directional sprite frames");
+  await page.clock.runFor(32);
+  const stopped=await snapshot(page);
+  assert.equal(stopped.player.moving,false,"releasing movement must return the player to idle");
+  assert.deepEqual((await page.evaluate(()=>window.playerPose.body.frame)),[128,128],
+    "the idle pose must always use the idle frame, independent of the last walk-cycle phase");
   assert.ok(diagonalEnd.x<returned.player.x&&diagonalEnd.y<returned.player.y,"diagonal input must move on both world axes");
   const diagonalDistance=distance(diagonalEnd,returned.player);
   const diagonalElapsed=diagonalDuring.gameTime-returned.gameTime;
