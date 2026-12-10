@@ -41,7 +41,9 @@
     "pure immutable world resizing with boundary preservation and object-position invariants",
     "sealed multi-phase final boss encounter with three telegraphed attack patterns and recovery windows",
     "final guardian quest gated by the spring afterglow quest and rewarded with unique equippable equipment",
-    "atomic recipe-based alchemy using collected materials"
+    "atomic recipe-based alchemy using collected materials",
+    "realm-gated active and passive cultivation techniques with spirit-stone learning costs",
+    "equippable active fire techniques and passive derived combat/resource bonuses"
   ],
   "art_direction": {
     "style": "original stylized top-down Chinese fantasy",
@@ -109,7 +111,10 @@
     "guardian defeat records a dedicated objective; NPC turn-in grants the unique 镇脉玉符 exactly once and equipment changes derived combat/resource stats",
     "version 7 saves preserve guardian quest and boss state; valid v6/v5/v4/v3/v2 saves restore the guardian as sealed without losing prior progress",
     "older persisted world-editor drafts receive the new guardian spawn and explicit collision policy without discarding authored terrain",
-    "crafting consumes exact ingredient quantities and grants the output atomically; insufficient materials or output capacity leaves inventory unchanged"
+    "crafting consumes exact ingredient quantities and grants the output atomically; insufficient materials or output capacity leaves inventory unchanged",
+    "techniques unlock only at their required realm, consume spirit stones once, and reject duplicate or invalid learning",
+    "learned passive techniques update derived defense and maximum MP; equipped active techniques change fire damage and resource costs",
+    "version 8 saves preserve learned and equipped techniques; valid v7 and older saves migrate to the basic 火符术 loadout"
   ],
   "scope_exclusions": [
     "multiplayer",
