@@ -374,6 +374,8 @@ try{
   // deliberately derives dormancy only for the sealed guardian. Move the
   // static NPC collider in the test world config instead of relying on an
   // unsupported dormant-enemy fixture that the live AI can immediately move.
+  const originalWorldConfig=await page.evaluate(()=>localStorage.getItem(window.ShGameWorld.worldConfigKey));
+  assert.ok(originalWorldConfig,"the editor world configuration must be persisted before the respawn fixture");
   await page.evaluate(spawn=>{
     const world=window.ShGameWorld;
     const config=JSON.parse(localStorage.getItem(world.worldConfigKey));
@@ -396,6 +398,7 @@ try{
   },{state:recovered,spawn});
   assert.deepEqual(clearance.slice(0,2),[true,false],"live collision must reject the nominal spawn and allow the fallback");
   assert.ok(clearance[2]>0&&clearance[2]<=96,"fallback remains within two tiles of the edited spawn");
+  await page.evaluate(raw=>localStorage.setItem(window.ShGameWorld.worldConfigKey,raw),originalWorldConfig);
   await overlay.click();
   await advanceSimulation(page,32);
   assert.equal(await overlay.getAttribute("aria-pressed"),"false");
