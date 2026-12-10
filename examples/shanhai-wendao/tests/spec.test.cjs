@@ -28,5 +28,6 @@ test("required browser assets and test layers exist",()=>{
   const game=fs.readFileSync(path.join(root,"game.js"),"utf8");
   assert.ok(game.includes("obstacles.forEach(drawRock)"),"every rock collider must have a visible renderer");
   assert.ok(game.includes("function drawRock("),"rock geometry must be rendered, not invisible collision");
+  assert.ok(game.includes("x:e.x,y:e.y") && game.includes("window.__GAME_TEST__"),"read-only browser observer must expose live enemy positions for real-input combat tests");
   assert.ok(html.indexOf("world.js")<html.indexOf("game.js"),"world rules must load before the game runtime");
 });
