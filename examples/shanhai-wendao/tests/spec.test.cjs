@@ -10,6 +10,8 @@ test("game spec declares a single-player exploration mode and explicit quality g
   assert.ok(spec.game_modes.includes("single_player_exploration"));
   assert.ok(spec.systems.includes("data-driven multi-objective quest progression"));
   assert.ok(spec.systems.includes("touchscreen controls for movement, interaction, combat and resource actions"));
+  assert.ok(spec.systems.includes("stacked inventory with consumables and equipment slots"));
+  assert.ok(spec.systems.includes("equipment-derived attack, defense and resource ceilings"));
   assert.ok(spec.systems.includes("experience rewards and cultivation realm breakthroughs"));
   assert.ok(spec.systems.includes("consumable recovery pills"));
   assert.deepEqual(spec.quality_gates.map(g=>g.id),[
@@ -32,7 +34,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
 });
 
 test("required browser assets and test layers exist",()=>{
-  for(const file of ["index.html","style.css","world.js","game.js","progression.mjs","quest-model.mjs","tests/progression.test.mjs","tests/quest-model.test.mjs","README.md","tutorial-evidence.md","ACCEPTANCE.md","ASSET-COLLISION.md","assets/seal.svg","assets/collision-manifest.json","assets/collision-data.js","scripts/build-colliders.mjs","tests/collider-generator.test.mjs","tests/world.test.cjs","tests/smoke.mjs","editor.html","editor.css","editor.js","editor-model.mjs","editor-model.test.mjs","tests/editor-smoke.mjs"]){
+  for(const file of ["index.html","style.css","world.js","game.js","progression.mjs","quest-model.mjs","inventory.mjs","tests/progression.test.mjs","tests/quest-model.test.mjs","tests/inventory.test.mjs","README.md","tutorial-evidence.md","ACCEPTANCE.md","ASSET-COLLISION.md","assets/seal.svg","assets/collision-manifest.json","assets/collision-data.js","scripts/build-colliders.mjs","tests/collider-generator.test.mjs","tests/world.test.cjs","tests/smoke.mjs","editor.html","editor.css","editor.js","editor-model.mjs","editor-model.test.mjs","tests/editor-smoke.mjs"]){
     assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
   }
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");

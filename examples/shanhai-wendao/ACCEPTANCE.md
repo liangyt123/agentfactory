@@ -179,3 +179,12 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Narrow mobile viewports expose direction controls and action buttons. Movement is held while a pointer is down and cleared on pointer release/cancel or browser blur; action buttons call the same gameplay handlers as keyboard input.
 - Chromium smoke now covers the linked quest flow, rewards, save/load migrations and mobile pointer interactions. These are implemented test cases, not yet a verified pass: the current GitHub Actions runs have no retrievable step logs, and this chat session cannot execute the local browser suite.
 
+
+
+## Inventory and equipment slice — 2026-12-10
+
+- Inventory v1 defines bounded item stacks, a 20-slot limit, consumables and weapon/armor/accessory slots. Unknown IDs, duplicate stacks, invalid counts, invalid slot references and over-capacity stacks are rejected.
+- The starter bamboo sword and training robe affect physical attack and incoming damage. The first quest grants an actual jade pendant; equipping it increases maximum HP/MP. The second quest grants an iron sword; equipping it replaces the starter weapon and raises physical attack.
+- Recovery pills are stored as consumables. Using one removes exactly one item only when HP or MP is missing; full resources do not consume the item.
+- Save v5 persists inventory and equipment. Valid v4/v3/v2 saves migrate old herb/pill counters into the new item model and receive the default starter gear.
+- Unit and browser tests cover stack bounds, equip replacement, derived stats, consumable use and save migration. Do not claim browser acceptance until the local Chromium suite is actually run.

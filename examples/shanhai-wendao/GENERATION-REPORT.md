@@ -131,3 +131,8 @@ A data-driven cultivation progression module now defines stage thresholds, overf
 ## Linked quest and mobile interaction update — 2026-12-10
 
 Added a reusable multi-objective quest state model and a second Qinglan Valley quest that follows the initial herb/combat trial. The new quest requires shrine investigation and spirit-spring meditation, has a one-time hand-in reward, and is persisted in save v4 with v3/v2 migration. Narrow mobile viewports now expose touch controls that share the keyboard gameplay handlers. The smoke suite contains real movement/interaction steps and pointer regression. These changes are not claimed as CI-passing while GitHub job logs remain unavailable.
+
+
+## Inventory and equipment update — 2026-12-10
+
+Added a data-driven inventory model with bounded stacks, a 20-slot limit, consumables, equipment slots and derived combat/resource stats. The starter sword and robe affect attack and defense; the first quest now awards an equippable jade pendant, and the second quest awards an iron sword. Save schema advanced to v5 with v4/v3/v2 migrations. Added unit and browser regression coverage for stack bounds, equip replacement, stat changes, consumable use and persistence. The inventory model's isolated Node suite passed 6/6 tests in the temporary runtime; the complete game/browser suite still requires the actual repository checkout and assets.

@@ -143,6 +143,10 @@ try{
   assert.equal(state.mode,"exploration");
   assert.equal(state.player.x,world.locations.spawn.x);
   assert.equal(state.player.y,world.locations.spawn.y);
+  assert.deepEqual(state.inventory.equipment,{weapon:"bamboo-sword",armor:"training-robe",accessory:null});
+  assert.equal(state.combatStats.attack,46,"the equipped starter sword must affect physical damage");
+  assert.equal(state.combatStats.defense,2,"the equipped starter robe must reduce incoming damage");
+  assert.equal(state.inventory.items.find(item=>item.id==="recovery-pill").count,1);
 
   // The test hook is strictly observational: no teleport, setters or direct
   // state mutation helpers may be exposed to manufacture a passing playthrough.
@@ -307,6 +311,12 @@ try{
   assert.equal(state.player.stones,stonesBeforeReward+30,"quest reward must be granted exactly once");
   assert.equal(state.cultivation.realm,1,"the first quest and beast reward must trigger the first realm breakthrough");
   assert.ok(state.cultivation.xp>=0&&state.player.maxHp===112&&state.player.maxMp===66,"a breakthrough must carry experience and raise derived resource ceilings");
+  assert.equal(state.inventory.items.find(item=>item.id==="jade-pendant")?.count,1,"the first quest must grant the jade pendant as a real item");
+  await page.locator("[data-item-action=equip][data-item-id=jade-pendant]").click();
+  state=await snapshot(page);
+  assert.equal(state.inventory.equipment.accessory,"jade-pendant");
+  assert.equal(state.player.maxHp,124,"equipping the pendant must raise maximum HP");
+  assert.equal(state.player.maxMp,72,"equipping the pendant must raise maximum MP");
   const rewardAfterCompletion=state.player.stones;
   await page.keyboard.press("e");
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
@@ -329,8 +339,13 @@ try{
   state=await snapshot(page);
   assert.equal(state.player.stones,stonesBeforeSecondReward+50,"the second quest must grant its reward once");
   assert.equal(state.cultivation.realm,2,"the second quest reward must advance cultivation into the third Qi stage");
-  assert.equal(state.player.maxHp,124);
-  assert.equal(state.player.maxMp,72);
+  assert.equal(state.player.maxHp,136);
+  assert.equal(state.player.maxMp,78);
+  assert.equal(state.inventory.items.find(item=>item.id==="iron-sword")?.count,1,"the second quest must grant a real iron sword");
+  await page.locator("[data-item-action=equip][data-item-id=iron-sword]").click();
+  state=await snapshot(page);
+  assert.equal(state.inventory.equipment.weapon,"iron-sword");
+  assert.equal(state.combatStats.attack,54,"equipping the iron sword must increase physical attack");
   const stonesAfterSecondReward=state.player.stones;
   await page.keyboard.press("e");
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
@@ -370,6 +385,8 @@ try{
   assert.equal(state.player.stones,saved.player.stones);
   assert.deepEqual(state.cultivation,saved.cultivation,"cultivation realm and experience must survive reload");
   assert.deepEqual(state.springQuest,saved.springQuest,"second quest objective progress must survive reload");
+  assert.deepEqual(state.inventory,saved.inventory,"inventory stacks and equipped gear must survive reload");
+  assert.deepEqual(state.equipmentStats,saved.equipmentStats,"equipped stat modifiers must survive reload");
   assert.equal(state.player.maxHp,saved.player.maxHp,"derived health ceiling must survive reload");
   assert.deepEqual(state.enemies,saved.enemies,"enemy positions, health and defeat flags must survive reload");
 
@@ -389,11 +406,11 @@ try{
   state=await reloadPaused();
   assert.deepEqual(state.enemies,postQuest.enemies);
   assert.deepEqual(state.quest,postQuest.quest);
-  const beforeCorruptLoad={player:state.player,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,enemies:state.enemies};
-  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v4")));
-  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value)),data);
+  const beforeCorruptLoad={player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,enemies:state.enemies};
+  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v5")));
+  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v5",JSON.stringify(value)),data);
   const valid=await readStored();
-  assert.equal(valid.version,4,"new saves must use the version 4 schema");
+  assert.equal(valid.version,5,"new saves must use the version 5 schema");
   const corrupt=structuredClone(valid);
   corrupt.player.stones+=100;
   corrupt.enemies[1].x=-1;
@@ -401,23 +418,38 @@ try{
   corruptCultivation.cultivation.realm=999;
   const corruptQuest=structuredClone(valid);
   corruptQuest.springQuest.objectives.shrine=false;
-  for(const record of [corrupt,corruptCultivation,corruptQuest,{...valid,version:1}]){
+  const corruptInventory=structuredClone(valid);
+  corruptInventory.inventory.equipment.accessory="iron-sword";
+  for(const record of [corrupt,corruptCultivation,corruptQuest,corruptInventory,{...valid,version:1}]){
     await setStored(record);
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
-    assert.deepEqual({player:state.player,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,enemies:state.enemies},beforeCorruptLoad,
+    assert.deepEqual({player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,enemies:state.enemies},beforeCorruptLoad,
       "an invalid save must leave player, quest and enemies untouched");
     assert.match(await page.locator("#toast").textContent(),/尚无可用存档/);
   }
-  const legacyV3=structuredClone(valid);
+  const legacyV4=structuredClone(valid);
+  legacyV4.version=4;
+  delete legacyV4.inventory;
+  legacyV4.player.herbCount=valid.herbs.filter(Boolean).length;
+  legacyV4.player.pills=valid.inventory.items.find(item=>item.id==="recovery-pill")?.count??0;
+  legacyV4.player.hp=Math.min(124,legacyV4.player.hp);
+  legacyV4.player.mp=Math.min(72,legacyV4.player.mp);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v5");localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value));},legacyV4);
+  await page.getByRole("button",{name:"读取存档"}).click();
+  state=await snapshot(page);
+  assert.equal(state.player.herbCount,legacyV4.player.herbCount,"v4 herb counters must migrate into inventory stacks");
+  assert.equal(state.player.pills,legacyV4.player.pills,"v4 pill counters must migrate into inventory stacks");
+  assert.equal(state.inventory.equipment.weapon,"bamboo-sword","legacy saves must receive the default weapon");
+  const legacyV3=structuredClone(legacyV4);
   legacyV3.version=3;
   delete legacyV3.springQuest;
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.equal(state.cultivation.realm,valid.cultivation.realm,"v3 saves must retain cultivation progress");
   assert.deepEqual(state.springQuest,{accepted:false,completed:false,objectives:{shrine:false,spring:false}},"v3 saves must initialize the new quest chain safely");
-  const legacy=structuredClone(valid);
+  const legacy=structuredClone(legacyV4);
   legacy.version=2;
   delete legacy.cultivation;
   delete legacy.springQuest;
@@ -432,6 +464,7 @@ try{
   assert.deepEqual(state.enemies.map(e=>e.alive),postQuest.enemies.map(e=>e.alive));
   assert.deepEqual(state.cultivation,{realm:0,xp:0,realmName:"炼气一层",nextXp:100},"v2 saves migrate into the first-stage baseline");
   assert.deepEqual(state.springQuest,{accepted:false,completed:false,objectives:{shrine:false,spring:false}},"v2 saves must initialize the new quest chain safely");
+  assert.equal(state.inventory.equipment.weapon,"bamboo-sword","v2 saves must receive the default equipment");
   await page.keyboard.press("Escape");
 
   // The game and primary HUD must remain usable at a narrow mobile viewport.
@@ -446,12 +479,15 @@ try{
   }).find(direction=>direction.distance>8);
   assert.ok(directions,"a clear movement direction must exist for touch input");
   const moveButton=page.locator("[data-move="+JSON.stringify(directions.key)+"]");
-  await moveButton.dispatchEvent("pointerdown",{pointerId:41,pointerType:"touch",isPrimary:true,button:0});
+  const touchBox=await moveButton.boundingBox();
+  const touchSession=await context.newCDPSession(page);
+  await touchSession.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:touchBox.x+touchBox.width/2,y:touchBox.y+touchBox.height/2,id:41}]});
   await page.waitForTimeout(180);
   const touchMoving=await snapshot(page);
   assert.equal(touchMoving.input[({d:"right",a:"left",s:"down",w:"up"})[directions.key]],true,"held touch direction must reach the game input state");
   assert.ok(distance(touchStart.player,touchMoving.player)>5,"held touch direction must move the actual player");
-  await moveButton.dispatchEvent("pointerup",{pointerId:41,pointerType:"touch",isPrimary:true,button:0});
+  await touchSession.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await touchSession.detach();
   await page.waitForTimeout(40);
   assert.equal((await snapshot(page)).input[({d:"right",a:"left",s:"down",w:"up"})[directions.key]],false,"pointer release must clear held movement");
   await page.locator(".touch-controls [data-action=attack]").tap();
@@ -466,7 +502,7 @@ try{
   assert.ok(layout.scrollWidth<=layout.innerWidth,"mobile layout must not overflow horizontally");
   await page.screenshot({path:path.join(artifacts,"05-mobile-layout.png"),fullPage:true});
   assert.deepEqual(errors,[],"browser must not emit runtime or console errors");
-  console.log("PASS: read-only observer; keyboard and touch movement/actions; collision; pause/resume; two linked quests; shrine investigation and spring meditation; combat; consumables; XP and realm breakthroughs; one-time rewards; v4 save/load; v3/v2 migration; corrupt-state rejection; mobile layout.");
+  console.log("PASS: read-only observer; keyboard and CDP touch movement/actions; collision; pause/resume; two linked quests; shrine investigation and spring meditation; inventory stacks; equipment-derived attack/defense/HP/MP; consumables; XP and realm breakthroughs; one-time rewards; v5 save/load; v4/v3/v2 migration; corrupt inventory rejection; mobile layout.");
 }catch(error){
   if(page)await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
   throw error;

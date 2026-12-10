@@ -32,7 +32,9 @@
     "consumable recovery pills",
     "touchscreen controls for movement, interaction, combat and resource actions",
     "data-driven multi-objective quest progression",
-    "shrine investigation and spirit-spring quest interactions"
+    "shrine investigation and spirit-spring quest interactions",
+    "stacked inventory with consumables and equipment slots",
+    "equipment-derived attack, defense and resource ceilings"
   ],
   "art_direction": {
     "style": "original stylized top-down Chinese fantasy",
@@ -85,7 +87,12 @@
     "the second quest requires both shrine investigation and spirit-spring meditation",
     "quest objectives are idempotent, cannot progress before acceptance, and cannot be completed before all objectives are satisfied",
     "quest progress and completion persist in version 4 saves; valid v3 saves preserve cultivation and initialize the new quest chain, while v2 saves migrate to the initial baseline",
-    "quest reward is granted exactly once and the second quest is completed through real keyboard movement and interaction"
+    "quest reward is granted exactly once and the second quest is completed through real keyboard movement and interaction",
+    "inventory stacks are bounded and atomic; unknown items, malformed counts and invalid equipment references are rejected",
+    "equipment replacement and removal update derived attack, defense, maximum HP and maximum MP while unequipped items remain in the bag",
+    "consumables are removed exactly once and are not consumed when their effects restore no missing resource",
+    "the first quest grants a real jade pendant and the second quest grants a real iron sword; both can be equipped through the inventory UI",
+    "version 5 saves persist inventory stacks and equipment; valid v4/v3/v2 saves migrate old herb and pill counters into the item model"
   ],
   "scope_exclusions": [
     "multiplayer",

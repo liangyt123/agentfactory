@@ -6,7 +6,7 @@ Last updated: 2026-12-10
 
 Finish the first chapter as a coherent, polished single-player cultivation RPG before expanding AgentFactory's autonomous production architecture. Keep the game project as the first real production case. Record reusable boundaries and evidence while solving game-specific problems; promote only proven reusable capabilities back into AgentFactory.
 
-The second-chapter acceptance experiment is **山海问道：白云峰**: AgentFactory should eventually create a new chapter that reuses the first chapter's runtime, player progression, quest state, inventory, combat, asset pipeline and validation without copying the first chapter's implementation.
+The second-chapter acceptance experiment is **山海问道：白云峰**: AgentFactory should eventually create a new chapter that reuses the first chapter's runtime, player progression, quest state, inventory, equipment, combat, asset pipeline and validation without copying the first chapter's implementation.
 
 ## Repository and workflow
 
@@ -16,6 +16,7 @@ The second-chapter acceptance experiment is **山海问道：白云峰**: AgentF
 - Base branch: `feat/knowledge-learning-dag`
 - Game directory: `examples/shanhai-wendao/`
 - PR #3 remains Draft. Do not merge until game acceptance gates pass and a human confirms the build.
+- The user requested local self-testing instead of relying on GitHub Actions. Do not manually dispatch or rerun Actions as a validation step.
 
 ## Implemented game slices
 
@@ -26,28 +27,31 @@ The second-chapter acceptance experiment is **山海问道：白云峰**: AgentF
 - Runtime loads applied editor configuration; Chromium tests cover editor-to-game reload.
 - First quest: herb collection, enemy defeat, NPC hand-in and one-time reward.
 - Second linked quest: accept from the same NPC, inspect the mountain shrine, meditate at the spirit spring, then return for one-time completion reward.
-- Reusable data-driven quest state model with idempotent objective recording and strict completion validation.
-- Basic sword/fire combat, enemy pursuit, spirit spring, chest rewards, recovery pills and local save/load.
+- Reusable data-driven multi-objective quest state model.
+- Inventory v1: bounded stacks, 20 slots, material items, consumable pills, weapon/armor/accessory equipment, validated equip/unequip and data-driven derived stats.
+- Starter bamboo sword and training robe affect combat. First quest grants a jade pendant that increases HP/MP when equipped; second quest grants an iron sword that replaces the starter weapon and increases physical attack.
+- Recovery pills are consumed only when they restore a missing resource; full HP/MP does not waste an item.
 - Cultivation progression: enemy/chest/quest experience, overflow-preserving realm breakthroughs and derived HP/MP growth.
-- Version 4 save stores cultivation and both quest states; valid v3 and v2 saves migrate with explicit defaults.
+- Version 5 save stores cultivation, inventory, equipment and both quest states; valid v4/v3/v2 saves migrate legacy herb/pill counts and initialize default gear.
 - Narrow mobile viewports expose pointer-based movement and action controls; pointer release/cancel clears held movement and actions share keyboard handlers.
 - Collision overlay distinguishes player movement radius, object colliders and blocking terrain.
 
-## Validation truth
+## Local validation truth
 
-The latest branch commits are `1e8af77` (cultivation), `c88b66e` (CI concurrency and docs), `68436bd` (touch controls), and `46a329d` (linked quest). The GitHub Actions connector reports Game quality gates and other workflows as failed, but job summaries contain no step records and the job-log endpoint returns 404. Therefore the root cause is unresolved: do not describe these commits as CI-passing or assume a code failure without the missing logs. Local Chromium execution is not available in this chat session. The next available validation must inspect actual Actions logs or run the documented commands in a local/Work environment.
+The inventory module's isolated Node suite was executed in the temporary runtime and passed 6/6 tests. The private GitHub repository is not mounted in this chat container and outbound GitHub DNS is unavailable, so full game Chromium and editor E2E have not been executed against the real source/assets. Do not claim those browser suites passed. Continue using local Node unit tests for pure modules and static integration checks; run full browser acceptance when the actual repository checkout can be mounted.
 
 ## Next game-first priorities
 
-1. Build a real inventory/equipment system and make gear, consumables and materials affect combat and character stats.
-2. Add more connected quests, side quests, dialogue choices and meaningful NPC/world reactions.
-3. Add another explorable region and a secret area/instance with explicit transitions.
-4. Add elite enemies and a boss encounter with tested telegraphs, damage windows and rewards.
-5. Complete audio, settings, multiple save slots, backup/restore and real-device touch testing.
-6. Run complete real-input browser/editor regression and human visual playtest.
+1. Run the full game and editor regression locally against the actual repository checkout; repair any failures found.
+2. Add item pickup feedback, inventory sorting/filters and more useful item descriptions.
+3. Add equipment durability/affixes only if the core stat/equip loop remains clear and testable.
+4. Add more connected quests, side quests, dialogue choices and meaningful NPC/world reactions.
+5. Add another explorable region and a secret area/instance with explicit transitions.
+6. Add elite enemies and a boss encounter with tested telegraphs, damage windows and rewards.
+7. Complete audio, settings, multiple save slots, backup/restore and real-device touch testing.
 
 ## Boundaries for later AgentFactory convergence
 
 - Game-only: Qinglan Valley story, named NPCs, quests, item balance, enemy behavior and chapter content.
-- Candidate reusable capabilities: scene/content schema, multi-objective quest state, asset manifest and validators, deterministic build pipeline, browser input/visual evidence, test diagnosis, bounded repair and iteration ledger.
+- Candidate reusable capabilities: scene/content schema, multi-objective quest state, inventory/equipment data model, asset manifest and validators, deterministic build pipeline, browser input/visual evidence, test diagnosis, bounded repair and iteration ledger.
 - Do not build a generic framework abstraction until a second real use case demonstrates the shared contract.

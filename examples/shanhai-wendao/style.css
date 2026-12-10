@@ -19,3 +19,18 @@
  .touch-actions button{font-size:10px;padding:4px 2px;min-width:0;white-space:nowrap}
  .control-strip{display:none}
 }
+
+.equipment-grid{display:grid;grid-template-columns:1fr;gap:5px;margin-top:12px;padding:9px 10px;border:1px solid #cbb98930;border-radius:5px;background:#0c1b20aa}
+.equipment-grid>div{display:flex;justify-content:space-between;gap:10px;font-size:10px;color:#8fa096}
+.equipment-grid b{font-weight:600;color:#e3d2a8}
+.combat-stat-line{display:flex;gap:18px;margin:9px 2px;font-size:10px;color:#9eafa1}
+.combat-stat-line b{color:#d9c38e;font:11px ui-monospace,monospace}
+.inventory-list{display:grid;gap:6px;margin-top:9px;max-height:230px;overflow:auto}
+.inventory-entry{display:flex;align-items:center;gap:8px;min-width:0;padding:7px 8px;border:1px solid #cbb98922;border-radius:4px;background:#14272b}
+.inventory-item-info{display:grid;gap:3px;min-width:0;flex:1}
+.inventory-item-info strong{font-size:10px;color:#e0d1a9;font-weight:600}
+.inventory-item-info small{font-size:9px;line-height:1.4;color:#83988d}
+.item-action{flex:0 0 auto;border:1px solid #bca46e88;border-radius:4px;padding:5px 8px;background:#233b38;color:#e8d6a5;font-size:9px}
+.item-action:hover{background:#385348;border-color:#e2c98e}
+.inventory-item-tag{font-size:9px;color:#80968a}
+.inventory-empty{margin:0;padding:10px;text-align:center;color:#81958a;font-size:10px}
