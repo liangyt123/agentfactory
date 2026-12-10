@@ -40,18 +40,18 @@ test("all first-quest locations are reachable through collision-safe paths", () 
     ...world.locations.enemies.map((p,i)=>[p,p.interactionRadius,"enemy-"+(i+1)])
   ];
   for(const [target,radius,name] of targets) {
-    const path=world.findPath(start,target,radius,10);
+    const path=world.findPath(start,target,radius,world.playerRadius);
     assert.ok(path && path.length>0,name+" must be reachable from the player spawn");
-    for(const point of path)assert.equal(world.isBlocked(point.x,point.y,10),false,name+" path must not cross a collider");
+    for(const point of path)assert.equal(world.isBlocked(point.x,point.y,world.playerRadius),false,name+" path must not cross a collider");
   }
 });
 
-  const pathAroundTree=world.findPath({x:300,y:121},{x:550,y:210},8,10);
+  const pathAroundTree=world.findPath({x:300,y:125},{x:550,y:210},8,world.playerRadius);
   assert.ok(pathAroundTree&&pathAroundTree.length>0,"a valid position next to a tree must still be routable");
 
 test("invalid coordinates and map boundaries are blocked", () => {
-  assert.equal(world.isBlocked(NaN,100,10),true);
-  assert.equal(world.isBlocked(-1,100,10),true);
-  assert.equal(world.isBlocked(960,300,10),true);
+  assert.equal(world.isBlocked(NaN,100,world.playerRadius),true);
+  assert.equal(world.isBlocked(-1,100,world.playerRadius),true);
+  assert.equal(world.isBlocked(960,300,world.playerRadius),true);
   assert.equal(world.isBlocked(550,160,0),true,"solid water tile blocks even a point");
 });
