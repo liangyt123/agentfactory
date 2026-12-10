@@ -27,6 +27,7 @@ The second-chapter acceptance experiment is **山海问道：白云峰**: AgentF
 - Runtime loads applied editor configuration; Chromium tests cover editor-to-game reload.
 - First quest, herb collection, sword/fire combat, enemy pursuit, spirit spring, chest reward, local save/load.
 - Collision overlay distinguishes player movement radius, object colliders and blocking terrain.
+- Narrow mobile viewports expose pointer-based movement and action controls; pointer release/cancel clears held movement and actions share the keyboard handlers.
 
 ## Current vertical slice added in this continuation
 
@@ -48,7 +49,7 @@ The initial progression commit `1e8af77` triggered overlapping push and pull-req
 2. Add a real inventory/equipment interface and make items affect combat and character stats.
 3. Add more world regions and an explicit chapter/area transition model without duplicating the game runtime.
 4. Add elite enemies and a boss encounter with tested telegraphs, damage windows and rewards.
-5. Complete mobile touch controls, audio, settings and multiple save slots.
+5. Complete audio, settings and multiple save slots; run touch testing on real mobile devices in addition to Chromium pointer regression.
 6. Run complete real-input browser/editor regression and human visual playtest.
 
 ## Boundaries for later AgentFactory convergence

@@ -29,7 +29,8 @@
     "local save and load",
     "experience rewards and cultivation realm breakthroughs",
     "derived max health and mana growth on realm breakthrough",
-    "consumable recovery pills"
+    "consumable recovery pills",
+    "touchscreen controls for movement, interaction, combat and resource actions"
   ],
   "art_direction": {
     "style": "original stylized top-down Chinese fantasy",
@@ -74,7 +75,10 @@
     "realm breakthroughs update derived maximum health and mana without reducing current resources",
     "recovery pills consume inventory and restore missing health and mana only when needed",
     "cultivation realm and experience persist in versioned saves; valid v2 saves migrate to the first-stage baseline",
-    "invalid progression data is rejected atomically without partially mutating the live game state"
+    "invalid progression data is rejected atomically without partially mutating the live game state",
+    "narrow mobile viewports expose touch controls for movement, interaction, combat, meditation and recovery pills",
+    "held touch movement stops on pointer release, cancellation or browser blur",
+    "touch action buttons invoke the same gameplay handlers as keyboard actions"
   ],
   "scope_exclusions": [
     "multiplayer",

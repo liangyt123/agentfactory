@@ -92,7 +92,7 @@ let context,page,traceStarted=false;
 const errors=[];
 try{
   const port=await listen();
-  context=await browser.newContext({viewport:{width:1440,height:1000}});
+  context=await browser.newContext({viewport:{width:1440,height:1000},hasTouch:true});
   await context.tracing.start({screenshots:true,snapshots:true,sources:true});
   traceStarted=true;
   page=await context.newPage();
@@ -400,6 +400,25 @@ try{
   // The game and primary HUD must remain usable at a narrow mobile viewport.
   await page.setViewportSize({width:390,height:844});
   await page.waitForTimeout(150);
+  await page.getByRole("button",{name:"继续修行"}).click();
+  assert.equal(await page.locator(".touch-controls").isVisible(),true,"mobile viewport must expose touch controls");
+  const touchStart=await snapshot(page);
+  const directions=[["d",1,0],["a",-1,0],["s",0,1],["w",0,-1]].map(([key,dx,dy])=>{
+    const next=world.moveCircle(touchStart.player.x,touchStart.player.y,dx*32,dy*32,world.playerRadius);
+    return {key,dx,dy,distance:distance(touchStart.player,next)};
+  }).find(direction=>direction.distance>8);
+  assert.ok(directions,"a clear movement direction must exist for touch input");
+  const moveButton=page.locator("[data-move="+JSON.stringify(directions.key)+"]");
+  await moveButton.dispatchEvent("pointerdown",{pointerId:41,pointerType:"touch",isPrimary:true,button:0});
+  await page.waitForTimeout(180);
+  const touchMoving=await snapshot(page);
+  assert.equal(touchMoving.input[({d:"right",a:"left",s:"down",w:"up"})[directions.key]],true,"held touch direction must reach the game input state");
+  assert.ok(distance(touchStart.player,touchMoving.player)>5,"held touch direction must move the actual player");
+  await moveButton.dispatchEvent("pointerup",{pointerId:41,pointerType:"touch",isPrimary:true,button:0});
+  await page.waitForTimeout(40);
+  assert.equal((await snapshot(page)).input[({d:"right",a:"left",s:"down",w:"up"})[directions.key]],false,"pointer release must clear held movement");
+  await page.locator(".touch-controls [data-action=attack]").tap();
+  assert.ok((await snapshot(page)).player.attack>0,"touch action button must trigger the real attack handler");
   const layout=await page.evaluate(()=>{
     const canvas=document.querySelector("#game").getBoundingClientRect();
     const panel=document.querySelector(".side-panel").getBoundingClientRect();
@@ -410,7 +429,7 @@ try{
   assert.ok(layout.scrollWidth<=layout.innerWidth,"mobile layout must not overflow horizontally");
   await page.screenshot({path:path.join(artifacts,"05-mobile-layout.png"),fullPage:true});
   assert.deepEqual(errors,[],"browser must not emit runtime or console errors");
-  console.log("PASS: read-only observer; keyboard movement and combat pose; collision; pause/resume; quest and collection; spell and potion costs; enemy combat; spring; XP and realm breakthrough; one-time reward; progression save/load; corrupt and v2 legacy migration; mobile layout.");
+  console.log("PASS: read-only observer; keyboard movement and combat pose; collision; pause/resume; quest and collection; spell and potion costs; enemy combat; spring; XP and realm breakthrough; one-time reward; progression save/load; corrupt and v2 legacy migration; mobile touch movement/actions; mobile layout.");
 }catch(error){
   if(page)await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
   throw error;

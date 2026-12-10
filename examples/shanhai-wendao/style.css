@@ -4,3 +4,18 @@
 
 .control-strip .collision-toggle{padding:3px 8px;font-size:10px;color:#a9dbcf}
 .control-strip .collision-toggle[aria-pressed="true"]{border-color:#a9dbcf;background:#23443f}
+
+.touch-controls{display:none}
+@media(max-width:620px){
+ .touch-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0 12px;touch-action:none;user-select:none}
+ .touch-controls button{min-width:44px;min-height:44px;border:1px solid #bda36b88;border-radius:7px;background:linear-gradient(145deg,#243b3b,#14272d);color:#ead8a6;font:700 15px "Noto Serif SC","Songti SC",serif;box-shadow:0 3px 8px #0005;touch-action:none;user-select:none;-webkit-user-select:none}
+ .touch-controls button:active{background:#40534a;border-color:#e2c98e;transform:translateY(1px)}
+ .touch-dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px);gap:4px;flex:0 0 auto}
+ .touch-dpad [data-move="w"]{grid-column:2;grid-row:1}
+ .touch-dpad [data-move="a"]{grid-column:1;grid-row:2}
+ .touch-dpad [data-move="s"]{grid-column:2;grid-row:2}
+ .touch-dpad [data-move="d"]{grid-column:3;grid-row:2}
+ .touch-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;flex:1}
+ .touch-actions button{font-size:10px;padding:4px 2px;min-width:0;white-space:nowrap}
+ .control-strip{display:none}
+}

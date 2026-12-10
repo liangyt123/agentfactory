@@ -15,6 +15,21 @@
 <div id="dialogue" class="dialogue hidden" role="dialog" aria-modal="true"><div class="dialogue-avatar" id="dialogueAvatar">玄</div><div class="dialogue-content"><div class="dialogue-head"><strong id="dialogueName">玄清道人</strong><span>青岚谷 · 守谷人</span></div><p id="dialogueText"></p><button id="dialogueNext" class="dialogue-next">继续 <span>↵</span></button></div></div>
 <div id="toast" class="toast" aria-live="polite"></div><div class="stage-caption"><span>青岚谷 · 外门试炼地</span><span>春 · 薄雾</span></div>
 </div>
+<div class="touch-controls" aria-label="触屏操作">
+ <div class="touch-dpad" aria-label="移动方向">
+  <button type="button" data-move="w" aria-label="向上">↑</button>
+  <button type="button" data-move="a" aria-label="向左">←</button>
+  <button type="button" data-move="s" aria-label="向下">↓</button>
+  <button type="button" data-move="d" aria-label="向右">→</button>
+ </div>
+ <div class="touch-actions" aria-label="游戏操作">
+  <button type="button" data-action="interact">交互</button>
+  <button type="button" data-action="attack">御剑</button>
+  <button type="button" data-action="skill">火符</button>
+  <button type="button" data-action="meditate">吐纳</button>
+  <button type="button" data-action="pill">回气散</button>
+ </div>
+</div>
 <div class="control-strip"><div><kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd><span>移动</span></div><div><kbd>E</kbd><span>对话 / 交互</span></div><div><kbd>J</kbd><span>御剑斩</span></div><div><kbd>K</kbd><span>火符术</span></div><div><kbd>R</kbd><span>灵泉吐纳</span></div><div><kbd>Q</kbd><span>服用回气散</span></div><button id="collisionOverlayBtn" class="ghost-button collision-toggle" type="button" aria-pressed="false" aria-controls="game" disabled title="青色为对象、金色为玩家、珊瑚色为阻挡地形">碰撞轮廓</button></div></div>
 <aside class="side-panel">
 <section class="panel-card"><div class="panel-heading"><span>修行状态</span><small id="realmText">炼气一层</small></div><div class="cultivator"><div class="avatar-frame"><span>砚</span><i></i></div><div><strong>林砚</strong><small>青岚谷 · 外门弟子</small><small class="muted">木灵根 · 初窥门径</small></div></div>

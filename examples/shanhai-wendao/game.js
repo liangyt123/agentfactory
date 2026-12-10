@@ -281,7 +281,36 @@ function render(){
 }
 function frame(now){const dt=Math.min(.04,(now-last)/1000||0);last=now;update(dt);render();requestAnimationFrame(frame);}
 window.addEventListener("keydown",e=>{const k=e.key.toLowerCase();if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(k))e.preventDefault();if(k==="escape"){if(mode==="exploration"){setMode("paused");Object.keys(keys).forEach(key=>keys[key]=false);}else if(mode==="paused")setMode("exploration");else if(mode==="dialogue")closeDialog();return;}if(k==="enter"&&mode==="dialogue"){closeDialog();return;}if(mode!=="exploration")return;if(k==="e"){interact();return;}if(k==="j"){attack();return;}if(k==="k"){castSkill();return;}if(k==="r"){meditate();return;}if(k==="q"){usePill();return;}keys[k]=true;});
-window.addEventListener("keyup",e=>{keys[e.key.toLowerCase()]=false;});window.addEventListener("blur",()=>Object.keys(keys).forEach(k=>keys[k]=false));
+window.addEventListener("keyup",e=>{keys[e.key.toLowerCase()]=false;});
+const touchPointerKeys=new Map();
+const touchControls=document.querySelector(".touch-controls");
+if(touchControls){
+ touchControls.querySelectorAll("[data-move]").forEach(button=>{
+  const key=button.dataset.move;
+  const release=event=>{
+   const pointers=touchPointerKeys.get(key);
+   if(!pointers||!pointers.delete(event.pointerId))return;
+   if(!pointers.size){touchPointerKeys.delete(key);keys[key]=false;}
+  };
+  button.addEventListener("pointerdown",event=>{
+   event.preventDefault();
+   if(mode!=="exploration")return;
+   let pointers=touchPointerKeys.get(key);
+   if(!pointers){pointers=new Set();touchPointerKeys.set(key,pointers);}
+   pointers.add(event.pointerId);keys[key]=true;
+   try{button.setPointerCapture(event.pointerId);}catch(_){}
+  });
+  for(const type of ["pointerup","pointercancel","lostpointercapture"])button.addEventListener(type,release);
+ });
+ const actions={interact,attack,skill:castSkill,meditate,pill:usePill};
+ touchControls.querySelectorAll("[data-action]").forEach(button=>{
+  button.addEventListener("pointerdown",event=>{
+   event.preventDefault();
+   if(mode==="exploration")actions[button.dataset.action]?.();
+  });
+ });
+}
+window.addEventListener("blur",()=>{Object.keys(keys).forEach(k=>keys[k]=false);touchPointerKeys.clear();});
 updateHUD();requestAnimationFrame(frame);
 if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player},cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm)},quest:{...quest},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
 })();
