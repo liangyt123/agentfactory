@@ -27,7 +27,7 @@ const enemyProfiles={
 const enemies=world.locations.enemies.map(location=>{
  const profile=enemyProfiles[location.id];
  if(!profile)throw new Error("Missing enemy profile: "+location.id);
- return {...location,...profile,alive:true,cooldown:0,windup:0,recovery:0,attackType:null,nextAttackType:"strike",hit:0,phase:1,moving:false};
+ return {...location,...profile,dormant:profile.dormant??false,alive:true,cooldown:0,windup:0,recovery:0,attackType:null,nextAttackType:"strike",hit:0,phase:1,moving:false};
 });
 const liveCollision={objects:new Map(enemies.map(enemy=>[enemy.id,enemy]))};
 const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0,moving:false,motionState:"idle"};
