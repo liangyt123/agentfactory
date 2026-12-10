@@ -334,3 +334,11 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Strengthened the spec-contract tests to require the boss model, guardian quest, v7 save key and AgentFactory `world.resize` command.
 - Executed the spec-contract checks in the isolated JS harness: 2/2 passed. Combined executed test cases now total 91/91: spec 2, progression 6, quest 6, inventory 13, combat 12, world 17, editor model 14, content model 6, extension API 8, game editor module 7.
 - Not run: raster collider generator tests (PNGJS/filesystem dependency), sprite-sheet validator tests (PNGJS), Chromium game and editor suites. Those are not counted as passed. No CI was dispatched.
+
+
+## First alchemy loop — 2026-12-10
+
+- The inventory now exposes a basic alchemy recipe: 2 灵息草 + 1 玄铁矿 -> 1 回气散.
+- Crafting is an immutable transaction: ingredients are removed from a candidate inventory, then output is granted; any invalid recipe, missing ingredient, or output-capacity failure leaves the original inventory unchanged.
+- The inventory UI shows the recipe requirements, disables crafting when requirements/capacity are not met, and updates the same saved inventory state used by normal gameplay.
+- Unit coverage is added in `tests/crafting.test.mjs` and included in `npm test`. The test suite has not been executed in this chat runtime; treat this as implemented but unverified until run.
