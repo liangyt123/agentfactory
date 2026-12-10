@@ -39,6 +39,7 @@ export function practiceMeditation(state, progression, qi) {
     progression: advancement.state,
     qi: qi - MEDITATION_QI_COST,
     gained,
-    breakthroughs: advancement.breakthroughs
+    breakthroughs: advancement.breakthroughs,
+    breakthroughReady: advancement.breakthroughReady
   };
 }
