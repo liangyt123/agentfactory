@@ -268,6 +268,7 @@ function interact(){
 function meditate(){if(mode!=="exploration")return;if(dist(player,spring)>=spring.interactionRadius){toast("靠近灵泉后再吐纳");return;}player.qi=Math.min(100,player.qi+12);player.mp=Math.min(player.maxMp,player.mp+12);player.hp=Math.min(player.maxHp,player.hp+4);if(springQuest.accepted&&!springQuest.completed)Object.assign(springQuest,recordQuestObjective(springQuest,"spring",SPRING_QUEST_OBJECTIVES));if(sideQuest.accepted&&!sideQuest.completed)Object.assign(sideQuest,recordQuestObjective(sideQuest,"meditation",SIDE_QUEST_OBJECTIVES));particles.push({x:spring.x,y:spring.y-16,life:1.1,kind:"aura"});updateHUD();toast("灵泉吐纳 · 灵气与灵力恢复");}
 function attemptBreakthrough(){
  if(mode!=="exploration")return;
+ if(!springQuest.completed){toast("先完成灵泉异象历练，再开启突破仪式");return;}
  if(dist(player,shrine)>=shrine.interactionRadius){toast("请前往山神祠阵坛进行突破仪式");return;}
  const result=performBreakthrough(cultivation,inventory,player.stones,true);
  if(!result.ok){
@@ -505,7 +506,7 @@ function updatePracticeUI(){
  const button=$("cultivateBtn");
  if(button)button.disabled=meditation.cooldown>0||player.qi<8||cultivation.realm>=REALM_STAGES.length-1||ready;
  const ritual=$("breakthroughBtn");
- if(ritual)ritual.disabled=!ready||!canAttemptBreakthrough(cultivation,inventory,player.stones);
+ if(ritual)ritual.disabled=!springQuest.completed||!ready||!canAttemptBreakthrough(cultivation,inventory,player.stones);
  const ritualHint=$("breakthroughStatus");
  if(ritualHint)ritualHint.textContent=ready?"突破材料：灵息草 3 · 回气散 1 · 灵石 30；地点：山神祠": "继续积累修为，达到当前境界上限后开启突破仪式。";
 }
