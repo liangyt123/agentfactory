@@ -46,6 +46,9 @@ test("all first-quest locations are reachable through collision-safe paths", () 
   }
 });
 
+  const pathAroundTree=world.findPath({x:300,y:121},{x:550,y:210},2,10);
+  assert.ok(pathAroundTree&&pathAroundTree.length>0,"a valid position next to a tree must still be routable");
+
 test("invalid coordinates and map boundaries are blocked", () => {
   assert.equal(world.isBlocked(NaN,100,10),true);
   assert.equal(world.isBlocked(-1,100,10),true);
