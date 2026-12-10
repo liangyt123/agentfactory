@@ -59,3 +59,8 @@ npm run test:e2e
 ## Reference fidelity
 
 The tutorial's implementation technology is not copied, but the observable result is the acceptance target. The current subtitle-derived collision/anchor clues and unresolved visual evidence are tracked in [`tutorial-evidence.md`](./tutorial-evidence.md). Do not mark reference parity as passed until video frames and real-input outcome comparisons are complete.
+
+
+## Final acceptance
+
+The complete, source-specific pass/fail standard is in [`ACCEPTANCE.md`](./ACCEPTANCE.md). A green gameplay smoke test is not final reference acceptance; visual evidence and autonomous AgentFactory production remain separate gates.
