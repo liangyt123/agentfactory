@@ -353,7 +353,7 @@ function update(dt){
   if(attack.started)enemy.moving=false;
   if(attack.hit&&player.invulnerable<=0){
    const resolvedProfile=enemyAttackProfile(enemy.kind,attack.resolvedType,enemy.phase);
-   const incomingDamage=Math.max(1,resolvedProfile.damage-equipmentStats(inventory).defense);
+   const incomingDamage=Math.max(1,resolvedProfile.damage-derivedCombatStats().defense);
    player.hp=Math.max(0,player.hp-incomingDamage);player.invulnerable=.55;
    floating.push({x:player.x,y:player.y-30,text:"-"+incomingDamage,life:.65});
    if(player.hp===0)respawnPlayer();else updateHUD();
@@ -445,6 +445,7 @@ $("craftRecoveryPill").addEventListener("click",()=>{
 });
 function renderTechniques(){
  const list=$("techniqueList");if(!list)return;list.replaceChildren();
+ const equipped=activeTechnique(techniques,cultivation.realm);$("activeTechniqueLabel").textContent=equipped?.name||"未装备";
  for(const definition of Object.values(TECHNIQUE_CATALOG)){
   const learned=techniques.learned.includes(definition.id),unlocked=definition.realm<=cultivation.realm;
   const row=document.createElement("div");row.className="technique-entry";
