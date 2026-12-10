@@ -110,6 +110,18 @@
       "failure_artifact": "world-geometry test output"
     },
     {
+      "id": "asset_silhouette_collision",
+      "required_checks": [
+        "each raster world asset has an explicit per-asset collision manifest entry and source hash",
+        "alpha/color-key threshold, frame, component filtering, anchor and offset are explicit",
+        "concavities, holes and disconnected components survive exact mask generation",
+        "debug overlays are reviewed against the source image",
+        "runtime circle-vs-mask collision uses the exact bit mask; contour simplification does not change gameplay",
+        "unknown image assets and object placements remain blockers rather than guessed defaults"
+      ],
+      "failure_artifact": "collider-generator test report and per-asset collision debug overlays"
+    },
+    {
       "id": "collision_rules",
       "required_checks": [
         "circle-vs-solid-tile collision",
@@ -244,6 +256,15 @@
         "gap": "Map and item editors are mentioned; whether editor functionality is part of the required product output is not established."
       }
     ],
-    "acceptance_standard": "ACCEPTANCE.md"
+    "acceptance_standard": "ACCEPTANCE.md",
+    "asset_collision_pipeline": {
+      "status": "implemented_tooling_no_world_sprite_assets",
+      "manifest": "assets/collision-manifest.json",
+      "generated_data": "assets/collision-data.js",
+      "generator": "scripts/build-colliders.mjs",
+      "runtime": "exact_alpha_mask",
+      "current_world_sprite_count": 0,
+      "blocking_note": "The current scene is procedurally drawn; no world-object PNG sprite source is present. Do not claim image-derived collider parity until real assets are added and reviewed."
+    }
   }
 }
