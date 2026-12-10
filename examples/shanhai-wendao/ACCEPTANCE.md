@@ -1,0 +1,131 @@
+# Final acceptance standard — 山海问道
+
+## 1. Non-negotiable interpretation
+
+The tutorial's implementation technology is **not** the target. The tutorial's observable result is the target.
+
+- Different language, engine, rendering pipeline, data structures and orchestration are allowed.
+- The map, movement, animation, collision, assets, combat, interactions, UI and progression outcomes must match the source-specific reference evidence.
+- A technically different implementation passes only when the player-visible result and measured behavior are equivalent.
+- Never copy a source implementation merely to look similar internally.
+- Never replace unknown or ambiguous details with plausible defaults. Unknowns remain explicit blockers until video frames, source documents or controlled experiments resolve them.
+- Never merge tuning values across different assets, versions, scopes or conditions unless the evidence proves they are equivalent.
+
+## 2. Evidence acceptance
+
+Every source-derived requirement must have:
+
+1. A stable requirement ID.
+2. A source locator (document page/line, video time range, frame ID, or experiment ID).
+3. An evidence class: `documented`, `transcript_only`, `visually_observed`, `measured`, `reproduced`, `inferred`, `unknown`, or `conflict`.
+4. Exact preserved details where applicable: values, units, ranges, conditions, order, exceptions, object/asset identity and before/after outcome.
+5. A linked verification method and a result artifact.
+
+A narrator saying that something works is not proof that it works. A screenshot of a setting is not proof that runtime behavior matches it. A runtime test is not proof of visual parity.
+
+**Blocking rule:** a visual/editor-dependent requirement supported only by subtitles remains `transcript_only` or `unknown` and cannot pass final reference acceptance.
+
+## 3. Product-specific acceptance gates
+
+### A. Map and world
+
+- The playable map must reproduce the reference composition and scale once reference frames establish them.
+- The reference describes a large seamless map. The final dimensions and transition behavior must be captured from frames or a controlled reference measurement; do not guess them.
+- All visible landmarks, entrances, paths, interactables and encounter areas must be reachable where the reference permits.
+- No player, NPC, enemy, pickup or camera may escape the valid world bounds.
+- The map must not contain invisible blockers, accidental holes, disconnected walkable regions or visually inconsistent tile boundaries.
+- Map/item authoring tools are mentioned in the tutorial; whether they are part of the shipped product remains an explicit scope decision, not an assumed runtime requirement.
+
+### B. Character movement and animation
+
+- Eight-direction movement must be supported.
+- Diagonal speed must be normalized and movement must remain continuous at corners and obstacle edges.
+- Directional walking animation must correspond to movement direction; exact sheet rows, columns, frame order and timing are taken from source frames or measured behavior, not guessed.
+- A separate battle pose is required if the reference frames confirm it; walking frames must not be reused as a substitute.
+- Sprite-sheet cell bounds are strict: no opaque pixel may spill into an adjacent cell. The exact grid and padding are source-specific.
+
+### C. Per-object collision and anchors
+
+- Every collidable object must have an explicit policy: `none`, `circle`, `rectangle`, or a documented custom shape.
+- Each policy is per object/asset. There is no universal collider default.
+- Anchor/pivot, offset, dimensions and enabled/disabled state must be recorded separately from visual sprite bounds.
+- Some objects may intentionally have no collision. Adding collision to every visible object is a failure.
+- Collision tests must verify both sides: the player cannot pass through solid regions, and can pass through regions intentionally configured as non-solid.
+- Runtime tests must verify that changing an anchor or collider actually changes contact/overlap behavior as intended.
+- Visual collider overlays must be compared with the reference editor view and in-game sprite footprint.
+
+### D. Asset and visual pipeline
+
+- Player, NPC and monster assets must be distinct where the reference shows distinct assets.
+- Asset extraction must preserve the intended subject and remove surrounding smoke/light/dust only where the source calls for it.
+- Outline treatment is asset-specific; do not add or remove outlines globally.
+- Shadow presence, absence, offset, softness and opacity are asset-specific. The transcript includes both a request to adjust a character foot shadow and a separate no-shadow instruction; these must not be collapsed into one global rule.
+- Every generated/processed sprite sheet must pass cell-boundary, transparency, frame-count and dimension checks against its own declared layout.
+- Visual comparison must include the actual game scene, not only isolated generated assets.
+
+### E. Combat, interaction and progression
+
+- Combat pose, directional facing, attack timing, effect layering, hit range, damage, resource cost and cooldown must match the observed reference behavior.
+- NPC interaction range and object pickup range must be tested separately from physical collision.
+- Quest state must not advance when prerequisites are missing.
+- Rewards must be granted once only; repeated interactions cannot duplicate rewards.
+- Enemy death, player defeat, resource depletion, recovery and restart paths must have explicit state transitions.
+- Save/load must reject corrupt, stale or impossible state atomically.
+
+### F. Runtime, layout and regression
+
+- Browser tests must use real keyboard/mouse/touch input for the primary flow.
+- Test hooks may expose read-only snapshots; they must not teleport, mutate state, complete quests or bypass collision.
+- Unit tests must cover map geometry, collider policies, reachability, collision tunneling, sliding, out-of-bounds movement and blocked/unblocked object policies.
+- E2E tests must cover the full critical path, negative cases, pause/resume, combat, progression, save/load and restart.
+- Desktop and mobile screenshots must verify that the canvas, HUD and primary controls remain visible.
+- Every failure must upload a screenshot and trace with a specific failing assertion.
+
+### G. AgentFactory production closure
+
+The system is not accepted as an autonomous game factory until AgentFactory itself:
+1. ingests the source material and preserves its provenance;
+2. produces a traceable evidence ledger and explicit unknowns;
+3. creates a game specification and implementation plan;
+4. generates or modifies source code through its own production workflow;
+5. runs the layered tests and captures screenshots/traces;
+6. iterates from failures without human-written replacement code;
+7. produces a playable build and a complete acceptance report.
+
+A game written directly by ChatGPT and merely stored or tested by AgentFactory does not pass this gate.
+
+## 4. Required evidence bundle
+
+The final release candidate must include:
+
+- immutable source inventory and hashes;
+- source-specific evidence/fidelity ledger;
+- resolved/blocked knowledge gaps with reasons;
+- game specification and implementation decision record;
+- per-object collision/anchor policy table;
+- asset manifest and sprite-sheet validation report;
+- unit-test and browser-test reports;
+- desktop/mobile screenshots and Playwright trace;
+- reference-vs-build visual comparisons;
+- playable build artifact;
+- AgentFactory execution trace showing the system generated and iterated the code;
+- human sign-off for any visual comparison that cannot be judged reliably by automation.
+
+## 5. Current status
+
+| Gate | Current status | Why |
+|---|---|---|
+| Learning fidelity guards | Automated checks implemented; PR #2 CI passed | Word timings and exact source details are retained; frame ingestion is still absent. |
+| Map geometry and current collision slice | Automated tests passed | Current fixed map and selected colliders are checked; reference scale and per-object anchors remain unresolved. |
+| Current playable flow | Real-input browser test passed | This proves the current vertical slice, not reference parity. |
+| Eight-direction sprite sheet and cell bounds | Not implemented | Current player is procedural; reference layout requires frame evidence. |
+| Seamless large map | Not implemented | Reference dimensions and continuity details are not known. |
+| Per-asset shadow and VFX treatment | Unknown/not implemented | Subtitle clues exist, but asset identities and frames are missing. |
+| Reference visual/outcome comparison | Blocked | Original video frames/editor screenshots are not in the project. |
+| Autonomous AgentFactory code generation | Not implemented | Production planner still reports `not_executable`. |
+
+## 6. Final pass condition
+
+Final acceptance is granted only when every mandatory gate above is either passed with evidence or explicitly approved as a documented product deviation. No unresolved visual/tuning gap may be silently converted to a pass.
+
+A passing unit test, a passing browser smoke test, a playable ZIP, or a successful CI run alone is not final acceptance.
