@@ -57,3 +57,40 @@ func TestTranscript(t *testing.T) {
 		t.Fatal("timestamp mismatch accepted")
 	}
 }
+
+func TestTuningSensitiveEvidenceCannotBeDroppedOrGeneralized(t *testing.T) {
+	text := "调整碰撞锚点为 12 px；改为圆形碰撞体。"
+	inv, err := inventory(nil, nil, []byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	object := inv.Objects[0]
+	claim := Claim{
+		ID: "collision-tuning", Statement: "The collision anchor is adjusted and a circular collider is used.",
+		Origin: "source", Evidence: []Evidence{{ObjectID: object.ID, Quote: text}},
+		PreservedDetails: []PreservedDetail{
+			{Kind: "parameter", Text: "12 px", Evidence: []Evidence{{ObjectID: object.ID, Quote: text}}},
+			{Kind: "condition", Text: "圆形碰撞体", Evidence: []Evidence{{ObjectID: object.ID, Quote: text}}},
+		},
+	}
+	valid := Candidate{Claims: []Claim{claim}, Coverage: []Disposition{{ObjectID: object.ID, Status: "extracted"}}}
+	if err := check(inv, valid); err != nil {
+		t.Fatal("exact tuning details should pass:", err)
+	}
+	dropped := Candidate{Claims: []Claim{claim}, Coverage: []Disposition{{ObjectID: object.ID, Status: "irrelevant", Reason: "generic collision"}}}
+	if err := check(inv, dropped); err == nil {
+		t.Fatal("tuning-sensitive source was silently discarded")
+	}
+	withoutDetails := valid
+	withoutDetails.Claims = []Claim{{ID: claim.ID, Statement: claim.Statement, Origin: claim.Origin, Evidence: claim.Evidence}}
+	if err := check(inv, withoutDetails); err == nil {
+		t.Fatal("tuning-sensitive source passed without preserved details")
+	}
+	altered := valid
+	altered.Claims = []Claim{claim}
+	altered.Claims[0].PreservedDetails = append([]PreservedDetail(nil), claim.PreservedDetails...)
+	altered.Claims[0].PreservedDetails[0].Text = "10 px"
+	if err := check(inv, altered); err == nil {
+		t.Fatal("model-invented parameter value passed exact evidence validation")
+	}
+}
