@@ -8,6 +8,7 @@
   const width = 960;
   const height = 576;
   const tileSize = 48;
+  const playerRadius = 12;
   const map = [
     "TTTTTTTTTTTTTTTTTTTT",
     "TGGGGGGGGGGGGGGGGGGT",
@@ -71,7 +72,7 @@
     return dx * dx + dy * dy < radius * radius - 1e-7;
   }
 
-  function isBlocked(x, y, radius = 10) {
+  function isBlocked(x, y, radius = playerRadius) {
     if (![x,y,radius].every(Number.isFinite) || radius < 0) return true;
     if (x - radius < 0 || y - radius < 0 || x + radius > width || y + radius > height) return true;
 
@@ -99,7 +100,7 @@
     return false;
   }
 
-  function moveCircle(x, y, dx, dy, radius = 10) {
+  function moveCircle(x, y, dx, dy, radius = playerRadius) {
     const distance = Math.max(Math.abs(dx), Math.abs(dy));
     const steps = Math.max(1, Math.ceil(distance / Math.max(2, radius / 2)));
     const sx = dx / steps, sy = dy / steps;
@@ -112,7 +113,7 @@
     return {x,y};
   }
 
-  function findPath(start, target, targetRadius = 0, radius = 10, step = 12) {
+  function findPath(start, target, targetRadius = 0, radius = playerRadius, step = 12) {
     if (!start || !target || ![start.x,start.y,target.x,target.y,targetRadius,radius,step].every(Number.isFinite)) return null;
     if (isBlocked(start.x,start.y,radius)) return null;
     const cols = Math.floor((width-2*radius)/step)+1;
@@ -180,5 +181,5 @@
     return errors;
   }
 
-  return Object.freeze({width,height,tileSize,map,rocks,trees,colliders,locations,isBlocked,moveCircle,findPath,validateMap});
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,locations,isBlocked,moveCircle,findPath,validateMap});
 });
