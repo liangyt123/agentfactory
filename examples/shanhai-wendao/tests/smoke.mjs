@@ -127,7 +127,7 @@ try{
   assert.ok(diagonalEnd.x<returned.player.x&&diagonalEnd.y<returned.player.y,"diagonal input must move on both world axes");
   const diagonalDistance=Math.hypot(diagonalEnd.x-returned.player.x,diagonalEnd.y-returned.player.y);
   assert.ok(diagonalDistance>cardinalDistance*.72&&diagonalDistance<cardinalDistance*1.28,
-    "diagonal travel distance must match cardinal travel distance over equal wall-clock intervals");
+    `diagonal travel distance must match cardinal travel distance over equal wall-clock intervals (cardinal=${cardinalDistance.toFixed(2)}, diagonal=${diagonalDistance.toFixed(2)})`);
 
   const beforeSnapshotMutation=await snapshot(page);
   await page.evaluate(()=>{
