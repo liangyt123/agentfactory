@@ -328,7 +328,11 @@ try{
   assert.equal((await readPose()).sword,null,"walking has no drawn sword");
   await page.keyboard.press("j");
   await page.clock.runFor(48);
+  // Canvas clear and actor paint are separate operations in one RAF. Sample
+  // after a complete paint boundary, never between clearRect and drawImage.
+  await page.clock.runFor(16);
   const windup=await readPose();
+  assert.ok(windup.body,"attack pose must be painted after a complete frame; pose="+JSON.stringify(windup)+"; game="+JSON.stringify(await snapshot(page)));
   assert.ok(Math.abs(windup.body.d-.93)<1e-6,"attack uses a visibly different body pose");
   assert.deepEqual(windup.body.frame,[128,128],"attack begins using the up-left sprite");
   assert.ok(Number.isFinite(windup.sword),"the sword must render on the canvas");
