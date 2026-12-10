@@ -31,12 +31,20 @@ try{
   await page.locator("#worldCanvas").click({position:{x:5*48+24,y:5*48+24}});
   const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1-draft")));
   assert.equal(draft.map[5][5],"P","map paint must update the persisted editor draft");
+  await page.locator("#worldWidth").fill("1008");
+  await page.locator("#worldHeight").fill("624");
+  await page.getByRole("button",{name:"应用地图尺寸"}).click();
+  assert.equal(await page.locator("#validationCount").textContent(),"通过 · 可应用");
   await page.getByRole("button",{name:"保存并应用"}).click();
   const applied=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1")));
   assert.equal(applied.map[5][5],"P","save must publish the edited map for the runtime");
+  assert.equal(applied.width,1008,"editor must persist resized world dimensions");
+  assert.equal(applied.height,624,"editor must persist resized world dimensions");
 
   await page.goto("http://127.0.0.1:"+port+"/index.html",{waitUntil:"networkidle"});
   assert.equal(await page.evaluate(()=>window.ShGameWorld.map[5][5]),"P","game runtime must load the editor's applied map");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.width),1008,"game world must consume the edited width");
+  assert.equal(await page.locator("#game").evaluate(el=>el.width),1008,"game canvas must resize to the edited world");
   assert.ok(await page.locator('a[href="./editor.html"]').count(),"game page must link to the scene editor");
 
   await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
