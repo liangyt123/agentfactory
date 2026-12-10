@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuestState, recordQuestObjective } from "../quest-model.mjs";
+import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuestState, recordQuestObjective, transitionQuest } from "../quest-model.mjs";
 
 const ids=["shrine","spring"];
 
@@ -58,4 +58,30 @@ test("the guardian finale remains locked until the spring afterglow chain is com
   const completed=completeQuest(defeated,guardianObjectives);
   assert.equal(completed.completed,true);
   assert.equal(recordQuestObjective(completed,"guardian-defeated",guardianObjectives),completed);
+});
+
+test("named quest events reject duplicate, unknown and out-of-order transitions without mutation", () => {
+  const locked = createQuestState(ids);
+  const before = structuredClone(locked);
+  assert.deepEqual(transitionQuest(locked, { type: "RECORD_OBJECTIVE", objectiveId: "shrine" }, ids), {
+    accepted: false, state: locked, reason: "duplicate_or_out_of_order"
+  });
+  assert.deepEqual(locked, before);
+  const accepted = transitionQuest(locked, { type: "ACCEPT" }, ids);
+  assert.equal(accepted.accepted, true);
+  assert.equal(transitionQuest(accepted.state, { type: "ACCEPT" }, ids).reason, "duplicate_or_out_of_order");
+  assert.equal(transitionQuest(accepted.state, { type: "RECORD_OBJECTIVE", objectiveId: "missing" }, ids).reason, "unknown_objective");
+  assert.equal(transitionQuest(accepted.state, { type: "COMPLETE" }, ids).reason, "duplicate_or_out_of_order");
+  assert.equal(transitionQuest(accepted.state, { type: "UNLOCK_ALL" }, ids).reason, "unknown_event");
+});
+
+test("quest event sequence is deterministic and completion is idempotent", () => {
+  let state = createQuestState(ids);
+  state = transitionQuest(state, { type: "ACCEPT" }, ids).state;
+  state = transitionQuest(state, { type: "RECORD_OBJECTIVE", objectiveId: "shrine" }, ids).state;
+  state = transitionQuest(state, { type: "RECORD_OBJECTIVE", objectiveId: "spring" }, ids).state;
+  const completed = transitionQuest(state, { type: "COMPLETE" }, ids);
+  assert.equal(completed.accepted, true);
+  assert.equal(isQuestState(completed.state, ids), true);
+  assert.equal(transitionQuest(completed.state, { type: "COMPLETE" }, ids).reason, "duplicate_or_out_of_order");
 });
