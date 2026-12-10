@@ -172,7 +172,179 @@ func readSource(path string) ([]byte, error) {
 	return b, nil
 }
 
+var stamp = regexp.MustCompile(`^([0-9]{2,}):([0-5][0-9]):([0-5][0-9]),([0-9]{3})package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 )
+
+const maxSource = 8 << 20
+
+type Word struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Text  string  `json:"text"`
+}
+type Object struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Locator string `json:"locator"`
+	Text  string `json:"text"`
+	Words []Word `json:"words,omitempty"`
+}
+type Inventory struct {
+	Sources map[string]string `json:"source_sha256"`
+	Objects []Object          `json:"objects"`
+}
+type Segment struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Text  string  `json:"text"`
+	Words []Word  `json:"words,omitempty"`
+}
+type Transcript struct {
+	Segments []Segment `json:"segments"`
+}
+type PreservedDetail struct {
+	Kind     string     `json:"kind"`
+	Text     string     `json:"text"`
+	Evidence []Evidence `json:"evidence"`
+}
+type Claim struct {
+	ID               string            `json:"id"`
+	Statement        string            `json:"statement"`
+	Origin           string            `json:"origin"`
+	Evidence         []Evidence        `json:"evidence"`
+	PreservedDetails []PreservedDetail `json:"preserved_details,omitempty"`
+}
+type Evidence struct {
+	ObjectID string `json:"object_id"`
+	Quote    string `json:"quote"`
+}
+type Disposition struct {
+	ObjectID string `json:"object_id"`
+	Status   string `json:"status"`
+	Reason   string `json:"reason"`
+}
+type Candidate struct {
+	Claims   []Claim       `json:"claims"`
+	Coverage []Disposition `json:"coverage"`
+}
+
+func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+func readSource(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxSource+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxSource || !utf8.Valid(b) {
+		return nil, errors.New("invalid or oversized UTF-8 source")
+	}
+	return b, nil
+}
+
+var stamp = regexp.MustCompile(`^([0-9]{2,}):([0-5][0-9]):([0-5][0-9]),([0-9]{3})package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+const maxSource = 8 << 20
+
+type Word struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Text  string  `json:"text"`
+}
+type Object struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Locator string `json:"locator"`
+	Text  string `json:"text"`
+	Words []Word `json:"words,omitempty"`
+}
+type Inventory struct {
+	Sources map[string]string `json:"source_sha256"`
+	Objects []Object          `json:"objects"`
+}
+type Segment struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Text  string  `json:"text"`
+	Words []Word  `json:"words,omitempty"`
+}
+type Transcript struct {
+	Segments []Segment `json:"segments"`
+}
+type PreservedDetail struct {
+	Kind     string     `json:"kind"`
+	Text     string     `json:"text"`
+	Evidence []Evidence `json:"evidence"`
+}
+type Claim struct {
+	ID               string            `json:"id"`
+	Statement        string            `json:"statement"`
+	Origin           string            `json:"origin"`
+	Evidence         []Evidence        `json:"evidence"`
+	PreservedDetails []PreservedDetail `json:"preserved_details,omitempty"`
+}
+type Evidence struct {
+	ObjectID string `json:"object_id"`
+	Quote    string `json:"quote"`
+}
+type Disposition struct {
+	ObjectID string `json:"object_id"`
+	Status   string `json:"status"`
+	Reason   string `json:"reason"`
+}
+type Candidate struct {
+	Claims   []Claim       `json:"claims"`
+	Coverage []Disposition `json:"coverage"`
+}
+
+func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+func readSource(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxSource+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxSource || !utf8.Valid(b) {
+		return nil, errors.New("invalid or oversized UTF-8 source")
+	}
+	return b, nil
+})
 var preservationSignal = regexp.MustCompile(`(?i)(碰撞|錨點|锚点|數量|数量|速度|幀|帧|半徑|半径|尺寸|範圍|范围|比例|閾值|阈值|距離|距离|時間|时间|間隔|间隔|攻擊|攻击|冷卻|冷却|數值|数值|配置|參數|参数|調整|调整|優化|优化|偏移|形狀|形状|圓形|圆形|矩形|無碰撞|无碰撞|anchor|collision|radius|speed|frame|cooldown|offset|parameter|tuning)`)
 
 func millis(s string) (int64, error) {
@@ -215,7 +387,7 @@ func parseSRT(b []byte) ([]Segment, error) {
 			return nil, fmt.Errorf("overlap or invalid range at cue %d", i+1)
 		}
 		last = z
-		out = append(out, Segment{float64(a) / 1000, float64(z) / 1000, strings.Join(lines[2:], "\n")})
+		out = append(out, Segment{Start: float64(a) / 1000, End: float64(z) / 1000, Text: strings.Join(lines[2:], "\n")})
 	}
 	return out, nil
 }
