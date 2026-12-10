@@ -80,3 +80,10 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Added an explicit movement flag derived from actual collision-resolved displacement. Blocked movement no longer advances the walk cycle; idle always renders the idle frame.
 - Applied the same movement-driven rule to both monsters. They no longer animate while standing still merely because the player is far away.
 - Extended the browser smoke observer to capture real Canvas sprite-sheet frames and assert idle stability, both up-left walking frames, and return to idle after key release. Full browser execution remains pending a local checkout.
+
+
+## Self-test checkpoint — 2026-12-10
+
+- Executed the actual pure-JavaScript test cases through an isolated JavaScript harness: inventory 7/7, world 14/14, editor model 10/10; 31/31 passed.
+- Game source, world tests, editor-model tests and Playwright smoke source passed syntax checks. The browser smoke includes real input, movement, collision, quest, combat, inventory, save migration, mobile controls and sprite-frame assertions, but has not been run in Chromium here.
+- No GitHub Actions workflow was manually dispatched or used as an acceptance signal.

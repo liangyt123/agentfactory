@@ -141,3 +141,8 @@ Added a data-driven inventory model with bounded stacks, a 20-slot limit, consum
 ## Runtime collision and editor-validation update — 2026-12-10
 
 The pathfinding/runtime collision mismatch was reproduced with an enemy rectangle moved away from its authored origin. The planner previously used the authored collider while the real movement resolver used the live object position. The world API now accepts a shared collision context for `findPath` and `canTraverse`; the browser navigation helper supplies live enemy positions on every route calculation. The scene editor no longer maintains a separate point-only reachability implementation: it builds an isolated candidate world and validates routes through the same runtime collision engine. Self-tests confirmed all 188 edges across the eight default interaction routes and all 59 edges in the dynamic-collider detour fixture are traversable. Full browser E2E is still pending a mounted repository checkout.
+
+
+## Eight-way animation and test update — 2026-12-10
+
+Player and monster sprite cycles now depend on actual movement, not merely held input or distance from the player. Idle poses remain stable, collision-blocked movement does not animate, and pause/dialogue freezes the simulation clock and actor movement. The browser smoke observer now records real canvas sprite-sheet frames and asserts idle/walk frame transitions. The available JS self-test harness executed the actual inventory, world and editor-model test cases: 31/31 passed (7 + 14 + 10). Browser Playwright execution remains pending a mounted checkout; CI was not used.

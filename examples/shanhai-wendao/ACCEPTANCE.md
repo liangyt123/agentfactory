@@ -211,3 +211,10 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Player idle always uses the idle frame; the two directional frames alternate only while moving. Pausing, dialogue, respawn and save loading clear movement animation state.
 - Monsters use the walk cycle only while their chase movement actually advances; distant idle monsters no longer animate in place.
 - Browser smoke coverage records real Canvas sprite-sheet frames and asserts stable idle frames, both up-left walking frames, and an idle reset after key release.
+
+
+## Animation and self-test update — 2026-12-10
+
+- Player and monster directional sprite cycles are now driven by actual collision-resolved movement. Idle actors use a stable idle frame; blocked input does not animate; pausing/dialogue freezes actor movement and simulation time.
+- Executed the actual inventory, world and editor-model test cases in the available JavaScript runtime: 7/7 inventory, 14/14 world, 10/10 editor-model (31/31 total).
+- The full Playwright gameplay and editor suites were syntax-checked but not executed; a local repository checkout and asset-serving browser runtime are still required.
