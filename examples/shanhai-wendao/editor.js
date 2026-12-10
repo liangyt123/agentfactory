@@ -1,5 +1,5 @@
 import { loadSceneAssets } from "./scene-assets.mjs";
-import { EDITOR_FLOW_TRANSITIONS, transitionState } from "./runtime-state.mjs";
+import { EDITOR_FLOW_TRANSITIONS, EDITOR_INTERACTION_TRANSITIONS, transitionState } from "./runtime-state.mjs";
 const sceneAssets = await loadSceneAssets();
 
 import {
@@ -13,7 +13,7 @@ const DRAFT_KEY=WORLD_CONFIG_KEY+"-draft";
 const $=id=>document.getElementById(id);
 const clone=value=>JSON.parse(JSON.stringify(value));
 const palette=new Map(TILE_TYPES.map(tile=>[tile.id,tile]));
-let config=world.exportConfig(),mode="map",selectedTile="G",selectedPolicy="rock-west-1",zoom=1,dirty=false,painting=false;
+let config=world.exportConfig(),mode="map",interactionState="idle",selectedTile="G",selectedPolicy="rock-west-1",zoom=1,dirty=false;
 const canvas=$("worldCanvas"),ctx=canvas.getContext("2d");
 const colors={G:"#496b4d",P:"#897d62",W:"#376f79",T:"#253d32"};
 const tileLabels={G:"草地",P:"石径",W:"水域",T:"边界 / 密林"};
@@ -25,6 +25,11 @@ const policyLabel=id=>{
 };
 const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&c.width>=320&&c.width<=4096&&Number.isInteger(c.height)&&c.height>=240&&c.height<=4096&&Number.isInteger(c.tileSize)&&c.tileSize>=8&&c.tileSize<=128&&Array.isArray(c.map)&&c.map.every(row=>typeof row==="string")&&Array.isArray(c.rocks)&&c.rocks.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.y))&&Array.isArray(c.trees)&&c.trees.every(o=>Array.isArray(o)&&o.length>=3)&&c.locations&&c.locations.spawn&&c.locations.shrine&&c.locations.npc&&c.locations.chest&&c.locations.spring&&Array.isArray(c.locations.herbs)&&Array.isArray(c.locations.enemies)&&Array.isArray(c.collisionPolicies)&&c.collisionPolicies.every(p=>p&&p.id&&p.position&&p.anchorPoint&&p.offset&&Number.isFinite(p.position.x)&&Number.isFinite(p.position.y)&&Number.isFinite(p.anchorPoint.x)&&Number.isFinite(p.anchorPoint.y)&&Number.isFinite(p.offset.x)&&Number.isFinite(p.offset.y)&&world.validDisplayAnchor(p.display_anchor)&&world.validShadow(p.shadow));
 
+function transitionInteraction(event){
+  const result=transitionState(interactionState,event,EDITOR_INTERACTION_TRANSITIONS);
+  if(result.accepted)interactionState=result.state;
+  return result.accepted;
+}
 function restoreDraft(){
   try{
     const raw=localStorage.getItem(DRAFT_KEY);
@@ -223,14 +228,20 @@ function render(){
 }
 function selectPolicy(id){selectedPolicy=id;renderObjectList();renderInspector();drawMap();}
 function saveDraft(){
+  if(interactionState!=="idle"&&!transitionInteraction("END_POINTER"))return false;
   if(!checkAppearance(true))return false;
   const errors=validate();
   if(errors.length){alert("配置未应用。请先修复校验错误。");return false;}
+  if(!transitionInteraction("BEGIN_SAVE"))return false;
   try{
     localStorage.setItem(WORLD_CONFIG_KEY,JSON.stringify(config));
     localStorage.removeItem(DRAFT_KEY);dirty=false;$("saveState").textContent="已保存并应用到本地游戏";
+    transitionInteraction("SAVE_SUCCESS");
     return true;
-  }catch(error){alert("无法保存到浏览器本地存储："+error.message);return false;}
+  }catch(error){
+    transitionInteraction("SAVE_FAILURE");
+    alert("无法保存到浏览器本地存储："+error.message);return false;
+  }
 }
 function downloadJSON(){
   if(!checkAppearance(true))return;
@@ -321,15 +332,19 @@ $("resetEditor").addEventListener("click",()=>{
 $("zoomIn").addEventListener("click",()=>setCanvasZoom(zoom+.1));
 $("zoomOut").addEventListener("click",()=>setCanvasZoom(zoom-.1));
 $("worldCanvas").addEventListener("pointerdown",event=>{
-  if(mode==="map"){painting=true;canvas.setPointerCapture(event.pointerId);paintAt(event);}
-  else selectAtPoint(canvasPoint(event));
+  if(mode==="map"){
+    if(!transitionInteraction("BEGIN_PAINT"))return;
+    canvas.setPointerCapture(event.pointerId);paintAt(event);
+  }else{
+    if(transitionInteraction("SELECT_OBJECT"))selectAtPoint(canvasPoint(event));
+  }
 });
 $("worldCanvas").addEventListener("pointermove",event=>{
   const p=canvasPoint(event);$("cursorPosition").textContent="X "+Math.round(p.x)+" · Y "+Math.round(p.y);
-  if(mode==="map"&&painting)paintAt(event);
+  if(mode==="map"&&interactionState==="painting")paintAt(event);
 });
-$("worldCanvas").addEventListener("pointerup",()=>{if(painting){painting=false;validate();}});
-$("worldCanvas").addEventListener("pointercancel",()=>{painting=false;validate();});
+$("worldCanvas").addEventListener("pointerup",()=>{if(transitionInteraction("END_POINTER"))validate();});
+$("worldCanvas").addEventListener("pointercancel",()=>{if(transitionInteraction("CANCEL"))validate();});
 $("worldCanvas").addEventListener("contextmenu",event=>event.preventDefault());
 $("runGame")?.addEventListener("click",event=>{if(!(dirty?saveDraft():checkAppearance(true)))event.preventDefault();});
 $("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;
