@@ -319,7 +319,7 @@ try{
   assert.deepEqual({x:regular.player.x,y:regular.player.y},spawn,"defeat returns to the edited spawn");
   const obstructed=structuredClone(contactSave);
   Object.assign(obstructed.player,{x:235,y:510});
-  Object.assign(obstructed.enemies.find(e=>e.id==="mist-fox"),spawn);
+  Object.assign(obstructed.enemies.find(e=>e.id==="mist-fox"),{...spawn,dormant:true});
   Object.assign(obstructed.enemies.find(e=>e.id==="stone-wolf"),{x:235,y:480});
   const recovered=await defeatFrom(obstructed);
   const clearance=await page.evaluate(({state,spawn})=>{
