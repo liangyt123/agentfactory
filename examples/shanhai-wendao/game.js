@@ -563,7 +563,60 @@ function updateHUD(){
  renderInventory();renderAlchemy();renderTechniques();
 }
 function polygon(points,fill,stroke=null,width=1){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}}
-function drawGround(){const startCol=Math.max(0,Math.floor(camera.x/TILE)),endCol=Math.min(map[0]?.length||0,Math.ceil((camera.x+W)/TILE)),startRow=Math.max(0,Math.floor(camera.y/TILE)),endRow=Math.min(map.length,Math.ceil((camera.y+H)/TILE));for(let y=startRow;y<endRow;y++)for(let x=startCol;x<endCol;x++){const t=map[y][x],px=x*TILE,py=y*TILE;if(t==="G"){ctx.fillStyle=(x*13+y*7)%5===0?"#496b4d":"#3f6248";ctx.fillRect(px,py,TILE,TILE);ctx.fillStyle="#75916a22";ctx.fillRect(px+(x*17+y*11)%35,py+(x*7+y*19)%34,3,2);}else if(t==="P"){ctx.fillStyle="#887c61";ctx.fillRect(px,py,TILE,TILE);ctx.fillStyle="#b5a27b22";ctx.fillRect(px+5,py+8,15,2);ctx.fillRect(px+27,py+31,12,2);}else if(t==="W"){ctx.fillStyle="#315e64";ctx.fillRect(px,py,TILE,TILE);ctx.strokeStyle="#8ab6aa33";ctx.beginPath();ctx.moveTo(px+5,py+16+(x%3)*5);ctx.quadraticCurveTo(px+23,py+8,px+42,py+17+(y%2)*5);ctx.stroke();}else{ctx.fillStyle="#1d3434";ctx.fillRect(px,py,TILE,TILE);}}ctx.strokeStyle="#d5c58a20";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(365,600);ctx.bezierCurveTo(385,490,420,440,470,385);ctx.bezierCurveTo(520,325,520,290,500,240);ctx.stroke();ctx.beginPath();ctx.moveTo(470,385);ctx.bezierCurveTo(560,370,600,350,665,335);ctx.stroke();}
+const terrainPalette={
+ G:{base:"#3f5e45",light:"#9aab702b",shade:"#243c2c38"},
+ P:{base:"#85755a",light:"#cbb18a44",shade:"#4e463a49"},
+ W:{base:"#31575d",light:"#9ac2b437",shade:"#1c3f4d6a"},
+ T:{base:"#203b34",light:"#6e896142",shade:"#14292255"}
+};
+function makeTerrainTile(kind, variant){
+ const tile=document.createElement("canvas");
+ tile.width=tile.height=TILE;
+ const paint=tile.getContext("2d"),palette=terrainPalette[kind];
+ let seed=variant+31+kind.charCodeAt(0)*113;
+ const random=()=>{
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed/4294967296;
+ };
+ paint.fillStyle=palette.base;
+ paint.fillRect(0,0,TILE,TILE);
+ for(let i=0;i<40;i++){
+  const x=random()*TILE,y=random()*TILE,size=1+random()*3;
+  paint.fillStyle=i%3===0?palette.shade:palette.light;
+  if(kind==="W"){
+   paint.fillRect(x,y,size*3,.8);
+  }else{
+   paint.beginPath();
+   paint.ellipse(x,y,size,1+random()*1.5,random()*Math.PI,0,Math.PI*2);
+   paint.fill();
+  }
+ }
+ if(kind==="G"||kind==="T"){
+  paint.strokeStyle=palette.light;
+  for(let i=0;i<6;i++){
+   const x=random()*TILE,y=random()*TILE;
+   paint.beginPath();
+   paint.moveTo(x-2,y-4);paint.lineTo(x,y);paint.lineTo(x+3,y-6);
+   paint.stroke();
+  }
+ }
+ return tile;
+}
+const terrainTiles=Object.fromEntries(Object.keys(terrainPalette).map(kind=>[
+ kind,Array.from({length:8},(_,variant)=>makeTerrainTile(kind,variant))
+]));
+const terrainLayer=document.createElement("canvas");
+terrainLayer.width=world.width;
+terrainLayer.height=world.height;
+const terrainContext=terrainLayer.getContext("2d");
+map.forEach((row,y)=>Array.from(row).forEach((kind,x)=>{
+ const variants=terrainTiles[kind];
+ const variant=((Math.imul(x,73856093)^Math.imul(y,19349663))>>>0)%variants.length;
+ terrainContext.drawImage(variants[variant],x*TILE,y*TILE);
+}));
+function drawGround(){ctx.drawImage(terrainLayer,0,0);}
+
+
 const policies = new Map(world.collisionPolicies.map(policy => [policy.id, policy]));
 function drawObject(asset, id, x, y, scale = 1, state = "default", frame = 0) {
   sceneAssets.draw(ctx, asset, x, y, scale, state, policies.get(id), frame);

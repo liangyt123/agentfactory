@@ -161,10 +161,19 @@
   // Every visible/interactive object has an explicit, object-scoped policy.
   // These are current game design choices, not yet verified against tutorial frames.
   const defaultCollisionPolicies = [
-    ...defaultRocks.map(c => ({id:c.id,shape:"circle",anchor:"center",position:{x:c.x,y:c.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},radius:c.r,referenceStatus:"unverified"})),
-    ...defaultTrees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},anchorPoint:{x:0,y:6*s},offset:{x:0,y:0},radius:7*s,referenceStatus:"unverified"})),
-    {id:"shrine",shape:"rect",anchor:"top-left",position:{x:defaultLocations.shrine.x,y:defaultLocations.shrine.y},anchorPoint:{x:-48,y:-6},offset:{x:0,y:0},width:96,height:48,referenceStatus:"unverified"},
-    {id:"chest",shape:"circle",anchor:"interaction-point",position:defaultLocations.chest,anchorPoint:{x:0,y:0},offset:{x:0,y:2},radius:13,referenceStatus:"unverified"},
+    // Local footprints measured from the shipped sprites at their display scale.
+    // Rocks use the lower body; the pine canopy and shrine roof are overhangs.
+    ...defaultRocks.map(({id,x,y,r}) => ({
+      id,shape:"rect",anchor:"rock-base",position:{x,y},
+      anchorPoint:{x:-.86*r,y:-.77*r},offset:{x:0,y:0},width:1.72*r,height:.76*r,
+      referenceStatus:"unverified"
+    })),
+    ...defaultTrees.map(([x,y,s],i) => ({
+      id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},
+      anchorPoint:{x:0,y:-4*s},offset:{x:0,y:0},radius:10*s,referenceStatus:"unverified"
+    })),
+    {id:"shrine",shape:"rect",anchor:"wall-base",position:defaultLocations.shrine,anchorPoint:{x:-46,y:-12},offset:{x:0,y:0},width:92,height:26,referenceStatus:"unverified"},
+    {id:"chest",shape:"rect",anchor:"chest-base",position:defaultLocations.chest,anchorPoint:{x:-33,y:-27},offset:{x:0,y:0},width:66,height:21,referenceStatus:"unverified"},
     {id:"spring",shape:"circle",anchor:"interaction-point",position:defaultLocations.spring,anchorPoint:{x:0,y:0},offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
     {id:"npc",shape:"circle",anchor:"foot",position:defaultLocations.npc,anchorPoint:{x:0,y:0},offset:{x:0,y:5},radius:11,referenceStatus:"unverified"},
     ...defaultLocations.herbs.map(h=>({id:h.id,shape:"none",anchor:"center",position:{x:h.x,y:h.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:"Collectibles are non-blocking; pickup uses a separate proximity radius.",referenceStatus:"unverified"})),

@@ -19,6 +19,17 @@ test("circle collision respects water, rocks, trees, shrine, chest, spring and N
   assert.equal(world.isBlocked(300, 391, world.playerRadius), true, "NPC blocks direct overlap");
 });
 
+test("sprite footprints block the base and release unpainted ground or overhangs", () => {
+  assert.equal(world.objectBlocksCircle("rock-west-1",125,197,0),true);
+  assert.equal(world.objectBlocksCircle("rock-west-1",125,225,0),false);
+  assert.equal(world.objectBlocksCircle("tree-trunk-2",300,99,0),true);
+  assert.equal(world.objectBlocksCircle("tree-trunk-2",278,66,0),false);
+  assert.equal(world.objectBlocksCircle("shrine",180,155,0),true);
+  assert.equal(world.objectBlocksCircle("shrine",180,177,0),false);
+  assert.equal(world.objectBlocksCircle("chest",260,222,0),true);
+  assert.equal(world.objectBlocksCircle("chest",260,243,0),false);
+});
+
 test("movement slides along obstacles and cannot tunnel through water", () => {
   const water = world.moveCircle(550, 220, 0, -100, world.playerRadius);
   assert.ok(water.y >= 202, "player radius must remain outside the water tile");

@@ -39,7 +39,7 @@ test("validation catches open boundaries, unknown tiles and malformed collision 
   assert.ok(validateWorldConfig(open).some(x=>x.includes("顶部")));
   const unknown=defaults();unknown.map[5]=unknown.map[5].slice(0,4)+"X"+unknown.map[5].slice(5);
   assert.ok(validateWorldConfig(unknown).some(x=>x.includes("未知图块")));
-  const bad=defaults();bad.collisionPolicies.find(x=>x.id==="rock-west-1").radius=0;
+  const bad=defaults();bad.collisionPolicies.find(x=>x.id==="tree-trunk-2").radius=0;
   assert.ok(validateWorldConfig(bad).some(x=>x.includes("半径")));
 });
 

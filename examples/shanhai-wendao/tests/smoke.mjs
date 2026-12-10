@@ -426,11 +426,17 @@ try{
   assert.equal((await snapshot(page)).mode,"exploration");
 
   // Real keyboard movement must stop at a tree trunk and at the water shoreline.
-  await walkTo(page,{x:300,y:130},8,30000);
+  const pine=world.colliders.find(collider=>collider.id==="tree-trunk-2");
+  const clearance=pine.r+world.playerRadius;
+  const pineApproach=await walkTo(page,{x:pine.x,y:pine.y+clearance+14},6,30000);
   await holdKey(page,"w",550);
   state=await snapshot(page);
-  assert.ok(state.player.y>=119,"player must not pass through the pine trunk");
-  assert.ok(state.player.y<130,"player should approach the pine trunk");
+  const lateralDistance=Math.abs(state.player.x-pine.x);
+  assert.ok(lateralDistance<clearance,"the probe must approach the trunk rather than pass beside it");
+  const contactY=pine.y+Math.sqrt(clearance**2-lateralDistance**2);
+  assert.ok(state.player.y>=contactY-.01&&state.player.y<contactY+1.5,
+    "keyboard movement must stop at the visible trunk footprint");
+  assert.ok(state.player.y<pineApproach.player.y-3,"the player must be able to approach the trunk");
   await walkTo(page,{x:550,y:210},8,30000);
   await holdKey(page,"w",650);
   state=await snapshot(page);
