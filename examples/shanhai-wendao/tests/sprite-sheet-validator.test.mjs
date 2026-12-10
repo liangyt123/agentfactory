@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {PNG} from "pngjs";
-import {DIRECTIONS,validateSpriteSheetBuffer,validateSpriteManifest} from "../scripts/validate-spritesheets.mjs";
+import {DIRECTIONS,validateSpriteSheetBuffer,validateSpriteManifest,validateVectorSpriteSheet} from "../scripts/validate-spritesheets.mjs";
 
 function makeSheet({columns=8,rows=2,frameWidth=8,frameHeight=8,edge=false}={}){
  const png=new PNG({width:columns*frameWidth,height:rows*frameHeight});
@@ -44,4 +44,14 @@ test("validates asset-specific shadow values without imposing a global default",
 });
 test("empty manifest is a valid honest state while reference assets are unavailable",()=>{
  assert.deepEqual(validateSpriteManifest({schema_version:"agentfactory.sprite-sheet-manifest/v1",sheets:[]},"/tmp"),[]);
+});
+
+test("validates original SVG sprite sheet cell grid and frame ids",()=>{
+ const svg='<svg width="256" height="256">'+Array.from({length:16},(_,i)=>'<g data-frame="'+i+'"></g>').join("")+'</svg>';
+ const vectorSpec={id:"player",frame_width:64,frame_height:64,columns:4,rows:4,required_clips:["idle","walk"],clips:{
+  idle:{directions:Object.fromEntries(DIRECTIONS.map((d,i)=>[d,[i*2]]))},
+  walk:{directions:Object.fromEntries(DIRECTIONS.map((d,i)=>[d,[i*2+1]]))}
+ },shadow:{enabled:true,offset:{x:0,y:11},scale:{x:.62,y:.24},opacity:.28,blur:2}};
+ assert.deepEqual(validateVectorSpriteSheet(svg,vectorSpec),[]);
+ assert.match(validateVectorSpriteSheet(svg.replace('data-frame="15"','data-frame="14"'),vectorSpec).join("\n"),/every sprite cell exactly once/);
 });
