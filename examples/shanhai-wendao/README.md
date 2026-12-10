@@ -41,3 +41,16 @@ python3 -m http.server 8080
 ## 验证
 
 `npm test` 使用 Playwright 启动 Chromium，覆盖启动、移动、NPC 接取、采集、战斗、吐纳、交付任务和存档恢复。测试专用状态接口只在 URL 带 `?test=1` 时暴露。
+
+
+## 质量验收
+
+测试分成规格契约、地图/碰撞几何、真实键盘浏览器流程与视口布局三个 CI 节点：
+
+```sh
+npm run test:spec
+npm run test:world
+npm run test:e2e
+```
+
+浏览器测试不允许通过内部接口修改游戏状态；它只读取状态快照，并通过键盘完成移动、碰撞、任务、战斗、暂停与存档验收。失败时会上传截图和 Playwright trace。
