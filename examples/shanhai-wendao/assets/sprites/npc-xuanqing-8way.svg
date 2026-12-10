@@ -4,8 +4,7 @@
  <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f6f1df"/><stop offset="1" stop-color="#89968e"/></linearGradient>
  <linearGradient id="staff" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b99a62"/><stop offset="1" stop-color="#594a34"/></linearGradient>
 </defs>
-<g data-frame="0" transform="translate(0 0)">
- <g transform="rotate(180 32 34)">
+<g data-frame="0" transform="translate(0 0)"><g transform="rotate(0 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -25,8 +24,7 @@
   <path d="M22 48q10 -1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="1" transform="translate(64 0)">
- <g transform="rotate(180 32 34)">
+<g data-frame="1" transform="translate(64 0)"><g transform="rotate(0 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -46,8 +44,7 @@
   <path d="M22 48q10 1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="2" transform="translate(128 0)">
- <g transform="rotate(225 32 34)">
+<g data-frame="2" transform="translate(128 0)"><g transform="rotate(45 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -67,8 +64,7 @@
   <path d="M22 48q10 -1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="3" transform="translate(192 0)">
- <g transform="rotate(225 32 34)">
+<g data-frame="3" transform="translate(192 0)"><g transform="rotate(45 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -88,8 +84,7 @@
   <path d="M22 48q10 1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="4" transform="translate(0 64)">
- <g transform="rotate(270 32 34)">
+<g data-frame="4" transform="translate(0 64)"><g transform="rotate(90 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -109,8 +104,7 @@
   <path d="M22 48q10 -1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="5" transform="translate(64 64)">
- <g transform="rotate(270 32 34)">
+<g data-frame="5" transform="translate(64 64)"><g transform="rotate(90 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -130,8 +124,7 @@
   <path d="M22 48q10 1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="6" transform="translate(128 64)">
- <g transform="rotate(315 32 34)">
+<g data-frame="6" transform="translate(128 64)"><g transform="rotate(135 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -151,8 +144,7 @@
   <path d="M22 48q10 -1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="7" transform="translate(192 64)">
- <g transform="rotate(315 32 34)">
+<g data-frame="7" transform="translate(192 64)"><g transform="rotate(135 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -172,8 +164,7 @@
   <path d="M22 48q10 1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="8" transform="translate(0 128)">
- <g transform="rotate(0 32 34)">
+<g data-frame="8" transform="translate(0 128)"><g transform="rotate(180 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -193,8 +184,7 @@
   <path d="M22 48q10 -1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="9" transform="translate(64 128)">
- <g transform="rotate(0 32 34)">
+<g data-frame="9" transform="translate(64 128)"><g transform="rotate(180 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -214,8 +204,7 @@
   <path d="M22 48q10 1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="10" transform="translate(128 128)">
- <g transform="rotate(45 32 34)">
+<g data-frame="10" transform="translate(128 128)"><g transform="rotate(225 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -235,8 +224,7 @@
   <path d="M22 48q10 -1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="11" transform="translate(192 128)">
- <g transform="rotate(45 32 34)">
+<g data-frame="11" transform="translate(192 128)"><g transform="rotate(225 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -256,8 +244,7 @@
   <path d="M22 48q10 1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="12" transform="translate(0 192)">
- <g transform="rotate(90 32 34)">
+<g data-frame="12" transform="translate(0 192)"><g transform="rotate(270 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -277,8 +264,7 @@
   <path d="M22 48q10 -1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="13" transform="translate(64 192)">
- <g transform="rotate(90 32 34)">
+<g data-frame="13" transform="translate(64 192)"><g transform="rotate(270 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -298,8 +284,7 @@
   <path d="M22 48q10 1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="14" transform="translate(128 192)">
- <g transform="rotate(135 32 34)">
+<g data-frame="14" transform="translate(128 192)"><g transform="rotate(315 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
@@ -319,8 +304,7 @@
   <path d="M22 48q10 -1 21 0" fill="none" stroke="#d6c49b" stroke-width="1"/>
  </g>
  </g>
-<g data-frame="15" transform="translate(192 192)">
- <g transform="rotate(135 32 34)">
+<g data-frame="15" transform="translate(192 192)"><g transform="rotate(315 32 34)">
   <ellipse cx="32" cy="56" rx="13" ry="3.2" fill="#17251f" opacity=".28"/>
   <path d="M24 43l-5 12 7 1 6-11M38 43l4 12 6 0-3-12" fill="#514c40"/>
   <path d="M20 27Q32 23 44 27L49 48Q41 56 32 56Q22 55 15 48Z" fill="url(#robe)" stroke="#746d58" stroke-width="1.4"/>
