@@ -32,6 +32,15 @@ Each game project registers a descriptor containing:
 
 The editor shell only understands the extension contract. It does not hard-code a list of game systems.
 
+The reference implementation in `extension-api.mjs` defines the initial contract:
+- `GameEditorRegistry.register/get/resolve/list` handles module lifecycle and schema routing.
+- Modules provide `validate(payload)`, `applyCommand(payload, command)`, `createInspector(context)` and `createPreviewAdapter(context)`.
+- `VersionedContentStore` demonstrates immutable snapshots, revision history and optimistic revision checks in memory. It is a contract/test adapter, not durable production storage.
+- `applyGameEdit` sends human and AI commands through the same game-owned command and validation path.
+- `createRuntimeSnapshot` returns the committed document revision for the runtime adapter.
+
+A production implementation must replace the in-memory store with a durable repository offering atomic compare-and-swap commits. Runtime diagnostics and migration lifecycle remain part of the next adapter iteration.
+
 A generic document envelope may carry project ID, module ID, schema ID/version, revision, payload and provenance. The payload is opaque to the shell and is interpreted by the owning game module. Do not turn the envelope into a universal NPC/enemy/quest/item schema.
 
 ## Data flow between the two sides
