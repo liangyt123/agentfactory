@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advanceEnemyAttack, enemyAttackProfile, ENEMY_ATTACK_COOLDOWN_SECONDS } from "../combat-model.mjs";
+import { advanceEnemyAttack, enemyAttackProfile, resolvePlayerDamage, ENEMY_ATTACK_COOLDOWN_SECONDS, ENEMY_SHOCKWAVE_RECOVERY_SECONDS } from "../combat-model.mjs";
 
-const enemy = (patch = {}) => ({ kind: "fox", windup: 0, cooldown: 0, windupDuration: .72, attackType: null, nextAttackType: "strike", ...patch });
+const enemy = (patch = {}) => ({ kind: "fox", windup: 0, cooldown: 0, recovery: 0, windupDuration: .72, attackType: null, nextAttackType: "strike", ...patch });
 
 test("enemy begins a visible wind-up instead of dealing immediate contact damage", () => {
   const next = advanceEnemyAttack(enemy(), true, .016);
-  assert.deepEqual(next, { windup: .72, cooldown: 0, attackType: "strike", nextAttackType: "strike", resolvedType: null, started: true, hit: false });
+  assert.deepEqual(next, { windup: .72, cooldown: 0, recovery: 0, attackType: "strike", nextAttackType: "strike", resolvedType: null, started: true, hit: false });
 });
 
 test("enemy attack resolves only after the wind-up expires while the player remains in range", () => {
@@ -66,4 +66,24 @@ test("Stone Ape shockwave misses when the player escapes its marked radius", () 
   const miss = advanceEnemyAttack(enemy({ kind: "wolf", windup: .1, attackType: "shockwave", nextAttackType: "shockwave" }), false, .12);
   assert.equal(miss.hit, false);
   assert.equal(miss.nextAttackType, "strike");
+});
+
+
+test("Stone Ape exposes a short damage window after the shockwave resolves", () => {
+  const impact = advanceEnemyAttack(enemy({ kind: "wolf", windup: .1, attackType: "shockwave", nextAttackType: "shockwave" }), true, .1);
+  assert.equal(impact.recovery, ENEMY_SHOCKWAVE_RECOVERY_SECONDS);
+  assert.equal(resolvePlayerDamage(46, impact), 69);
+  const during = advanceEnemyAttack(enemy({ kind: "wolf", cooldown: .8, recovery: .4, nextAttackType: "strike" }), false, .1);
+  assert.equal(during.recovery, .3);
+  assert.equal(resolvePlayerDamage(46, during), 69);
+  const expired = advanceEnemyAttack(enemy({ kind: "wolf", cooldown: .8, recovery: .05, nextAttackType: "strike" }), false, .1);
+  assert.equal(expired.recovery, 0);
+  assert.equal(resolvePlayerDamage(46, expired), 46);
+});
+
+test("ordinary strikes do not create the shockwave damage window", () => {
+  const impact = advanceEnemyAttack(enemy({ kind: "wolf", windup: .1, attackType: "strike" }), true, .1);
+  assert.equal(impact.recovery, 0);
+  assert.equal(resolvePlayerDamage(46, impact), 46);
+  assert.equal(resolvePlayerDamage(46, { recovery: -1 }), null);
 });

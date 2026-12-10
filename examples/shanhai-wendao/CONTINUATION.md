@@ -159,3 +159,9 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Combat pattern state alternates after a hit or a miss and resets safely to the first strike after save loading. It remains transient and is exposed only through the read-only test snapshot.
 - Self-tests: combat 7/7, inventory 12/12, world 14/14, editor model 10/10; 43/43 passed. Game/editor and both browser smoke files pass syntax checks. Chromium remains unexecuted; no CI workflow was dispatched.
 - Next: add a genuine elite/boss phase with a recovery window that rewards correctly timed player attacks, then expand the region and optional quests.
+
+
+## Timed damage window — 2026-12-10
+
+- Stone Ape's shockwave now creates a 0.85-second recovery window after impact or a successful dodge. A visible “破绽” cue marks the opportunity; correctly timed player attacks deal 1.5× damage.
+- Recovery state is transient, ticks on the simulation clock, and resets on save loading. Damage scaling is a pure combat-model function with unit coverage.

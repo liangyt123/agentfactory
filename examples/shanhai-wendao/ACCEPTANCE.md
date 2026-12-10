@@ -276,3 +276,9 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 
 - Stone Ape now alternates a close strike with a wide-area ground shockwave. The warning ring expands to the actual 116 px impact radius and changes label to “震地”; the shockwave deals higher damage if the player remains inside the marked area.
 - The combat model test suite passes 7/7, including pattern selection, alternation and shockwave dodging. Combined combat/inventory/world/editor-model suites pass 43/43. Game/editor and both browser smoke files pass syntax checks; Chromium execution has not been run in this session.
+
+
+## Stone Ape recovery window — 2026-12-10
+
+- A completed shockwave opens a short 0.85-second recovery window. The enemy displays a “破绽” cue, and player attacks deal 1.5× damage while the window remains open.
+- The window expires through the same simulation clock and is not persisted across save/load. Combat model tests verify its duration, multiplier and expiry.
