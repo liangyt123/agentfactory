@@ -231,3 +231,12 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Audited the far-region editor/game browser scenario and found its test-side path query omitted live enemy positions, unlike the actual runtime movement resolver and the main gameplay smoke.
 - Updated the browser scenario to rebuild the live enemy collision map from the read-only snapshot on each route calculation and pass it to `findPath`. The test still moves only through real keyboard input; no teleport or live-state mutation was added.
 - This is a source-level correction only. The Chromium editor/game suite has not been executed in this session; do not count it as a passing browser test until run locally.
+
+
+## First playable alchemy loop — 2026-12-10
+
+- Added a recipe-driven crafting model and first recipe: 2 灵息草 + 1 玄铁矿 -> 1 回气散.
+- Crafting uses immutable inventory operations and only publishes the candidate inventory after all ingredient removals and output insertion succeed. The UI disables the action when materials or output capacity are insufficient.
+- Connected the recipe to the live inventory panel; crafted pills use the existing consumable, equipment-independent inventory and save pipeline.
+- Added four focused unit tests and wired them into `npm test`. Tests have not been executed in this session because there is no local checkout/runtime; do not report them as passed.
+- Next: add meaningful cultivation techniques and a second independent exploration region, then exercise the complete production flow in a real browser runtime.
