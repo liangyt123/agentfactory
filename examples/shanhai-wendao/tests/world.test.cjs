@@ -120,3 +120,34 @@ test("generated alpha mask with an invalid byte length is rejected before runtim
     require("../world.js");
   }
 });
+
+
+test("every returned path edge is traversable by the exact runtime movement resolver", () => {
+  const targets = [
+    [world.locations.npc, world.locations.npc.interactionRadius, "mentor"],
+    ...world.locations.herbs.map((p,i)=>[p,p.interactionRadius,"herb-"+(i+1)]),
+    [world.locations.chest,world.locations.chest.interactionRadius,"chest"],
+    [world.locations.spring,world.locations.spring.interactionRadius,"spring"],
+    ...world.locations.enemies.map(p=>[p,p.interactionRadius,p.id])
+  ];
+  for (const [target,range,label] of targets) {
+    const path=world.findPath(world.locations.spawn,target,range,world.playerRadius);
+    assert.ok(path&&path.length>0,label+" should have a path");
+    assert.deepEqual(path[0],world.locations.spawn,label+" path must begin at the exact player position");
+    for(let i=1;i<path.length;i++){
+      assert.equal(world.canTraverse(path[i-1],path[i],world.playerRadius),true,
+        label+" edge "+(i-1)+" -> "+i+" must be executable by runtime movement");
+      const moved=world.moveCircle(path[i-1].x,path[i-1].y,
+        path[i].x-path[i-1].x,path[i].y-path[i-1].y,world.playerRadius);
+      assert.ok(Math.hypot(moved.x-path[i].x,moved.y-path[i].y)<=1.5,
+        label+" runtime movement must reach each waypoint");
+    }
+  }
+});
+
+test("pathfinder rejects invalid movement parameters instead of creating invalid grids", () => {
+  const start=world.locations.spawn,target=world.locations.npc;
+  assert.equal(world.findPath(start,target,10,world.playerRadius,0),null);
+  assert.equal(world.findPath(start,target,-1,world.playerRadius,12),null);
+  assert.equal(world.findPath(start,target,10,-1,12),null);
+});
