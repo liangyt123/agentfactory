@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - "examples/shanhai-wendao/**"
+      - "examples/game-editor/**"
       - ".github/workflows/game-smoke.yml"
 permissions:
   contents: read
