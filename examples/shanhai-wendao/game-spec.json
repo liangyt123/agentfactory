@@ -43,7 +43,7 @@
       "mountain shrine",
       "spirit spring"
     ],
-    "asset_strategy": "procedural Canvas 2D art plus original SVG seal; no borrowed asset pack"
+    "asset_strategy": "Procedural Canvas 2D art plus original SVG seal; no borrowed asset pack. A static environment reference sheet is not treated as a directional character animation sheet."
   },
   "acceptance": [
     "keyboard movement changes player position",
@@ -63,7 +63,10 @@
     "reference-visible gameplay and visual outcomes match the source-specific fidelity ledger even when the implementation technology differs",
     "per-object collision shape, anchor/offset and intentional no-collision decisions are preserved rather than replaced by a universal default",
     "unknown or ambiguous tutorial details remain explicit gaps until frame evidence or a controlled experiment resolves them",
-    "scene editor map painting and per-object collision tuning round-trip into the actual game runtime"
+    "scene editor map painting and per-object collision tuning round-trip into the actual game runtime",
+    "expanded tile world is rendered through a fixed 960x576 camera viewport without scaling the whole world to fit",
+    "camera follows real keyboard movement, clamps to world bounds and renders only visible ground tiles",
+    "diagonal movement is normalized and eight-way facing follows the actual movement direction"
   ],
   "scope_exclusions": [
     "multiplayer",
@@ -162,7 +165,8 @@
       "id": "visual_layout",
       "required_checks": [
         "desktop and narrow viewport canvas and HUD visibility",
-        "no horizontal overflow or clipped primary controls"
+        "no horizontal overflow or clipped primary controls",
+        "fixed camera viewport remains stable when world dimensions increase"
       ],
       "failure_artifact": "desktop and mobile screenshots"
     },
@@ -202,21 +206,21 @@
       "transcript": "available_with_word_timestamps",
       "video_frames": "missing",
       "visual_comparison": "pending",
-      "runtime_outcome_comparison": "pending"
+      "runtime_outcome_comparison": "partial_for_keyboard_camera_and_gameplay; reference_comparison_pending"
     },
     "evidence_ledger": "tutorial-evidence.md",
     "known_gaps": [
       {
         "id": "seamless-large-map",
-        "status": "not_implemented",
+        "status": "partial",
         "source_time": "17:21-17:31",
-        "gap": "The current game has a single fixed 960x576 map; seamless large-world behavior is not implemented or compared."
+        "gap": "A 1440x864 single tile map, fixed 960x576 viewport, follow camera, clamped bounds and visible-tile rendering are implemented. Chunk streaming, seamless chunk transitions and reference composition/scale comparison remain unimplemented or unverified."
       },
       {
         "id": "eight-direction-sprite-sheet",
-        "status": "not_implemented",
+        "status": "partial",
         "source_time": "35:40-35:50; 46:48-46:50",
-        "gap": "The current player is drawn procedurally; there is no eight-direction sprite-sheet animation or verified frame layout."
+        "gap": "Eight-way movement and directional facing are implemented and tested. Player art is still procedural; no directional sprite-sheet animation or measured frame timing is available."
       },
       {
         "id": "sprite-cell-bounds",
