@@ -611,7 +611,9 @@ try{
   corruptSideQuest.sideQuest.objectives.meditation="yes";
   const corruptGuardianQuest=structuredClone(valid);
   corruptGuardianQuest.guardianQuest.objectives["guardian-defeated"]=false;
-  for(const record of [corrupt,corruptCultivation,corruptQuest,corruptInventory,corruptSideQuest,corruptGuardianQuest,{...valid,version:1}]){
+  const corruptMeditation=structuredClone(valid);
+  corruptMeditation.meditation.cooldown=26;
+  for(const record of [corrupt,corruptCultivation,corruptQuest,corruptInventory,corruptSideQuest,corruptGuardianQuest,corruptMeditation,{...valid,version:1}]){
     await setStored(record);
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
