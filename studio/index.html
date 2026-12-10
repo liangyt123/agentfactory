@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>AgentFactory Game Studio</title>
+<link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="mark">AF</span><div><strong>AgentFactory Game Studio</strong><small>2D 游戏内容与关卡编辑器 · Local-first</small></div></div>
+  <div class="actions">
+    <button id="newProject">新建</button>
+    <button id="importProject">导入项目</button><input id="fileInput" type="file" accept="application/json,.json" hidden>
+    <button id="validateProject" class="quiet">校验项目</button>
+    <button id="exportProject" class="primary">导出项目 JSON</button>
+  </div>
+</header>
+<main class="shell">
+  <aside class="rail">
+    <div class="section-label">PROJECT</div>
+    <label>项目名称<input id="projectTitle" value="新游戏"></label>
+    <label>项目 ID<input id="projectId" value="new-game"></label>
+    <div class="section-label">CONTENT</div>
+    <nav id="sectionNav" aria-label="游戏内容系统"></nav>
+    <div class="rail-note">编辑器不预设教程中没有展示的具体编辑器行为。这里提供一套面向实际游戏产出的数据工作台。</div>
+  </aside>
+  <section class="workspace">
+    <div class="workspace-head"><div><span class="eyebrow">CONTENT LIBRARY</span><h1 id="sectionTitle">地图 / 场景</h1></div><button id="addRecord" class="primary">＋ 新建记录</button></div>
+    <div class="content-grid">
+      <div class="list-panel"><div class="panel-title">记录 <span id="recordCount">0</span></div><div id="recordList" class="record-list"></div></div>
+      <div class="edit-panel">
+        <div class="panel-title">场景预览 <span id="mapHint">选择场景记录后可绘制地块</span></div>
+        <div class="map-toolbar"><span>绘制图块</span><div id="tilePalette"></div><span id="mapDimensions"></span></div>
+        <canvas id="mapCanvas" width="640" height="384" aria-label="地图网格编辑画布"></canvas>
+        <div class="panel-title inspector-title">属性检查器 <span>JSON 可编辑；保存前执行结构校验</span></div>
+        <textarea id="inspector" spellcheck="false" aria-label="当前记录 JSON"></textarea>
+        <div class="inspector-actions"><button id="applyRecord" class="primary">应用修改</button><button id="deleteRecord" class="danger">删除记录</button></div>
+      </div>
+    </div>
+  </section>
+  <aside class="quality">
+    <span class="eyebrow">QUALITY GATES</span><h2>项目完整性</h2>
+    <div id="qualitySummary" class="quality-summary">尚未校验</div>
+    <div id="qualityErrors" class="quality-errors">校验会检查地图尺寸、素材路径、碰撞配置、NPC 对话、任务前置、奖励引用、装备技能和端到端验收场景。</div>
+    <div class="quality-card"><strong>碰撞配置</strong><p>每张素材独立设置 Alpha 阈值、锚点、偏移和形状。装饰物可以明确设置为无碰撞。</p></div>
+    <div class="quality-card"><strong>系统联动</strong><p>NPC → 对话 → 任务 → 目标 → 物品奖励 → 装备 → 技能，引用必须闭合。</p></div>
+    <div class="quality-card"><strong>验收先行</strong><p>项目必须带有可执行的验收流程和状态断言，不能只保存静态内容。</p></div>
+  </aside>
+</main>
+<footer>本地编辑 · 不会上传素材或项目数据 · 导出的 JSON 是游戏运行时与 AgentFactory 之间的内容契约</footer>
+<script type="module" src="./editor.js"></script>
+</body></html>
