@@ -96,7 +96,7 @@ func TestSplitPreservesEveryObject(t *testing.T) {
 	var n int
 	for _, chunk := range chunks {
 		for _, obj := range chunk.Objects {
-			if obj != inv.Objects[n] {
+			if !sameObject(obj, inv.Objects[n]) {
 				t.Fatal("source object changed")
 			}
 			n++
