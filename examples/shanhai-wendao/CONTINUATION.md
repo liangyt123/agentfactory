@@ -63,3 +63,12 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Updated the world API to accept an optional live collision context and threaded it through start validation, path seeds, every path edge and swept movement checks.
 - Updated the real Playwright navigation helper to rebuild the live enemy-object map from read-only game snapshots on every path calculation.
 - Added a regression fixture with a moving rectangle-collider enemy. It proves a static-only route is not executable at the live position, then checks every live-aware route edge against the exact runtime movement resolver.
+
+
+## Runtime-backed scene validation — 2026-12-10
+
+- Added `world.createWorld(config)` to build an isolated runtime collision/pathfinding world from an editor draft without changing the active game world.
+- Removed the editor model's duplicate point-only reachability BFS. Editor validation now uses the candidate world's actual runtime `validateMap` and `findPath` implementation, including generated asset masks and per-object collision geometry.
+- Runtime navigation now passes live enemy positions to `findPath`; every route is recalculated from the latest read-only snapshot and checked with the same collision context used by keyboard movement.
+- Self-tests executed in the available JS runtime: default map validation, eight default interaction routes and 188 route edges, dynamic moving-rectangle mismatch reproduction, 59 live-aware route edges, candidate world isolation at 1440px width, editor rejection of unreachable maps, object/collider synchronization, and syntax checks for game/world/editor/browser test sources.
+- Full Playwright game/editor browser suites remain unexecuted because the repository checkout and local asset server are not mounted in this session. No CI workflow was dispatched.

@@ -195,3 +195,11 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - `findPath` and `canTraverse` accept the same optional collision context as `moveCircle`.
 - Runtime browser navigation supplies the current enemy-object map to the planner on every route calculation, so editor-authored enemy collider shapes follow their live positions.
 - Regression coverage constructs an open test map, moves a rectangle-collider enemy away from its authored origin, proves static-only planning disagrees with runtime movement, then verifies every waypoint from live-aware planning is traversable by the runtime resolver.
+
+
+## Runtime-backed scene validation — 2026-12-10
+
+- Scene-editor validation now builds an isolated candidate world from the edited config and uses the same runtime `findPath`, collision masks, object colliders and swept movement resolver as the playable game.
+- Candidate-world construction is isolated: validating or resizing a draft does not mutate the active game world.
+- The editor rejects candidate scenes that the runtime cannot load or whose spawn-to-interaction paths are not reachable under runtime collision rules.
+- World tests cover candidate-world isolation and live moving rectangle colliders; default-map route checks validate all eight interaction targets and every returned path edge.

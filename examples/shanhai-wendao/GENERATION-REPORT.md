@@ -136,3 +136,8 @@ Added a reusable multi-objective quest state model and a second Qinglan Valley q
 ## Inventory and equipment update — 2026-12-10
 
 Added a data-driven inventory model with bounded stacks, a 20-slot limit, consumables, equipment slots and derived combat/resource stats. The starter sword and robe affect attack and defense; the first quest now awards an equippable jade pendant, and the second quest awards an iron sword. Save schema advanced to v5 with v4/v3/v2 migrations. Added unit and browser regression coverage for stack bounds, equip replacement, stat changes, consumable use and persistence. The inventory model's isolated Node suite passed 6/6 tests in the temporary runtime; the complete game/browser suite still requires the actual repository checkout and assets.
+
+
+## Runtime collision and editor-validation update — 2026-12-10
+
+The pathfinding/runtime collision mismatch was reproduced with an enemy rectangle moved away from its authored origin. The planner previously used the authored collider while the real movement resolver used the live object position. The world API now accepts a shared collision context for `findPath` and `canTraverse`; the browser navigation helper supplies live enemy positions on every route calculation. The scene editor no longer maintains a separate point-only reachability implementation: it builds an isolated candidate world and validates routes through the same runtime collision engine. Self-tests confirmed all 188 edges across the eight default interaction routes and all 59 edges in the dynamic-collider detour fixture are traversable. Full browser E2E is still pending a mounted repository checkout.
