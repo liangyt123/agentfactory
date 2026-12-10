@@ -119,10 +119,12 @@ function drawCollisionOverlay(){
     ctx.restore();
   }
 }
+function renderAssetPreview(id){const assets={npc:{name:"玄清道人",src:"./assets/sprites/npc-xuanqing-8way.svg",meta:"原创素材 · 八方向 · 待机 / 行走帧 · 独立锚点与阴影"},"mist-fox":{name:"雾尾灵狐",src:"./assets/sprites/monster-mist-fox-8way.svg",meta:"原创素材 · 八方向 · 待机 / 追击帧 · 独立锚点与阴影"},"stone-wolf":{name:"山魈",src:"./assets/sprites/monster-stone-wolf-8way.svg",meta:"原创素材 · 八方向 · 待机 / 追击帧 · 独立锚点与阴影"}};const asset=assets[id],img=$("assetPreviewImage"),meta=$("assetPreviewMeta");if(!asset){img.hidden=true;img.removeAttribute("src");meta.textContent="该对象当前使用场景绘制素材；独立图集仍在制作中。";return;}img.hidden=false;img.src=asset.src;img.alt=asset.name+" 素材预览";meta.textContent=asset.name+" · "+asset.meta;}
 function renderInspector(){
   const p=config.collisionPolicies.find(x=>x.id===selectedPolicy);
-  if(!p){$("collisionForm").classList.add("hidden");$("selectedObjectTitle").textContent="选择一个场景对象";return;}
+  if(!p){$("collisionForm").classList.add("hidden");$("selectedObjectTitle").textContent="选择一个场景对象";renderAssetPreview(null);return;}
   $("selectedObjectTitle").textContent=policyLabel(p.id);
+  renderAssetPreview(p.id);
   $("selectedObjectBody").textContent="对象 ID："+p.id+"。碰撞数据独立于视觉素材；形状与偏移只影响运行时阻挡。";
   $("collisionForm").classList.remove("hidden");
   $("collisionShape").value=p.shape;$("collisionAnchor").value=p.anchor;
