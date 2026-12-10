@@ -28,11 +28,11 @@ Therefore this repository snapshot must not be represented as proof that AgentFa
 
 The tutorial transcript reveals additional requirements that the current procedural game does not yet satisfy or cannot yet verify:
 
-- Eight-direction sprite-sheet animation and per-cell asset bounds.
+- Original eight-direction player sprite sheet integrated: 8 directions × idle/walk frame pairs, with per-cell metadata and independent shadow settings. This is original substitute art, not source footage extraction.
 - A larger seamless map; the transcript says the first map was too small but gives no final dimensions.
 - A distinct directional battle pose, separate from walking.
 - Asset-specific shadow behavior: one passage asks to add/soften a character shadow, while another says a particular asset should have no shadow.
-- Separate monster and NPC assets.
+- Separate monster and NPC assets remain the next art integration pass; current versions remain procedural.
 - Asset cleanup/cutout and outline handling.
 - Per-object collision shape and anchor/pivot tuning, including objects that intentionally have no collision.
 
@@ -84,3 +84,11 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 - Browser integration drives the player with actual keyboard input to a far-world target and asserts camera movement and boundary clamping.
 - Eight-way directional facing and normalized diagonal movement are implemented. The current character artwork remains procedural; a real directional sprite sheet and frame timing are still missing. The static environment asset sheet found in project materials is not a character animation sheet and is not misclassified as one.
 - This is a single expanded tile map with camera scrolling, **not** chunk streaming or an effectively unbounded world. Large-world streaming and performance limits remain unimplemented.
+
+
+## Original replacement player art
+
+- Created an original cel-shaded wuxia player sprite sheet at `assets/sprites/player-8way.svg`; 4×4 cells, 64×64 per cell, eight directions with separate idle and walk frames.
+- Integrated the sheet into the real Canvas renderer. The player now draws from the sprite sheet, selects the direction from live keyboard movement and switches frames while walking. The character shadow is separately tuned from the sprite silhouette.
+- Registered cell indices, clip direction maps, anchor and per-asset shadow settings in `assets/sprite-sheet-manifest.json`. Added SVG cell-grid validation and a browser assertion that the sprite is loaded before gameplay.
+- This is original replacement artwork in the project's xianxia visual direction. It is not presented as extracted tutorial source art. Original NPC, monster, VFX and environment sprite passes remain in progress.
