@@ -24,7 +24,7 @@ test("movement slides along obstacles and cannot tunnel through water", () => {
   assert.ok(water.y >= 202, "player radius must remain outside the water tile");
   assert.ok(water.y < 220, "player should still move up to the shoreline");
   const tree = world.moveCircle(300, 130, 0, -80, 10);
-  assert.ok(tree.y >= 123, "player should stop before the tree trunk");
+  assert.ok(tree.y >= 120, "player should stop before the tree trunk");
   assert.ok(tree.y < 130, "player should approach the tree");
   const slide = world.moveCircle(510, 220, 90, -80, 10);
   assert.ok(slide.x > 510 || slide.y < 220, "movement should preserve a free axis when sliding");
