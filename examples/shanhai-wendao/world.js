@@ -5,8 +5,8 @@
 })(globalThis, function (root) {
   "use strict";
 
-  const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v2";
-  const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v2";
+  const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v3";
+  const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v3";
   const cloneData = value => JSON.parse(JSON.stringify(value));
   function usableConfig(c) {
     if (!c || c.schema_version !== WORLD_CONFIG_SCHEMA ||
@@ -32,12 +32,12 @@
     for (const p of c.collisionPolicies) {
       if (!p || typeof p.id !== "string" || ids.has(p.id) ||
         !["circle","rect","none"].includes(p.shape) || !p.position || !p.offset ||
-        !point(p.position) || !point(p.offset) || p.position.x < 0 || p.position.y < 0 || p.position.x > c.width || p.position.y > c.height || typeof p.anchor !== "string" || !p.anchor || p.anchor.length > 64 ||
+        !point(p.position) || !point(p.anchorPoint) || !point(p.offset) || p.position.x < 0 || p.position.y < 0 || p.position.x > c.width || p.position.y > c.height || typeof p.anchor !== "string" || !p.anchor || p.anchor.length > 64 ||
         !["unverified","verified_by_frames","verified_by_runtime"].includes(p.referenceStatus)) return false;
       ids.add(p.id);
       if (p.shape === "circle" && (!Number.isFinite(p.radius) || p.radius <= 0)) return false;
-      if (p.shape === "rect" && (!Number.isFinite(p.width) || !Number.isFinite(p.height) || p.width <= 0 || p.height <= 0 || p.position.x+p.offset.x < 0 || p.position.y+p.offset.y < 0 || p.position.x+p.offset.x+p.width > c.width || p.position.y+p.offset.y+p.height > c.height)) return false;
-      if (p.shape === "circle" && (p.position.x+p.offset.x-p.radius < 0 || p.position.y+p.offset.y-p.radius < 0 || p.position.x+p.offset.x+p.radius > c.width || p.position.y+p.offset.y+p.radius > c.height)) return false;
+      if (p.shape === "rect" && (!Number.isFinite(p.width) || !Number.isFinite(p.height) || p.width <= 0 || p.height <= 0 || p.position.x+p.anchorPoint.x+p.offset.x < 0 || p.position.y+p.anchorPoint.y+p.offset.y < 0 || p.position.x+p.anchorPoint.x+p.offset.x+p.width > c.width || p.position.y+p.anchorPoint.y+p.offset.y+p.height > c.height)) return false;
+      if (p.shape === "circle" && (p.position.x+p.anchorPoint.x+p.offset.x-p.radius < 0 || p.position.y+p.anchorPoint.y+p.offset.y-p.radius < 0 || p.position.x+p.anchorPoint.x+p.offset.x+p.radius > c.width || p.position.y+p.anchorPoint.y+p.offset.y+p.radius > c.height)) return false;
       if (p.shape === "none" && (typeof p.reason !== "string" || !p.reason.trim())) return false;
     }
     const expected = [
@@ -47,7 +47,7 @@
     if (expected.length !== ids.size || expected.some(id => !ids.has(id))) return false;
     const positions = new Map([
       ...c.rocks.map(o => [o.id,o]), ...c.trees.map((o,i) => ["tree-trunk-"+i,{x:o[0],y:o[1]}]),
-      ["shrine",{x:c.locations.shrine.x-48,y:c.locations.shrine.y-6}],["chest",c.locations.chest],["spring",c.locations.spring],["npc",c.locations.npc],
+      ["shrine",c.locations.shrine],["chest",c.locations.chest],["spring",c.locations.spring],["npc",c.locations.npc],
       ...c.locations.herbs.map(o => [o.id,o]), ...c.locations.enemies.map(o => [o.id,o])
     ]);
     for (const p of c.collisionPolicies) {
@@ -126,14 +126,14 @@
   // Every visible/interactive object has an explicit, object-scoped policy.
   // These are current game design choices, not yet verified against tutorial frames.
   const defaultCollisionPolicies = [
-    ...defaultRocks.map(c => ({id:c.id,shape:"circle",anchor:"center",position:{x:c.x,y:c.y},offset:{x:0,y:0},radius:c.r,referenceStatus:"unverified"})),
-    ...defaultTrees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},offset:{x:0,y:6*s},radius:7*s,referenceStatus:"unverified"})),
-    {id:"shrine",shape:"rect",anchor:"top-left",position:{x:defaultLocations.shrine.x-48,y:defaultLocations.shrine.y-6},offset:{x:0,y:0},width:96,height:48,referenceStatus:"unverified"},
-    {id:"chest",shape:"circle",anchor:"interaction-point",position:defaultLocations.chest,offset:{x:0,y:2},radius:13,referenceStatus:"unverified"},
-    {id:"spring",shape:"circle",anchor:"interaction-point",position:defaultLocations.spring,offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
-    {id:"npc",shape:"circle",anchor:"foot",position:defaultLocations.npc,offset:{x:0,y:5},radius:11,referenceStatus:"unverified"},
-    ...defaultLocations.herbs.map(h=>({id:h.id,shape:"none",anchor:"center",position:{x:h.x,y:h.y},offset:{x:0,y:0},reason:"Collectibles are non-blocking; pickup uses a separate proximity radius.",referenceStatus:"unverified"})),
-    ...defaultLocations.enemies.map(e=>({id:e.id,shape:"none",anchor:"center",position:{x:e.x,y:e.y},offset:{x:0,y:0},reason:"Enemies are non-blocking; combat uses separate attack/proximity ranges.",referenceStatus:"unverified"}))
+    ...defaultRocks.map(c => ({id:c.id,shape:"circle",anchor:"center",position:{x:c.x,y:c.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},radius:c.r,referenceStatus:"unverified"})),
+    ...defaultTrees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},anchorPoint:{x:0,y:6*s},offset:{x:0,y:0},radius:7*s,referenceStatus:"unverified"})),
+    {id:"shrine",shape:"rect",anchor:"top-left",position:{x:defaultLocations.shrine.x,y:defaultLocations.shrine.y},anchorPoint:{x:-48,y:-6},offset:{x:0,y:0},width:96,height:48,referenceStatus:"unverified"},
+    {id:"chest",shape:"circle",anchor:"interaction-point",position:defaultLocations.chest,anchorPoint:{x:0,y:0},offset:{x:0,y:2},radius:13,referenceStatus:"unverified"},
+    {id:"spring",shape:"circle",anchor:"interaction-point",position:defaultLocations.spring,anchorPoint:{x:0,y:0},offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
+    {id:"npc",shape:"circle",anchor:"foot",position:defaultLocations.npc,anchorPoint:{x:0,y:0},offset:{x:0,y:5},radius:11,referenceStatus:"unverified"},
+    ...defaultLocations.herbs.map(h=>({id:h.id,shape:"none",anchor:"center",position:{x:h.x,y:h.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:"Collectibles are non-blocking; pickup uses a separate proximity radius.",referenceStatus:"unverified"})),
+    ...defaultLocations.enemies.map(e=>({id:e.id,shape:"none",anchor:"center",position:{x:e.x,y:e.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:"Enemies are non-blocking; combat uses separate attack/proximity ranges.",referenceStatus:"unverified"}))
   ];
 
   const persistedConfig = readPersistedConfig();
@@ -147,7 +147,7 @@
   const collisionPolicies = cloneData(persistedConfig?.collisionPolicies ?? defaultCollisionPolicies);
 
   const colliders = collisionPolicies.filter(p=>p.shape!=="none").map(p=>{
-    const x=p.position.x+p.offset.x,y=p.position.y+p.offset.y;
+    const x=p.position.x+p.anchorPoint.x+p.offset.x,y=p.position.y+p.anchorPoint.y+p.offset.y;
     if(p.shape==="circle")return {type:"circle",id:p.id,x,y,r:p.radius};
     return {type:"rect",id:p.id,x,y,width:p.width,height:p.height};
   });
