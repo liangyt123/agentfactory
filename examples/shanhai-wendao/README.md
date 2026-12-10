@@ -64,3 +64,18 @@ The tutorial's implementation technology is not copied, but the observable resul
 ## Final acceptance
 
 The complete, source-specific pass/fail standard is in [`ACCEPTANCE.md`](./ACCEPTANCE.md). A green gameplay smoke test is not final reference acceptance; visual evidence and autonomous AgentFactory production remain separate gates.
+
+
+## Sprite-silhouette collision pipeline
+
+The project includes an offline PNG collision generator:
+
+```sh
+npm install
+npm run test:assets
+npm run assets:colliders
+```
+
+Configure each real sprite in `assets/collision-manifest.json` with its own alpha threshold, component filter, contour tolerance, anchor, offset, collision mode and world placement. No tuning values are inferred or shared between assets. The generator preserves the exact thresholded pixel mask (including concavities, holes and disconnected islands), emits simplified contours for inspection, and writes a per-asset PNG overlay to `assets/collision-debug/`. Runtime circle-vs-mask collision uses the exact mask; contour simplification never changes collision behavior.
+
+**Current asset limitation:** the world is still drawn procedurally with Canvas 2D and `assets/` contains no world-object sprite PNGs. The manifest is intentionally empty, so no fabricated image collider is active. Existing procedural colliders remain explicitly unverified placeholders until real sprite assets are supplied and individually calibrated. The decorative seal SVG is not treated as a world collider.
