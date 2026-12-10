@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   GAME_FLOW_TRANSITIONS, transitionState, normalizeMovementInput,
   resolvePlayerMotionState, shouldChaseEnemy, deriveQuestLifecycle,
-  isValidQuestLifecycle
+  isValidQuestLifecycle, deriveEnemyLifecycle, deriveCultivationLifecycle
 } from "../runtime-state.mjs";
 
 test("game flow accepts only declared transitions", () => {
@@ -57,4 +57,24 @@ test("quest lifecycle derives one legal phase from progression facts", () => {
     assert.equal(actual, expected);
     assert.equal(isValidQuestLifecycle(actual), true);
   }
+});
+
+test("enemy lifecycle is derived from combat phase before locomotion", () => {
+  assert.equal(deriveEnemyLifecycle({ alive: false, moving: true }), "dead");
+  assert.equal(deriveEnemyLifecycle({ dormant: true, moving: true }), "dormant");
+  assert.equal(deriveEnemyLifecycle({ windup: .2, moving: true }), "windup");
+  assert.equal(deriveEnemyLifecycle({ recovery: .2 }), "recovery");
+  assert.equal(deriveEnemyLifecycle({ cooldown: .2 }), "cooldown");
+  assert.equal(deriveEnemyLifecycle({ moving: true }), "chasing");
+  assert.equal(deriveEnemyLifecycle({}), "idle");
+});
+
+test("cultivation lifecycle distinguishes experience, materials and ritual-site gates", () => {
+  const base = { realm: 0, maxRealm: 11, xp: 100, requiredXp: 100 };
+  assert.equal(deriveCultivationLifecycle({ ...base, resourcesAvailable: false, atRitualSite: true }), "awaiting_materials");
+  assert.equal(deriveCultivationLifecycle({ ...base, resourcesAvailable: true, atRitualSite: false }), "awaiting_ritual_site");
+  assert.equal(deriveCultivationLifecycle({ ...base, resourcesAvailable: true, atRitualSite: true }), "ready_to_breakthrough");
+  assert.equal(deriveCultivationLifecycle({ ...base, xp: 99, resourcesAvailable: true, atRitualSite: true }), "cultivating");
+  assert.equal(deriveCultivationLifecycle({ ...base, realm: 11, resourcesAvailable: true, atRitualSite: true }), "mastered");
+  assert.equal(deriveCultivationLifecycle({ ...base, xp: -1 }), "invalid");
 });
