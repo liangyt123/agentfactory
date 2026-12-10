@@ -27,6 +27,25 @@ try{
   assert.match(await page.title(),/场景工坊/);
   assert.equal(await page.locator("#validationCount").textContent(),"通过 · 可应用");
 
+  // Export and re-import must round-trip the exact game-owned world document.
+  const [exportedFile]=await Promise.all([
+    page.waitForEvent("download"),
+    page.locator("#exportEditor").click()
+  ]);
+  const exportedPath=await exportedFile.path();
+  assert.ok(exportedPath,"export action must produce a downloadable JSON file");
+  const exported=JSON.parse(fs.readFileSync(exportedPath,"utf8"));
+  assert.equal(exported.schema_version,"shanhai-wendao.world/v2");
+  exported.map[4]=exported.map[4].slice(0,6)+"P"+exported.map[4].slice(7);
+  await page.locator("#configFile").setInputFiles({
+    name:"roundtrip-world.json",
+    mimeType:"application/json",
+    buffer:Buffer.from(JSON.stringify(exported))
+  });
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2-draft")||"{}").map?.[4]?.[6]==="P");
+  assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2-draft")))).map[4][6],"P",
+    "import must restore the edited world document");
+
   await page.getByRole("button",{name:/P · 石径/}).click();
   await page.locator("#worldCanvas").click({position:{x:5*48+24,y:5*48+24}});
   const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2-draft")));
@@ -58,6 +77,16 @@ try{
   await page.locator("#objectX").fill("310");
   await page.locator("#objectY").fill("386");
   await page.getByRole("button",{name:"应用对象位置"}).click();
+
+  // A changed shape and offset must affect the runtime collision query, not
+  // merely appear in the serialized editor document.
+  await page.getByRole("button",{name:/玄清道人/}).click();
+  await page.locator("#collisionShape").selectOption("rect");
+  await page.locator("#collisionWidth").fill("24");
+  await page.locator("#collisionHeight").fill("20");
+  await page.locator("#offsetX").fill("30");
+  await page.locator("#offsetY").fill("0");
+  await page.getByRole("button",{name:"应用碰撞设置"}).click();
   await page.getByRole("button",{name:"保存并应用"}).click();
   const savedWorld=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2")));
   const collision=savedWorld.collisionPolicies.find(p=>p.id==="rock-west-1");
@@ -69,6 +98,14 @@ try{
   assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="rock-west-1").offset.x),2,"runtime collider must use the saved per-object offset");
   assert.equal(await page.evaluate(()=>window.ShGameWorld.locations.npc.x),310,"game runtime must use the edited NPC position");
   assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").position.x),310,"game runtime must keep the NPC collider aligned");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").shape),"rect",
+    "game runtime must consume the edited collider shape");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.isBlocked(310,396,1)),false,
+    "the old NPC footprint must become walkable after the collider is offset");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.isBlocked(350,396,1)),true,
+    "the new rectangle footprint must block the runtime collision query");
+  const moved=await page.evaluate(()=>window.ShGameWorld.moveCircle(320,396,40,0,window.ShGameWorld.playerRadius));
+  assert.ok(moved.x<340&&moved.x>320,"keyboard movement resolver must stop at the relocated runtime collider");
   assert.deepEqual(errors,[],"editor and game must not throw browser runtime errors");
   process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, per-object collision tuning, navigation.\n");
 }finally{
