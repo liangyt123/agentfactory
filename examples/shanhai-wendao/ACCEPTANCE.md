@@ -342,3 +342,11 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Crafting is an immutable transaction: ingredients are removed from a candidate inventory, then output is granted; any invalid recipe, missing ingredient, or output-capacity failure leaves the original inventory unchanged.
 - The inventory UI shows the recipe requirements, disables crafting when requirements/capacity are not met, and updates the same saved inventory state used by normal gameplay.
 - Unit coverage is added in `tests/crafting.test.mjs` and included in `npm test`. The test suite has not been executed in this chat runtime; treat this as implemented but unverified until run.
+
+
+## Cultivation techniques and save schema v8 — 2026-12-10
+
+- Added a realm-gated technique catalogue: 火符术 is the starting active technique; 灵盾诀 unlocks at 炼气二层 for 20 灵石 and adds 3 defense; 周天行气 unlocks at 炼气三层 for 35 灵石 and adds 12 maximum MP; 烈焰符 unlocks at 炼气四层 for 50 灵石 and deals 1.55× fire damage at a higher MP/qi cost.
+- Technique learning validates realm, inventory currency and duplicate learning; active techniques can be switched only after learning; passive bonuses are derived from learned techniques and feed the same combat/resource stat pipeline.
+- Save schema v8 persists learned and active techniques. Valid v7 and older saves migrate to the baseline 火符术 loadout; malformed or realm-inconsistent technique states are rejected before mutating live state.
+- Added pure model tests and browser-smoke assertions for the baseline loadout, v8 round-trip contract and v7 migration. These tests are authored but have not been executed in this chat runtime.
