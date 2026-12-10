@@ -15,6 +15,7 @@ export function isProgressionState(state) {
 }
 export function awardExperience(state, amount) {
   if (!isProgressionState(state) || !Number.isSafeInteger(amount) || amount < 0) throw new TypeError("progression state and experience amount must be valid");
+  if (state.realm === MAX_REALM_INDEX) return { state: { ...state }, gained: 0, breakthroughs: [], breakthroughReady: false };
   const xp = state.xp + amount;
   if (!Number.isSafeInteger(xp)) throw new RangeError("experience total exceeds the safe integer range");
   return {
