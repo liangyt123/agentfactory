@@ -40,14 +40,20 @@ These are tracked in `game-spec.json` and `tutorial-evidence.md`. The current ga
 
 ## Acceptance status
 
-- The earlier Playwright smoke (`48365546541`) is retained as historical evidence only. It used five `teleport` calls and therefore did **not** validate real map traversal or collision; it is no longer accepted as end-to-end gameplay evidence.
-- The source transcript includes a collision-point discussion around 1453s, anchor adjustment around 1503s, a check of whether the collision works around 1518s, circular collider choice around 1526s, and an object with no collision around 1531s. These are transcript-only clues; screen geometry and exact settings still need frame confirmation.
-- The previous scope statement that tutorial feature parity was not attempted is superseded. The acceptance target is now observable outcome parity with a different implementation route. The current game has not yet demonstrated that parity.
-- A new layered quality pipeline is being introduced: spec/asset contract, map reachability and collision geometry, real-keyboard browser playthrough, save/state validation, and desktop/mobile layout checks.
-- The first geometry CI run found a zero-radius point-probe edge case in the new collision module; the implementation was corrected. The new browser playthrough has not yet passed and acceptance remains pending.
-- Earlier AgentFactory CI (`gofmt`, `go vet`, `go test -race ./...`) and StepHarbor consumer quality checks passed before this QA refactor; current-head checks must be re-run.
-- Manual playtest and visual comparison remain pending. The source-fidelity and observable-outcome comparison gates are still partial/blocked because original video frames are missing. Do not mark the game accepted until these gaps are closed.
-- Manual playtest and visual comparison remain pending.
-- Reference fidelity is **not accepted**: only subtitle-derived clues are currently available; video-frame evidence and visual comparison are missing.
+- The earlier Playwright smoke (`48365546541`) is historical only. It used five `teleport` calls and is not accepted as gameplay evidence.
+- Current game branch head `98179f163446bccb752ea030ae57424f9d7afbe7` passed:
+  - spec and required-asset contract;
+  - map geometry, boundary, static collision and objective reachability;
+  - real-keyboard browser playthrough;
+  - save/load, invalid-save rejection and duplicate-reward checks;
+  - desktop/mobile layout assertions;
+  - AgentFactory Go formatting, `go vet`, and `go test -race ./...`;
+  - StepHarbor consumer quality.
+- The browser playthrough uses real keyboard input and read-only state snapshots. It covers pause/resume, tree/water collision approaches, NPC quest acceptance, herb collection, spell resource costs, beast combat, spirit-spring recovery, one-time quest reward, valid/corrupt save behavior and mobile layout.
+- Two test-harness defects were found and fixed without relaxing collision assertions: the path follower ignored small-axis corrections near a collider boundary, and the read-only test observer omitted live enemy coordinates needed to navigate to a moving target.
+- This passing run validates the current implemented vertical slice. It does **not** prove tutorial visual parity or complete reference fidelity.
+- The source-fidelity ledger remains partial. The source transcript includes a collision-point discussion around 1453s, anchor adjustment around 1503s, an effectiveness check around 1518s, a circular collider around 1526s, and an object with no collision around 1531s. It also mentions a seamless large map, eight-direction sprite sheets, per-cell asset bounds, map enlargement, a distinct battle pose, asset-specific shadows, monster/NPC assets, and VFX cutout/outline handling.
+- Original video frames and editor screenshots are not yet available in the project. Exact map dimensions, sprite-sheet layout, shadow values, asset identity, anchor/pivot coordinates, collider dimensions and per-object collision policies remain unknown or unverified. See `tutorial-evidence.md` and `game-spec.json`.
+- Manual playtest and visual comparison remain pending. PR #3 remains Draft and must not be merged until the reference gaps are addressed and a human confirms the build.
+- AgentFactory's autonomous source-code generation/execution stage is still not implemented; ChatGPT authored the current game. This is not proof of autonomous AgentFactory game generation.
 
-Do not mark the game fully accepted until a human can open the game and complete the loop. Do not mark autonomous AgentFactory generation as passed until the missing code-generation/execution stage is implemented and run.
