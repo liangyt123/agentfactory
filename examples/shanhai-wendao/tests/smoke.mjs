@@ -411,7 +411,7 @@ try{
   assert.equal(state.player.herbCount,3,"all three herbs must be collected through movement");
 
   // Reach a living enemy, spend spell resources, then finish it with a sword strike.
-  const enemyReader=s=>s.enemies.find(enemy=>enemy.id==="mist-fox"&&enemy.alive);
+  const enemyReader=s=>s.enemies.find(enemy=>enemy.id==="stone-wolf"&&enemy.alive);
   await walkTo(page,s=>{const enemy=enemyReader(s);return enemy||{x:720,y:300};},175,45000);
   const beforeCast=await snapshot(page);
   await page.keyboard.press("k");
@@ -427,7 +427,7 @@ try{
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().enemyTelegraphs.some(enemy=>enemy.windup>0),null,{timeout:10000});
   const telegraphState=await snapshot(page);
   const telegraphEnemy=enemyReader(telegraphState);
-  const telegraphAttack=telegraphState.enemyTelegraphs.find(enemy=>enemy.id==="mist-fox");
+  const telegraphAttack=telegraphState.enemyTelegraphs.find(enemy=>enemy.id===telegraphEnemy?.id);
   assert.ok(telegraphAttack?.windup>0,"enemy must visibly enter a telegraphed wind-up before dealing damage");
   const awayDistance=Math.hypot(telegraphState.player.x-telegraphEnemy.x,telegraphState.player.y-telegraphEnemy.y)||1;
   const evadeTarget={x:telegraphState.player.x+(telegraphState.player.x-telegraphEnemy.x)/awayDistance*90,y:telegraphState.player.y+(telegraphState.player.y-telegraphEnemy.y)/awayDistance*90};
