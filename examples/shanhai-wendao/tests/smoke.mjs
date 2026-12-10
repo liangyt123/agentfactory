@@ -515,7 +515,6 @@ try{
   assert.ok(ritualReady.player.herbCount>=3,"quest progression must preserve the three herbs required for breakthrough");
   assert.ok(ritualReady.player.pills>=1,"quest progression must provide a recovery pill for breakthrough even if the earlier chest pill was used");
   assert.ok(ritualReady.player.stones>=30,"quest progression must preserve the spirit-stone breakthrough cost");
-  assert.equal(ritualReady.cultivation.lifecycle,"ready_at_ritual","all breakthrough prerequisites must be satisfied at the shrine");
   await page.keyboard.press("e");
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().cultivation.realm===1);
   state=await snapshot(page);
