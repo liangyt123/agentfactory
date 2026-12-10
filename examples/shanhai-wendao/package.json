@@ -7,9 +7,12 @@
     "test:spec": "node --test tests/spec.test.cjs",
     "test:world": "node --test tests/world.test.cjs",
     "test:e2e": "node tests/smoke.mjs",
-    "test": "npm run test:spec && npm run test:world && npm run test:e2e"
+    "test": "npm run test:spec && npm run test:assets && npm run test:world && npm run test:e2e",
+    "assets:colliders": "node scripts/build-colliders.mjs",
+    "test:assets": "node --test tests/collider-generator.test.mjs"
   },
   "devDependencies": {
-    "playwright": "1.54.2"
+    "playwright": "1.54.2",
+    "pngjs": "7.0.0"
   }
 }
