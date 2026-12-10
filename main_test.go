@@ -94,3 +94,19 @@ func TestTuningSensitiveEvidenceCannotBeDroppedOrGeneralized(t *testing.T) {
 		t.Fatal("model-invented parameter value passed exact evidence validation")
 	}
 }
+
+func TestPreservationSignalsCoverSourceSpecificGameTuning(t *testing.T) {
+	for _, source := range []string{
+		"八方位行走圖",
+		"地圖太小，需要放大",
+		"陰影太實，需要調整",
+		"每格素材不能超出格子",
+		"角色戰鬥姿勢",
+		"去除煙霧光效並保留黑色描邊",
+		"這個物件沒有碰撞",
+	} {
+		if !preservationSignal.MatchString(source) {
+			t.Fatalf("source-specific tuning phrase was not protected: %q", source)
+		}
+	}
+}
