@@ -25,7 +25,7 @@ func TestReconciliationGroups(t *testing.T) {
 
 func TestReconciliationRejectsLostClaims(t *testing.T) {
 	obj := Object{ID: "a", Text: "eight directions"}
-	claim := Claim{"c", "eight directions", "source", []Evidence{{"a", "eight directions"}}}
+	claim := Claim{ID: "c", Statement: "eight directions", Origin: "source", Evidence: []Evidence{{"a", "eight directions"}}}
 	input := reconciliationInput{Objects: []Object{obj}, Claims: []priorClaim{{ID: 1, Claim: claim}, {ID: 2, Claim: claim}}}
 	out := reconciliationOutput{
 		Candidate: Candidate{Claims: []Claim{claim}, Coverage: []Disposition{{"a", "extracted", ""}}},
@@ -92,7 +92,7 @@ func TestHierarchicalReconciliation(t *testing.T) {
 		calls++
 		out := reconciliationOutput{Gaps: []knowledgeGap{}}
 		for _, o := range input.Objects {
-			out.Candidate.Claims = append(out.Candidate.Claims, Claim{o.ID, o.Text, "source", []Evidence{{o.ID, o.Text}}})
+			out.Candidate.Claims = append(out.Candidate.Claims, Claim{ID: o.ID, Statement: o.Text, Origin: "source", Evidence: []Evidence{{o.ID, o.Text}}})
 			out.Candidate.Coverage = append(out.Candidate.Coverage, Disposition{o.ID, "extracted", ""})
 		}
 		for _, c := range input.Claims {
