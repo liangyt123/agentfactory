@@ -251,7 +251,7 @@ test("pathfinding uses the same live moving-object colliders as runtime movement
 test("candidate worlds isolate edited dimensions and collision policies from the active world",()=>{
   const config=world.defaultConfig();
   config.width=1440;
-  config.map=config.map.map(row=>row.slice(0,-1)+"G".repeat(10)+"T");
+  config.map=config.map.map((row,index)=>index===0||index===config.map.length-1?"T".repeat(30):row.slice(0,-1)+"G".repeat(10)+"T");
   const candidate=world.createWorld(config);
   assert.equal(candidate.width,1440);
   assert.equal(candidate.height,world.height);
