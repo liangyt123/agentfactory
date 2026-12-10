@@ -16,11 +16,11 @@
       !Array.isArray(c.map) || c.map.length !== c.height / c.tileSize ||
       !c.map.every(row => typeof row === "string" && row.length === c.width / c.tileSize && !/[^TGWP]/.test(row)) ||
       !Array.isArray(c.rocks) || !Array.isArray(c.trees) ||
-      !c.locations || !c.locations.spawn || !c.locations.npc || !c.locations.chest || !c.locations.spring ||
+      !c.locations || !c.locations.spawn || !c.locations.shrine || !c.locations.npc || !c.locations.chest || !c.locations.spring ||
       !Array.isArray(c.locations.herbs) || !Array.isArray(c.locations.enemies) ||
       !Array.isArray(c.collisionPolicies)) return false;
     const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
-    if (![c.locations.spawn,c.locations.npc,c.locations.chest,c.locations.spring,
+    if (![c.locations.spawn,c.locations.shrine,c.locations.npc,c.locations.chest,c.locations.spring,
       ...c.locations.herbs,...c.locations.enemies].every(point)) return false;
     if (!c.rocks.every(o => o && typeof o.id === "string" && point(o) && o.x >= 0 && o.y >= 0 && o.x <= c.width && o.y <= c.height && Number.isFinite(o.r) && o.r > 0)) return false;
     if (!c.trees.every(o => Array.isArray(o) && o.length >= 3 && o.every(Number.isFinite) && o[0] >= 0 && o[1] >= 0 && o[0] <= c.width && o[1] <= c.height && o[2] > 0)) return false;
@@ -47,7 +47,7 @@
     if (expected.length !== ids.size || expected.some(id => !ids.has(id))) return false;
     const positions = new Map([
       ...c.rocks.map(o => [o.id,o]), ...c.trees.map((o,i) => ["tree-trunk-"+i,{x:o[0],y:o[1]}]),
-      ["chest",c.locations.chest],["spring",c.locations.spring],["npc",c.locations.npc],
+      ["shrine",{x:c.locations.shrine.x-48,y:c.locations.shrine.y-6}],["chest",c.locations.chest],["spring",c.locations.spring],["npc",c.locations.npc],
       ...c.locations.herbs.map(o => [o.id,o]), ...c.locations.enemies.map(o => [o.id,o])
     ]);
     for (const p of c.collisionPolicies) {
@@ -107,6 +107,7 @@
   ];
 
   const defaultLocations = {
+    shrine: { x: 180, y: 150 },
     spawn: { x: 235, y: 390 },
     npc: { x: 300, y: 386, interactionRadius: 76 },
     chest: { x: 260, y: 235, interactionRadius: 58 },
@@ -127,7 +128,7 @@
   const defaultCollisionPolicies = [
     ...defaultRocks.map(c => ({id:c.id,shape:"circle",anchor:"center",position:{x:c.x,y:c.y},offset:{x:0,y:0},radius:c.r,referenceStatus:"unverified"})),
     ...defaultTrees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},offset:{x:0,y:6*s},radius:7*s,referenceStatus:"unverified"})),
-    {id:"shrine",shape:"rect",anchor:"top-left",position:{x:132,y:144},offset:{x:0,y:0},width:96,height:48,referenceStatus:"unverified"},
+    {id:"shrine",shape:"rect",anchor:"top-left",position:{x:defaultLocations.shrine.x-48,y:defaultLocations.shrine.y-6},offset:{x:0,y:0},width:96,height:48,referenceStatus:"unverified"},
     {id:"chest",shape:"circle",anchor:"interaction-point",position:defaultLocations.chest,offset:{x:0,y:2},radius:13,referenceStatus:"unverified"},
     {id:"spring",shape:"circle",anchor:"interaction-point",position:defaultLocations.spring,offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
     {id:"npc",shape:"circle",anchor:"foot",position:defaultLocations.npc,offset:{x:0,y:5},radius:11,referenceStatus:"unverified"},
