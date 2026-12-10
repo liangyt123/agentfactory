@@ -71,3 +71,32 @@ test("invalid coordinates and map boundaries are blocked", () => {
   assert.equal(world.isBlocked(960,300,world.playerRadius),true);
   assert.equal(world.isBlocked(550,160,0),true,"solid water tile blocks even a point");
 });
+
+test("generated image alpha masks are authoritative runtime colliders",()=>{
+  const previous=globalThis.ShGameCollisionData;
+  const modulePath=require.resolve("../world.js");
+  try{
+    globalThis.ShGameCollisionData={
+      schema_version:1,
+      generator_version:"test",
+      assets:{
+        "sprite-test":{
+          id:"sprite-test",width:2,height:2,collision_mode:"mask",
+          anchor:{x:0,y:0},offset:{x:0,y:0},mask_bits:Buffer.from([1]).toString("base64")
+        }
+      },
+      instances:[{id:"sprite-at-400-300",asset_id:"sprite-test",x:400,y:300,scale:1}]
+    };
+    delete require.cache[modulePath];
+    const withSprite=require("../world.js");
+    assert.deepEqual(withSprite.validateAssetCollisionData(),[]);
+    assert.equal(withSprite.isBlocked(400.5,300.5,0.1),true,"opaque source pixel must block");
+    assert.equal(withSprite.isBlocked(401.5,300.5,0.1),false,"transparent neighboring pixel must remain walkable");
+    assert.equal(withSprite.isBlocked(401.5,301.5,0.1),false,"transparent concave area must remain walkable");
+  }finally{
+    if(previous===undefined)delete globalThis.ShGameCollisionData;
+    else globalThis.ShGameCollisionData=previous;
+    delete require.cache[modulePath];
+    require("../world.js");
+  }
+});
