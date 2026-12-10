@@ -211,6 +211,8 @@ try{
   assert.equal(state.fireVfxReady,true,"original fire VFX must load before gameplay");
   for(const key of ["treeObjectReady","rockObjectReady","shrineObjectReady","springObjectReady","chestObjectReady","chestOpenObjectReady","herbObjectReady"])assert.equal(state[key],true,`original environment object ${key} must load before gameplay`);
   assert.equal(state.mode,"exploration");
+  assert.equal(state.enemyTelegraphs.find(enemy=>enemy.id==="stone-wolf")?.pattern,"strike",
+    "Stone Wolf must begin with its close-range strike pattern before combat advances");
   assert.deepEqual(state.inventory.equipment,{weapon:"bamboo-sword",armor:"training-robe",accessory:null});
   assert.equal(state.combatStats.attack,46,"the equipped starter sword must affect physical damage");
   assert.equal(state.combatStats.defense,2,"the equipped starter robe must reduce incoming damage");
@@ -450,8 +452,6 @@ try{
   state=await snapshot(page);
   assert.ok(state.quest.kills>=1,"sword combat must defeat a beast");
   await page.screenshot({path:path.join(artifacts,"03-combat.png"),fullPage:true});
-  assert.equal((await snapshot(page)).enemyTelegraphs.find(enemy=>enemy.id==="stone-wolf").pattern,"strike",
-    "Stone Ape must start with its close-range strike pattern");
 
   await walkTo(page,world.locations.spring,70,45000);
   const qiBefore= (await snapshot(page)).player.qi;
