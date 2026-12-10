@@ -251,7 +251,7 @@ function interact(){
   return;
  }
  if(dist(player,shrine)<shrine.interactionRadius){
-  if(canAttemptBreakthrough(cultivation,inventory,player.stones)){
+  if(springQuest.completed&&canAttemptBreakthrough(cultivation,inventory,player.stones)){
    attemptBreakthrough();
    return;
   }
