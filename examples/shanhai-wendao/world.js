@@ -299,32 +299,53 @@
     return {x,y};
   }
 
+  // A path edge is valid only if the exact runtime movement resolver can
+  // traverse it. Point clearance alone is insufficient around corners.
+  function canTraverse(from, to, radius = playerRadius, tolerance = 1.5) {
+    if (!from || !to ||
+      ![from.x,from.y,to.x,to.y,radius,tolerance].every(Number.isFinite) ||
+      radius < 0 || tolerance < 0 ||
+      isBlocked(from.x,from.y,radius) || isBlocked(to.x,to.y,radius)) return false;
+    const moved = moveCircle(from.x,from.y,to.x-from.x,to.y-from.y,radius);
+    return Math.hypot(moved.x-to.x,moved.y-to.y) <= tolerance;
+  }
+
   function findPath(start, target, targetRadius = 0, radius = playerRadius, step = 12) {
-    if (!start || !target || ![start.x,start.y,target.x,target.y,targetRadius,radius,step].every(Number.isFinite)) return null;
-    if (isBlocked(start.x,start.y,radius)) return null;
+    if (!start || !target ||
+      ![start.x,start.y,target.x,target.y,targetRadius,radius,step].every(Number.isFinite) ||
+      targetRadius < 0 || radius < 0 || step <= 0 ||
+      isBlocked(start.x,start.y,radius)) return null;
+
     const cols = Math.floor((width-2*radius)/step)+1;
     const rows = Math.floor((height-2*radius)/step)+1;
+    if (cols <= 0 || rows <= 0) return null;
     const point = index => ({x:radius+(index%cols)*step,y:radius+Math.floor(index/cols)*step});
     const baseCol = clamp(Math.round((start.x-radius)/step),0,cols-1);
     const baseRow = clamp(Math.round((start.y-radius)/step),0,rows-1);
+    const parent = new Int32Array(cols*rows);
+    parent.fill(-2);
+    const queue = new Int32Array(cols*rows);
+    let head=0,tail=0,goal=-1;
+
+    // Seed every grid node that the real movement resolver can reach from
+    // the arbitrary player position. Multi-source BFS avoids selecting one
+    // nearest seed that happens to belong to a disconnected component.
     const seeds=[];
     for(let dr=-2;dr<=2;dr++)for(let dc=-2;dc<=2;dc++){
       const col=baseCol+dc,row=baseRow+dr;
       if(col<0||row<0||col>=cols||row>=rows)continue;
       const index=row*cols+col,p=point(index);
-      if(isBlocked(p.x,p.y,radius)||Math.hypot(p.x-start.x,p.y-start.y)>step*2.2)continue;
-      const reachable=moveCircle(start.x,start.y,p.x-start.x,p.y-start.y,radius);
-      if(Math.hypot(reachable.x-p.x,reachable.y-p.y)<=2)seeds.push({index,distance:Math.hypot(p.x-start.x,p.y-start.y)});
+      if(Math.hypot(p.x-start.x,p.y-start.y)>step*2.2)continue;
+      if(canTraverse(start,p,radius))seeds.push({index,distance:Math.hypot(p.x-start.x,p.y-start.y)});
     }
     seeds.sort((a,b)=>a.distance-b.distance);
-    if(!seeds.length)return null;
-    const startIndex=seeds[0].index;
-    const parent = new Int32Array(cols*rows);
-    parent.fill(-2);
-    parent[startIndex] = -1;
-    const queue = new Int32Array(cols*rows);
-    let head=0,tail=0,goal=-1;
-    queue[tail++]=startIndex;
+    for(const seed of seeds){
+      if(parent[seed.index]!==-2)continue;
+      parent[seed.index]=-1;
+      queue[tail++]=seed.index;
+    }
+    if(!tail)return null;
+
     const directions=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
     while(head<tail) {
       const current=queue[head++], p=point(current);
@@ -336,11 +357,9 @@
         const next=nr*cols+nc;
         if(parent[next]!==-2)continue;
         const np=point(next);
-        if(isBlocked(np.x,np.y,radius))continue;
-        if(dc!==0&&dr!==0) {
-          const sideA=point(cy*cols+nc),sideB=point(nr*cols+cx);
-          if(isBlocked(sideA.x,sideA.y,radius)||isBlocked(sideB.x,sideB.y,radius))continue;
-        }
+        // This checks the entire edge with the same swept, axis-sliding
+        // movement implementation used by keyboard-controlled entities.
+        if(!canTraverse(p,np,radius))continue;
         parent[next]=current;
         queue[tail++]=next;
       }
@@ -349,7 +368,9 @@
     const path=[];
     for(let current=goal;current!==-1;current=parent[current])path.push(point(current));
     path.reverse();
-    return path;
+    // Include the exact live position so callers can follow the route from
+    // the current player coordinates rather than an implicit snapped origin.
+    return [{x:start.x,y:start.y},...path];
   }
 
   function validateMap() {
@@ -386,5 +407,5 @@
     return snapshotConfig({width:defaultWidth,height:defaultHeight,tileSize:defaultTileSize,map:defaultMap,rocks:defaultRocks,trees:defaultTrees,locations:defaultLocations,collisionPolicies:defaultCollisionPolicies});
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,findPath,validateMap,validateCollisionPolicies,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
 });
