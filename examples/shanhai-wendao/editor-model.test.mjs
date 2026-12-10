@@ -70,7 +70,7 @@ test("moving a world object synchronizes its visible source and collider anchor"
   assert.deepEqual(config.collisionPolicies.find(x=>x.id==="npc").position,{x:310,y:386});
   moveObject(config,"shrine",185,155);
   assert.deepEqual(getObjectPosition(config,"shrine"),{x:185,y:155});
-  assert.deepEqual(config.collisionPolicies.find(x=>x.id==="shrine").position,{x:137,y:149});
+  assert.deepEqual(config.collisionPolicies.find(x=>x.id==="shrine").position,{x:185,y:155});
   moveObject(config,"tree-trunk-0",80,100);
   assert.deepEqual(getObjectPosition(config,"tree-trunk-0"),{x:80,y:100});
   assert.deepEqual(config.collisionPolicies.find(x=>x.id==="tree-trunk-0").position,{x:80,y:100});
