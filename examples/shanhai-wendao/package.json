@@ -13,7 +13,8 @@
     "test:editor-model": "node --test editor-model.test.mjs",
     "test:editor": "node tests/editor-smoke.mjs",
     "test:content-model": "node --test ../game-editor/tests/content-model.test.mjs ../game-editor/tests/extension-api.test.mjs tests/editor-module.test.mjs",
-    "test:sprites": "node --test tests/sprite-sheet-validator.test.mjs"
+    "test:sprites": "node --test tests/sprite-sheet-validator.test.mjs",
+    "validate:sprites": "node scripts/validate-spritesheets.mjs assets/sprite-sheet-manifest.json"
   },
   "devDependencies": {
     "playwright": "1.54.2",
