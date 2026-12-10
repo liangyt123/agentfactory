@@ -437,7 +437,9 @@ try{
 
   // Reach a living enemy, spend spell resources, then finish it with a sword strike.
   const enemyReader=s=>s.enemies.find(enemy=>enemy.id==="stone-wolf"&&enemy.alive);
-  await walkTo(page,s=>{const enemy=enemyReader(s);return enemy||{x:720,y:300};},175,45000);
+  const initialWolf=enemyReader(await snapshot(page));
+  assert.ok(initialWolf,"Stone Wolf must be alive before approaching");
+  await walkTo(page,{x:initialWolf.x,y:initialWolf.y},175,45000);
   const beforeCast=await snapshot(page);
   await page.keyboard.press("k");
   await page.waitForTimeout(120);
@@ -448,7 +450,8 @@ try{
   const afterPill=await snapshot(page);
   assert.equal(afterPill.player.pills,beforeCast.player.pills-1,"a recovery pill must be consumed exactly once");
   assert.ok(afterPill.player.mp>afterCast.player.mp,"a recovery pill must restore mana");
-  await walkTo(page,s=>{const enemy=enemyReader(s);return enemy||{x:720,y:300};},78,30000);
+  const wolfAfterCast=enemyReader(await snapshot(page));
+  if(wolfAfterCast)await walkTo(page,{x:wolfAfterCast.x,y:wolfAfterCast.y},78,30000);
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().enemyTelegraphs.some(enemy=>enemy.id==="stone-wolf"&&enemy.windup>0),null,{timeout:10000});
   const telegraphState=await snapshot(page);
   const telegraphEnemy=enemyReader(telegraphState);
@@ -460,7 +463,8 @@ try{
   await page.clock.runFor(180);
   const evaded=await snapshot(page);
   assert.equal(evaded.player.hp,telegraphState.player.hp,"moving clear during the telegraph must evade the attack");
-  await walkTo(page,s=>{const enemy=enemyReader(s);return enemy||{x:720,y:300};},78,30000);
+  const wolfAfterEvade=enemyReader(await snapshot(page));
+  if(wolfAfterEvade)await walkTo(page,{x:wolfAfterEvade.x,y:wolfAfterEvade.y},78,30000);
   for(let attempt=0;attempt<4;attempt++){
     state=await snapshot(page);
     if(state.quest.kills>=1)break;
