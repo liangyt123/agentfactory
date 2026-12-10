@@ -46,6 +46,7 @@ function validate(show=true){
 }
 function setMode(next){
   mode=next;
+  $("runGame").href=mode==="collision"?"./index.html?collision=1":"./index.html";
   $("mapMode").classList.toggle("active",mode==="map");
   $("collisionMode").classList.toggle("active",mode==="collision");
   $("tileTools").classList.toggle("hidden",mode!=="map");

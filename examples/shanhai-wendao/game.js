@@ -16,6 +16,7 @@ const enemies=world.locations.enemies.map((location,index)=>({...location,...ene
 const liveCollision={objects:new Map(enemies.map(enemy=>[enemy.id,enemy]))};
 const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,pills:1,herbCount:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0};
 const collisionOverlay=$("collisionOverlayBtn");
+collisionOverlay.setAttribute("aria-pressed",String(new URLSearchParams(location.search).get("collision")==="1"));
 collisionOverlay.addEventListener("click",()=>{
  const visible=collisionOverlay.getAttribute("aria-pressed")==="true";
  collisionOverlay.setAttribute("aria-pressed",String(!visible));

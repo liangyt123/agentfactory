@@ -318,8 +318,22 @@ try{
   await page.clock.runFor(32);
   assert.equal(await overlay.getAttribute("aria-pressed"),"false");
   assert.deepEqual(await outlines(),[],"turning off the overlay removes every outline");
+  await page.clock.resume();
+  await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
+  assert.equal(await page.locator("#runGame").getAttribute("href"),"./index.html","map mode runs the normal game");
+  await page.getByRole("button",{name:"碰撞调校"}).click();
+  await page.getByRole("button",{name:/玄清道人/}).click();
+  await page.locator("#collisionWidth").fill("26");
+  await page.getByRole("button",{name:"应用碰撞设置"}).click();
+  const [preview]=await Promise.all([context.waitForEvent("page"),page.locator("#runGame").click()]);
+  try{
+    await preview.getByRole("button",{name:/开始修行/}).click();
+    assert.equal(new URL(preview.url()).searchParams.get("collision"),"1");
+    assert.equal(await preview.getByRole("button",{name:"对象碰撞"}).getAttribute("aria-pressed"),"true");
+    await preview.waitForFunction(()=>window.collisionOutlines.some(shape=>shape.type==="rect"&&String(shape.geometry)==="340,386,26,20"));
+  }finally{await preview.close();}
   assert.deepEqual(errors,[],"editor and game must not throw browser runtime errors");
-  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, independent display and collision anchors, live per-object shadow, moving enemy collision, camera-aligned collision overlay, removal on defeat, authored spawn and blocked-spawn fallback, navigation.\n");
+  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, independent display and collision anchors, live per-object shadow, moving enemy collision, camera-aligned collision overlay and editor launch, removal on defeat, authored spawn and blocked-spawn fallback, navigation.\n");
 }finally{
   await context.close();await browser.close();await new Promise(resolve=>server.close(resolve));
 }
