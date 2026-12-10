@@ -202,7 +202,7 @@ try{
   assert.equal(afterPractice.cultivation.realm,beforePractice.cultivation.realm,"experience alone must never advance the realm");
   assert.equal(afterPractice.breakthroughReady,false,"the first practice must remain below the breakthrough threshold");
   assert.equal(afterPractice.player.qi,beforePractice.player.qi-8,"cultivation practice must spend eight qi");
-  assert.ok(afterPractice.meditation.cooldown>24.9&&afterPractice.meditation.cooldown<=25,"successful practice must start a 25-second cooldown");
+  assert.ok(afterPractice.meditation.cooldown>24&&afterPractice.meditation.cooldown<=25,"successful practice must start a 25-second cooldown (allowing one second for real browser frame scheduling)");
   assert.equal(afterPractice.meditation.sessions,1,"successful practice must record one session");
   await page.keyboard.press("t");
   const duringCooldown=await snapshot(page);
