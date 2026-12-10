@@ -14,12 +14,15 @@ export const CRAFTING_RECIPES = Object.freeze({
 
 export function canCraft(state, recipeId) {
   const recipe = CRAFTING_RECIPES[recipeId];
-  return Boolean(recipe && isInventoryState(state) &&
-    recipe.ingredients.every(item => countItem(state, item.id) >= item.amount) &&
-    recipe.outputs.every(item => {
-      const definition = ITEM_CATALOG[item.id];
-      return definition && countItem(state, item.id) + item.amount <= definition.maxStack;
-    }));
+  if (!recipe || !isInventoryState(state) ||
+      !recipe.ingredients.every(item => countItem(state, item.id) >= item.amount)) return false;
+  let candidate = state;
+  for (const ingredient of recipe.ingredients) {
+    candidate = removeItem(candidate, ingredient.id, ingredient.amount);
+    if (!candidate) return false;
+  }
+  candidate = addItems(candidate, recipe.outputs);
+  return Boolean(candidate && isInventoryState(candidate));
 }
 
 export function craftItem(state, recipeId) {
