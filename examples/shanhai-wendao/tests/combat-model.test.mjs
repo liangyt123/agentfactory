@@ -87,3 +87,39 @@ test("ordinary strikes do not create the shockwave damage window", () => {
   assert.equal(resolvePlayerDamage(46, impact), 46);
   assert.equal(resolvePlayerDamage(46, { recovery: -1 }), null);
 });
+
+
+test("the eastern guardian has three distinct telegraphed attacks", () => {
+  assert.deepEqual(enemyAttackProfile("guardian","strike"),{type:"strike",range:42,damage:15,label:"裂爪"});
+  assert.deepEqual(enemyAttackProfile("guardian","shockwave"),{type:"shockwave",range:138,damage:24,label:"裂地"});
+  assert.deepEqual(enemyAttackProfile("guardian","spirit-flare"),{type:"spirit-flare",range:198,damage:30,label:"灵焰"});
+  assert.equal(enemyAttackProfile("guardian","unknown"),null);
+  const state={kind:"guardian",windup:0,cooldown:0,recovery:0,windupDuration:1.05,attackType:null,nextAttackType:"strike",phase:1};
+  const started=advanceEnemyAttack(state,true,.016);
+  assert.equal(started.attackType,"strike");
+  const strike=advanceEnemyAttack({...state,windup:.1,attackType:"strike"},true,.1);
+  assert.equal(strike.nextAttackType,"shockwave");
+  const wave=advanceEnemyAttack({...state,nextAttackType:"shockwave"},true,.016);
+  assert.equal(wave.attackType,"shockwave");
+  const flare=advanceEnemyAttack({...state,nextAttackType:"spirit-flare"},true,.016);
+  assert.equal(flare.attackType,"spirit-flare");
+});
+
+test("guardian phase two increases pressure while preserving readable warning ranges", () => {
+  const normal=enemyAttackProfile("guardian","spirit-flare",1);
+  const enraged=enemyAttackProfile("guardian","spirit-flare",2);
+  assert.equal(enraged.range,normal.range,"phase changes damage, not the telegraph footprint");
+  assert.equal(enraged.damage,38);
+  assert.equal(enemyAttackProfile("wolf","strike",2),null);
+  const impact=advanceEnemyAttack({kind:"guardian",windup:.1,cooldown:0,recovery:0,windupDuration:.7,attackType:"spirit-flare",nextAttackType:"spirit-flare",phase:2},true,.1);
+  assert.equal(impact.recovery,1.1);
+  assert.equal(resolvePlayerDamage(54,impact),81);
+  assert.equal(impact.nextAttackType,"strike");
+});
+
+test("guardian rejects impossible pattern and phase combinations", () => {
+  const base={kind:"guardian",windup:0,cooldown:0,recovery:0,windupDuration:1,attackType:null,nextAttackType:"strike"};
+  assert.equal(advanceEnemyAttack({...base,nextAttackType:"shockwave"},true,.1),null);
+  assert.equal(advanceEnemyAttack({...base,phase:3},true,.1),null);
+  assert.equal(advanceEnemyAttack({...base,kind:"fox",phase:2},true,.1),null);
+});

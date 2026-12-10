@@ -253,3 +253,16 @@ test("expanded eastern forest is reachable through a bridge and every route edge
     assert.ok(Math.hypot(moved.x-path[i].x,moved.y-path[i].y)<=1.5);
   }
 });
+
+
+test("the sealed eastern guardian is reachable through the two-bridge forest route",()=>{
+  const target=world.locations.enemies.find(enemy=>enemy.id==="qingluan-warden");
+  assert.ok(target,"the first chapter must include its eastern guardian encounter");
+  const path=world.findPath(world.locations.spawn,target,target.interactionRadius,world.playerRadius);
+  assert.ok(path&&path.length>1,"the boss clearing must be reachable from the starting valley");
+  for(let i=1;i<path.length;i++){
+    assert.equal(world.canTraverse(path[i-1],path[i],world.playerRadius),true);
+    const moved=world.moveCircle(path[i-1].x,path[i-1].y,path[i].x-path[i-1].x,path[i].y-path[i-1].y,world.playerRadius);
+    assert.ok(Math.hypot(moved.x-path[i].x,moved.y-path[i].y)<=1.5);
+  }
+});

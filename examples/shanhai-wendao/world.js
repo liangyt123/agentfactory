@@ -153,7 +153,8 @@
     ],
     enemies: [
       {id:"mist-fox",x:720,y:300,interactionRadius:88},
-      {id:"stone-wolf",x:745,y:455,interactionRadius:88}
+      {id:"stone-wolf",x:745,y:455,interactionRadius:88},
+      {id:"qingluan-warden",x:1260,y:660,interactionRadius:92}
     ]
   };
 
@@ -167,7 +168,7 @@
     {id:"spring",shape:"circle",anchor:"interaction-point",position:defaultLocations.spring,anchorPoint:{x:0,y:0},offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
     {id:"npc",shape:"circle",anchor:"foot",position:defaultLocations.npc,anchorPoint:{x:0,y:0},offset:{x:0,y:5},radius:11,referenceStatus:"unverified"},
     ...defaultLocations.herbs.map(h=>({id:h.id,shape:"none",anchor:"center",position:{x:h.x,y:h.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:"Collectibles are non-blocking; pickup uses a separate proximity radius.",referenceStatus:"unverified"})),
-    ...defaultLocations.enemies.map(e=>({id:e.id,shape:"none",anchor:"center",position:{x:e.x,y:e.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:"Enemies are non-blocking; combat uses separate attack/proximity ranges.",referenceStatus:"unverified"}))
+    ...defaultLocations.enemies.map(e=>({id:e.id,shape:"none",anchor:"center",position:{x:e.x,y:e.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:e.id==="qingluan-warden"?"The sealed guardian is non-blocking; its encounter uses explicit attack ranges.":"Enemies are non-blocking; combat uses separate attack/proximity ranges.",referenceStatus:"unverified"}))
   ];
 
   const persistedConfig = readPersistedConfig();

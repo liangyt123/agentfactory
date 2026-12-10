@@ -9,7 +9,8 @@ export const ITEM_CATALOG = Object.freeze({
   "training-robe": Object.freeze({ id: "training-robe", name: "青布道袍", kind: "equipment", slot: "armor", maxStack: 1, description: "轻便耐磨的入门道袍。", stats: Object.freeze({ defense: 2 }) }),
   "jade-pendant": Object.freeze({ id: "jade-pendant", name: "青纹玉佩", kind: "equipment", slot: "accessory", maxStack: 1, description: "平息灵泉异象后获得的护身玉佩。", stats: Object.freeze({ maxHp: 12, maxMp: 6 }) }),
   "iron-sword": Object.freeze({ id: "iron-sword", name: "玄铁剑", kind: "equipment", slot: "weapon", maxStack: 1, description: "以青岚谷玄铁锻造的精钢长剑。", stats: Object.freeze({ attack: 16 }) }),
-  "spirit-robe": Object.freeze({ id: "spirit-robe", name: "凝气法衣", kind: "equipment", slot: "armor", maxStack: 1, description: "以灵丝织成，可护住经脉。", stats: Object.freeze({ defense: 4, maxHp: 8 }) })
+  "spirit-robe": Object.freeze({ id: "spirit-robe", name: "凝气法衣", kind: "equipment", slot: "armor", maxStack: 1, description: "以灵丝织成，可护住经脉。", stats: Object.freeze({ defense: 4, maxHp: 8 }) }),
+  "guardian-talisman": Object.freeze({ id: "guardian-talisman", name: "镇脉玉符", kind: "equipment", slot: "accessory", maxStack: 1, description: "镇脉妖王留下的灵核凝成玉符，可稳固气海。", stats: Object.freeze({ attack: 8, defense: 3, maxHp: 20, maxMp: 12 }) })
 });
 
 const EMPTY_EQUIPMENT = Object.freeze({ weapon: null, armor: null, accessory: null });

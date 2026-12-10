@@ -136,3 +136,13 @@ test("multi-item rewards reject malformed and empty reward batches", () => {
   assert.equal(addItems(inventory, [{ id: "spirit-herb", amount: 0 }]), null);
   assert.equal(addItems(inventory, [null]), null);
 });
+
+
+test("the guardian's unique accessory is a real equippable reward with derived combat stats", () => {
+  let inventory=addItem(createStartingInventory(),"guardian-talisman");
+  assert.equal(countItem(inventory,"guardian-talisman"),1);
+  inventory=equipItem(inventory,"guardian-talisman");
+  assert.equal(inventory.equipment.accessory,"guardian-talisman");
+  assert.deepEqual(equipmentStats(inventory),{attack:16,defense:5,maxHp:20,maxMp:12,firePower:0});
+  assert.equal(addItem(inventory,"guardian-talisman"),null,"unique boss equipment cannot be duplicated");
+});
