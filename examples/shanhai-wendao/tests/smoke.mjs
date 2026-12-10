@@ -67,18 +67,13 @@ async function tapToward(page,from,to,failedDirections,simulationTime,collision)
   let after=inputState;
   // Advance one browser frame at a time while the real key remains held. This
   // avoids assuming that a 16ms clock increment always crosses a RAF boundary.
+  // Keep the browser's real RAF loop running during physical input. Mixing
+  // runFor() with long async path planning can leave a paused page clock with
+  // no pending RAF callback, even though keydown is correctly delivered.
   for(let frame=0;frame<best.frames+3;frame++){
-    await page.clock.runFor(16);
+    await page.waitForTimeout(16);
     after=await snapshot(page);
     if(distance(from,after.player)>.01)break;
-  }
-  // Playwright's paused clock can occasionally leave RAF callbacks dormant
-  // after long async path-planning work. If simulation time did not advance,
-  // resume the real browser clock while preserving the held physical keys.
-  if(distance(from,after.player)<=.01&&after.gameTime===simulationTime){
-    await page.clock.resume();
-    await page.waitForTimeout(120);
-    after=await snapshot(page);
   }
   for(const key of keys)await page.keyboard.up(key);
   if(distance(from,after.player)<=.01){
@@ -91,13 +86,10 @@ async function tapToward(page,from,to,failedDirections,simulationTime,collision)
 }
 
 async function walkTo(page,targetOrReader,range=20,timeout=30000){
-  // Advance simulation for each real key tap without charging browser/trace latency.
-  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
-  try {
-    return await walkWithControlledClock(page,targetOrReader,range,timeout);
-  } finally {
-    await page.clock.resume();
-  }
+  // Navigation is the acceptance test: use the real browser clock and real RAF
+  // scheduling rather than freezing time and manually advancing callbacks.
+  await page.clock.resume();
+  return walkWithControlledClock(page,targetOrReader,range,timeout);
 }
 
 async function walkWithControlledClock(page,targetOrReader,range,timeout){
