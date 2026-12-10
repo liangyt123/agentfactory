@@ -57,3 +57,13 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 - Manual playtest and visual comparison remain pending. PR #3 remains Draft and must not be merged until the reference gaps are addressed and a human confirms the build.
 - AgentFactory's autonomous source-code generation/execution stage is still not implemented; ChatGPT authored the current game. This is not proof of autonomous AgentFactory game generation.
 
+
+
+## Image-silhouette collision work
+
+- Added `scripts/build-colliders.mjs`: deterministic offline PNG processing with explicit per-asset alpha or color-key mask source, threshold, component-area filtering, contour simplification, anchor, offset and collision mode.
+- The generated runtime representation is the exact packed pixel mask. This preserves concave regions, holes and disconnected components; simplified contour rings are only debug/export geometry and do not alter collision results.
+- Added per-asset source SHA-256, generated collision data, visual overlay output, and tests for transparent margins, concavity, holes, disconnected islands, noise filtering, sprite-sheet frame bounds, color-key tolerance, anchor/offset placement and no-collision policy.
+- Integrated mask-vs-player-circle checks into `world.js` and loaded generated collision data before the world runtime.
+- **Not yet applied to the live world objects:** this game currently draws its world objects procedurally in Canvas 2D and has no raster world-object sprite PNGs. The manifest is intentionally empty. Existing procedural collision policies remain unverified placeholders; no masks or tuning values were fabricated from the decorative seal SVG.
+- GitHub Actions now runs the image-collider tests and verifies generated collision data is reproducible. Image-silhouette parity remains blocked until actual source/reference sprites are added, per-asset settings are reviewed, and the generated debug overlays are inspected.
