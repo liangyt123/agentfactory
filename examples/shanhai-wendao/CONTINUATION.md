@@ -249,3 +249,12 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Save schema advanced to v8. v7 and older saves migrate to the basic 火符术 loadout; invalid learned/active technique references are rejected.
 - Added `tests/techniques.test.mjs`, wired `test:techniques` into `npm test`, and extended browser smoke coverage for the initial technique state and v7 migration. None of these new tests have been executed in this chat runtime; they remain unverified.
 - Next: build cultivation manual/meditation advancement as a gameplay choice and add a second region with a distinct resource and enemy ecology. Then execute the full local browser suite before calling chapter one complete.
+
+
+## Active cultivation practice loop — 2026-12-10
+
+- Added a dedicated meditation model. At the spirit spring, T (or the touch button) spends 8 qi and awards 10 + 2 × current realm-index experience; it has a 25-second game-simulation cooldown. R remains restorative spirit-spring breathing and continues to satisfy existing quest objectives.
+- Cooldown only advances while exploration simulation is running, so pausing cannot be used to bypass or burn the timer. Practice state (cooldown and successful session count) is persisted.
+- Save schema advanced to v9. v8 and older saves migrate to a ready practice state. Validation rejects malformed cooldown/session data before mutating live state.
+- Added `meditation.mjs`, `tests/meditation.test.mjs`, npm test wiring, game-spec acceptance requirements and browser smoke coverage for the v8 migration and initial state. No tests were executed in this chat runtime.
+- Next: separate breakthrough into an explicit ritual/decision rather than automatically advancing realm when experience thresholds are crossed, then add a second-region progression gate so Qinglan Valley's cultivation systems lead naturally into 白云峰.
