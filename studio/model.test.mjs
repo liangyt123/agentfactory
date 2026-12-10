@@ -39,6 +39,9 @@ test("tile painting changes one cell and rejects unknown/out-of-range tiles",()=
 
 test("templates create stable editable records",()=>{
   assert.equal(recordTemplate("quests","trial").id,"trial");
+  const scene=recordTemplate("scenes","scene-two");
+  assert.equal(scene.layers[0].rows.length,scene.height/scene.tile_size);
+  assert.equal(scene.layers[0].rows[0].length,scene.width/scene.tile_size);
   assert.equal(recordTemplate("assets","tree").collision.mode,"alpha_mask");
   assert.equal(recordTemplate("acceptance","smoke").steps[0].action,"interact");
 });
