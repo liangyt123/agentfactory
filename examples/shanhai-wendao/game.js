@@ -224,7 +224,7 @@ function interact(){
   }else if(!springQuest.accepted){
    openDialog("玄清道人","山神祠的古阵近日异动，灵泉也因此灵息不稳。去山神祠查看阵纹，再到灵泉吐纳，确认谷中灵脉是否恢复。",()=>{applyQuestEvent(springQuest,{type:"ACCEPT"},SPRING_QUEST_OBJECTIVES);updateHUD();toast("接取历练：灵泉异象");});
   }else if(canCompleteQuest(springQuest,SPRING_QUEST_OBJECTIVES)){
-   openDialog("玄清道人","阵纹已复，灵泉重归清明。你已能独自辨识灵脉变化，这柄玄铁剑与灵石便作此次历练的奖赏。",()=>{if(!grantItems([{id:"iron-sword"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，玄铁剑暂无法收下"}))return;applyQuestEvent(springQuest,{type:"COMPLETE"},SPRING_QUEST_OBJECTIVES);player.stones+=50;const advancement=grantExperience(160,npc);updateHUD();toast("灵泉异象已平息 · 玄铁剑、灵石 +50"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +160"));});
+   openDialog("玄清道人","阵纹已复，灵泉重归清明。你已能独自辨识灵脉变化，这柄玄铁剑、回气散与灵石便作此次历练的奖赏。",()=>{if(!grantItems([{id:"iron-sword"},{id:"recovery-pill"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，玄铁剑与回气散暂无法收下"}))return;applyQuestEvent(springQuest,{type:"COMPLETE"},SPRING_QUEST_OBJECTIVES);player.stones+=50;const advancement=grantExperience(160,npc);updateHUD();toast("灵泉异象已平息 · 玄铁剑、回气散、灵石 +50"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +160"));});
   }else if(springQuest.completed&&!sideQuest.accepted){
    openDialog("玄清道人","灵泉虽已恢复，余韵仍可淬炼经脉。再到灵泉吐纳一次，我便传你一件凝气法衣。",()=>{
     applyQuestEvent(sideQuest,{type:"ACCEPT"},SIDE_QUEST_OBJECTIVES);updateHUD();toast("接取支线：灵泉余韵");
