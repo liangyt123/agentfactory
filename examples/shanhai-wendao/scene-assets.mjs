@@ -39,7 +39,7 @@ export async function loadSceneAssets() {
       const width = item.scale.x * scale, height = item.scale.y * scale;
       ctx.drawImage(image, x - item.anchor.x * scale, y - item.anchor.y * scale, width, height);
     },
-    src(id, state = "default") {
+    depthY(id, y, scale = 1) {\n      const item = objects.get(id);\n      if (!item) throw new Error("Unknown scene asset: " + id);\n      return y + (item.scale.y - item.anchor.y) * scale;\n    },\n    src(id, state = "default") {
       const item = objects.get(id);
       if (!item) return null;
       return state === "opened" ? item.opened_image || null : item.image;
