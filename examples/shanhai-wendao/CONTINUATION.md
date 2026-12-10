@@ -224,3 +224,10 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Spec-contract tests now check the guardian model, quest/save integration and AgentFactory map-resize command. The spec suite passes 2/2.
 - Combined executed tests: 91/91 across spec, progression, quest, inventory, combat, world, editor-model, game-editor content model, extension API and RPG editor module.
 - Remaining unexecuted gates: PNG-based collider/sprite asset suites and both real Chromium Playwright suites. No CI used. Keep PR #3 Draft; do not call the game complete until real browser playthrough and editor/game round-trip pass.
+
+
+## Editor browser navigation oracle correction — 2026-12-10
+
+- Audited the far-region editor/game browser scenario and found its test-side path query omitted live enemy positions, unlike the actual runtime movement resolver and the main gameplay smoke.
+- Updated the browser scenario to rebuild the live enemy collision map from the read-only snapshot on each route calculation and pass it to `findPath`. The test still moves only through real keyboard input; no teleport or live-state mutation was added.
+- This is a source-level correction only. The Chromium editor/game suite has not been executed in this session; do not count it as a passing browser test until run locally.
