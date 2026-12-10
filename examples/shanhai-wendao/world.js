@@ -118,11 +118,20 @@
     const cols = Math.floor((width-2*radius)/step)+1;
     const rows = Math.floor((height-2*radius)/step)+1;
     const point = index => ({x:radius+(index%cols)*step,y:radius+Math.floor(index/cols)*step});
-    const col = clamp(Math.round((start.x-radius)/step),0,cols-1);
-    const row = clamp(Math.round((start.y-radius)/step),0,rows-1);
-    const startIndex = row*cols+col;
-    const startPoint = point(startIndex);
-    if (isBlocked(startPoint.x,startPoint.y,radius)) return null;
+    const baseCol = clamp(Math.round((start.x-radius)/step),0,cols-1);
+    const baseRow = clamp(Math.round((start.y-radius)/step),0,rows-1);
+    const seeds=[];
+    for(let dr=-2;dr<=2;dr++)for(let dc=-2;dc<=2;dc++){
+      const col=baseCol+dc,row=baseRow+dr;
+      if(col<0||row<0||col>=cols||row>=rows)continue;
+      const index=row*cols+col,p=point(index);
+      if(isBlocked(p.x,p.y,radius)||Math.hypot(p.x-start.x,p.y-start.y)>step*2.2)continue;
+      const reachable=moveCircle(start.x,start.y,p.x-start.x,p.y-start.y,radius);
+      if(Math.hypot(reachable.x-p.x,reachable.y-p.y)<=2)seeds.push({index,distance:Math.hypot(p.x-start.x,p.y-start.y)});
+    }
+    seeds.sort((a,b)=>a.distance-b.distance);
+    if(!seeds.length)return null;
+    const startIndex=seeds[0].index;
     const parent = new Int32Array(cols*rows);
     parent.fill(-2);
     parent[startIndex] = -1;
