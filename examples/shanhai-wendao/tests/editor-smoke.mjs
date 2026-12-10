@@ -230,7 +230,7 @@ try{
   await page.locator("#spawnX").fill(String(spawn.x));
   await page.locator("#spawnY").fill("59");
   await page.getByRole("button",{name:"应用出生点"}).click();
-  assert.match(await page.locator("#validationMessages").textContent(),/玩家出生点被地图或碰撞体阻挡/);
+  assert.match(await page.locator("#validationMessages").textContent(),/玩家出生点被地图或碰撞体阻挡|player spawn is blocked/);
   await page.locator("#spawnY").fill(String(spawn.y));
   await page.getByRole("button",{name:"应用出生点"}).click();
   await page.getByRole("button",{name:"碰撞调校"}).click();
