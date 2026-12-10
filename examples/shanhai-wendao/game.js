@@ -4,6 +4,7 @@ import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuest
 import { ITEM_CATALOG, addItems, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, listInventoryItems, unequipItem, useConsumable } from "./inventory.mjs";
 import { advanceEnemyAttack, enemyAttackProfile, resolvePlayerDamage } from "./combat-model.mjs";
 import { canCraft, craftItem } from "./crafting.mjs";
+import { TECHNIQUE_CATALOG, activeTechnique, createTechniqueState, equipActiveTechnique, isTechniqueState, learnTechnique, techniqueStats } from "./techniques.mjs";
 const sceneAssets = await loadSceneAssets();
 (() => {
 "use strict";
@@ -28,7 +29,8 @@ const liveCollision={objects:new Map(enemies.map(enemy=>[enemy.id,enemy]))};
 const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0,moving:false};
 let inventory=createStartingInventory(),inventoryFilter="all",inventorySort="default";
 const cultivation=createProgressionState();
-function derivedCombatStats(){const gear=equipmentStats(inventory),realm=realmStats(cultivation.realm);return {maxHp:realm.maxHp+gear.maxHp,maxMp:realm.maxMp+gear.maxMp,attack:38+gear.attack,defense:gear.defense,firePower:68+gear.firePower};}
+let techniques=createTechniqueState();
+function derivedCombatStats(){const gear=equipmentStats(inventory),realm=realmStats(cultivation.realm),arts=techniqueStats(techniques,cultivation.realm);return {maxHp:realm.maxHp+gear.maxHp,maxMp:realm.maxMp+gear.maxMp+arts.maxMp,attack:38+gear.attack,defense:gear.defense+arts.defense,firePower:68+gear.firePower};}
 function refreshDerivedStats({restoreGrowth=false}={}){const previousHp=player.maxHp,previousMp=player.maxMp,stats=derivedCombatStats();player.maxHp=stats.maxHp;player.maxMp=stats.maxMp;player.hp=Math.min(player.maxHp,player.hp+(restoreGrowth?Math.max(0,player.maxHp-previousHp):0));player.mp=Math.min(player.maxMp,player.mp+(restoreGrowth?Math.max(0,player.maxMp-previousMp):0));}
 function herbCount(){return countItem(inventory,"spirit-herb");}
 function pillCount(){return countItem(inventory,"recovery-pill");}
@@ -73,29 +75,30 @@ $("resumeBtn").addEventListener("click",()=>{if(mode==="paused")setMode("explora
 $("startBtn").disabled=false;
 $("saveBtn").addEventListener("click",saveGame);
 $("loadBtn").addEventListener("click",()=>{if(loadGame())toast("存档读取成功");else toast("尚无可用存档");});
-const SAVE_KEY="shanhai-wendao-save-v7";
-const LEGACY_SAVE_KEYS=["shanhai-wendao-save-v6","shanhai-wendao-save-v5","shanhai-wendao-save-v4","shanhai-wendao-save-v3","shanhai-wendao-save-v2"];
+const SAVE_KEY="shanhai-wendao-save-v8";
+const LEGACY_SAVE_KEYS=["shanhai-wendao-save-v7","shanhai-wendao-save-v6","shanhai-wendao-save-v5","shanhai-wendao-save-v4","shanhai-wendao-save-v3","shanhai-wendao-save-v2"];
 function saveGame(){
- const data={version:7,cultivation:{...cultivation},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};
+ const data={version:8,cultivation:{...cultivation},techniques:{learned:[...techniques.learned],active:techniques.active},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};
  try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));toast("修行记录已保存");return true;}
  catch(e){toast("浏览器不允许写入本地存档");return false;}
 }
 function validateSave(d){
- if(!d||![2,3,4,5,6,7].includes(d.version)||!d.player||!d.quest)return false;
+ if(!d||![2,3,4,5,6,7,8].includes(d.version)||!d.player||!d.quest)return false;
  const p=d.player,q=d.quest;
  const savedCultivation=d.version>=3?d.cultivation:createProgressionState();
  const savedSpringQuest=d.version>=4?d.springQuest:createQuestState(SPRING_QUEST_OBJECTIVES);
  const savedSideQuest=d.version>=6?d.sideQuest:createQuestState(SIDE_QUEST_OBJECTIVES);
  const savedGuardianQuest=d.version>=7?d.guardianQuest:createQuestState(GUARDIAN_QUEST_OBJECTIVES);
  const savedInventory=d.version>=5?d.inventory:createLegacyInventory(p);
+ const savedTechniques=d.version>=8?d.techniques:createTechniqueState();
  if(!isProgressionState(savedCultivation)||!isQuestState(savedSpringQuest,SPRING_QUEST_OBJECTIVES)||
     !isQuestState(savedSideQuest,SIDE_QUEST_OBJECTIVES)||!isQuestState(savedGuardianQuest,GUARDIAN_QUEST_OBJECTIVES)||
-    !isInventoryState(savedInventory))return false;
+    !isInventoryState(savedInventory)||!isTechniqueState(savedTechniques,savedCultivation.realm))return false;
  if(savedSpringQuest.accepted&&!q.completed)return false;
  if(savedSideQuest.accepted&&!savedSpringQuest.completed)return false;
  if(savedGuardianQuest.accepted&&!savedSideQuest.completed)return false;
- const gear=equipmentStats(savedInventory),base=realmStats(savedCultivation.realm);
- const maxHp=base.maxHp+gear.maxHp,maxMp=base.maxMp+gear.maxMp;
+ const gear=equipmentStats(savedInventory),base=realmStats(savedCultivation.realm),arts=techniqueStats(savedTechniques,savedCultivation.realm);
+ const maxHp=base.maxHp+gear.maxHp,maxMp=base.maxMp+gear.maxMp+arts.maxMp;
  const savedHerbs=countItem(savedInventory,"spirit-herb"),savedPills=countItem(savedInventory,"recovery-pill");
  const between=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
  if(!between(p.x,10,WORLD_WIDTH-10)||!between(p.y,10,WORLD_HEIGHT-10))return false;
@@ -140,6 +143,7 @@ function loadGame(){
  if(!isInventoryState(nextInventory))return false;
  inventory=nextInventory;
  Object.assign(cultivation,d.version>=3?d.cultivation:createProgressionState());
+ techniques=d.version>=8?{learned:[...d.techniques.learned],active:d.techniques.active}:createTechniqueState();
  Object.assign(springQuest,d.version>=4?d.springQuest:createQuestState(SPRING_QUEST_OBJECTIVES));
  springQuest.objectives={...springQuest.objectives};
  Object.assign(sideQuest,d.version>=6?d.sideQuest:createQuestState(SIDE_QUEST_OBJECTIVES));
@@ -267,7 +271,7 @@ function attack(){
   particles.push({x:player.x+Math.cos(angle)*24,y:player.y+Math.sin(angle)*24,life:.22,kind:"slash",facing:swordFacing});
  }
 }
-function castSkill(){if(mode!=="exploration"||player.skill>0)return;if(player.mp<18||player.qi<8){toast("灵力或灵气不足 · 去灵泉吐纳");return;}const target=enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<225).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(!target){toast("附近没有可锁定的妖兽");return;}player.mp-=18;player.qi-=8;player.skill=.75;damageEnemy(target,derivedCombatStats().firePower,"fire");particles.push({x:target.x,y:target.y,life:.65,kind:"burst"});updateHUD();}
+function castSkill(){if(mode!=="exploration"||player.skill>0)return;const technique=activeTechnique(techniques,cultivation.realm);if(!technique){toast("当前功法状态无效");return;}if(player.mp<technique.mpCost||player.qi<technique.qiCost){toast("灵力或灵气不足 · 去灵泉吐纳");return;}const target=enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<225).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(!target){toast("附近没有可锁定的妖兽");return;}player.mp-=technique.mpCost;player.qi-=technique.qiCost;player.skill=.75;damageEnemy(target,Math.round(derivedCombatStats().firePower*technique.powerMultiplier),"fire");particles.push({x:target.x,y:target.y,life:.65,kind:"burst"});updateHUD();}
 function grantExperience(amount,source=player){const result=awardExperience(cultivation,amount);Object.assign(cultivation,result.state);if(result.breakthroughs.length)refreshDerivedStats({restoreGrowth:true});floating.push({x:source.x,y:source.y-42,text:"修为 +"+amount,life:1.1});updateHUD();return result;}
 function damageEnemy(enemy,amount,kind){
  if(!enemy?.alive||enemy.dormant)return;
@@ -439,6 +443,30 @@ $("craftRecoveryPill").addEventListener("click",()=>{
  if(!result){renderAlchemy();toast("材料不足或丹药堆叠已满，炼制失败");return;}
  inventory=result.state;updateHUD();toast("炼制成功 · 回气散 +1");
 });
+function renderTechniques(){
+ const list=$("techniqueList");if(!list)return;list.replaceChildren();
+ for(const definition of Object.values(TECHNIQUE_CATALOG)){
+  const learned=techniques.learned.includes(definition.id),unlocked=definition.realm<=cultivation.realm;
+  const row=document.createElement("div");row.className="technique-entry";
+  const info=document.createElement("div");info.className="technique-info";
+  const title=document.createElement("strong");title.textContent=definition.name+(definition.type==="active"?" · 主动":" · 被动");
+  const description=document.createElement("small");description.textContent=definition.description;
+  const meta=document.createElement("small");meta.textContent=learned?(definition.type==="active"&&techniques.active===definition.id?"当前装备":"已修习"):unlocked?"修习消耗："+definition.cost+" 灵石":"境界要求："+REALM_STAGES[definition.realm];
+  info.append(title,description,meta);row.append(info);
+  const action=document.createElement("button");action.type="button";action.className="item-action";
+  if(learned&&definition.type==="active"){
+   action.textContent=techniques.active===definition.id?"使用中":"装备";
+   action.disabled=techniques.active===definition.id;
+   action.addEventListener("click",()=>{const next=equipActiveTechnique(techniques,definition.id,cultivation.realm);if(!next)return;techniques=next;updateHUD();toast("已装备功法："+definition.name);});
+  }else if(learned){action.textContent="已修习";action.disabled=true;}
+  else{
+   action.textContent=unlocked?"修习":"未解锁";
+   action.disabled=!unlocked||player.stones<definition.cost;
+   action.addEventListener("click",()=>{const result=learnTechnique(techniques,definition.id,cultivation.realm,player.stones);if(!result){renderTechniques();toast("境界不足或灵石不够");return;}techniques=result.state;player.stones=result.spiritStones;refreshDerivedStats({restoreGrowth:true});updateHUD();toast("习得功法："+definition.name);});
+  }
+  row.append(action);list.append(row);
+ }
+}
 function updateHUD(){
  const xp=realmProgress(cultivation),followup=quest.completed,sideActive=sideQuest.accepted&&!sideQuest.completed;
  const bossReady=sideQuest.completed&&!guardianQuest.accepted,bossActive=guardianQuest.accepted&&!guardianQuest.completed;
@@ -475,7 +503,7 @@ function updateHUD(){
   const progress=sideActive?(sideQuest.objectives.meditation?1:0):sideQuest.completed?1:followup?(springQuest.completed?1:springQuest.accepted?(Number(springQuest.objectives.shrine)+Number(springQuest.objectives.spring))/2:0):(quest.completed?1:quest.accepted?Math.min(herbCount(),3)/3*.65+Math.min(quest.kills,1)*.35:0);
   $("questFill").style.width=(progress*100)+"%";
  }
- renderInventory();renderAlchemy();
+ renderInventory();renderAlchemy();renderTechniques();
 }
 function polygon(points,fill,stroke=null,width=1){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}}
 function drawGround(){const startCol=Math.max(0,Math.floor(camera.x/TILE)),endCol=Math.min(map[0]?.length||0,Math.ceil((camera.x+W)/TILE)),startRow=Math.max(0,Math.floor(camera.y/TILE)),endRow=Math.min(map.length,Math.ceil((camera.y+H)/TILE));for(let y=startRow;y<endRow;y++)for(let x=startCol;x<endCol;x++){const t=map[y][x],px=x*TILE,py=y*TILE;if(t==="G"){ctx.fillStyle=(x*13+y*7)%5===0?"#496b4d":"#3f6248";ctx.fillRect(px,py,TILE,TILE);ctx.fillStyle="#75916a22";ctx.fillRect(px+(x*17+y*11)%35,py+(x*7+y*19)%34,3,2);}else if(t==="P"){ctx.fillStyle="#887c61";ctx.fillRect(px,py,TILE,TILE);ctx.fillStyle="#b5a27b22";ctx.fillRect(px+5,py+8,15,2);ctx.fillRect(px+27,py+31,12,2);}else if(t==="W"){ctx.fillStyle="#315e64";ctx.fillRect(px,py,TILE,TILE);ctx.strokeStyle="#8ab6aa33";ctx.beginPath();ctx.moveTo(px+5,py+16+(x%3)*5);ctx.quadraticCurveTo(px+23,py+8,px+42,py+17+(y%2)*5);ctx.stroke();}else{ctx.fillStyle="#1d3434";ctx.fillRect(px,py,TILE,TILE);}}ctx.strokeStyle="#d5c58a20";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(365,600);ctx.bezierCurveTo(385,490,420,440,470,385);ctx.bezierCurveTo(520,325,520,290,500,240);ctx.stroke();ctx.beginPath();ctx.moveTo(470,385);ctx.bezierCurveTo(560,370,600,350,665,335);ctx.stroke();}
