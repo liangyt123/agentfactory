@@ -219,13 +219,18 @@ try{
       return [id,Array.from(new Set(frames.map(frame=>frame.join(","))))];
     }));
   });
-  // Monsters face the player, so an idle creature can legitimately use any
-  // of the eight directional idle cells. It must never use a walk cell.
-  const allowedIdleCells=new Set([8,6,4,2,0,14,12,10].map(index=>[(index%4)*64,Math.floor(index/4)*64].join(",")));
+  // A creature may be walking while pursuing the player. Validate actual
+  // canvas samples against the sheet, then validate each actor's selected
+  // frame against its authoritative movement state.
+  const validSheetCells=new Set(Array.from({length:16},(_,index)=>[(index%4)*64,Math.floor(index/4)*64].join(",")));
   for(const id of ["monster-mist-fox-8way.svg","monster-stone-wolf-8way.svg"]){
     const observed=idleMonsterFrames[id]||[];
     assert.ok(observed.length>0,id+" must render at least one observable sprite frame");
-    assert.ok(observed.every(frame=>allowedIdleCells.has(frame)),id+" must remain on directional idle frames when it is not moving; observed "+observed.join(" | "));
+    assert.ok(observed.every(frame=>validSheetCells.has(frame)),id+" must render only valid 4x4 sprite-sheet cells; observed "+observed.join(" | "));
+  }
+  for(const enemy of state.enemies){
+    assert.ok(Number.isInteger(enemy.spriteFrame)&&enemy.spriteFrame>=0&&enemy.spriteFrame<16,enemy.id+" must select a valid sprite-sheet frame");
+    assert.equal(enemy.spriteFrame%2,enemy.moving?1:0,enemy.id+" must select walk frames only while moving and idle frames while stationary");
   }
   const diagonalStartState=await snapshot(page);
   const diagonalStart=diagonalStartState.player;
