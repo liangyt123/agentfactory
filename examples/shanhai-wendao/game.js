@@ -93,7 +93,7 @@ function drawBeast(e){
   const facing=facingFromDelta(player.x-e.x,player.y-e.y),direction=spriteDirections[facing]??0;
   const moving=dist(player,e)>34,frameIndex=direction*2+(moving?Math.floor(gameTime*7)%2:0);
   const sx=(frameIndex%4)*64,sy=Math.floor(frameIndex/4)*64;
-  ctx.save();ctx.globalAlpha=isFox?.25:.3;ctx.filter="blur(2px)";ctx.fillStyle="#17241e";ctx.beginPath();ctx.ellipse(x,y+11,16,5,0,0,Math.PI*2);ctx.fill();ctx.restore();
+  ctx.save();ctx.globalAlpha=isFox ? 0.25 : 0.3;ctx.filter="blur(2px)";ctx.fillStyle="#17241e";ctx.beginPath();ctx.ellipse(x,y+11,16,5,0,0,Math.PI*2);ctx.fill();ctx.restore();
   ctx.drawImage(sprite,sx,sy,64,64,x-26,y-42,52,52);
   if(flash){ctx.save();ctx.globalAlpha=.3;ctx.fillStyle="#fff2d6";ctx.beginPath();ctx.ellipse(x,y,18,13,0,0,Math.PI*2);ctx.fill();ctx.restore();}
  }else{
