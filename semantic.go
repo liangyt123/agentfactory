@@ -226,7 +226,7 @@ func validateAnalysisChunks(inv Inventory, chunks []Inventory) error {
 			return errors.New("invalid analysis chunk limits")
 		}
 		for _, o := range chunk.Objects {
-			if original, ok := objects[o.ID]; !ok || original != o {
+			if original, ok := objects[o.ID]; !ok || !sameObject(original, o) {
 				return errors.New("missing, repeated or altered analysis object")
 			}
 			delete(objects, o.ID)
