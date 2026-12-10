@@ -317,7 +317,13 @@ try{
   await page.clock.runFor(32);
   const stopped=await snapshot(page);
   assert.equal(stopped.player.moving,false,"releasing movement must return the player to idle");
-  assert.deepEqual((await page.evaluate(()=>window.playerPose.body.frame)),[128,128],
+  let idleBody=await page.evaluate(()=>window.playerPose.body);
+  for(let frame=0;frame<8&&!idleBody;frame++){
+    await page.clock.runFor(16);
+    idleBody=await page.evaluate(()=>window.playerPose.body);
+  }
+  assert.ok(idleBody,"idle player sprite must be visible within one invulnerability blink cycle");
+  assert.deepEqual(idleBody.frame,[128,128],
     "the idle pose must always use the idle frame, independent of the last walk-cycle phase");
   assert.ok(diagonalEnd.x<returned.player.x&&diagonalEnd.y<returned.player.y,"diagonal input must move on both world axes");
   const diagonalDistance=distance(diagonalEnd,returned.player);
