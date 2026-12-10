@@ -43,7 +43,8 @@
     "final guardian quest gated by the spring afterglow quest and rewarded with unique equippable equipment",
     "atomic recipe-based alchemy using collected materials",
     "realm-gated active and passive cultivation techniques with spirit-stone learning costs",
-    "equippable active fire techniques and passive derived combat/resource bonuses"
+    "equippable active fire techniques and passive derived combat/resource bonuses",
+    "active spring-side cultivation practice that spends qi, grants realm-scaled experience and observes a simulation-time cooldown"
   ],
   "art_direction": {
     "style": "original stylized top-down Chinese fantasy",
@@ -114,7 +115,9 @@
     "crafting consumes exact ingredient quantities and grants the output atomically; insufficient materials or output capacity leaves inventory unchanged",
     "techniques unlock only at their required realm, consume spirit stones once, and reject duplicate or invalid learning",
     "learned passive techniques update derived defense and maximum MP; equipped active techniques change fire damage and resource costs",
-    "version 8 saves preserve learned and equipped techniques; valid v7 and older saves migrate to the basic 火符术 loadout"
+    "version 8 saves preserve learned and equipped techniques; valid v7 and older saves migrate to the basic 火符术 loadout",
+    "cultivation practice is available only near the spirit spring, costs 8 qi, grants realm-scaled experience and cannot be spammed during its 25-second simulation cooldown",
+    "meditation cooldown and session count persist in version 9 saves; valid v8 and older saves migrate to a ready meditation state"
   ],
   "scope_exclusions": [
     "multiplayer",
