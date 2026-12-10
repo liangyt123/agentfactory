@@ -1,3 +1,11 @@
+export const EDITOR_INTERACTION_TRANSITIONS = Object.freeze({
+  idle: Object.freeze({ BEGIN_PAINT: "painting", SELECT_OBJECT: "selecting", BEGIN_SAVE: "saving", BEGIN_PREVIEW: "preview" }),
+  painting: Object.freeze({ END_POINTER: "idle", CANCEL: "idle" }),
+  selecting: Object.freeze({ END_POINTER: "idle", CANCEL: "idle" }),
+  saving: Object.freeze({ SAVE_SUCCESS: "idle", SAVE_FAILURE: "idle" }),
+  preview: Object.freeze({ EXIT_PREVIEW: "idle" })
+});
+
 export const EDITOR_FLOW_TRANSITIONS = Object.freeze({
   map: Object.freeze({ OPEN_COLLISION: "collision" }),
   collision: Object.freeze({ OPEN_MAP: "map" })
