@@ -31,7 +31,11 @@ func TestLearningGraph(t *testing.T) {
 				out.Coverage = append(out.Coverage, Disposition{obj.ID, "unknown", "unresolved idle"})
 				continue
 			}
-			out.Claims = append(out.Claims, Claim{obj.ID, obj.Text, "source", []Evidence{{obj.ID, obj.Text}}})
+			claim := Claim{ID: obj.ID, Statement: obj.Text, Origin: "source", Evidence: []Evidence{{obj.ID, obj.Text}}}
+			if preservationSignal.MatchString(obj.Text) {
+				claim.PreservedDetails = []PreservedDetail{{Kind: "parameter", Text: obj.Text, Evidence: []Evidence{{obj.ID, obj.Text}}}}
+			}
+			out.Claims = append(out.Claims, claim)
 			out.Coverage = append(out.Coverage, Disposition{obj.ID, "extracted", ""})
 		}
 		return out, nil
