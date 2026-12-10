@@ -17,55 +17,6 @@ const expectedPolicyIDs = c => [
   ...(Array.isArray(c.locations?.herbs)?c.locations.herbs:[]).map(x=>x.id),
   ...(Array.isArray(c.locations?.enemies)?c.locations.enemies:[]).map(x=>x.id)
 ];
-function circleRect(x,y,r,rect){
-  const px=Math.max(rect.x,Math.min(x,rect.x+rect.width));
-  const py=Math.max(rect.y,Math.min(y,rect.y+rect.height));
-  return (x-px)**2+(y-py)**2 < r*r-1e-7;
-}
-function pointBlocked(c,x,y,radius=12){
-  if(![x,y,radius].every(finite)||radius<0||x-radius<0||y-radius<0||x+radius>c.width||y+radius>c.height)return true;
-  const minCol=Math.floor((x-radius)/c.tileSize),maxCol=Math.floor((x+radius)/c.tileSize);
-  const minRow=Math.floor((y-radius)/c.tileSize),maxRow=Math.floor((y+radius)/c.tileSize);
-  for(let row=minRow;row<=maxRow;row++)for(let col=minCol;col<=maxCol;col++){
-    const tile=c.map[row]?.[col];
-    if(tile==="T"||tile==="W"||tile===undefined){
-      if(circleRect(x,y,radius,{x:col*c.tileSize,y:row*c.tileSize,width:c.tileSize,height:c.tileSize}))return true;
-    }
-  }
-  for(const p of c.collisionPolicies||[]){
-    const cx=p.position.x+p.anchorPoint.x+p.offset.x,cy=p.position.y+p.anchorPoint.y+p.offset.y;
-    if(p.shape==="circle"&&Math.hypot(x-cx,y-cy)<radius+p.radius-1e-7)return true;
-    if(p.shape==="rect"&&circleRect(x,y,radius,{x:cx,y:cy,width:p.width,height:p.height}))return true;
-  }
-  return false;
-}
-function reachable(c,start,target,range){
-  const radius=12,step=12,cols=Math.floor((c.width-2*radius)/step)+1,rows=Math.floor((c.height-2*radius)/step)+1;
-  const point=i=>({x:radius+(i%cols)*step,y:radius+Math.floor(i/cols)*step});
-  const baseCol=Math.max(0,Math.min(cols-1,Math.round((start.x-radius)/step)));
-  const baseRow=Math.max(0,Math.min(rows-1,Math.round((start.y-radius)/step)));
-  const queue=[],seen=new Uint8Array(cols*rows);
-  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
-    const x=baseCol+dx,y=baseRow+dy;
-    if(x<0||y<0||x>=cols||y>=rows)continue;
-    const i=y*cols+x,p=point(i);
-    if(!pointBlocked(c,p.x,p.y,radius)&&Math.hypot(p.x-start.x,p.y-start.y)<=step*2.2){seen[i]=1;queue.push(i);}
-  }
-  for(let head=0;head<queue.length;head++){
-    const i=queue[head],p=point(i);
-    if(Math.hypot(p.x-target.x,p.y-target.y)<=range)return true;
-    const col=i%cols,row=Math.floor(i/cols);
-    for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){
-      const nx=col+dx,ny=row+dy;
-      if(nx<0||ny<0||nx>=cols||ny>=rows)continue;
-      const next=ny*cols+nx;if(seen[next])continue;
-      const q=point(next);if(pointBlocked(c,q.x,q.y,radius))continue;
-      if(dx&&dy&&(pointBlocked(c,point(row*cols+nx).x,point(row*cols+nx).y,radius)||pointBlocked(c,point(ny*cols+col).x,point(ny*cols+col).y,radius)))continue;
-      seen[next]=1;queue.push(next);
-    }
-  }
-  return false;
-}
 export function validateWorldConfig(c,{checkReachability=true}={}){
   const errors=[];
   const world=globalThis.ShGameWorld;
@@ -121,16 +72,26 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
     const source=positions.get(p.id);
     if(source&&p.position&&(Math.abs(source.x-p.position.x)>1e-6||Math.abs(source.y-p.position.y)>1e-6))errors.push(p.id+" 的碰撞位置与可见对象位置不一致");
   }
-  if(!errors.length&&checkReachability){
-    if(pointBlocked(c,locations.spawn.x,locations.spawn.y,world.playerRadius))errors.push("玩家出生点被地图或碰撞体阻挡");
-    const targets=[
-      [locations.npc,locations.npc.interactionRadius||76,"玄清道人"],
-      ...(locations.herbs||[]).map(x=>[x,x.interactionRadius||24,x.id]),
-      [locations.chest,locations.chest.interactionRadius||58,"旧木匣"],
-      [locations.spring,locations.spring.interactionRadius||78,"灵泉"],
-      ...(locations.enemies||[]).map(x=>[x,x.interactionRadius||88,x.id])
-    ];
-    for(const [target,range,label] of targets)if(!reachable(c,locations.spawn,target,range))errors.push("从出生点无法到达："+label);
+  if(!errors.length){
+    let candidateWorld;
+    try{candidateWorld=world.createWorld(c);}
+    catch(error){errors.push("无法构建游戏运行时场景："+error.message);}
+    if(candidateWorld){
+      for(const error of candidateWorld.validateMap())errors.push("运行时场景校验失败："+error);
+      if(checkReachability){
+        const targets=[
+          [locations.npc,locations.npc.interactionRadius||76,"玄清道人"],
+          ...(locations.herbs||[]).map(x=>[x,x.interactionRadius||24,x.id]),
+          [locations.chest,locations.chest.interactionRadius||58,"旧木匣"],
+          [locations.spring,locations.spring.interactionRadius||78,"灵泉"],
+          ...(locations.enemies||[]).map(x=>[x,x.interactionRadius||88,x.id])
+        ];
+        for(const [target,range,label] of targets){
+          if(!candidateWorld.findPath(locations.spawn,target,range,candidateWorld.playerRadius))
+            errors.push("从出生点无法通过游戏运行时碰撞规则到达："+label);
+        }
+      }
+    }
   }
   return [...new Set(errors)];
 }

@@ -246,3 +246,17 @@ test("pathfinding uses the same live moving-object colliders as runtime movement
       "runtime movement must reach each live-collision waypoint");
   }
 });
+
+
+test("candidate worlds isolate edited dimensions and collision policies from the active world",()=>{
+  const config=world.defaultConfig();
+  config.width=1440;
+  config.map=config.map.map(row=>row.slice(0,-1)+"G".repeat(10)+"T");
+  const candidate=world.createWorld(config);
+  assert.equal(candidate.width,1440);
+  assert.equal(candidate.height,world.height);
+  assert.equal(world.width,960,"creating a candidate must not mutate the active game world");
+  assert.notStrictEqual(candidate.map,world.map);
+  assert.deepEqual(candidate.validateMap(),[]);
+  assert.throws(()=>world.createWorld({...config,width:0}),/invalid world configuration/);
+});

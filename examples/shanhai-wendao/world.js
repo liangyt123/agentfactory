@@ -2,7 +2,7 @@
   const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
   root.ShGameWorld = api;
-})(globalThis, function (root) {
+})(globalThis, function createWorldFactory(root) {
   "use strict";
 
   const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v3";
@@ -78,7 +78,7 @@
   const defaultHeight = 576;
   const defaultTileSize = 48;
   const playerRadius = 12;
-  const generatedCollisionData = globalThis.ShGameCollisionData || { schema_version: 1, assets: {}, instances: [] };
+  const generatedCollisionData = root.ShGameCollisionData || globalThis.ShGameCollisionData || { schema_version: 1, assets: {}, instances: [] };
   const collisionMaskCache = new Map();
   const defaultMap = [
     "TTTTTTTTTTTTTTTTTTTT",
@@ -428,6 +428,15 @@
     return errors;
   }
 
+  function createWorld(config, collisionData = generatedCollisionData) {
+    if (!usableConfig(config)) throw new TypeError("invalid world configuration");
+    const persisted = JSON.stringify(config);
+    return createWorldFactory({
+      localStorage: { getItem: key => key === WORLD_CONFIG_KEY ? persisted : null },
+      ShGameCollisionData: collisionData
+    });
+  }
+
   function snapshotConfig(source) {
     return {
       schema_version: WORLD_CONFIG_SCHEMA,
@@ -443,5 +452,5 @@
     return snapshotConfig({width:defaultWidth,height:defaultHeight,tileSize:defaultTileSize,map:defaultMap,rocks:defaultRocks,trees:defaultTrees,locations:defaultLocations,collisionPolicies:defaultCollisionPolicies});
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,isSolidTile,objectBlocksCircle,activeObjectColliders,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,isSolidTile,objectBlocksCircle,activeObjectColliders,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,createWorld,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
 });
