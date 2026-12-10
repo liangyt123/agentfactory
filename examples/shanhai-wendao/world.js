@@ -49,18 +49,62 @@
     npc: { x: 300, y: 386, interactionRadius: 76 },
     chest: { x: 260, y: 235, interactionRadius: 58 },
     spring: { x: 795, y: 168, interactionRadius: 78 },
-    herbs: [{x:510,y:245},{x:650,y:420},{x:450,y:490}],
-    enemies: [{x:720,y:300,interactionRadius:88},{x:745,y:455,interactionRadius:88}]
+    herbs: [
+      {id:"herb-1",x:510,y:245,interactionRadius:24},
+      {id:"herb-2",x:650,y:420,interactionRadius:24},
+      {id:"herb-3",x:450,y:490,interactionRadius:24}
+    ],
+    enemies: [
+      {id:"mist-fox",x:720,y:300,interactionRadius:88},
+      {id:"stone-wolf",x:745,y:455,interactionRadius:88}
+    ]
   };
 
-  const colliders = [
-    ...rocks.map(c => ({ type: "circle", ...c })),
-    ...trees.map(([x,y,s],i) => ({ type: "circle", id: "tree-trunk-"+i, x, y:y+6*s, r:7*s })),
-    { type: "rect", id: "shrine", x: 132, y: 144, width: 96, height: 48 },
-    { type: "circle", id: "chest", x: 260, y: 237, r: 13 },
-    { type: "circle", id: "spring", x: 795, y: 171, r: 25 },
-    { type: "circle", id: "npc", x: 300, y: 391, r: 11 }
+  // Every visible/interactive object has an explicit, object-scoped policy.
+  // These are current game design choices, not yet verified against tutorial frames.
+  const collisionPolicies = [
+    ...rocks.map(c => ({id:c.id,shape:"circle",anchor:"center",position:{x:c.x,y:c.y},offset:{x:0,y:0},radius:c.r,referenceStatus:"unverified"})),
+    ...trees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},offset:{x:0,y:6*s},radius:7*s,referenceStatus:"unverified"})),
+    {id:"shrine",shape:"rect",anchor:"top-left",position:{x:132,y:144},offset:{x:0,y:0},width:96,height:48,referenceStatus:"unverified"},
+    {id:"chest",shape:"circle",anchor:"interaction-point",position:locations.chest,offset:{x:0,y:2},radius:13,referenceStatus:"unverified"},
+    {id:"spring",shape:"circle",anchor:"interaction-point",position:locations.spring,offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
+    {id:"npc",shape:"circle",anchor:"foot",position:locations.npc,offset:{x:0,y:5},radius:11,referenceStatus:"unverified"},
+    ...locations.herbs.map(h=>({id:h.id,shape:"none",anchor:"center",position:{x:h.x,y:h.y},offset:{x:0,y:0},reason:"Collectibles are non-blocking; pickup uses a separate proximity radius.",referenceStatus:"unverified"})),
+    ...locations.enemies.map(e=>({id:e.id,shape:"none",anchor:"center",position:{x:e.x,y:e.y},offset:{x:0,y:0},reason:"Enemies are non-blocking; combat uses separate attack/proximity ranges.",referenceStatus:"unverified"}))
   ];
+
+  const colliders = collisionPolicies.filter(p=>p.shape!=="none").map(p=>{
+    const x=p.position.x+p.offset.x,y=p.position.y+p.offset.y;
+    if(p.shape==="circle")return {type:"circle",id:p.id,x,y,r:p.radius};
+    return {type:"rect",id:p.id,x,y,width:p.width,height:p.height};
+  });
+
+  function validateCollisionPolicies() {
+    const errors=[],seen=new Set();
+    const expected=[
+      ...rocks.map(c=>c.id),
+      ...trees.map((_,i)=>"tree-trunk-"+i),
+      "shrine","chest","spring","npc",
+      ...locations.herbs.map(h=>h.id),
+      ...locations.enemies.map(e=>e.id)
+    ];
+    for(const policy of collisionPolicies){
+      if(!policy.id||seen.has(policy.id))errors.push("duplicate or empty collision policy id: "+policy.id);
+      seen.add(policy.id);
+      if(!["circle","rect","none"].includes(policy.shape))errors.push(policy.id+" has an unknown collision shape");
+      if(!policy.anchor||!policy.position||!policy.offset||
+        ![policy.position.x,policy.position.y,policy.offset.x,policy.offset.y].every(Number.isFinite))
+        errors.push(policy.id+" has an invalid anchor or offset");
+      if(policy.shape==="circle"&&(!Number.isFinite(policy.radius)||policy.radius<=0))errors.push(policy.id+" has an invalid circle radius");
+      if(policy.shape==="rect"&&(!Number.isFinite(policy.width)||!Number.isFinite(policy.height)||policy.width<=0||policy.height<=0))errors.push(policy.id+" has invalid rectangle dimensions");
+      if(policy.shape==="none"&&!policy.reason)errors.push(policy.id+" must explain why it has no collision");
+      if(policy.referenceStatus!=="unverified"&&policy.referenceStatus!=="verified_by_frames"&&policy.referenceStatus!=="verified_by_runtime")
+        errors.push(policy.id+" has an invalid reference verification status");
+    }
+    for(const id of expected)if(!seen.has(id))errors.push(id+" has no explicit collision policy");
+    for(const id of seen)if(!expected.includes(id))errors.push(id+" has a policy but no declared world object");
+    return errors;
+  }
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -181,5 +225,5 @@
     return errors;
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,locations,isBlocked,moveCircle,findPath,validateMap});
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,moveCircle,findPath,validateMap,validateCollisionPolicies});
 });
