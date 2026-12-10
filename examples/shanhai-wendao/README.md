@@ -92,3 +92,6 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 - Integrated the sheet into the real Canvas renderer. The player now draws from the sprite sheet, selects the direction from live keyboard movement and switches frames while walking. The character shadow is separately tuned from the sprite silhouette.
 - Registered cell indices, clip direction maps, anchor and per-asset shadow settings in `assets/sprite-sheet-manifest.json`. Added SVG cell-grid validation and a browser assertion that the sprite is loaded before gameplay.
 - This is original replacement artwork in the project's xianxia visual direction. It is not presented as extracted tutorial source art. Original NPC, monster, VFX and environment sprite passes remain in progress.
+
+
+场景环境素材：古松、苔石、山神祠、灵泉、旧木匣（含开启状态）和灵息草均已使用原创素材接入运行时；编辑器支持按对象预览素材，视觉锚点与碰撞策略分离。
