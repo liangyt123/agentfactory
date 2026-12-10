@@ -243,6 +243,7 @@
         "source_time": "19:28-19:31; 21:41-21:45",
         "gap": "Map and item editors are mentioned; whether editor functionality is part of the required product output is not established."
       }
-    ]
+    ],
+    "acceptance_standard": "ACCEPTANCE.md"
   }
 }
