@@ -166,7 +166,7 @@ function loadGame(){
  guardianQuest.objectives={...guardianQuest.objectives};
  refreshDerivedStats();
  for(const key of ["x","y","hp","mp","qi","stones","facing"])player[key]=d.player[key];
- player.attack=0;swordReady=0;swordFacing=player.facing;player.skill=0;player.invulnerable=0;player.walk=0;player.moving=false;
+ player.attack=0;swordReady=0;swordFacing=player.facing;player.skill=0;player.invulnerable=0;player.walk=0;player.moving=false;player.motionState="idle";
  particles=[];floating=[];
  for(const key of ["accepted","completed","kills"])quest[key]=d.quest[key];
  herbs.forEach((h,i)=>h.taken=d.herbs[i]);
@@ -355,7 +355,7 @@ function respawnPlayer(){
    }
   }
  }
- Object.assign(player,{x:destination.x,y:destination.y,hp:55,invulnerable:.9,attack:0,walk:0,moving:false});
+ Object.assign(player,{x:destination.x,y:destination.y,hp:55,invulnerable:.9,attack:0,walk:0,moving:false,motionState:"idle"});
  swordReady=0;
  for(const key of Object.keys(keys))keys[key]=false;
  enemies.forEach(enemy=>enemy.moving=false);
@@ -401,6 +401,7 @@ function update(dt){
    if(player.hp===0)respawnPlayer();else updateHUD();
   }
  });
+ player.motionState=resolvePlayerMotionState({alive:player.hp>0,attacking:player.attack>0,casting:player.skill>0,displaced:player.moving});
  collectNearby();
  if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0) $("toast").classList.remove("show");}
  particles=particles.filter(p=>(p.life-=dt)>0);floating=floating.filter(f=>(f.life-=dt)>0);
