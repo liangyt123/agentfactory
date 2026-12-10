@@ -126,3 +126,11 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Strengthened the keyboard-only Playwright scenario so every herb must increment the stack from its previous count and show the pickup toast. The Playwright file is syntax-checked only here, not executed in Chromium.
 - Self-tests: inventory 12/12, world 14/14, editor model 10/10; 36/36 passed. Game/editor and both browser smoke files pass syntax checks. No CI workflow was dispatched.
 - Next: side-quest choices and rewards, then a second explorable area and an elite/boss encounter with tested telegraphs and damage windows.
+
+
+## Enemy telegraph and dodge window — 2026-12-10
+
+- Added `combat-model.mjs` to separate enemy attack timing from movement and damage application. Enemies telegraph before impact, whiff when the player exits range, and respect a post-attack cooldown.
+- Added a pulsing ring and “蓄势” label above attacking enemies. Fox and Stone Ape have distinct wind-up durations; save loading resets transient attack state.
+- Added combat-model unit coverage and a Chromium smoke sequence that waits for the live telegraph, moves the player away with real keyboard input, and asserts no damage is taken.
+- Next: use this attack contract to add an elite encounter with a second telegraph pattern and a damage window, then extend the playable region and optional quests.

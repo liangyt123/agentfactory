@@ -250,3 +250,10 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Herb collection, chest loot and both quest equipment rewards now use one atomic multi-item grant path. Each successful item grant creates a floating pickup label; failed batches leave inventory and reward state untouched.
 - Full-bag herb notifications are throttled per herb while nearby and can retry automatically after capacity is freed.
 - Inventory model tests pass 12/12; world 14/14; editor model 10/10 (36/36 total). Game/editor source and both Playwright smoke files pass syntax checks. Chromium execution remains unrun in this chat session.
+
+
+## Enemy telegraph and dodge window — 2026-12-10
+
+- Enemy contact attacks now have an explicit wind-up phase. A pulsing ring and the “蓄势” cue appear before impact; moving out of range during the wind-up makes the attack miss.
+- Fox and Stone Ape use different wind-up durations. Successful or missed attacks enter a cooldown, preventing frame-by-frame repeated hits.
+- Added a pure combat-state model with tests for telegraph start, delayed impact, dodging, cooldown and invalid state rejection. The browser smoke now attempts a real keyboard dodge during a live enemy telegraph.

@@ -2,6 +2,7 @@ import { loadSceneAssets } from "./scene-assets.mjs";
 import { REALM_STAGES, awardExperience, createProgressionState, experienceRequired, isProgressionState, realmProgress, realmStats } from "./progression.mjs";
 import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuestState, recordQuestObjective } from "./quest-model.mjs";
 import { ITEM_CATALOG, addItems, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, listInventoryItems, unequipItem, useConsumable } from "./inventory.mjs";
+import { advanceEnemyAttack } from "./combat-model.mjs";
 const sceneAssets = await loadSceneAssets();
 (() => {
 "use strict";
@@ -13,10 +14,10 @@ const npc={...world.locations.npc,name:"玄清道人"},spring={...world.location
 const herbs=world.locations.herbs.map(h=>({...h,taken:false}));
 const blockedPickupNotices=new Set();
 const enemyProfiles=[
-  {name:"雾尾灵狐",kind:"fox",hp:70,maxHp:70,speed:38},
-  {name:"山魈",kind:"wolf",hp:90,maxHp:90,speed:31}
+  {name:"雾尾灵狐",kind:"fox",hp:70,maxHp:70,speed:38,windupDuration:.72},
+  {name:"山魈",kind:"wolf",hp:90,maxHp:90,speed:31,windupDuration:.9}
 ];
-const enemies=world.locations.enemies.map((location,index)=>({...location,...enemyProfiles[index],alive:true,cooldown:0,hit:0}));
+const enemies=world.locations.enemies.map((location,index)=>({...location,...enemyProfiles[index],alive:true,cooldown:0,windup:0,hit:0}));
 const liveCollision={objects:new Map(enemies.map(enemy=>[enemy.id,enemy]))};
 const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0,moving:false};
 let inventory=createStartingInventory(),inventoryFilter="all",inventorySort="default";
@@ -121,7 +122,7 @@ function loadGame(){
  herbs.forEach((h,i)=>h.taken=d.herbs[i]);
  enemies.forEach((enemy,i)=>{
   const saved=d.enemies.find(e=>e.id===enemy.id),spawn=world.locations.enemies[i];
-  Object.assign(enemy,{x:saved.x??spawn.x,y:saved.y??spawn.y,alive:saved.alive,hp:saved.hp,hit:0,cooldown:0,moving:false});
+  Object.assign(enemy,{x:saved.x??spawn.x,y:saved.y??spawn.y,alive:saved.alive,hp:saved.hp,hit:0,cooldown:0,windup:0,moving:false});
  });
  chest.opened=d.chest;updateHUD();return true;
 }
@@ -228,7 +229,41 @@ function respawnPlayer(){
  toast(destination===spawn?"气血耗尽 · 已返回出生点":"气血耗尽 · 已恢复部分气血");
  updateHUD();
 }
-function update(dt){if(mode!=="exploration")return;gameTime+=dt;if(player.invulnerable>0)player.invulnerable-=dt;player.attack=Math.max(0,player.attack-dt);swordReady=Math.max(0,swordReady-dt);if(player.skill>0)player.skill-=dt;const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);movePlayer(dx,dy,dt);enemies.forEach(e=>{if(!e.alive)return;e.moving=false;if(e.hit>0)e.hit-=dt;const d=dist(player,e);if(d<235&&d>30){const next=world.moveCircle(e.x,e.y,(player.x-e.x)/d*e.speed*dt,(player.y-e.y)/d*e.speed*dt,11,{objects:liveCollision.objects,ignoreId:e.id});if(!world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius,next)){e.moving=Math.hypot(next.x-e.x,next.y-e.y)>1e-4;e.x=next.x;e.y=next.y;}}if(e.cooldown<=0&&(d<34||world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius+4,e))){e.cooldown=1.35;if(player.invulnerable<=0){const incomingDamage=Math.max(1,7-equipmentStats(inventory).defense);player.hp=Math.max(0,player.hp-incomingDamage);player.invulnerable=.55;floating.push({x:player.x,y:player.y-30,text:"-"+incomingDamage,life:.65});if(player.hp===0)respawnPlayer();else updateHUD();}}if(e.cooldown>0)e.cooldown-=dt;});collectNearby();if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$("toast").classList.remove("show");}particles=particles.filter(p=>(p.life-=dt)>0);floating=floating.filter(f=>(f.life-=dt)>0);}
+function update(dt){
+ if(mode!=="exploration")return;
+ gameTime+=dt;
+ if(player.invulnerable>0)player.invulnerable-=dt;
+ player.attack=Math.max(0,player.attack-dt);swordReady=Math.max(0,swordReady-dt);if(player.skill>0)player.skill-=dt;
+ const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+ movePlayer(dx,dy,dt);
+ enemies.forEach(enemy=>{
+  if(!enemy.alive)return;
+  enemy.moving=false;
+  if(enemy.hit>0)enemy.hit-=dt;
+  const wasWindingUp=enemy.windup>0;
+  const distanceToPlayer=dist(player,enemy);
+  if(!wasWindingUp&&distanceToPlayer<235&&distanceToPlayer>30){
+   const next=world.moveCircle(enemy.x,enemy.y,(player.x-enemy.x)/distanceToPlayer*enemy.speed*dt,(player.y-enemy.y)/distanceToPlayer*enemy.speed*dt,11,{objects:liveCollision.objects,ignoreId:enemy.id});
+   if(!world.objectBlocksCircle(enemy.id,player.x,player.y,world.playerRadius,next)){
+    enemy.moving=Math.hypot(next.x-enemy.x,next.y-enemy.y)>1e-4;enemy.x=next.x;enemy.y=next.y;
+   }
+  }
+  const inRange=dist(player,enemy)<34||world.objectBlocksCircle(enemy.id,player.x,player.y,world.playerRadius+4,enemy);
+  const attack=advanceEnemyAttack(enemy,inRange,dt);
+  if(!attack)throw new Error("Invalid enemy attack state: "+enemy.id);
+  enemy.windup=attack.windup;enemy.cooldown=attack.cooldown;
+  if(attack.started)enemy.moving=false;
+  if(attack.hit&&player.invulnerable<=0){
+   const incomingDamage=Math.max(1,7-equipmentStats(inventory).defense);
+   player.hp=Math.max(0,player.hp-incomingDamage);player.invulnerable=.55;
+   floating.push({x:player.x,y:player.y-30,text:"-"+incomingDamage,life:.65});
+   if(player.hp===0)respawnPlayer();else updateHUD();
+  }
+ });
+ collectNearby();
+ if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0) $("toast").classList.remove("show");}
+ particles=particles.filter(p=>(p.life-=dt)>0);floating=floating.filter(f=>(f.life-=dt)>0);
+}
 function itemDescription(definition){
  const statLabels={attack:"攻击",defense:"防御",maxHp:"气血上限",maxMp:"灵力上限",firePower:"术法"};
  const details=[definition.description];
@@ -405,6 +440,12 @@ function drawBeast(e){
  const frame=direction*2+(e.moving?Math.floor(gameTime*7)%2:0);
  drawObject(e.kind==="fox"?"mist-fox":"stone-wolf",e.id,x,y,1,"default",frame);
  if(flash){ctx.save();ctx.globalAlpha=.3;ctx.fillStyle="#fff2d6";ctx.beginPath();ctx.ellipse(x,y,18,13,0,0,Math.PI*2);ctx.fill();ctx.restore();}
+ if(e.windup>0){
+  const progress=1-e.windup/e.windupDuration;
+  ctx.save();ctx.globalAlpha=.65+.25*Math.sin(gameTime*18);ctx.strokeStyle=e.kind==="fox"?"#e9b46f":"#e18b72";ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.arc(x,y,25+progress*9,0,Math.PI*2);ctx.stroke();
+  ctx.fillStyle="#f3c58b";ctx.font="bold 10px serif";ctx.textAlign="center";ctx.fillText("蓄势",x,y-48);ctx.restore();
+ }
  ctx.fillStyle="#192b29";ctx.fillRect(x-19,y-29,38,4);ctx.fillStyle="#d57965";ctx.fillRect(x-19,y-29,38*(e.hp/e.maxHp),4);ctx.fillStyle="#d6d0bd";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText(e.name,x,y-34);
 }
 function drawEffects(){particles.forEach(p=>{const a=Math.max(.05,p.life);ctx.globalAlpha=Math.min(1,a*4);if((p.kind==="slash"&&slashVfx.complete&&slashVfx.naturalWidth)||( (p.kind==="fire"||p.kind==="burst")&&fireVfx.complete&&fireVfx.naturalWidth)){const sprite=p.kind==="slash"?slashVfx:fireVfx;const angles={"right":0,"down-right":Math.PI/4,"down":Math.PI/2,"down-left":Math.PI*3/4,"left":Math.PI,"up-left":-Math.PI*3/4,"up":-Math.PI/2,"up-right":-Math.PI/4};const size=58+(1-Math.min(1,a)) * 34;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(angles[p.facing||player.facing]||0);ctx.drawImage(sprite,-size/2,-size/2,size,size);ctx.restore();}else if(p.kind==="aura"){ctx.strokeStyle="#b5d8c0";ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,30+(1-a)*35,0,Math.PI*2);ctx.stroke();}else if(p.kind==="fire"||p.kind==="burst"){ctx.fillStyle=p.kind==="fire"?"#f5a45e":"#e5d39a";ctx.beginPath();ctx.arc(p.x,p.y,10+(1-a)*25,0,Math.PI*2);ctx.fill();}else{ctx.strokeStyle="#f1dfb2";ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,12+(1-a)*12,-1,1.1);ctx.stroke();}ctx.globalAlpha=1;});floating.forEach(f=>{ctx.globalAlpha=Math.min(1,f.life*1.5);ctx.fillStyle="#f0dfb5";ctx.font="bold 12px serif";ctx.textAlign="center";ctx.fillText(f.text,f.x,f.y-(1-f.life)*20);ctx.globalAlpha=1;});}
@@ -489,5 +530,5 @@ if(touchControls){
 }
 window.addEventListener("blur",()=>{Object.keys(keys).forEach(k=>keys[k]=false);touchPointerKeys.clear();});
 updateHUD();requestAnimationFrame(frame);
-if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player,herbCount:herbCount(),pills:pillCount()},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},equipmentStats:equipmentStats(inventory),combatStats:derivedCombatStats(),cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm)},quest:{...quest},springQuest:{...springQuest,objectives:{...springQuest.objectives}},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
+if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player,herbCount:herbCount(),pills:pillCount()},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},equipmentStats:equipmentStats(inventory),combatStats:derivedCombatStats(),cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm)},quest:{...quest},springQuest:{...springQuest,objectives:{...springQuest.objectives}},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),enemyTelegraphs:enemies.map(e=>({id:e.id,windup:e.windup,cooldown:e.cooldown})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
 })();
