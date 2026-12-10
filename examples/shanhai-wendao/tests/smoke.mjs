@@ -511,6 +511,11 @@ try{
   assert.equal(state.combatStats.attack,54,"equipping the iron sword must increase physical attack");
   const stonesBeforeBreakthrough=state.player.stones,pillsBeforeBreakthrough=state.player.pills;
   await walkTo(page,world.locations.shrine,82,45000);
+  const ritualReady=await snapshot(page);
+  assert.ok(ritualReady.player.herbCount>=3,"quest progression must preserve the three herbs required for breakthrough");
+  assert.ok(ritualReady.player.pills>=1,"quest progression must provide a recovery pill for breakthrough even if the earlier chest pill was used");
+  assert.ok(ritualReady.player.stones>=30,"quest progression must preserve the spirit-stone breakthrough cost");
+  assert.equal(ritualReady.cultivation.lifecycle,"ready_at_ritual","all breakthrough prerequisites must be satisfied at the shrine");
   await page.keyboard.press("e");
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().cultivation.realm===1);
   state=await snapshot(page);
