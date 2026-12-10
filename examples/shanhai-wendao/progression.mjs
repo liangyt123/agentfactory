@@ -9,23 +9,31 @@ export function experienceRequired(realmIndex) {
   return realmIndex === MAX_REALM_INDEX ? 0 : 100 + realmIndex * 60;
 }
 export function isProgressionState(state) {
-  if (!state || !Number.isInteger(state.realm) || state.realm < 0 || state.realm > MAX_REALM_INDEX || !Number.isSafeInteger(state.xp) || state.xp < 0) return false;
-  const required = experienceRequired(state.realm);
-  return required === 0 ? state.xp === 0 : state.xp < required;
+  return !!state && Number.isInteger(state.realm) && state.realm >= 0 &&
+    state.realm <= MAX_REALM_INDEX && Number.isSafeInteger(state.xp) &&
+    state.xp >= 0 && (state.realm < MAX_REALM_INDEX || state.xp === 0);
 }
 export function awardExperience(state, amount) {
   if (!isProgressionState(state) || !Number.isSafeInteger(amount) || amount < 0) throw new TypeError("progression state and experience amount must be valid");
-  let realm = state.realm, xp = state.xp + amount;
+  const xp = state.xp + amount;
   if (!Number.isSafeInteger(xp)) throw new RangeError("experience total exceeds the safe integer range");
-  const breakthroughs = [];
-  while (realm < MAX_REALM_INDEX) {
-    const required = experienceRequired(realm);
-    if (xp < required) break;
-    xp -= required; realm++;
-    breakthroughs.push({ realm, name: REALM_STAGES[realm] });
-  }
-  if (realm === MAX_REALM_INDEX) xp = 0;
-  return { state: { realm, xp }, gained: amount, breakthroughs };
+  return {
+    state: { realm: state.realm, xp },
+    gained: amount,
+    breakthroughs: [],
+    breakthroughReady: state.realm < MAX_REALM_INDEX && xp >= experienceRequired(state.realm)
+  };
+}
+export function breakthroughProgression(state) {
+  if (!isProgressionState(state) || state.realm >= MAX_REALM_INDEX) return null;
+  const required = experienceRequired(state.realm);
+  if (state.xp < required) return null;
+  const realm = state.realm + 1;
+  return {
+    state: { realm, xp: realm === MAX_REALM_INDEX ? 0 : state.xp - required },
+    realm,
+    name: REALM_STAGES[realm]
+  };
 }
 export function realmStats(realmIndex) {
   if (!Number.isInteger(realmIndex) || realmIndex < 0 || realmIndex > MAX_REALM_INDEX) throw new RangeError("realm index is outside the progression table");
@@ -34,5 +42,5 @@ export function realmStats(realmIndex) {
 export function realmProgress(state) {
   if (!isProgressionState(state)) throw new TypeError("invalid progression state");
   const required = experienceRequired(state.realm);
-  return { current: state.xp, required, fraction: required === 0 ? 1 : state.xp / required };
+  return { current: state.xp, required, fraction: required === 0 ? 1 : Math.min(1, state.xp / required) };
 }
