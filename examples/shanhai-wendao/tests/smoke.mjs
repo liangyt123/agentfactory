@@ -442,6 +442,82 @@ try{
   assert.equal(state.player.maxHp,hpBeforeRobe+8,"the cultivation robe must increase the HP ceiling");
   await page.screenshot({path:path.join(artifacts,"04-quest-complete-desktop.png"),fullPage:true});
 
+  // The final encounter is unlocked only after the spring afterglow quest.
+  await page.keyboard.press("e");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().guardianQuest.accepted);
+  state=await snapshot(page);
+  const guardianReader=s=>s.enemies.find(enemy=>enemy.id==="qingluan-warden");
+  assert.equal(guardianReader(state).dormant,false,"accepting the final trial must awaken the sealed guardian");
+  assert.equal(state.guardianQuest.accepted,true);
+  await walkTo(page,guardianReader,82,60000);
+
+  const observedPatterns=new Set();
+  let sawRecovery=false,sawEnrage=false;
+  const guardianDeadline=Date.now()+90000;
+  while(Date.now()<guardianDeadline&&guardianReader(await snapshot(page)).alive){
+    state=await snapshot(page);
+    const boss=guardianReader(state);
+    const telegraph=state.enemyTelegraphs.find(enemy=>enemy.id==="qingluan-warden");
+    if(telegraph.phase===2)sawEnrage=true;
+    if(telegraph.recovery>0)sawRecovery=true;
+    if(telegraph.windup>0){
+      observedPatterns.add(telegraph.pattern);
+      const ranges={strike:42,shockwave:138,"spirit-flare":198};
+      const dx=state.player.x-boss.x,dy=state.player.y-boss.y,length=Math.hypot(dx,dy)||1;
+      const distanceOut=(ranges[telegraph.pattern]||198)+52;
+      const evadeTarget={
+        x:Math.max(72,Math.min(world.width-72,boss.x+dx/length*distanceOut)),
+        y:Math.max(72,Math.min(world.height-72,boss.y+dy/length*distanceOut))
+      };
+      await walkTo(page,evadeTarget,18,15000);
+      await page.clock.runFor(100);
+      continue;
+    }
+    if(observedPatterns.size<3){
+      if(distance(state.player,boss)>80)await walkTo(page,guardianReader,80,15000);
+      else await page.clock.runFor(120);
+      continue;
+    }
+    if(state.player.hp<62&&state.player.pills>0){
+      await page.keyboard.press("q");
+    }else if(telegraph.recovery>0&&state.player.mp>=18&&state.player.qi>=8){
+      await page.keyboard.press("k");
+    }else if(distance(state.player,boss)>88){
+      await walkTo(page,guardianReader,82,15000);
+    }else if(state.player.mp>=18&&state.player.qi>=8){
+      await page.keyboard.press("k");
+    }else{
+      await page.keyboard.press("j");
+    }
+    await page.clock.runFor(300);
+  }
+  state=await snapshot(page);
+  assert.equal(guardianReader(state).alive,false,"real keyboard combat must defeat the final guardian");
+  assert.deepEqual([...observedPatterns].sort(),["shockwave","spirit-flare","strike"].sort(),
+    "the boss encounter must expose all three distinct attack telegraphs");
+  assert.equal(state.guardianQuest.objectives["guardian-defeated"],true,"boss defeat must complete the objective");
+  assert.ok(sawRecovery,"the boss must expose a damage window after its heavy attacks");
+  assert.ok(sawEnrage,"the encounter must reach its second phase");
+
+  await walkTo(page,world.locations.npc,72,60000);
+  const stonesBeforeGuardianReward=(await snapshot(page)).player.stones;
+  await page.keyboard.press("e");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().guardianQuest.completed);
+  state=await snapshot(page);
+  assert.equal(state.player.stones,stonesBeforeGuardianReward+80,"final quest turn-in must grant its currency exactly once");
+  assert.equal(state.inventory.items.find(item=>item.id==="guardian-talisman")?.count,1,"the final encounter must grant its unique accessory");
+  const statsBeforeTalisman=state.combatStats;
+  await page.locator("[data-item-action=equip][data-item-id=guardian-talisman]").click();
+  state=await snapshot(page);
+  assert.equal(state.inventory.equipment.accessory,"guardian-talisman");
+  assert.equal(state.combatStats.attack,statsBeforeTalisman.attack+8);
+  assert.equal(state.combatStats.defense,statsBeforeTalisman.defense+3);
+  assert.equal(state.player.maxHp,state.player.maxHp,"equipping the guardian talisman must keep valid derived health");
+
   // Save a moving, wounded enemy and load into paused gameplay so a new
   // simulation frame cannot hide the exact restored coordinates.
   const survivorId=(await snapshot(page)).enemies.find(enemy=>enemy.alive).id;
@@ -496,11 +572,11 @@ try{
   state=await reloadPaused();
   assert.deepEqual(state.enemies,postQuest.enemies);
   assert.deepEqual(state.quest,postQuest.quest);
-  const beforeCorruptLoad={player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,sideQuest:state.sideQuest,enemies:state.enemies};
-  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v6")));
-  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v6",JSON.stringify(value)),data);
+  const beforeCorruptLoad={player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,sideQuest:state.sideQuest,guardianQuest:state.guardianQuest,enemies:state.enemies};
+  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v7")));
+  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v7",JSON.stringify(value)),data);
   const valid=await readStored();
-  assert.equal(valid.version,6,"new saves must use the version 6 schema");
+  assert.equal(valid.version,7,"new saves must use the version 7 schema");
   const corrupt=structuredClone(valid);
   corrupt.player.stones+=100;
   corrupt.enemies[1].x=-1;
@@ -512,29 +588,45 @@ try{
   corruptInventory.inventory.equipment.accessory="iron-sword";
   const corruptSideQuest=structuredClone(valid);
   corruptSideQuest.sideQuest.objectives.meditation="yes";
-  for(const record of [corrupt,corruptCultivation,corruptQuest,corruptInventory,corruptSideQuest,{...valid,version:1}]){
+  const corruptGuardianQuest=structuredClone(valid);
+  corruptGuardianQuest.guardianQuest.objectives["guardian-defeated"]=false;
+  for(const record of [corrupt,corruptCultivation,corruptQuest,corruptInventory,corruptSideQuest,corruptGuardianQuest,{...valid,version:1}]){
     await setStored(record);
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
-    assert.deepEqual({player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,sideQuest:state.sideQuest,enemies:state.enemies},beforeCorruptLoad,
+    assert.deepEqual({player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,quest:state.quest,springQuest:state.springQuest,sideQuest:state.sideQuest,guardianQuest:state.guardianQuest,enemies:state.enemies},beforeCorruptLoad,
       "an invalid save must leave player, quest and enemies untouched");
     assert.match(await page.locator("#toast").textContent(),/尚无可用存档/);
   }
-  const legacyV5=structuredClone(valid);
+  const legacyV6=structuredClone(valid);
+  legacyV6.version=6;
+  delete legacyV6.guardianQuest;
+  legacyV6.enemies=legacyV6.enemies.filter(enemy=>enemy.id!=="qingluan-warden");
+  legacyV6.inventory.items=legacyV6.inventory.items.filter(item=>item.id!=="guardian-talisman");
+  if(legacyV6.inventory.equipment.accessory==="guardian-talisman")legacyV6.inventory.equipment.accessory=null;
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v7");localStorage.setItem("shanhai-wendao-save-v6",JSON.stringify(value));},legacyV6);
+  await page.getByRole("button",{name:"读取存档"}).click();
+  state=await snapshot(page);
+  assert.deepEqual(state.guardianQuest,{accepted:false,completed:false,objectives:{"guardian-defeated":false}},"v6 saves must initialize the final quest as locked");
+  assert.equal(guardianReader(state).alive,true,"v6 saves must receive a fresh guardian");
+  assert.equal(guardianReader(state).dormant,true,"the migrated guardian must remain sealed until accepted");
+
+  const legacyV5=structuredClone(legacyV6);
   legacyV5.version=5;
   delete legacyV5.sideQuest;
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v6");localStorage.setItem("shanhai-wendao-save-v5",JSON.stringify(value));},legacyV5);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.setItem("shanhai-wendao-save-v5",JSON.stringify(value));},legacyV5);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.sideQuest,{accepted:false,completed:false,objectives:{meditation:false}},"v5 saves must initialize the optional quest safely");
-  const legacyV4=structuredClone(valid);
+  const legacyV4=structuredClone(legacyV6);
   legacyV4.version=4;
+  delete legacyV4.sideQuest;
   delete legacyV4.inventory;
   legacyV4.player.herbCount=valid.herbs.filter(Boolean).length;
   legacyV4.player.pills=valid.inventory.items.find(item=>item.id==="recovery-pill")?.count??0;
   legacyV4.player.hp=Math.min(124,legacyV4.player.hp);
   legacyV4.player.mp=Math.min(72,legacyV4.player.mp);
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value));},legacyV4);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value));},legacyV4);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.equal(state.player.herbCount,legacyV4.player.herbCount,"v4 herb counters must migrate into inventory stacks");
@@ -543,7 +635,7 @@ try{
   const legacyV3=structuredClone(legacyV4);
   legacyV3.version=3;
   delete legacyV3.springQuest;
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.equal(state.cultivation.realm,valid.cultivation.realm,"v3 saves must retain cultivation progress");
@@ -555,12 +647,14 @@ try{
   legacy.player.hp=Math.min(100,legacy.player.hp);
   legacy.player.mp=Math.min(60,legacy.player.mp);
   for(const enemy of legacy.enemies){delete enemy.x;delete enemy.y;}
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.enemies.map(({id,x,y})=>({id,x,y})),world.locations.enemies.map(({id,x,y})=>({id,x,y})),
     "coordinate-less v2 saves must use scene spawn positions");
-  assert.deepEqual(state.enemies.map(e=>e.alive),postQuest.enemies.map(e=>e.alive));
+  assert.deepEqual(state.enemies.filter(e=>e.id!=="qingluan-warden").map(e=>e.alive),postQuest.enemies.filter(e=>e.id!=="qingluan-warden").map(e=>e.alive));
+  assert.equal(guardianReader(state).alive,true,"legacy saves without the guardian must restore its default spawn");
+  assert.equal(guardianReader(state).dormant,true,"legacy saves must not unlock the final encounter");
   assert.deepEqual(state.cultivation,{realm:0,xp:0,realmName:"炼气一层",nextXp:100},"v2 saves migrate into the first-stage baseline");
   assert.deepEqual(state.springQuest,{accepted:false,completed:false,objectives:{shrine:false,spring:false}},"v2 saves must initialize the new quest chain safely");
   assert.equal(state.inventory.equipment.weapon,"bamboo-sword","v2 saves must receive the default equipment");
