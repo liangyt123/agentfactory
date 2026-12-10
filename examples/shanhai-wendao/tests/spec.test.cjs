@@ -9,8 +9,11 @@ test("game spec declares a single-player exploration mode and explicit quality g
   assert.equal(spec.game_id,"shanhai-wendao");
   assert.ok(spec.game_modes.includes("single_player_exploration"));
   assert.deepEqual(spec.quality_gates.map(g=>g.id),[
-    "spec_contract","map_geometry","collision_rules","browser_playthrough","state_and_save","visual_layout"
+    "spec_contract","map_geometry","collision_rules","browser_playthrough","state_and_save","visual_layout","source_fidelity_ledger","observable_outcome_comparison"
   ]);
+  assert.equal(spec.reference_fidelity.status,"incomplete_transcript_only");
+  assert.equal(spec.reference_fidelity.evidence_status.video_frames,"missing");
+  assert.equal(spec.reference_fidelity.evidence_ledger,"tutorial-evidence.md");
   for(const gate of spec.quality_gates){
     assert.ok(gate.required_checks.length>0,gate.id+" must have executable checks");
     assert.ok(gate.failure_artifact,gate.id+" must define a failure artifact");
@@ -18,7 +21,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
 });
 
 test("required browser assets and test layers exist",()=>{
-  for(const file of ["index.html","style.css","world.js","game.js","README.md","assets/seal.svg","tests/world.test.cjs","tests/smoke.mjs"]){
+  for(const file of ["index.html","style.css","world.js","game.js","README.md","tutorial-evidence.md","assets/seal.svg","tests/world.test.cjs","tests/smoke.mjs"]){
     assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
   }
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
