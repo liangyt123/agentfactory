@@ -186,13 +186,17 @@ export function buildAssetCollision(asset, imagePath) {
   validateAssetConfig(asset);
   const imageBytes = fs.readFileSync(imagePath);
   const source = PNG.sync.read(imageBytes);
+  const maskImagePath = asset.mask_image ? path.resolve(path.dirname(imagePath), asset.mask_image) : imagePath;
+  const maskImageBytes = asset.mask_image ? fs.readFileSync(maskImagePath) : imageBytes;
+  const maskSource = PNG.sync.read(maskImageBytes);
+  if (maskSource.width !== source.width || maskSource.height !== source.height) throw new Error(asset.id + ": mask_image dimensions must match the render image");
   const frame = asset.frame || { x: 0, y: 0, width: source.width, height: source.height };
   if (frame.x + frame.width > source.width || frame.y + frame.height > source.height) throw new Error(asset.id + ": frame exceeds source image bounds");
   const mask = new Uint8Array(frame.width * frame.height);
   if (asset.collision_mode === "mask") {
     for (let y = 0; y < frame.height; y++) for (let x = 0; x < frame.width; x++) {
-      const sourceOffset = ((frame.y + y) * source.width + frame.x + x) * 4;
-      const red = source.data[sourceOffset], green = source.data[sourceOffset + 1], blue = source.data[sourceOffset + 2], alpha = source.data[sourceOffset + 3];
+      const sourceOffset = ((frame.y + y) * maskSource.width + frame.x + x) * 4;
+      const red = maskSource.data[sourceOffset], green = maskSource.data[sourceOffset + 1], blue = maskSource.data[sourceOffset + 2], alpha = maskSource.data[sourceOffset + 3];
       let solid = alpha >= asset.alpha_threshold;
       if (solid && asset.mask_source === "color_key") {
         const key = asset.color_key;
@@ -223,6 +227,8 @@ export function buildAssetCollision(asset, imagePath) {
     id: asset.id,
     image: asset.image,
     source_sha256: crypto.createHash("sha256").update(imageBytes).digest("hex"),
+    mask_image: asset.mask_image || null,
+    mask_source_sha256: crypto.createHash("sha256").update(maskImageBytes).digest("hex"),
     frame,
     width: frame.width,
     height: frame.height,
