@@ -1,0 +1,146 @@
+export const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v1";
+export const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v1";
+export const TILE_TYPES = [
+  {id:"G",name:"草地",walkable:true,color:"#496b4d"},
+  {id:"P",name:"石径",walkable:true,color:"#897d62"},
+  {id:"W",name:"水域",walkable:false,color:"#376f79"},
+  {id:"T",name:"边界 / 密林",walkable:false,color:"#253d32"}
+];
+const finite = Number.isFinite;
+const clone = value => JSON.parse(JSON.stringify(value));
+const expectedPolicyIDs = c => [
+  ...(c.rocks||[]).map(x=>x.id),
+  ...(c.trees||[]).map((_,i)=>"tree-trunk-"+i),
+  "shrine","chest","spring","npc",
+  ...(c.locations?.herbs||[]).map(x=>x.id),
+  ...(c.locations?.enemies||[]).map(x=>x.id)
+];
+function circleRect(x,y,r,rect){
+  const px=Math.max(rect.x,Math.min(x,rect.x+rect.width));
+  const py=Math.max(rect.y,Math.min(y,rect.y+rect.height));
+  return (x-px)**2+(y-py)**2 < r*r-1e-7;
+}
+function pointBlocked(c,x,y,radius=12){
+  if(![x,y,radius].every(finite)||radius<0||x-radius<0||y-radius<0||x+radius>c.width||y+radius>c.height)return true;
+  const minCol=Math.floor((x-radius)/c.tileSize),maxCol=Math.floor((x+radius)/c.tileSize);
+  const minRow=Math.floor((y-radius)/c.tileSize),maxRow=Math.floor((y+radius)/c.tileSize);
+  for(let row=minRow;row<=maxRow;row++)for(let col=minCol;col<=maxCol;col++){
+    const tile=c.map[row]?.[col];
+    if(tile==="T"||tile==="W"||tile===undefined){
+      if(circleRect(x,y,radius,{x:col*c.tileSize,y:row*c.tileSize,width:c.tileSize,height:c.tileSize}))return true;
+    }
+  }
+  for(const p of c.collisionPolicies||[]){
+    const cx=p.position.x+p.offset.x,cy=p.position.y+p.offset.y;
+    if(p.shape==="circle"&&Math.hypot(x-cx,y-cy)<radius+p.radius-1e-7)return true;
+    if(p.shape==="rect"&&circleRect(x,y,radius,{x:cx,y:cy,width:p.width,height:p.height}))return true;
+  }
+  return false;
+}
+function reachable(c,start,target,range){
+  const radius=12,step=12,cols=Math.floor((c.width-2*radius)/step)+1,rows=Math.floor((c.height-2*radius)/step)+1;
+  const point=i=>({x:radius+(i%cols)*step,y:radius+Math.floor(i/cols)*step});
+  const baseCol=Math.max(0,Math.min(cols-1,Math.round((start.x-radius)/step)));
+  const baseRow=Math.max(0,Math.min(rows-1,Math.round((start.y-radius)/step)));
+  const queue=[],seen=new Uint8Array(cols*rows);
+  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+    const x=baseCol+dx,y=baseRow+dy;
+    if(x<0||y<0||x>=cols||y>=rows)continue;
+    const i=y*cols+x,p=point(i);
+    if(!pointBlocked(c,p.x,p.y,radius)&&Math.hypot(p.x-start.x,p.y-start.y)<=step*2.2){seen[i]=1;queue.push(i);}
+  }
+  for(let head=0;head<queue.length;head++){
+    const i=queue[head],p=point(i);
+    if(Math.hypot(p.x-target.x,p.y-target.y)<=range)return true;
+    const col=i%cols,row=Math.floor(i/cols);
+    for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){
+      const nx=col+dx,ny=row+dy;
+      if(nx<0||ny<0||nx>=cols||ny>=rows)continue;
+      const next=ny*cols+nx;if(seen[next])continue;
+      const q=point(next);if(pointBlocked(c,q.x,q.y,radius))continue;
+      if(dx&&dy&&(pointBlocked(c,point(row*cols+nx).x,point(row*cols+nx).y,radius)||pointBlocked(c,point(ny*cols+col).x,point(ny*cols+col).y,radius)))continue;
+      seen[next]=1;queue.push(next);
+    }
+  }
+  return false;
+}
+export function validateWorldConfig(c,{checkReachability=true}={}){
+  const errors=[];
+  if(!c||c.schema_version!==WORLD_CONFIG_SCHEMA)return ["世界配置版本不受支持"];
+  if(!Number.isInteger(c.width)||!Number.isInteger(c.height)||!Number.isInteger(c.tileSize)||c.tileSize<8||c.width<320||c.height<240||c.width%c.tileSize||c.height%c.tileSize)errors.push("地图尺寸必须为正整数，且宽高能被图块尺寸整除");
+  const cols=c.width/c.tileSize,rows=c.height/c.tileSize;
+  if(!Array.isArray(c.map)||c.map.length!==rows)errors.push("地图行数与高度不匹配");
+  else c.map.forEach((row,i)=>{
+    if(typeof row!=="string"||row.length!==cols)errors.push("第 "+(i+1)+" 行宽度不匹配");
+    else if(/[^TGWP]/.test(row))errors.push("第 "+(i+1)+" 行含有未知图块");
+    else if(row[0]!=="T"||row[row.length-1]!=="T")errors.push("第 "+(i+1)+" 行缺少左右边界");
+  });
+  if(Array.isArray(c.map)&&c.map.length){
+    if(c.map[0].length===cols&&!/^T+$/.test(c.map[0]))errors.push("地图顶部必须保持封闭边界");
+    if(c.map.at(-1).length===cols&&!/^T+$/.test(c.map.at(-1)))errors.push("地图底部必须保持封闭边界");
+  }
+  const locations=c.locations||{};
+  for(const key of ["spawn","npc","chest","spring"]){
+    const p=locations[key];if(!p||!finite(p.x)||!finite(p.y))errors.push("缺少有效坐标："+key);
+    else if(p.x<0||p.y<0||p.x>c.width||p.y>c.height)errors.push(key+" 超出地图范围");
+  }
+  for(const key of ["herbs","enemies"])if(!Array.isArray(locations[key]))errors.push("位置集合无效："+key);
+  for(const key of ["herbs","enemies"])for(const p of locations[key]||[])if(!p.id||!finite(p.x)||!finite(p.y)||p.x<0||p.y<0||p.x>c.width||p.y>c.height)errors.push(key+" 存在无效对象坐标");
+  if(!Array.isArray(c.rocks)||!c.rocks.every(o=>o&&o.id&&finite(o.x)&&finite(o.y)&&finite(o.r)&&o.r>0))errors.push("岩石对象数据无效");
+  if(!Array.isArray(c.trees)||!c.trees.every(o=>Array.isArray(o)&&o.length>=3&&o.every(finite)&&o[2]>0))errors.push("树木对象数据无效");
+  const expected=expectedPolicyIDs(c),policies=Array.isArray(c.collisionPolicies)?c.collisionPolicies:[];
+  const ids=new Set();
+  for(const p of policies){
+    if(!p||!p.id||ids.has(p.id)){errors.push("碰撞策略 ID 为空或重复："+(p?.id||""));continue;}
+    ids.add(p.id);
+    if(!["circle","rect","none"].includes(p.shape))errors.push(p.id+" 的碰撞形状无效");
+    if(!p.position||!p.offset||!finite(p.position.x)||!finite(p.position.y)||!finite(p.offset.x)||!finite(p.offset.y)||typeof p.anchor!=="string"||!p.anchor)errors.push(p.id+" 的锚点、位置或偏移无效");
+    if(p.shape==="circle"&&(!finite(p.radius)||p.radius<=0))errors.push(p.id+" 的圆形半径必须大于 0");
+    if(p.shape==="rect"&&(!finite(p.width)||!finite(p.height)||p.width<=0||p.height<=0))errors.push(p.id+" 的矩形宽高必须大于 0");
+    if(p.shape==="none"&&(!p.reason||!p.reason.trim()))errors.push(p.id+" 选择无碰撞时必须填写原因");
+    if(!["unverified","verified_by_frames","verified_by_runtime"].includes(p.referenceStatus))errors.push(p.id+" 的参考验证状态无效");
+  }
+  for(const id of expected)if(!ids.has(id))errors.push(id+" 缺少独立碰撞策略");
+  for(const id of ids)if(!expected.includes(id))errors.push(id+" 的碰撞策略没有对应游戏对象");
+  const positions=new Map([
+    ...(c.rocks||[]).map(o=>[o.id,{x:o.x,y:o.y}]),
+    ...(c.trees||[]).map((o,i)=>["tree-trunk-"+i,{x:o[0],y:o[1]}]),
+    ["chest",locations.chest],["spring",locations.spring],["npc",locations.npc],
+    ...((locations.herbs||[]).map(o=>[o.id,{x:o.x,y:o.y}])),
+    ...((locations.enemies||[]).map(o=>[o.id,{x:o.x,y:o.y}]))
+  ]);
+  for(const p of policies){
+    const source=positions.get(p.id);
+    if(source&&(Math.abs(source.x-p.position.x)>1e-6||Math.abs(source.y-p.position.y)>1e-6))errors.push(p.id+" 的碰撞位置与可见对象位置不一致");
+  }
+  if(!errors.length&&checkReachability){
+    if(pointBlocked(c,locations.spawn.x,locations.spawn.y,10))errors.push("玩家出生点被地图或碰撞体阻挡");
+    const targets=[
+      [locations.npc,locations.npc.interactionRadius||76,"玄清道人"],
+      ...(locations.herbs||[]).map(x=>[x,x.interactionRadius||24,x.id]),
+      [locations.chest,locations.chest.interactionRadius||58,"旧木匣"],
+      [locations.spring,locations.spring.interactionRadius||78,"灵泉"],
+      ...(locations.enemies||[]).map(x=>[x,x.interactionRadius||88,x.id])
+    ];
+    for(const [target,range,label] of targets)if(!reachable(c,locations.spawn,target,range))errors.push("从出生点无法到达："+label);
+  }
+  return [...new Set(errors)];
+}
+export function paintTile(c,row,col,tile){
+  if(!Number.isInteger(row)||!Number.isInteger(col)||row<0||row>=c.map.length||col<0||col>=c.map[row].length)throw new RangeError("图块坐标越界");
+  if(!TILE_TYPES.some(t=>t.id===tile))throw new Error("未知图块类型");
+  const cells=Array.from(c.map[row]);cells[col]=tile;c.map[row]=cells.join("");return c;
+}
+export function updateCollision(c,id,patch){
+  const p=c.collisionPolicies.find(x=>x.id===id);if(!p)throw new Error("找不到碰撞对象："+id);
+  if("position" in patch)throw new Error("对象位置由游戏实体控制，请在对象布局中调整");
+  Object.assign(p,clone(patch));
+  if(p.shape==="none"){delete p.radius;delete p.width;delete p.height;p.reason=p.reason||"该对象不阻挡玩家移动";}
+  if(p.shape==="circle"){delete p.width;delete p.height;p.radius=p.radius||12;delete p.reason;}
+  if(p.shape==="rect"){delete p.radius;p.width=p.width||24;p.height=p.height||24;delete p.reason;}
+  return p;
+}
+export function cloneWorldConfig(c){return clone(c);}
+export function summarizeConfig(c){
+  return {mapWidth:c.width,mapHeight:c.height,tileSize:c.tileSize,rows:c.map.length,columns:c.map[0]?.length||0,objects:c.collisionPolicies.length,blocked:c.collisionPolicies.filter(p=>p.shape!=="none").length};
+}
