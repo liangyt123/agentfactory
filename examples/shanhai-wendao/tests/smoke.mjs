@@ -510,13 +510,14 @@ try{
   state=await snapshot(page);
   assert.equal(state.player.stones,stonesBeforeGuardianReward+80,"final quest turn-in must grant its currency exactly once");
   assert.equal(state.inventory.items.find(item=>item.id==="guardian-talisman")?.count,1,"the final encounter must grant its unique accessory");
-  const statsBeforeTalisman=state.combatStats;
+  const statsBeforeTalisman=state.combatStats,hpBeforeTalisman=state.player.maxHp,mpBeforeTalisman=state.player.maxMp;
   await page.locator("[data-item-action=equip][data-item-id=guardian-talisman]").click();
   state=await snapshot(page);
   assert.equal(state.inventory.equipment.accessory,"guardian-talisman");
   assert.equal(state.combatStats.attack,statsBeforeTalisman.attack+8);
   assert.equal(state.combatStats.defense,statsBeforeTalisman.defense+3);
-  assert.equal(state.player.maxHp,state.player.maxHp,"equipping the guardian talisman must keep valid derived health");
+  assert.equal(state.player.maxHp,hpBeforeTalisman+20,"the guardian talisman must increase maximum HP");
+  assert.equal(state.player.maxMp,mpBeforeTalisman+12,"the guardian talisman must increase maximum MP");
 
   // Save a moving, wounded enemy and load into paused gameplay so a new
   // simulation frame cannot hide the exact restored coordinates.
@@ -604,6 +605,8 @@ try{
   legacyV6.enemies=legacyV6.enemies.filter(enemy=>enemy.id!=="qingluan-warden");
   legacyV6.inventory.items=legacyV6.inventory.items.filter(item=>item.id!=="guardian-talisman");
   if(legacyV6.inventory.equipment.accessory==="guardian-talisman")legacyV6.inventory.equipment.accessory=null;
+  legacyV6.player.hp=Math.min(legacyV6.player.hp,state.player.maxHp-20);
+  legacyV6.player.mp=Math.min(legacyV6.player.mp,state.player.maxMp-12);
   await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v7");localStorage.setItem("shanhai-wendao-save-v6",JSON.stringify(value));},legacyV6);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
