@@ -27,8 +27,8 @@ export function practiceMeditation(state, progression, qi) {
       !Number.isFinite(qi) || qi < 0 || qi > 100) {
     throw new TypeError("meditation inputs must be valid");
   }
-  if (progression.realm < 11 && progression.xp >= experienceRequired(progression.realm)) return { ok: false, reason: "breakthrough", state, progression, qi, gained: 0, breakthroughs: [] };
-  if (state.cooldown > 0) return { ok: false, reason: "cooldown", state, progression, qi, gained: 0, breakthroughs: [] };
+  if (progression.realm < 11 && progression.xp >= experienceRequired(progression.realm)) return { ok: false, reason: "breakthrough", state, progression, qi, gained: 0, breakthroughs: [], breakthroughReady: progression.realm < 11 && progression.xp >= experienceRequired(progression.realm) };
+  if (state.cooldown > 0) return { ok: false, reason: "cooldown", state, progression, qi, gained: 0, breakthroughs: [], breakthroughReady: false };
   if (qi < MEDITATION_QI_COST) return { ok: false, reason: "qi", state, progression, qi, gained: 0, breakthroughs: [] };
   if (progression.realm >= 11) return { ok: false, reason: "mastery", state, progression, qi, gained: 0, breakthroughs: [] };
   const gained = 10 + progression.realm * 2;
