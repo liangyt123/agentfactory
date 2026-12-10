@@ -156,3 +156,8 @@ Added pure inventory view selection with validated category filters and determin
 ## Atomic item reward flow — 2026-12-10
 
 Added immutable multi-item inventory grants and centralized herb, chest and quest reward acquisition through one path. Successful grants create floating item feedback; failed reward batches do not partially commit, and full-bag herb notices are throttled while the player remains nearby. Self-test totals: inventory 12/12, world 14/14, editor model 10/10 (36/36). Game/editor and browser smoke sources pass syntax checks; actual Chromium execution remains pending a local checkout.
+
+
+## Telegraph-based combat update — 2026-12-10
+
+Added a pure enemy attack timing model. Enemies telegraph with a pulsing ring and “蓄势” cue before striking; leaving the attack radius during the wind-up makes the attack miss, followed by a cooldown. Fox and Stone Ape have different telegraph durations. Five combat-model tests were added to the default test chain, and the browser smoke includes a real keyboard dodge scenario. Executed self-tests: combat 5/5, inventory 12/12, world 14/14, editor model 10/10 (41/41 total). Browser smoke sources passed syntax checks only; Chromium execution remains pending a mounted checkout.

@@ -134,3 +134,12 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Added a pulsing ring and “蓄势” label above attacking enemies. Fox and Stone Ape have distinct wind-up durations; save loading resets transient attack state.
 - Added combat-model unit coverage and a Chromium smoke sequence that waits for the live telegraph, moves the player away with real keyboard input, and asserts no damage is taken.
 - Next: use this attack contract to add an elite encounter with a second telegraph pattern and a damage window, then extend the playable region and optional quests.
+
+
+## Enemy telegraph and dodge window — 2026-12-10
+
+- Added `combat-model.mjs` to model enemy attack timing independently of pathing and damage. An enemy starts a wind-up on contact, only hits if the player remains in range at impact, and then enters cooldown whether it hits or misses.
+- Added a pulsing ring and “蓄势” cue. Fox and Stone Ape have distinct wind-up durations; transient telegraph state resets on save loading and is exposed only through the read-only test snapshot.
+- Added five combat-model tests and included `test:combat` in the default game test chain. The Playwright smoke now waits for the real enemy telegraph, moves the player away with keyboard input and asserts the attack misses.
+- Self-tests: combat 5/5, inventory 12/12, world 14/14, editor model 10/10; 41/41 passed. Game/editor and both browser smoke files pass syntax checks. Chromium execution remains pending a mounted checkout; no CI workflow was dispatched.
+- Next: use this combat contract for an elite encounter with a distinct second attack pattern and tested damage window, then add a second explorable area and optional quests.

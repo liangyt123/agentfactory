@@ -257,3 +257,10 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Enemy contact attacks now have an explicit wind-up phase. A pulsing ring and the “蓄势” cue appear before impact; moving out of range during the wind-up makes the attack miss.
 - Fox and Stone Ape use different wind-up durations. Successful or missed attacks enter a cooldown, preventing frame-by-frame repeated hits.
 - Added a pure combat-state model with tests for telegraph start, delayed impact, dodging, cooldown and invalid state rejection. The browser smoke now attempts a real keyboard dodge during a live enemy telegraph.
+
+
+## Enemy telegraph and dodge window — 2026-12-10
+
+- Fox and Stone Ape attacks now enter a visible wind-up phase before impact. A pulsing ring and “蓄势” cue give the player time to move away; attacks miss if the player leaves range before the wind-up expires.
+- Different enemy wind-up durations and a post-attack cooldown prevent immediate repeated contact damage.
+- Combat-model unit tests pass 5/5; inventory 12/12; world 14/14; editor model 10/10 (41/41 total). Game/editor source and both Playwright smoke files pass syntax checks. The browser dodge scenario is authored but has not been executed in Chromium here.
