@@ -28,7 +28,7 @@ Preserve source-specific tuned details. Do not generalize incomplete evidence, a
   - 1520.52s: ASR wording for a shape is ambiguous; do not reinterpret it without frames.
   - 1526.01s: a circular shape is mentioned.
   - 1531.11s: an object with no collision is mentioned.
-- These are transcript-only clues. Original video frames, editor inspector screenshots, asset identity, exact anchor values, collider dimensions and before/after visual proof are still missing.
+- These are transcript-only clues. The transcript also mentions a seamless large map, eight-direction sprite sheets, cell-boundary constraints, map enlargement, separate battle poses, asset-specific shadows, monster/NPC assets and VFX cutout/outline handling. Original video frames, editor inspector screenshots, asset identity, exact anchor values, collider dimensions and before/after visual proof are still missing.
 - See `tutorial-evidence.md`. The fidelity ledger is intentionally incomplete.
 
 ## Learning pipeline changes in PR #2
@@ -38,14 +38,14 @@ Preserve source-specific tuned details. Do not generalize incomplete evidence, a
 - Reject a tuning-sensitive source object being classified as irrelevant or extracted without an exact preserved detail.
 - Keep differing values/scopes separate during reconciliation; do not normalize or average them.
 - Carry transcript-only visual limitations into the Recipe gap ledger as `missing_visual_evidence`.
-- These changes are still awaiting a clean Go CI, vet, race-test and StepHarbor consumer-quality run. Do not call them accepted until CI passes.
+- The core preservation implementation passed Go formatting, vet, race tests and StepHarbor consumer quality on PR #2 head `935442e83db5ddd10fcc29cccd1a39acdaf46706`. Expanded source-signal coverage is now on PR #2 head `627b4b91f56c925b214eaed140f569f292735dfc`; its latest CI run is still in progress and must be checked before acceptance.
 
 ## Game QA status
 
 - Old smoke test is historical only; it used teleport and is not accepted as gameplay evidence.
 - New QA stages: spec contract, map reachability/collision geometry, real keyboard browser playthrough, save/state boundaries, desktop/mobile layout, source fidelity ledger and observable outcome comparison.
-- The latest real-input browser test previously failed while walking to the shoreline target near player position `(522.78, 203.22)`. This is an unresolved path-following/collision test failure; do not weaken the test tolerance just to get a green run.
-- Geometry/spec stages have passed on some earlier heads, but the complete current-head browser test has not passed.
+- Earlier real-input runs exposed two test harness defects (small-axis steering ignored near a collider boundary and enemy coordinates missing from the read-only observer); both were fixed. The current run passes. Do not treat this as visual reference parity.
+- On game branch head `98179f163446bccb752ea030ae57424f9d7afbe7`, spec/asset, geometry, real-input browser playthrough, AgentFactory CI and StepHarbor consumer quality all passed. The browser test uses keyboard input; test hooks are read-only snapshots.
 - Manual playtest and visual comparison are pending.
 - PR #3 remains Draft and must not be merged until the actual game and evidence gaps are addressed.
 
@@ -57,7 +57,7 @@ AgentFactory's current production planner still reports `execution_status: not_e
 
 1. Get the PR #2 learning changes through Go formatting, vet, race tests and StepHarbor consumer checks.
 2. Inspect the actual tutorial frames around 24:10–25:40 and resolve the collision/anchor clues per object.
-3. Fix the shoreline real-input path-following failure without weakening collision assertions.
-4. Build a per-object fidelity ledger: collider shape, anchor/pivot, offset, dimensions, enabled/disabled state, source locator, and test evidence. Keep unknown values unknown.
+3. Inspect the actual tutorial frames and resolve the remaining map, sprite-sheet, battle-pose, shadow, asset-cleanup and per-object collision gaps.
+4. Build a per-object fidelity ledger: collider shape, anchor/pivot, offset, dimensions, enabled/disabled state, asset identity, source locator, and test evidence. Keep unknown values unknown.
 5. Compare the game's map, assets, UI, animations and interaction outcomes against the reference. Different implementation technology is allowed; different observable results are not.
 6. Keep PR #3 Draft until every mandatory gate passes and a human confirms the build.
