@@ -186,3 +186,8 @@ The default Qinglan Valley world now spans 1440×864, adding an eastern river, t
 ## Chapter-finale generation note — 2026-12-10
 
 The first chapter now has an eastern final-trial encounter gated by completion of the spring afterglow quest. The guardian's three attack profiles, phase-two damage increase, heavy-attack recovery windows, quest progression, and unique accessory are implemented and covered by pure-model tests. Browser smoke coverage was extended to use real movement and combat input rather than test-only state mutation. This browser coverage has not yet been executed; current evidence is 56 passing pure logic tests plus source syntax checks, not a completed Chromium playthrough.
+
+
+## Editor command validation — 2026-12-10
+
+The game-owned AgentFactory editor module now exposes `world.resize`. A failing module-level test exposed that the immutable resize helper's return value had been discarded; the command now applies that result to the isolated candidate before validation. The editor module suite passes 7/7, including a real 1920×960 resize and publication through the shared content store. Combined pure-logic tests pass 69/69. Browser execution remains pending and is not included in the pass count.

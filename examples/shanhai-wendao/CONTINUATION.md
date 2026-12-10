@@ -208,3 +208,11 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Self-test checkpoint: actual pure model test cases executed in the available JS runtime: combat 12/12, inventory 13/13, world 17/17, editor model 14/14 (56/56). Game/editor source and Playwright smoke source syntax checks pass.
 - The Playwright smoke now attempts the real keyboard-driven boss fight, all three attack patterns, the second phase, reward/equipment and v7/v6 save migration. It has only been syntax-checked, not run in Chromium. Do not claim browser gameplay is verified.
 - Next P0: run the full game and editor Playwright regressions against a mounted local checkout and asset server; fix every real interaction failure. Only after that, do a full first-chapter playthrough. Then build the second independent area as data-driven content and converge the proven workflow into AgentFactory. Keep PR #3 Draft until those gates pass.
+
+
+## AgentFactory editor command follow-through — 2026-12-10
+
+- The RPG editor module now exposes map resizing as the `world.resize` command, matching the standalone editor's model API.
+- A module-level test initially failed because the command ignored the immutable resize function's return value. Fixed by applying the returned candidate config before validation. Module suite now passes 7/7, including the 1920×960 resize and shared-store publication path.
+- Combined pure-logic tests: 69/69 (combat 12, inventory 13, world 17, editor model 14, quest 6, editor module 7). Browser smoke files pass syntax checks only; no Chromium run and no CI dispatch.
+- Next: run both real browser suites against the local game and editor; inspect the full boss fight, v7 save round-trip and v6 migration in Chromium. Do not mark the game complete or merge PR #3 until those checks pass.

@@ -318,3 +318,11 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Save schema advanced to v7. v6 and older saves restore the new guardian at its sealed spawn and initialize the final quest as locked. Existing persisted editor worlds also gain the guardian and its explicit non-blocking collision policy without discarding authored terrain.
 - Executed pure logic tests: combat 12/12, inventory 13/13, world 17/17, editor model 14/14 — 56/56 total. Game/editor source and both Playwright smoke files pass syntax checks.
 - The real Chromium boss fight, complete gameplay smoke and editor browser smoke are **not yet executed** in this chat runtime. No CI workflow was dispatched. Do not treat the first chapter as finished until those browser tests and a full manual playthrough pass.
+
+
+## AgentFactory editor-command contract — 2026-12-10
+
+- Added `world.resize` to the game-owned editor module so the same immutable resize operation used by the standalone editor is available through the AgentFactory command contract.
+- The first module-level resize test caught a real integration bug: the command called `resizeWorld` but discarded its returned configuration. The module now applies the returned dimensions and map to its isolated candidate before validation/publication.
+- Executed the seven editor-module tests, including registry/store publication, preview adapter and actual 1920×960 resize: 7/7 passed. Combined with the 62 combat, inventory, world, editor-model and quest tests, the current pure-logic total is 69/69.
+- Game/editor Playwright smoke source remains syntax-checked only; browser execution is still pending.
