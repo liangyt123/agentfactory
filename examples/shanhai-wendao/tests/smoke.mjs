@@ -178,6 +178,9 @@ try{
   assert.deepEqual(state.techniqueStats,{defense:0,maxMp:0},"unlearned passive techniques must not affect derived stats");
   assert.deepEqual(state.meditation,{cooldown:0,sessions:0},"new characters must start with a ready cultivation practice");
   assert.deepEqual(state.guardianQuest,{accepted:false,completed:false,objectives:{"guardian-defeated":false}},"the final guardian quest must start locked");
+  for(const enemy of state.enemies)assert.equal(typeof enemy.dormant,"boolean",enemy.id+" must expose an explicit dormant state");
+  assert.equal(state.enemies.find(enemy=>enemy.id==="mist-fox").dormant,false,"ordinary enemies must start active");
+  assert.equal(state.enemies.find(enemy=>enemy.id==="stone-wolf").dormant,false,"ordinary enemies must start active");
   const sealedGuardian=state.enemies.find(enemy=>enemy.id==="qingluan-warden");
   assert.equal(sealedGuardian.alive,true);
   assert.equal(sealedGuardian.dormant,true,"the guardian must remain sealed until the quest chain is completed");
