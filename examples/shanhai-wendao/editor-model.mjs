@@ -67,7 +67,7 @@ function reachable(c,start,target,range){
 export function validateWorldConfig(c,{checkReachability=true}={}){
   const errors=[];
   if(!c||c.schema_version!==WORLD_CONFIG_SCHEMA)return ["世界配置版本不受支持"];
-  if(!Number.isInteger(c.width)||!Number.isInteger(c.height)||!Number.isInteger(c.tileSize)||c.tileSize<8||c.width<320||c.height<240||c.width>4096||c.height>4096||c.width%c.tileSize||c.height%c.tileSize)errors.push("地图尺寸必须为正整数，且宽高能被图块尺寸整除");
+  if(!Number.isInteger(c.width)||!Number.isInteger(c.height)||!Number.isInteger(c.tileSize)||c.tileSize<8||c.tileSize>128||c.width<320||c.height<240||c.width>4096||c.height>4096||c.width%c.tileSize||c.height%c.tileSize)errors.push("地图尺寸必须为正整数，且宽高能被图块尺寸整除");
   const cols=c.width/c.tileSize,rows=c.height/c.tileSize;
   if(!Array.isArray(c.map)||c.map.length!==rows)errors.push("地图行数与高度不匹配");
   else c.map.forEach((row,i)=>{
@@ -86,17 +86,19 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
   }
   for(const key of ["herbs","enemies"])if(!Array.isArray(locations[key]))errors.push("位置集合无效："+key);
   for(const key of ["herbs","enemies"])for(const p of locations[key]||[])if(!p.id||!finite(p.x)||!finite(p.y)||p.x<0||p.y<0||p.x>c.width||p.y>c.height)errors.push(key+" 存在无效对象坐标");
-  if(!Array.isArray(c.rocks)||!c.rocks.every(o=>o&&o.id&&finite(o.x)&&finite(o.y)&&finite(o.r)&&o.r>0))errors.push("岩石对象数据无效");
-  if(!Array.isArray(c.trees)||!c.trees.every(o=>Array.isArray(o)&&o.length>=3&&o.every(finite)&&o[2]>0))errors.push("树木对象数据无效");
+  if(!Array.isArray(c.rocks)||!c.rocks.every(o=>o&&o.id&&finite(o.x)&&finite(o.y)&&o.x>=0&&o.y>=0&&o.x<=c.width&&o.y<=c.height&&finite(o.r)&&o.r>0))errors.push("岩石对象数据无效或超出地图");
+  if(!Array.isArray(c.trees)||!c.trees.every(o=>Array.isArray(o)&&o.length>=3&&o.every(finite)&&o[0]>=0&&o[1]>=0&&o[0]<=c.width&&o[1]<=c.height&&o[2]>0))errors.push("树木对象数据无效或超出地图");
   const expected=expectedPolicyIDs(c),policies=Array.isArray(c.collisionPolicies)?c.collisionPolicies:[];
   const ids=new Set();
   for(const p of policies){
     if(!p||!p.id||ids.has(p.id)){errors.push("碰撞策略 ID 为空或重复："+(p?.id||""));continue;}
     ids.add(p.id);
     if(!["circle","rect","none"].includes(p.shape))errors.push(p.id+" 的碰撞形状无效");
-    if(!p.position||!p.offset||!finite(p.position.x)||!finite(p.position.y)||!finite(p.offset.x)||!finite(p.offset.y)||typeof p.anchor!=="string"||!p.anchor)errors.push(p.id+" 的锚点、位置或偏移无效");
+    if(!p.position||!p.offset||!finite(p.position.x)||!finite(p.position.y)||!finite(p.offset.x)||!finite(p.offset.y)||p.position.x<0||p.position.y<0||p.position.x>c.width||p.position.y>c.height||typeof p.anchor!=="string"||!p.anchor||p.anchor.length>64)errors.push(p.id+" 的锚点、位置或偏移无效");
     if(p.shape==="circle"&&(!finite(p.radius)||p.radius<=0))errors.push(p.id+" 的圆形半径必须大于 0");
     if(p.shape==="rect"&&(!finite(p.width)||!finite(p.height)||p.width<=0||p.height<=0))errors.push(p.id+" 的矩形宽高必须大于 0");
+    if(p.shape==="circle"&&finite(p.radius)&&p.position&&p.offset&&(p.position.x+p.offset.x-p.radius<0||p.position.y+p.offset.y-p.radius<0||p.position.x+p.offset.x+p.radius>c.width||p.position.y+p.offset.y+p.radius>c.height))errors.push(p.id+" 的圆形碰撞体超出地图");
+    if(p.shape==="rect"&&finite(p.width)&&finite(p.height)&&p.position&&p.offset&&(p.position.x+p.offset.x<0||p.position.y+p.offset.y<0||p.position.x+p.offset.x+p.width>c.width||p.position.y+p.offset.y+p.height>c.height))errors.push(p.id+" 的矩形碰撞体超出地图");
     if(p.shape==="none"&&(!p.reason||!p.reason.trim()))errors.push(p.id+" 选择无碰撞时必须填写原因");
     if(!["unverified","verified_by_frames","verified_by_runtime"].includes(p.referenceStatus))errors.push(p.id+" 的参考验证状态无效");
   }
