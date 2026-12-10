@@ -7,7 +7,7 @@
     "test:spec": "node --test tests/spec.test.cjs",
     "test:world": "node --test tests/world.test.cjs",
     "test:e2e": "node tests/smoke.mjs",
-    "test": "npm run test:spec && npm run test:progression && npm run test:quests && npm run test:inventory && npm run test:crafting && npm run test:techniques && npm run test:combat && npm run test:assets && npm run test:sprites && npm run test:world && npm run test:editor-model && npm run test:e2e && npm run test:editor && npm run test:content-model",
+    "test": "npm run test:spec && npm run test:progression && npm run test:quests && npm run test:inventory && npm run test:crafting && npm run test:techniques && npm run test:meditation && npm run test:combat && npm run test:assets && npm run test:sprites && npm run test:world && npm run test:editor-model && npm run test:e2e && npm run test:editor && npm run test:content-model",
     "assets:colliders": "node scripts/build-colliders.mjs",
     "test:assets": "node --test tests/collider-generator.test.mjs",
     "test:editor-model": "node --test editor-model.test.mjs",
@@ -21,7 +21,8 @@
     "test:inventory": "node --test tests/inventory.test.mjs",
     "test:combat": "node --test tests/combat-model.test.mjs",
     "test:crafting": "node --test tests/crafting.test.mjs",
-    "test:techniques": "node --test tests/techniques.test.mjs"
+    "test:techniques": "node --test tests/techniques.test.mjs",
+    "test:meditation": "node --test tests/meditation.test.mjs"
   },
   "devDependencies": {
     "playwright": "1.54.2",
