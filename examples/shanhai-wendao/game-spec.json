@@ -150,7 +150,8 @@
         "transcript-only and ambiguous visual details remain unresolved rather than guessed",
         "object-specific collision/anchor/no-collision clues are retained separately"
       ],
-      "failure_artifact": "tutorial-evidence.md and fidelity-ledger validation"
+      "failure_artifact": "tutorial-evidence.md and fidelity-ledger validation",
+      "execution_status": "partial"
     },
     {
       "id": "observable_outcome_comparison",
@@ -159,7 +160,8 @@
         "before/after screenshots compare map, objects, collider overlays and UI",
         "different implementation route does not change observable result"
       ],
-      "failure_artifact": "reference comparison screenshots and Playwright trace"
+      "failure_artifact": "reference comparison screenshots and Playwright trace",
+      "execution_status": "blocked_missing_video_frames"
     }
   ],
   "reference_fidelity": {
@@ -179,6 +181,68 @@
       "visual_comparison": "pending",
       "runtime_outcome_comparison": "pending"
     },
-    "evidence_ledger": "tutorial-evidence.md"
+    "evidence_ledger": "tutorial-evidence.md",
+    "known_gaps": [
+      {
+        "id": "seamless-large-map",
+        "status": "not_implemented",
+        "source_time": "17:21-17:31",
+        "gap": "The current game has a single fixed 960x576 map; seamless large-world behavior is not implemented or compared."
+      },
+      {
+        "id": "eight-direction-sprite-sheet",
+        "status": "not_implemented",
+        "source_time": "35:40-35:50; 46:48-46:50",
+        "gap": "The current player is drawn procedurally; there is no eight-direction sprite-sheet animation or verified frame layout."
+      },
+      {
+        "id": "sprite-cell-bounds",
+        "status": "not_implemented",
+        "source_time": "43:01-43:05",
+        "gap": "No sprite-sheet cell-boundary validator exists because the current game does not yet use the reference sprite-sheet pipeline."
+      },
+      {
+        "id": "map-scale-tuning",
+        "status": "unknown",
+        "source_time": "49:02-49:07",
+        "gap": "The transcript says the map was too small and enlarged, but gives no final dimensions or scale."
+      },
+      {
+        "id": "battle-pose",
+        "status": "not_implemented",
+        "source_time": "01:10:38-01:11:19",
+        "gap": "The current game has attack effects but no separate directional battle-pose animation."
+      },
+      {
+        "id": "asset-shadow-profiles",
+        "status": "unknown",
+        "source_time": "01:01:24-01:01:58; 01:35:15-01:35:27",
+        "gap": "Shadow appearance is asset-specific; current rendering does not preserve a source-confirmed per-asset shadow profile."
+      },
+      {
+        "id": "npc-monster-art",
+        "status": "not_implemented",
+        "source_time": "01:19:31-01:19:36; 01:31:06-01:31:09",
+        "gap": "Current NPC and monster visuals are procedural primitives, not reference-compared assets."
+      },
+      {
+        "id": "vfx-cutout-outline",
+        "status": "not_implemented",
+        "source_time": "01:20:39-01:20:51",
+        "gap": "No asset cutout stage verifies removal of surrounding smoke/light/dust or the intended outline treatment."
+      },
+      {
+        "id": "object-collider-anchor-policy",
+        "status": "partial",
+        "source_time": "24:13-25:32",
+        "gap": "Circle/rectangle/no-collision choices exist in the map module, but per-asset anchor/pivot and exact offsets remain unverified."
+      },
+      {
+        "id": "map-item-authoring",
+        "status": "unknown",
+        "source_time": "19:28-19:31; 21:41-21:45",
+        "gap": "Map and item editors are mentioned; whether editor functionality is part of the required product output is not established."
+      }
+    ]
   }
 }
