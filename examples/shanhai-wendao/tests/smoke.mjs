@@ -202,7 +202,7 @@ try{
   await page.locator('[data-inventory-filter="all"]').click();
   await page.locator("#inventorySort").selectOption("default");
   assert.deepEqual(await inventoryRows().evaluateAll(rows=>rows.map(row=>row.dataset.itemId)),["recovery-pill","bamboo-sword","training-robe"]);
-  assert.match(await page.locator('[data-item-id="bamboo-sword"]').textContent(),/攻击 \+8/,"equipment details must show derived stat bonuses");
+  assert.match(await page.locator('#inventoryItems .inventory-entry[data-item-id="bamboo-sword"]').textContent(),/攻击 \+8/,"equipment details must show derived stat bonuses");
 
   // The test hook is strictly observational: no teleport, setters or direct
   // state mutation helpers may be exposed to manufacture a passing playthrough.
