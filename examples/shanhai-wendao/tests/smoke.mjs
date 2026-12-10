@@ -1,47 +1,209 @@
 import { chromium } from "playwright";
-import http from "node:http";
+import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import world from "../world.js";
+
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
+const artifacts=path.join(root,"artifacts");
 const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml"};
-const server=http.createServer((req,res)=>{const pathname=decodeURIComponent(new URL(req.url,"http://localhost").pathname);const target=path.join(root,pathname==="/"?"index.html":pathname.replace(/^\//,""));if(!target.startsWith(root)||!fs.existsSync(target)||fs.statSync(target).isDirectory()){res.writeHead(404);res.end("not found");return;}res.writeHead(200,{"content-type":types[path.extname(target)]||"application/octet-stream"});fs.createReadStream(target).pipe(res);});
+const server=http.createServer((req,res)=>{
+  const pathname=decodeURIComponent(new URL(req.url,"http://localhost").pathname);
+  const target=path.resolve(root,pathname==="/"?"index.html":"."+pathname);
+  if(!target.startsWith(root+path.sep)&&target!==root){res.writeHead(403);res.end("forbidden");return;}
+  if(!fs.existsSync(target)||fs.statSync(target).isDirectory()){res.writeHead(404);res.end("not found");return;}
+  res.writeHead(200,{"content-type":types[path.extname(target)]||"application/octet-stream"});
+  fs.createReadStream(target).pipe(res);
+});
 const listen=()=>new Promise(resolve=>server.listen(0,"127.0.0.1",()=>resolve(server.address().port)));
-const browser=await chromium.launch({headless:true}),errors=[];
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const snapshot=page=>page.evaluate(()=>window.__GAME_TEST__?.snapshot());
+
+async function tapToward(page,from,to){
+  const dx=to.x-from.x,dy=to.y-from.y,keys=[];
+  if(dx>2)keys.push("d");else if(dx< -2)keys.push("a");
+  if(dy>2)keys.push("s");else if(dy< -2)keys.push("w");
+  if(!keys.length)return;
+  for(const key of keys)await page.keyboard.down(key);
+  await page.waitForTimeout(85);
+  for(const key of keys)await page.keyboard.up(key);
+}
+
+async function walkTo(page,targetOrReader,range=20,timeout=30000){
+  const deadline=Date.now()+timeout;
+  let stuck=0,last=null;
+  while(Date.now()<deadline){
+    const state=await snapshot(page);
+    assert.ok(state&&state.mode==="exploration","player must be in exploration mode while walking");
+    const target=typeof targetOrReader==="function"?targetOrReader(state):targetOrReader;
+    const position=state.player;
+    if(distance(position,target)<=range)return state;
+    const path=world.findPath(position,target,range,10);
+    assert.ok(path&&path.length>0,"no collision-safe map path to "+JSON.stringify(target));
+    const waypoint=path[Math.min(2,path.length-1)];
+    await tapToward(page,position,waypoint);
+    const after=await snapshot(page);
+    const moved=distance(position,after.player);
+    if(moved<0.5)stuck++;else stuck=0;
+    assert.ok(stuck<12,"player became stuck while following a valid map path near "+JSON.stringify(after.player));
+    if(last&&distance(last,after.player)<0.5&&moved<0.5)stuck++;
+    last=after.player;
+  }
+  throw new Error("timed out walking to "+JSON.stringify(typeof targetOrReader==="function"?"moving target":targetOrReader));
+}
+
+async function holdKey(page,key,duration=500){
+  await page.keyboard.down(key);
+  await page.waitForTimeout(duration);
+  await page.keyboard.up(key);
+}
+
+fs.mkdirSync(artifacts,{recursive:true});
+const browser=await chromium.launch({headless:true});
+let context,page,traceStarted=false;
+const errors=[];
 try{
- const port=await listen(),page=await browser.newPage({viewport:{width:1440,height:1000}});
- page.on("pageerror",e=>errors.push(e.message));
- await page.goto("http://127.0.0.1:"+port+"/?test=1");
- await page.getByRole("button",{name:/开始修行/}).click();
- await page.waitForFunction(()=>window.__GAME_TEST__&&window.__GAME_TEST__.snapshot().started);
- await page.waitForTimeout(400);
- fs.mkdirSync(path.join(root,"artifacts"),{recursive:true});
- await page.screenshot({path:path.join(root,"artifacts","game-start.png"),fullPage:true});
- const before=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.y);
- await page.keyboard.down("w");await page.waitForTimeout(260);await page.keyboard.up("w");
- const after=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.y);
- if(!(after<before))throw new Error("keyboard movement did not move player north");
- const diagonalBefore=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player);
- await page.keyboard.down("w");await page.keyboard.down("d");await page.waitForTimeout(220);await page.keyboard.up("w");await page.keyboard.up("d");
- const diagonalAfter=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player);
- if(!(diagonalAfter.x>diagonalBefore.x&&diagonalAfter.y<diagonalBefore.y))throw new Error("diagonal movement did not update both axes");
- await page.evaluate(()=>window.__GAME_TEST__.teleport(300,386));await page.keyboard.press("e");await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().dialogOpen);await page.keyboard.press("Enter");
- await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().quest.accepted);
- for(const point of [[510,245],[650,420],[450,490]]){await page.evaluate(p=>window.__GAME_TEST__.teleport(p[0],p[1]),point);await page.waitForTimeout(100);}
- let snap=await page.evaluate(()=>window.__GAME_TEST__.snapshot());
- if(snap.player.herbCount!==3)throw new Error("expected 3 herbs, got "+snap.player.herbCount);
- await page.evaluate(()=>window.__GAME_TEST__.teleport(690,300));const mpBefore=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.mp);await page.keyboard.press("k");
- const afterCast=await page.evaluate(()=>window.__GAME_TEST__.snapshot());if(afterCast.player.mp>=mpBefore)throw new Error("fire talisman did not consume mana");
- await page.keyboard.press("j");await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().quest.kills>=1);
- snap=await page.evaluate(()=>window.__GAME_TEST__.snapshot());if(snap.quest.kills<1)throw new Error("combat did not defeat a beast");
- await page.evaluate(()=>window.__GAME_TEST__.teleport(795,168));const qiBefore=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.qi);await page.keyboard.press("r");
- const qiAfter=await page.evaluate(()=>window.__GAME_TEST__.snapshot().player.qi);if(!(qiAfter>qiBefore))throw new Error("spirit spring did not restore qi");
- await page.evaluate(()=>window.__GAME_TEST__.teleport(300,386));await page.keyboard.press("e");await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().dialogOpen);await page.keyboard.press("Enter");
- await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().quest.completed);await page.getByRole("button",{name:"保存修为"}).click();
- const saved=await page.evaluate(()=>window.__GAME_TEST__.snapshot());await page.reload();await page.waitForFunction(()=>window.__GAME_TEST__&&window.__GAME_TEST__.snapshot());
- await page.getByRole("button",{name:/开始修行/}).click();await page.getByRole("button",{name:"读取存档"}).click();
- const restored=await page.evaluate(()=>window.__GAME_TEST__.snapshot());
- if(!restored.quest.completed||restored.player.herbCount!==saved.player.herbCount||restored.player.stones!==saved.player.stones)throw new Error("save/load did not restore completed quest state");
- if(errors.length)throw new Error("browser errors: "+errors.join("; "));
- console.log("PASS: start, keyboard movement, NPC quest, herb collection, sword combat, spirit spring, quest completion, save/load");
-}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+  const port=await listen();
+  context=await browser.newContext({viewport:{width:1440,height:1000}});
+  await context.tracing.start({screenshots:true,snapshots:true,sources:true});
+  traceStarted=true;
+  page=await context.newPage();
+  page.on("pageerror",error=>errors.push(error.message));
+  page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
+  await page.goto("http://127.0.0.1:"+port+"/?test=1");
+  await page.getByRole("button",{name:/开始修行/}).waitFor({state:"visible"});
+  let state=await snapshot(page);
+  assert.equal(state.mode,"title","game must start in title mode");
+  await page.screenshot({path:path.join(artifacts,"01-title-desktop.png"),fullPage:true});
+
+  await page.getByRole("button",{name:/开始修行/}).click();
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="exploration");
+  state=await snapshot(page);
+  assert.equal(state.mode,"exploration");
+  assert.equal(state.player.x,world.locations.spawn.x);
+  assert.equal(state.player.y,world.locations.spawn.y);
+
+  // Pause must freeze simulation and block movement; resume returns to exploration.
+  await page.keyboard.press("Escape");
+  assert.equal((await snapshot(page)).mode,"paused");
+  const pausedPosition=(await snapshot(page)).player;
+  await holdKey(page,"w",350);
+  state=await snapshot(page);
+  assert.equal(state.mode,"paused");
+  assert.deepEqual({x:state.player.x,y:state.player.y},{x:pausedPosition.x,y:pausedPosition.y});
+  await page.keyboard.press("Escape");
+  assert.equal((await snapshot(page)).mode,"exploration");
+
+  // Real keyboard movement must stop at a tree trunk and at the water shoreline.
+  await walkTo(page,{x:300,y:130},2,30000);
+  await holdKey(page,"w",550);
+  state=await snapshot(page);
+  assert.ok(state.player.y>=119,"player must not pass through the pine trunk");
+  assert.ok(state.player.y<130,"player should approach the pine trunk");
+  await walkTo(page,{x:550,y:210},2,30000);
+  await holdKey(page,"w",650);
+  state=await snapshot(page);
+  assert.ok(state.player.y>=201,"player radius must not overlap the water tile");
+  assert.ok(state.player.y<210,"player should be able to approach the water edge");
+  await page.screenshot({path:path.join(artifacts,"02-collision-shoreline.png"),fullPage:true});
+
+  // Start the quest through proximity interaction; no test API may mutate game state.
+  await walkTo(page,world.locations.npc,70,30000);
+  await page.keyboard.press("e");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().quest.accepted);
+  assert.equal((await snapshot(page)).mode,"exploration");
+
+  for(const herb of world.locations.herbs){
+    await walkTo(page,herb,22,45000);
+    await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().player.herbCount>=1);
+  }
+  state=await snapshot(page);
+  assert.equal(state.player.herbCount,3,"all three herbs must be collected through movement");
+
+  // Reach a living enemy, spend spell resources, then finish it with a sword strike.
+  const enemyReader=s=>s.enemies.find(enemy=>enemy.id==="mist-fox"&&enemy.alive);
+  await walkTo(page,s=>{const enemy=enemyReader(s);return enemy||{x:720,y:300};},175,45000);
+  const beforeCast=await snapshot(page);
+  await page.keyboard.press("k");
+  await page.waitForTimeout(120);
+  const afterCast=await snapshot(page);
+  assert.ok(afterCast.player.mp<beforeCast.player.mp,"fire talisman must consume mana");
+  assert.ok(afterCast.player.qi<beforeCast.player.qi,"fire talisman must consume qi");
+  await walkTo(page,s=>{const enemy=enemyReader(s);return enemy||{x:720,y:300};},78,30000);
+  for(let attempt=0;attempt<4;attempt++){
+    state=await snapshot(page);
+    if(state.quest.kills>=1)break;
+    await page.keyboard.press("j");
+    await page.waitForTimeout(360);
+  }
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().quest.kills>=1,{timeout:8000});
+  state=await snapshot(page);
+  assert.ok(state.quest.kills>=1,"sword combat must defeat a beast");
+  await page.screenshot({path:path.join(artifacts,"03-combat.png"),fullPage:true});
+
+  await walkTo(page,world.locations.spring,70,45000);
+  const qiBefore= (await snapshot(page)).player.qi;
+  await page.keyboard.press("r");
+  await page.waitForTimeout(100);
+  state=await snapshot(page);
+  assert.ok(state.player.qi>qiBefore,"spirit spring must restore qi");
+
+  await walkTo(page,world.locations.npc,70,45000);
+  const stonesBeforeReward=(await snapshot(page)).player.stones;
+  await page.keyboard.press("e");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().quest.completed);
+  state=await snapshot(page);
+  assert.equal(state.player.stones,stonesBeforeReward+30,"quest reward must be granted exactly once");
+  const rewardAfterCompletion=state.player.stones;
+  await page.keyboard.press("e");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
+  await page.keyboard.press("Enter");
+  assert.equal((await snapshot(page)).player.stones,rewardAfterCompletion,"completed quest must not grant duplicate rewards");
+  await page.screenshot({path:path.join(artifacts,"04-quest-complete-desktop.png"),fullPage:true});
+
+  // A valid save survives reload; an invalid/old save is rejected atomically.
+  await page.getByRole("button",{name:"保存修为"}).click();
+  const saved=await snapshot(page);
+  await page.reload();
+  await page.getByRole("button",{name:/开始修行/}).click();
+  await page.getByRole("button",{name:"读取存档"}).click();
+  state=await snapshot(page);
+  assert.equal(state.quest.completed,true,"completed quest must survive reload");
+  assert.equal(state.player.herbCount,saved.player.herbCount);
+  assert.equal(state.player.stones,saved.player.stones);
+  const beforeCorruptLoad={player:{...state.player},quest:{...state.quest}};
+  await page.evaluate(()=>localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify({version:1,player:{x:-999,y:0},quest:{completed:true}})));
+  await page.getByRole("button",{name:"读取存档"}).click();
+  state=await snapshot(page);
+  assert.deepEqual(state.player,beforeCorruptLoad.player,"invalid save must not partially mutate player state");
+  assert.deepEqual(state.quest,beforeCorruptLoad.quest,"invalid save must not partially mutate quest state");
+
+  // The game and primary HUD must remain usable at a narrow mobile viewport.
+  await page.setViewportSize({width:390,height:844});
+  await page.waitForTimeout(150);
+  const layout=await page.evaluate(()=>{
+    const canvas=document.querySelector("#game").getBoundingClientRect();
+    const panel=document.querySelector(".side-panel").getBoundingClientRect();
+    return {innerWidth:window.innerWidth,scrollWidth:document.documentElement.scrollWidth,canvasWidth:canvas.width,canvasHeight:canvas.height,panelWidth:panel.width};
+  });
+  assert.ok(layout.canvasWidth>0&&layout.canvasHeight>0,"canvas must remain visible on mobile");
+  assert.ok(layout.panelWidth>0,"HUD must remain present on mobile");
+  assert.ok(layout.scrollWidth<=layout.innerWidth,"mobile layout must not overflow horizontally");
+  await page.screenshot({path:path.join(artifacts,"05-mobile-layout.png"),fullPage:true});
+  assert.deepEqual(errors,[],"browser must not emit runtime or console errors");
+  console.log("PASS: spec observer only; keyboard-only movement; tree/water collision; pause/resume; NPC quest; herb collection; spell costs; enemy combat; spring; one-time reward; valid/corrupt save; mobile layout.");
+}catch(error){
+  if(page)await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
+  throw error;
+}finally{
+  if(traceStarted&&context)await context.tracing.stop({path:path.join(artifacts,"e2e-trace.zip")}).catch(()=>{});
+  if(context)await context.close();
+  await browser.close();
+  await new Promise(resolve=>server.close(resolve));
+}
