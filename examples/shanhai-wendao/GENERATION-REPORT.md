@@ -75,3 +75,12 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 - The editor paints map tiles, tunes per-object collision shapes/anchors/offsets, validates reachability, and exports/imports a versioned world config.
 - The game runtime consumes the saved configuration on reload; map resizing also resizes the game canvas.
 - Model and Chromium integration tests are included. This verifies editor/runtime wiring, not tutorial visual fidelity or the correctness of unknown source tuning values.
+
+
+## Expanded world and camera
+
+- The world is now authored at 1440×864 in the browser integration test while the rendered canvas remains a fixed 960×576 viewport.
+- The camera follows the player, clamps to world bounds, and draws only visible ground tiles. World coordinates remain independent from viewport coordinates.
+- Browser integration drives the player with actual keyboard input to a far-world target and asserts camera movement and boundary clamping.
+- Eight-way directional facing and normalized diagonal movement are implemented. The current character artwork remains procedural; a real directional sprite sheet and frame timing are still missing. The static environment asset sheet found in project materials is not a character animation sheet and is not misclassified as one.
+- This is a single expanded tile map with camera scrolling, **not** chunk streaming or an effectively unbounded world. Large-world streaming and performance limits remain unimplemented.
