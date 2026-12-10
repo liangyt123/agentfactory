@@ -91,8 +91,12 @@ try{
   // state mutation helpers may be exposed to manufacture a passing playthrough.
   assert.deepEqual(await page.evaluate(()=>Object.keys(window.__GAME_TEST__||{}).sort()),["snapshot"],
     "test hook must expose read-only snapshots only");
+  await page.locator("#game").focus();
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),"game","game canvas must receive keyboard focus");
   const diagonalStart=(await snapshot(page)).player;
-  await page.keyboard.down("d");await page.keyboard.down("s");
+  await page.keyboard.down("d");
+  await page.waitForTimeout(40);
+  await page.keyboard.down("s");
   await page.waitForTimeout(250);
   await page.keyboard.up("d");await page.keyboard.up("s");
   const diagonalEnd=(await snapshot(page)).player;
