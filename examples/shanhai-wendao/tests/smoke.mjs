@@ -91,6 +91,16 @@ try{
   // state mutation helpers may be exposed to manufacture a passing playthrough.
   assert.deepEqual(await page.evaluate(()=>Object.keys(window.__GAME_TEST__||{}).sort()),["snapshot"],
     "test hook must expose read-only snapshots only");
+  const diagonalStart=(await snapshot(page)).player;
+  await page.keyboard.down("d");await page.keyboard.down("s");
+  await page.waitForTimeout(250);
+  await page.keyboard.up("d");await page.keyboard.up("s");
+  const diagonalEnd=(await snapshot(page)).player;
+  assert.equal(diagonalEnd.facing,"down-right","diagonal input must select its own eight-way facing");
+  assert.ok(diagonalEnd.x>diagonalStart.x&&diagonalEnd.y>diagonalStart.y,"diagonal input must move on both world axes");
+  const diagonalDistance=Math.hypot(diagonalEnd.x-diagonalStart.x,diagonalEnd.y-diagonalStart.y);
+  assert.ok(diagonalDistance>20&&diagonalDistance<55,"diagonal movement must remain normalized rather than faster than cardinal movement");
+
   const beforeSnapshotMutation=await snapshot(page);
   await page.evaluate(()=>{
     const copy=window.__GAME_TEST__.snapshot();
