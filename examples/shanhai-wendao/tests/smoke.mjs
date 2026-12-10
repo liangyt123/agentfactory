@@ -330,6 +330,9 @@ try{
   assert.deepEqual(armed.body.frame,[0,64],"ready stance follows the current direction after the swing");
   assert.ok(Number.isFinite(armed.sword),"ready stance stays armed");
   await page.clock.runFor(650);
+  // The expiry update can land on the final clock boundary after the last RAF
+  // paint. Advance one render interval before asserting the visible idle pose.
+  await page.clock.runFor(32);
   const relaxed=await readPose();
   assert.equal(relaxed.sword,null,"sword clears when the ready stance expires");
   assert.equal(relaxed.body.d,1,"player returns to the exploration pose");
