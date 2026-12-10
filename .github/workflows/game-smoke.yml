@@ -1,4 +1,4 @@
-name: Game smoke
+name: Game quality gates
 on:
   pull_request:
     paths:
@@ -6,10 +6,13 @@ on:
       - ".github/workflows/game-smoke.yml"
 permissions:
   contents: read
+concurrency:
+  group: shanhai-wendao-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
-  browser-smoke:
+  spec-contract:
+    name: "01 · Spec and asset contract"
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
     defaults:
       run:
         working-directory: examples/shanhai-wendao
@@ -18,20 +21,56 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install test dependencies
+      - name: Syntax and schema checks
+        run: |
+          node --check game.js
+          node --check world.js
+          node --check tests/smoke.mjs
+          node -e "JSON.parse(require('fs').readFileSync('game-spec.json','utf8'))"
+      - name: Validate game specification and required assets
+        run: npm run test:spec
+
+  world-geometry:
+    name: "02 · Map reachability and collision geometry"
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate map, static colliders and objective paths
+        run: npm run test:world
+
+  browser-playthrough:
+    name: "03 · Real-input browser playthrough and visual layout"
+    runs-on: ubuntu-24.04
+    needs: [spec-contract, world-geometry]
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install browser test dependency
         run: npm install --no-audit --no-fund
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Package playable game
-        run: zip -r shanhai-wendao.zip index.html style.css game.js assets README.md game-spec.json production-request.md
-      - name: Run playable-game smoke test
-        run: npm test
-      - name: Upload playable game and browser screenshot
+        run: zip -r shanhai-wendao.zip index.html style.css world.js game.js assets README.md game-spec.json production-request.md
+      - name: Run real keyboard playthrough
+        run: npm run test:e2e
+      - name: Upload screenshots, trace and playable build
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shanhai-wendao-playable-build
+          name: shanhai-wendao-quality-evidence
           path: |
+            examples/shanhai-wendao/artifacts/**
             examples/shanhai-wendao/shanhai-wendao.zip
-            examples/shanhai-wendao/artifacts/game-start.png
-          if-no-files-found: ignore
+          if-no-files-found: warn
