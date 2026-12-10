@@ -326,8 +326,11 @@ try{
   assert.ok(survivor(saved).alive&&distance(survivor(saved),survivorSpawn)>5,"the wounded beast must have moved from its spawn");
   async function reloadPaused(){
     await page.reload();
+    await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().sceneAssetsReady);
     await page.getByRole("button",{name:/开始修行/}).click();
+    await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().mode==="exploration");
     await page.keyboard.press("Escape");
+    await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().mode==="paused");
     await page.getByRole("button",{name:"读取存档"}).click();
     return snapshot(page);
   }

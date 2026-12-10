@@ -27,6 +27,7 @@ function closeDialog(){$("dialogue").classList.add("hidden");setMode("exploratio
 $("dialogueNext").addEventListener("click",closeDialog);
 $("startBtn").addEventListener("click",()=>{started=true;setMode("exploration");$("startOverlay").classList.add("dismissed");toast("青岚谷 · 祝你道途顺遂");});
 $("resumeBtn").addEventListener("click",()=>{if(mode==="paused")setMode("exploration");});
+$("startBtn").disabled=false;
 $("saveBtn").addEventListener("click",saveGame);
 $("loadBtn").addEventListener("click",()=>{if(loadGame())toast("存档读取成功");else toast("尚无可用存档");});
 const SAVE_KEY="shanhai-wendao-save-v2";
