@@ -101,3 +101,12 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 - Registered all three sprite sheets in the asset manifest with 4×4 frame grids, direction clips, anchors, scales and independent shadow policies.
 - Browser smoke now waits for and asserts that the player, NPC and both monster sprite assets have loaded before gameplay checks.
 - These are original replacement assets, not copied or claimed to be extracted from tutorial footage. Skill effects and environment-object art remain the next replacement pass.
+
+
+## Original combat VFX integration
+
+- Added original transparent vector art for the sword crescent and fire talisman burst.
+- Wired both assets into the live combat particle renderer. Slash orientation follows the current player facing; fire and burst particles use the talisman effect and retain their live particle lifetime/alpha behavior.
+- Registered VFX asset paths, anchors, scale and rotation source in the sprite manifest.
+- Browser smoke waits for both VFX assets to load before running the real keyboard playthrough.
+- Environment props and terrain art remain the next original replacement-art pass.
