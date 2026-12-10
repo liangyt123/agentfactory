@@ -92,3 +92,12 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 - Integrated the sheet into the real Canvas renderer. The player now draws from the sprite sheet, selects the direction from live keyboard movement and switches frames while walking. The character shadow is separately tuned from the sprite silhouette.
 - Registered cell indices, clip direction maps, anchor and per-asset shadow settings in `assets/sprite-sheet-manifest.json`. Added SVG cell-grid validation and a browser assertion that the sprite is loaded before gameplay.
 - This is original replacement artwork in the project's xianxia visual direction. It is not presented as extracted tutorial source art. Original NPC, monster, VFX and environment sprite passes remain in progress.
+
+
+## Original NPC and monster sprite integration
+
+- Added an original eight-direction Xuanqing Daoist sprite sheet and rendered it in the real game scene. The NPC now faces the player using an eight-sector direction resolver and uses its own shadow settings.
+- Added original Mist Fox and Stone Wolf sprite sheets. Live enemy rendering selects the direction toward the player and switches between idle and walk frames while pursuing.
+- Registered all three sprite sheets in the asset manifest with 4×4 frame grids, direction clips, anchors, scales and independent shadow policies.
+- Browser smoke now waits for and asserts that the player, NPC and both monster sprite assets have loaded before gameplay checks.
+- These are original replacement assets, not copied or claimed to be extracted from tutorial footage. Skill effects and environment-object art remain the next replacement pass.
