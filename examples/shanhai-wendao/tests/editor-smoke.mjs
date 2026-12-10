@@ -54,12 +54,21 @@ try{
   await page.getByRole("button",{name:/rock-west-1/}).click();
   await page.locator("#offsetX").fill("2");
   await page.getByRole("button",{name:"应用碰撞设置"}).click();
+  await page.getByRole("button",{name:/玄清道人/}).click();
+  await page.locator("#objectX").fill("310");
+  await page.locator("#objectY").fill("386");
+  await page.getByRole("button",{name:"应用对象位置"}).click();
   await page.getByRole("button",{name:"保存并应用"}).click();
-  const collision=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1")).collisionPolicies.find(p=>p.id==="rock-west-1"));
+  const savedWorld=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1")));
+  const collision=savedWorld.collisionPolicies.find(p=>p.id==="rock-west-1");
   assert.equal(collision.offset.x,2,"collision offset must persist per object");
+  assert.equal(savedWorld.locations.npc.x,310,"object placement must update the game entity");
+  assert.equal(savedWorld.collisionPolicies.find(p=>p.id==="npc").position.x,310,"object placement must move its collider with it");
 
   await page.goto("http://127.0.0.1:"+port+"/index.html",{waitUntil:"networkidle"});
   assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="rock-west-1").offset.x),2,"runtime collider must use the saved per-object offset");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.locations.npc.x),310,"game runtime must use the edited NPC position");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").position.x),310,"game runtime must keep the NPC collider aligned");
   assert.deepEqual(errors,[],"editor and game must not throw browser runtime errors");
   process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, per-object collision tuning, navigation.\n");
 }finally{
