@@ -61,3 +61,8 @@
 .technique-info strong{font-size:10px;color:#e0d1a9}
 .technique-info small{font-size:9px;line-height:1.4;color:#83988d}
 .technique-entry button:disabled{opacity:.48;cursor:default}
+
+.practice-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.practice-controls small{font-size:9px;line-height:1.4;color:#9eb1a2}
+.practice-controls button{white-space:nowrap;flex-shrink:0}
+.practice-controls button:disabled{opacity:.45;cursor:default}
