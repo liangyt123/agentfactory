@@ -121,38 +121,23 @@ function drawCollisionOverlay(){
   }
 }
 function renderAssetPreview(id){
- const assets={
+ const byInstance=id=>{
+  if(id.startsWith("tree-trunk-"))return "ancient-pine";
+  if(id.startsWith("rock-"))return "moss-rock";
+  if(id.startsWith("herb-"))return "spirit-herb";
+  return ({shrine:"mountain-shrine",chest:"old-wood-chest",spring:"spirit-spring"})[id]||null;
+ };
+ const assetId=byInstance(id);
+ const sprites={
   npc:{name:"玄清道人",src:"./assets/sprites/npc-xuanqing-8way.svg",meta:"八方向 · 待机 / 行走 · 独立锚点与阴影"},
   "mist-fox":{name:"雾尾灵狐",src:"./assets/sprites/monster-mist-fox-8way.svg",meta:"八方向 · 待机 / 追击 · 独立锚点与阴影"},
-  "stone-wolf":{name:"山魈",src:"./assets/sprites/monster-stone-wolf-8way.svg",meta:"八方向 · 待机 / 追击 · 独立锚点与阴影"},
-  "shrine":{name:"山神祠",src:"./assets/objects/mountain-shrine.svg",meta:"独立场景物件 · 200×160 · 底部中心锚点"},
-  "chest":{name:"旧木匣",src:"./assets/objects/old-wood-chest.svg",meta:"独立场景物件 · 96×80 · 开启状态另有专用素材"},
-  "spring":{name:"灵泉",src:"./assets/objects/spirit-spring.svg",meta:"独立场景物件 · 160×112 · 中心水面锚点"}
+  "stone-wolf":{name:"山魈",src:"./assets/sprites/monster-stone-wolf-8way.svg",meta:"八方向 · 待机 / 追击 · 独立锚点与阴影"}
  };
- let asset=assets[id];
- if(!asset&&id.startsWith("rock-"))asset={name:"苔石",src:"./assets/objects/moss-rock.svg",meta:"共享原创岩石素材 · 每块岩石保留独立碰撞半径"};
- if(!asset&&id.startsWith("tree-trunk-"))asset={name:"古松",src:"./assets/objects/ancient-pine.svg",meta:"共享原创树木素材 · 树干底部锚点 · 树冠不参与阻挡"};
- if(!asset&&id.startsWith("herb-"))asset={name:"灵息草",src:"./assets/objects/spirit-herb.svg",meta:"独立采集物素材 · 72×88 · 无阻挡，拾取范围独立"};
+ const item=assetId&&sceneAssets.objects.get(assetId);
+ const asset=item?{name:({ "ancient-pine":"古松","moss-rock":"苔石","mountain-shrine":"山神祠","spirit-spring":"灵泉","old-wood-chest":"旧木匣","spirit-herb":"灵息草"})[assetId],src:"./assets/"+item.image,meta:"Manifest 驱动 · "+item.scale.x+"×"+item.scale.y+" · 锚点 "+item.anchor.x+","+item.anchor.y}:sprites[id];
  const img=$("assetPreviewImage"),meta=$("assetPreviewMeta");
- if(!asset){img.hidden=true;img.removeAttribute("src");meta.textContent="该对象当前使用场景绘制素材；独立素材仍在制作中。";return;}
- img.hidden=false;img.src=asset.src;img.alt=asset.name+" 素材预览";meta.textContent=asset.name+" · 原创素材 · "+asset.meta;
-}
-function renderInspector(){
-  const p=config.collisionPolicies.find(x=>x.id===selectedPolicy);
-  if(!p){$("collisionForm").classList.add("hidden");$("selectedObjectTitle").textContent="选择一个场景对象";renderAssetPreview(null);return;}
-  $("selectedObjectTitle").textContent=policyLabel(p.id);
-  renderAssetPreview(p.id);
-  $("selectedObjectBody").textContent="对象 ID："+p.id+"。碰撞数据独立于视觉素材；形状与偏移只影响运行时阻挡。";
-  $("collisionForm").classList.remove("hidden");
-  $("collisionShape").value=p.shape;$("collisionAnchor").value=p.anchor;
-  $("anchorPointX").value=p.anchorPoint.x;$("anchorPointY").value=p.anchorPoint.y;$("offsetX").value=p.offset.x;$("offsetY").value=p.offset.y;
-  $("collisionRadius").value=p.radius??12;$("collisionWidth").value=p.width??24;$("collisionHeight").value=p.height??24;
-  $("collisionReason").value=p.reason||"";$("referenceStatusLabel").textContent=p.referenceStatus==="verified_by_frames"?"视频帧已验证":p.referenceStatus==="verified_by_runtime"?"运行时已验证":"未验证";
-  const objectPosition=getObjectPosition(config,p.id);$("objectX").value=objectPosition?.x??p.position.x;$("objectY").value=objectPosition?.y??p.position.y;
-  const shape=p.shape;
-  $("circleFields").classList.toggle("hidden",shape!=="circle");
-  $("rectFields").classList.toggle("hidden",shape!=="rect");
-  $("noneFields").classList.toggle("hidden",shape!=="none");
+ if(!asset){img.hidden=true;img.removeAttribute("src");meta.textContent="该对象没有关联的素材定义。";return;}
+ img.hidden=false;img.src=asset.src;img.alt=asset.name+" 素材预览";meta.textContent=asset.name+" · "+asset.meta;
 }
 function render(){
   renderPalette();renderObjectList();renderInspector();drawMap();validate(false);
