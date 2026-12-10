@@ -6,7 +6,7 @@
 <title>山海问道：青岚谷</title><link rel="icon" href="./assets/seal.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css">
 </head>
 <body><main class="app">
-<header class="topbar"><div class="brand"><img src="./assets/seal.svg" alt="" width="48" height="48"><div><p class="eyebrow">AGENTFACTORY · PLAYABLE PROTOTYPE</p><h1>山海问道 <span>青岚谷</span></h1></div></div>
+<header class="topbar"><div class="brand"><img src="./assets/seal.svg" alt="" width="48" height="48"><div><p class="eyebrow">AGENTFACTORY · CHAPTER ONE</p><h1>山海问道 <span>青岚谷</span></h1></div></div>
 <div class="top-actions"><span class="status"><i></i> 单机修行 · 本地存档</span><button id="saveBtn" class="ghost-button">保存修为</button><button id="loadBtn" class="ghost-button">读取存档</button><a href="./editor.html" class="ghost-button">场景编辑器</a></div></header>
 <section class="game-layout"><div class="stage-column"><div class="stage-frame">
 <canvas id="game" width="960" height="576" tabindex="0" role="application" aria-label="山海问道游戏画面。使用方向键或 WASD 移动，E 交互，J 攻击，K 施法，R 吐纳。"></canvas>
@@ -15,9 +15,10 @@
 <div id="dialogue" class="dialogue hidden" role="dialog" aria-modal="true"><div class="dialogue-avatar" id="dialogueAvatar">玄</div><div class="dialogue-content"><div class="dialogue-head"><strong id="dialogueName">玄清道人</strong><span>青岚谷 · 守谷人</span></div><p id="dialogueText"></p><button id="dialogueNext" class="dialogue-next">继续 <span>↵</span></button></div></div>
 <div id="toast" class="toast" aria-live="polite"></div><div class="stage-caption"><span>青岚谷 · 外门试炼地</span><span>春 · 薄雾</span></div>
 </div>
-<div class="control-strip"><div><kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd><span>移动</span></div><div><kbd>E</kbd><span>对话 / 交互</span></div><div><kbd>J</kbd><span>御剑斩</span></div><div><kbd>K</kbd><span>火符术</span></div><div><kbd>R</kbd><span>灵泉吐纳</span></div><button id="collisionOverlayBtn" class="ghost-button collision-toggle" type="button" aria-pressed="false" aria-controls="game" disabled title="青色为对象、金色为玩家、珊瑚色为阻挡地形">碰撞轮廓</button></div></div>
+<div class="control-strip"><div><kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd><span>移动</span></div><div><kbd>E</kbd><span>对话 / 交互</span></div><div><kbd>J</kbd><span>御剑斩</span></div><div><kbd>K</kbd><span>火符术</span></div><div><kbd>R</kbd><span>灵泉吐纳</span></div><div><kbd>Q</kbd><span>服用回气散</span></div><button id="collisionOverlayBtn" class="ghost-button collision-toggle" type="button" aria-pressed="false" aria-controls="game" disabled title="青色为对象、金色为玩家、珊瑚色为阻挡地形">碰撞轮廓</button></div></div>
 <aside class="side-panel">
-<section class="panel-card"><div class="panel-heading"><span>修行状态</span><small>炼气 · 初境</small></div><div class="cultivator"><div class="avatar-frame"><span>砚</span><i></i></div><div><strong>林砚</strong><small>青岚谷 · 外门弟子</small><small class="muted">木灵根 · 初窥门径</small></div></div>
+<section class="panel-card"><div class="panel-heading"><span>修行状态</span><small id="realmText">炼气一层</small></div><div class="cultivator"><div class="avatar-frame"><span>砚</span><i></i></div><div><strong>林砚</strong><small>青岚谷 · 外门弟子</small><small class="muted">木灵根 · 初窥门径</small></div></div>
+<div class="meter cultivation-meter"><div class="meter-label"><span>修为</span><b id="xpText">0 / 100</b></div><div class="meter-track"><i id="xpFill" class="xp-fill"></i></div></div>
 <div class="meter"><div class="meter-label"><span>气血</span><b id="hpText">100 / 100</b></div><div class="meter-track"><i id="hpFill" class="hp-fill"></i></div></div>
 <div class="meter"><div class="meter-label"><span>灵力</span><b id="mpText">45 / 60</b></div><div class="meter-track"><i id="mpFill" class="mp-fill"></i></div></div>
 <div class="meter"><div class="meter-label"><span>灵气</span><b id="qiText">10 / 100</b></div><div class="meter-track"><i id="qiFill" class="qi-fill"></i></div></div>
@@ -29,5 +30,5 @@
 <div class="item"><span class="item-icon talisman">符</span><span>火符</span><b>∞</b></div><div class="item"><span class="item-icon pill">丹</span><span>回气散</span><b id="inventoryPill">1</b></div></div></section>
 <section class="panel-card tip-card"><div class="panel-heading"><span>修行札记</span><small>小提示</small></div><p>灵泉附近按 R 吐纳，可恢复灵力并积攒灵气。灵气充足后，火符术威力更强。</p></section>
 </aside></section>
-<footer class="footer"><span>山海问道 · 原创修仙 RPG 原型</span><span>本地存档仅保存在当前浏览器</span></footer>
+<footer class="footer"><span>山海问道 · 第一章开发版</span><span>本地存档仅保存在当前浏览器</span></footer>
 </main><script src="./assets/collision-data.js"></script><script src="./world.js"></script><script type="module" src="./game.js"></script></body></html>

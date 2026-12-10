@@ -274,6 +274,10 @@ try{
   const afterCast=await snapshot(page);
   assert.ok(afterCast.player.mp<beforeCast.player.mp,"fire talisman must consume mana");
   assert.ok(afterCast.player.qi<beforeCast.player.qi,"fire talisman must consume qi");
+  await page.keyboard.press("q");
+  const afterPill=await snapshot(page);
+  assert.equal(afterPill.player.pills,beforeCast.player.pills-1,"a recovery pill must be consumed exactly once");
+  assert.ok(afterPill.player.mp>afterCast.player.mp,"a recovery pill must restore mana");
   await walkTo(page,s=>{const enemy=enemyReader(s);return enemy||{x:720,y:300};},78,30000);
   for(let attempt=0;attempt<4;attempt++){
     state=await snapshot(page);
@@ -301,6 +305,8 @@ try{
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().quest.completed);
   state=await snapshot(page);
   assert.equal(state.player.stones,stonesBeforeReward+30,"quest reward must be granted exactly once");
+  assert.equal(state.cultivation.realm,1,"the first quest and beast reward must trigger the first realm breakthrough");
+  assert.ok(state.cultivation.xp>=0&&state.player.maxHp===112&&state.player.maxMp===66,"a breakthrough must carry experience and raise derived resource ceilings");
   const rewardAfterCompletion=state.player.stones;
   await page.keyboard.press("e");
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="dialogue");
@@ -338,6 +344,8 @@ try{
   assert.equal(state.quest.completed,true,"completed quest must survive reload");
   assert.equal(state.player.herbCount,saved.player.herbCount);
   assert.equal(state.player.stones,saved.player.stones);
+  assert.deepEqual(state.cultivation,saved.cultivation,"cultivation realm and experience must survive reload");
+  assert.equal(state.player.maxHp,saved.player.maxHp,"derived health ceiling must survive reload");
   assert.deepEqual(state.enemies,saved.enemies,"enemy positions, health and defeat flags must survive reload");
 
   // Defeating another beast after receiving the reward must leave the
@@ -356,29 +364,37 @@ try{
   state=await reloadPaused();
   assert.deepEqual(state.enemies,postQuest.enemies);
   assert.deepEqual(state.quest,postQuest.quest);
-  const beforeCorruptLoad={player:state.player,quest:state.quest,enemies:state.enemies};
-  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v2")));
-  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value)),data);
+  const beforeCorruptLoad={player:state.player,cultivation:state.cultivation,quest:state.quest,enemies:state.enemies};
+  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v3")));
+  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value)),data);
   const valid=await readStored();
+  assert.equal(valid.version,3,"new saves must use the version 3 schema");
   const corrupt=structuredClone(valid);
   corrupt.player.stones+=100;
   corrupt.enemies[1].x=-1;
-  for(const record of [corrupt,{...valid,version:1}]){
+  const corruptCultivation=structuredClone(valid);
+  corruptCultivation.cultivation.realm=999;
+  for(const record of [corrupt,corruptCultivation,{...valid,version:1}]){
     await setStored(record);
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
-    assert.deepEqual({player:state.player,quest:state.quest,enemies:state.enemies},beforeCorruptLoad,
+    assert.deepEqual({player:state.player,cultivation:state.cultivation,quest:state.quest,enemies:state.enemies},beforeCorruptLoad,
       "an invalid save must leave player, quest and enemies untouched");
     assert.match(await page.locator("#toast").textContent(),/尚无可用存档/);
   }
   const legacy=structuredClone(valid);
+  legacy.version=2;
+  delete legacy.cultivation;
+  legacy.player.hp=Math.min(100,legacy.player.hp);
+  legacy.player.mp=Math.min(60,legacy.player.mp);
   for(const enemy of legacy.enemies){delete enemy.x;delete enemy.y;}
-  await setStored(legacy);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.enemies.map(({id,x,y})=>({id,x,y})),world.locations.enemies.map(({id,x,y})=>({id,x,y})),
     "coordinate-less v2 saves must use scene spawn positions");
   assert.deepEqual(state.enemies.map(e=>e.alive),postQuest.enemies.map(e=>e.alive));
+  assert.deepEqual(state.cultivation,{realm:0,xp:0,realmName:"炼气一层",nextXp:100},"v2 saves migrate into the first-stage baseline");
   await page.keyboard.press("Escape");
 
   // The game and primary HUD must remain usable at a narrow mobile viewport.
@@ -394,7 +410,7 @@ try{
   assert.ok(layout.scrollWidth<=layout.innerWidth,"mobile layout must not overflow horizontally");
   await page.screenshot({path:path.join(artifacts,"05-mobile-layout.png"),fullPage:true});
   assert.deepEqual(errors,[],"browser must not emit runtime or console errors");
-  console.log("PASS: spec observer only; keyboard-only movement; sword swing and ready pose; tree/water collision; pause/resume; NPC quest; herb collection; spell costs; enemy combat; spring; one-time reward; enemy position round-trip; post-quest save; corrupt and legacy saves; mobile layout.");
+  console.log("PASS: read-only observer; keyboard movement and combat pose; collision; pause/resume; quest and collection; spell and potion costs; enemy combat; spring; XP and realm breakthrough; one-time reward; progression save/load; corrupt and v2 legacy migration; mobile layout.");
 }catch(error){
   if(page)await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
   throw error;

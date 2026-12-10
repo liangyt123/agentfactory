@@ -32,6 +32,8 @@ jobs:
         run: |
           node --input-type=module --check < game.js
           node --check scene-assets.mjs
+          node --check progression.mjs
+          node --check tests/progression.test.mjs
           node --check world.js
           node --check scripts/build-colliders.mjs
           node --check scripts/validate-spritesheets.mjs
@@ -50,6 +52,7 @@ jobs:
       - name: Validate game specification, editor model and required assets
         run: |
           npm run test:spec
+          npm run test:progression
           npm run test:scene-assets
           npm run test:sprites
           npm run validate:sprites

@@ -26,7 +26,10 @@
     "火符术 with 灵力 and 灵气 costs",
     "灵泉吐纳 resource recovery",
     "quest reward",
-    "local save and load"
+    "local save and load",
+    "experience rewards and cultivation realm breakthroughs",
+    "derived max health and mana growth on realm breakthrough",
+    "consumable recovery pills"
   ],
   "art_direction": {
     "style": "original stylized top-down Chinese fantasy",
@@ -43,7 +46,7 @@
       "mountain shrine",
       "spirit spring"
     ],
-    "asset_strategy": "Procedural Canvas 2D art plus original SVG seal; no borrowed asset pack. A static environment reference sheet is not treated as a directional character animation sheet."
+    "asset_strategy": "Original SVG and PNG player, NPC, monster, environment and VFX assets registered through a shared sprite manifest; per-asset display anchors and shadow profiles; no borrowed asset pack."
   },
   "acceptance": [
     "keyboard movement changes player position",
@@ -66,13 +69,17 @@
     "scene editor map painting and per-object collision tuning round-trip into the actual game runtime",
     "expanded tile world is rendered through a fixed 960x576 camera viewport without scaling the whole world to fit",
     "camera follows real keyboard movement, clamps to world bounds and renders only visible ground tiles",
-    "diagonal movement is normalized and eight-way facing follows the actual movement direction"
+    "diagonal movement is normalized and eight-way facing follows the actual movement direction",
+    "defeating enemies and completing the first quest grant experience with overflow carried across cultivation stages",
+    "realm breakthroughs update derived maximum health and mana without reducing current resources",
+    "recovery pills consume inventory and restore missing health and mana only when needed",
+    "cultivation realm and experience persist in versioned saves; valid v2 saves migrate to the first-stage baseline",
+    "invalid progression data is rejected atomically without partially mutating the live game state"
   ],
   "scope_exclusions": [
     "multiplayer",
     "accounts",
     "online services",
-    "full cultivation realm progression",
     "copying the tutorial's source code, engine, framework or internal implementation route"
   ],
   "game_modes": [
@@ -218,15 +225,15 @@
       },
       {
         "id": "eight-direction-sprite-sheet",
-        "status": "partial",
+        "status": "implemented_original_replacement_not_reference_verified",
         "source_time": "35:40-35:50; 46:48-46:50",
-        "gap": "Eight-way movement and directional facing are implemented and tested. Player art is still procedural; no directional sprite-sheet animation or measured frame timing is available."
+        "gap": "An original 8-direction player sprite sheet is integrated into the runtime and its direction/frame selection is browser-tested. The tutorial's exact sheet layout, source asset identity and measured frame timing remain unverified because reference frames are unavailable."
       },
       {
         "id": "sprite-cell-bounds",
-        "status": "not_implemented",
+        "status": "implemented_for_current_assets",
         "source_time": "43:01-43:05",
-        "gap": "No sprite-sheet cell-boundary validator exists because the current game does not yet use the reference sprite-sheet pipeline."
+        "gap": "The current player, NPC and monster sprite sheets have declared frame grids and run through the asset validator. The exact tutorial source grid and padding remain unverified."
       },
       {
         "id": "map-scale-tuning",
@@ -236,27 +243,27 @@
       },
       {
         "id": "battle-pose",
-        "status": "not_implemented",
+        "status": "implemented_original_attack_pose_not_reference_verified",
         "source_time": "01:10:38-01:11:19",
-        "gap": "The current game has attack effects but no separate directional battle-pose animation."
+        "gap": "A separate sword attack body pose and directional ready stance are integrated and browser-tested. Exact tutorial battle-pose artwork and timing remain unverified."
       },
       {
         "id": "asset-shadow-profiles",
-        "status": "unknown",
+        "status": "implemented_asset_scoped_profiles_not_reference_verified",
         "source_time": "01:01:24-01:01:58; 01:35:15-01:35:27",
-        "gap": "Shadow appearance is asset-specific; current rendering does not preserve a source-confirmed per-asset shadow profile."
+        "gap": "The shared sprite manifest and scene editor support independent per-asset shadow profiles. Exact source-specific shadow visibility and tuning values remain unverified."
       },
       {
         "id": "npc-monster-art",
-        "status": "not_implemented",
+        "status": "implemented_original_replacement_not_reference_verified",
         "source_time": "01:19:31-01:19:36; 01:31:06-01:31:09",
-        "gap": "Current NPC and monster visuals are procedural primitives, not reference-compared assets."
+        "gap": "Original Xuanqing Daoist, Mist Fox and Stone Wolf directional sprite sheets are integrated. They are replacement artwork, not extracted or visually matched tutorial assets."
       },
       {
         "id": "vfx-cutout-outline",
-        "status": "not_implemented",
+        "status": "partial_original_vfx_integrated",
         "source_time": "01:20:39-01:20:51",
-        "gap": "No asset cutout stage verifies removal of surrounding smoke/light/dust or the intended outline treatment."
+        "gap": "Original sword-crescent and fire-talisman vector VFX are integrated. Source-specific cutout and outline treatment remains unverified."
       },
       {
         "id": "object-collider-anchor-policy",
@@ -279,7 +286,7 @@
       "generator": "scripts/build-colliders.mjs",
       "runtime": "exact_alpha_mask",
       "current_world_sprite_count": 0,
-      "blocking_note": "The current scene is procedurally drawn; no world-object PNG sprite source is present. Do not claim image-derived collider parity until real assets are added and reviewed.",
+      "blocking_note": "Current world objects use original SVG artwork and explicit object-scoped collision policies. The image-derived alpha-mask pipeline accepts raster PNG inputs, but no live world-object PNG mask instances have been approved. SVG visual bounds and gameplay collision profiles remain separate; do not claim per-pixel silhouette parity.",
       "manual_matte_support": "same-sized per-asset mask_image can exclude visual-only shadows/effects; render source is preserved and both hashes are recorded"
     }
   }
