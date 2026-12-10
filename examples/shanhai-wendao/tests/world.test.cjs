@@ -39,7 +39,7 @@ test("every world object has an explicit per-object collider or no-collision pol
   assert.equal(policies.get("shrine").shape,"rect");
   for(const policy of world.collisionPolicies){
     assert.ok(policy.anchor,policy.id+" must declare its anchor");
-    assert.ok(policy.offset&&Number.isFinite(policy.offset.x)&&Number.isFinite(policy.offset.y),policy.id+" must declare an offset");
+    assert.ok(policy.anchorPoint&&Number.isFinite(policy.anchorPoint.x)&&Number.isFinite(policy.anchorPoint.y),policy.id+" must declare a local anchor point");\n    assert.ok(policy.offset&&Number.isFinite(policy.offset.x)&&Number.isFinite(policy.offset.y),policy.id+" must declare an offset");
     if(policy.shape==="none")assert.ok(policy.reason,policy.id+" must explain why it is non-blocking");
   }
 });
