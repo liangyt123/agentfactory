@@ -52,21 +52,41 @@ try{
   assert.equal(draft.map[5][5],"P","map paint must update the persisted editor draft");
   await page.reload({waitUntil:"networkidle"});
   assert.equal(await page.locator("#saveState").textContent(),"已恢复未应用草稿","editor must recover an interrupted local draft");
-  await page.locator("#worldWidth").fill("1008");
-  await page.locator("#worldHeight").fill("624");
+  await page.locator("#worldWidth").fill("1440");
+  await page.locator("#worldHeight").fill("864");
   await page.getByRole("button",{name:"应用地图尺寸"}).click();
   assert.equal(await page.locator("#validationCount").textContent(),"通过 · 可应用");
   await page.getByRole("button",{name:"保存并应用"}).click();
   const applied=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3")));
   assert.equal(applied.map[5][5],"P","save must publish the edited map for the runtime");
-  assert.equal(applied.width,1008,"editor must persist resized world dimensions");
-  assert.equal(applied.height,624,"editor must persist resized world dimensions");
+  assert.equal(applied.width,1440,"editor must persist resized world dimensions");
+  assert.equal(applied.height,864,"editor must persist resized world dimensions");
 
   await page.goto("http://127.0.0.1:"+port+"/index.html",{waitUntil:"networkidle"});
   assert.equal(await page.evaluate(()=>window.ShGameWorld.map[5][5]),"P","game runtime must load the editor's applied map");
-  assert.equal(await page.evaluate(()=>window.ShGameWorld.width),1008,"game world must consume the edited width");
-  assert.equal(await page.locator("#game").evaluate(el=>el.width),1008,"game canvas must resize to the edited world");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.width),1440,"game world must consume the edited width");
+  assert.equal(await page.locator("#game").evaluate(el=>el.width),960,"large worlds must use a fixed camera viewport width");
+  assert.equal(await page.locator("#game").evaluate(el=>el.height),576,"large worlds must use a fixed camera viewport height");
   assert.ok(await page.locator('a[href="./editor.html"]').count(),"game page must link to the scene editor");
+  await page.goto("http://127.0.0.1:"+port+"/index.html?test=1",{waitUntil:"networkidle"});
+  await page.getByRole("button",{name:/开始修行/}).click();
+  const farTarget={x:1320,y:760},deadline=Date.now()+45000;
+  while(Date.now()<deadline){
+    const state=await page.evaluate(()=>window.__GAME_TEST__.snapshot());
+    if(Math.hypot(state.player.x-farTarget.x,state.player.y-farTarget.y)<30)break;
+    const route=await page.evaluate(target=>window.ShGameWorld.findPath(window.__GAME_TEST__.snapshot().player,target,30,window.ShGameWorld.playerRadius),farTarget);
+    assert.ok(route&&route.length>1,"far region must be reachable in the expanded map");
+    const waypoint=route[Math.min(2,route.length-1)],from=state.player,dx=waypoint.x-from.x,dy=waypoint.y-from.y,keys=[];
+    if(dx>0.5)keys.push("d");else if(dx< -0.5)keys.push("a");
+    if(dy>0.5)keys.push("s");else if(dy< -0.5)keys.push("w");
+    for(const key of keys)await page.keyboard.down(key);
+    await page.waitForTimeout(85);
+    for(const key of keys)await page.keyboard.up(key);
+  }
+  const farState=await page.evaluate(()=>window.__GAME_TEST__.snapshot());
+  assert.ok(Math.hypot(farState.player.x-farTarget.x,farState.player.y-farTarget.y)<30,"real keyboard input must reach the far map region");
+  assert.ok(farState.camera.x>0&&farState.camera.y>0,"camera must follow the player into the expanded world");
+  assert.ok(farState.camera.x+960<=window.ShGameWorld.width+1&&farState.camera.y+576<=window.ShGameWorld.height+1,"camera must remain clamped to world bounds");
 
   await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
   await page.getByRole("button",{name:"碰撞调校"}).click();
