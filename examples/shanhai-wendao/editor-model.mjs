@@ -148,7 +148,7 @@ export function updateCollision(c,id,patch){
 export function getObjectPosition(c,id){
   if(id==="shrine")return clone(c.locations.shrine);
   const rock=c.rocks.find(o=>o.id===id);if(rock)return {x:rock.x,y:rock.y};
-  const tree=id.match(/^tree-trunk-(\\d+)$/);if(tree){const item=c.trees[Number(tree[1])];if(item)return {x:item[0],y:item[1]};}
+  const tree=id.match(/^tree-trunk-(\d+)$/);if(tree){const item=c.trees[Number(tree[1])];if(item)return {x:item[0],y:item[1]};}
   for(const key of ["npc","chest","spring"])if(id===key)return clone(c.locations[key]);
   for(const key of ["herbs","enemies"]){const item=c.locations[key].find(o=>o.id===id);if(item)return {x:item.x,y:item.y};}
   return null;
@@ -161,7 +161,7 @@ export function moveObject(c,id,x,y){
     const rock=c.rocks.find(o=>o.id===id);
     if(rock){rock.x=x;rock.y=y;}
     else{
-      const tree=id.match(/^tree-trunk-(\\d+)$/);
+      const tree=id.match(/^tree-trunk-(\d+)$/);
       if(tree&&c.trees[Number(tree[1])]){c.trees[Number(tree[1])][0]=x;c.trees[Number(tree[1])][1]=y;}
       else if(["npc","chest","spring"].includes(id)){c.locations[id].x=x;c.locations[id].y=y;}
       else{
