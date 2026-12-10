@@ -288,15 +288,25 @@ try{
       const state=await snapshot(),enemy=fox(state);
       const edge=enemy.y+5+18+radius;
       const clearance=state.player.y-edge;
-      if(state.input.up&&!state.player.moving&&clearance>=-.01&&clearance<=1.5){
+      if(state.input.up&&!state.player.moving&&clearance>=-.01&&clearance<=3.1){
         blocked=state;
         break;
       }
     }
     assert.ok(blocked,"real keyboard input must reach the moving collider edge; last snapshot="+JSON.stringify(await snapshot()));
     const edge=fox(blocked).y+5+18+radius;
-    assert.ok(blocked.player.y>=edge-.01&&blocked.player.y<=edge+1.5,
-      "real input must stop at the live collider boundary; player="+blocked.player.y+" edge="+edge);
+    assert.ok(blocked.player.y>=edge-.01&&blocked.player.y<=edge+3.1,
+      "real input must stop within one 16ms movement step of the live collider boundary; player="+blocked.player.y+" edge="+edge);
+    const collisionProbe=await page.evaluate(({state,radius})=>{
+      const world=window.ShGameWorld,objects=new Map(state.enemies.map(enemy=>[enemy.id,enemy]));
+      return {
+        currentBlocked:world.isBlocked(state.player.x,state.player.y,radius,{objects}),
+        nextStepBlocked:world.isBlocked(state.player.x,state.player.y-3,radius,{objects}),
+        enemyBlocked:world.objectBlocksCircle("mist-fox",state.player.x,state.player.y-3,radius,objects.get("mist-fox"))
+      };
+    },{state:blocked,radius});
+    assert.deepEqual(collisionProbe,{currentBlocked:false,nextStepBlocked:true,enemyBlocked:true},
+      "the player must be clear now, while the next real movement step is blocked by the live fox collider");
     assert.equal(blocked.input.up,true,"the movement key must still be held when collision stops displacement");
     assert.equal(blocked.player.moving,false,"the player must stop because the live collider blocks the next movement step");
     // Keep the key held after contact: continued real input must not tunnel
