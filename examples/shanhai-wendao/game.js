@@ -13,11 +13,16 @@ const map=world.map,obstacles=world.rocks,trees=world.trees;
 const npc={...world.locations.npc,name:"玄清道人"},spring={...world.locations.spring},chest={...world.locations.chest,opened:false};
 const herbs=world.locations.herbs.map(h=>({...h,taken:false}));
 const blockedPickupNotices=new Set();
-const enemyProfiles=[
-  {name:"雾尾灵狐",kind:"fox",hp:70,maxHp:70,speed:38,windupDuration:.72},
-  {name:"山魈",kind:"wolf",hp:90,maxHp:90,speed:31,windupDuration:.9}
-];
-const enemies=world.locations.enemies.map((location,index)=>({...location,...enemyProfiles[index],alive:true,cooldown:0,windup:0,recovery:0,attackType:null,nextAttackType:"strike",hit:0}));
+const enemyProfiles={
+ "mist-fox":{name:"雾尾灵狐",kind:"fox",hp:70,maxHp:70,speed:38,baseSpeed:38,windupDuration:.72,baseWindupDuration:.72},
+ "stone-wolf":{name:"山魈",kind:"wolf",hp:90,maxHp:90,speed:31,baseSpeed:31,windupDuration:.9,baseWindupDuration:.9},
+ "qingluan-warden":{name:"镇脉妖王",kind:"guardian",hp:420,maxHp:420,speed:30,baseSpeed:30,windupDuration:1.05,baseWindupDuration:1.05,dormant:true}
+};
+const enemies=world.locations.enemies.map(location=>{
+ const profile=enemyProfiles[location.id];
+ if(!profile)throw new Error("Missing enemy profile: "+location.id);
+ return {...location,...profile,alive:true,cooldown:0,windup:0,recovery:0,attackType:null,nextAttackType:"strike",hit:0,phase:1,moving:false};
+});
 const liveCollision={objects:new Map(enemies.map(enemy=>[enemy.id,enemy]))};
 const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0,moving:false};
 let inventory=createStartingInventory(),inventoryFilter="all",inventorySort="default";
@@ -28,8 +33,11 @@ function herbCount(){return countItem(inventory,"spirit-herb");}
 function pillCount(){return countItem(inventory,"recovery-pill");}
 const SPRING_QUEST_OBJECTIVES=["shrine","spring"];
 const SIDE_QUEST_OBJECTIVES=["meditation"];
+const GUARDIAN_QUEST_OBJECTIVES=["guardian-defeated"];
 const springQuest=createQuestState(SPRING_QUEST_OBJECTIVES);
 const sideQuest=createQuestState(SIDE_QUEST_OBJECTIVES);
+const guardianQuest=createQuestState(GUARDIAN_QUEST_OBJECTIVES);
+const guardian=enemies.find(enemy=>enemy.kind==="guardian");
 const shrine={...world.locations.shrine,interactionRadius:90};
 const collisionOverlay=$("collisionOverlayBtn");
 collisionOverlay.setAttribute("aria-pressed",String(new URLSearchParams(location.search).get("collision")==="1"));
@@ -64,19 +72,27 @@ $("resumeBtn").addEventListener("click",()=>{if(mode==="paused")setMode("explora
 $("startBtn").disabled=false;
 $("saveBtn").addEventListener("click",saveGame);
 $("loadBtn").addEventListener("click",()=>{if(loadGame())toast("存档读取成功");else toast("尚无可用存档");});
-const SAVE_KEY="shanhai-wendao-save-v6";
-const LEGACY_SAVE_KEYS=["shanhai-wendao-save-v5","shanhai-wendao-save-v4","shanhai-wendao-save-v3","shanhai-wendao-save-v2"];
-function saveGame(){const data={version:6,cultivation:{...cultivation},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));toast("修行记录已保存");return true;}catch(e){toast("浏览器不允许写入本地存档");return false;}}
+const SAVE_KEY="shanhai-wendao-save-v7";
+const LEGACY_SAVE_KEYS=["shanhai-wendao-save-v6","shanhai-wendao-save-v5","shanhai-wendao-save-v4","shanhai-wendao-save-v3","shanhai-wendao-save-v2"];
+function saveGame(){
+ const data={version:7,cultivation:{...cultivation},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};
+ try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));toast("修行记录已保存");return true;}
+ catch(e){toast("浏览器不允许写入本地存档");return false;}
+}
 function validateSave(d){
- if(!d||![2,3,4,5,6].includes(d.version)||!d.player||!d.quest)return false;
+ if(!d||![2,3,4,5,6,7].includes(d.version)||!d.player||!d.quest)return false;
  const p=d.player,q=d.quest;
  const savedCultivation=d.version>=3?d.cultivation:createProgressionState();
  const savedSpringQuest=d.version>=4?d.springQuest:createQuestState(SPRING_QUEST_OBJECTIVES);
  const savedSideQuest=d.version>=6?d.sideQuest:createQuestState(SIDE_QUEST_OBJECTIVES);
+ const savedGuardianQuest=d.version>=7?d.guardianQuest:createQuestState(GUARDIAN_QUEST_OBJECTIVES);
  const savedInventory=d.version>=5?d.inventory:createLegacyInventory(p);
- if(!isProgressionState(savedCultivation)||!isQuestState(savedSpringQuest,SPRING_QUEST_OBJECTIVES)||!isQuestState(savedSideQuest,SIDE_QUEST_OBJECTIVES)||!isInventoryState(savedInventory))return false;
+ if(!isProgressionState(savedCultivation)||!isQuestState(savedSpringQuest,SPRING_QUEST_OBJECTIVES)||
+    !isQuestState(savedSideQuest,SIDE_QUEST_OBJECTIVES)||!isQuestState(savedGuardianQuest,GUARDIAN_QUEST_OBJECTIVES)||
+    !isInventoryState(savedInventory))return false;
  if(savedSpringQuest.accepted&&!q.completed)return false;
  if(savedSideQuest.accepted&&!savedSpringQuest.completed)return false;
+ if(savedGuardianQuest.accepted&&!savedSideQuest.completed)return false;
  const gear=equipmentStats(savedInventory),base=realmStats(savedCultivation.realm);
  const maxHp=base.maxHp+gear.maxHp,maxMp=base.maxMp+gear.maxMp;
  const savedHerbs=countItem(savedInventory,"spirit-herb"),savedPills=countItem(savedInventory,"recovery-pill");
@@ -89,10 +105,13 @@ function validateSave(d){
  if(typeof q.accepted!=="boolean"||typeof q.completed!=="boolean"||!Number.isInteger(q.kills)||q.kills<0||q.kills>enemies.length)return false;
  if(!Array.isArray(d.herbs)||d.herbs.length!==herbs.length||!d.herbs.every(v=>typeof v==="boolean"))return false;
  if(d.herbs.filter(Boolean).length!==savedHerbs||(!q.accepted&&savedHerbs>0))return false;
- if(!Array.isArray(d.enemies)||d.enemies.length!==enemies.length)return false;
+ const legacyBoss=d.version<7;
+ const expectedEnemyCount=legacyBoss?enemies.length-1:enemies.length;
+ if(!Array.isArray(d.enemies)||d.enemies.length!==expectedEnemyCount)return false;
  let dead=0;
  for(const current of enemies){
   const saved=d.enemies.find(e=>e&&e.id===current.id);
+  if(!saved&&legacyBoss&&current.kind==="guardian")continue;
   if(!saved||typeof saved.alive!=="boolean"||!between(saved.hp,0,current.maxHp)||saved.alive!==(saved.hp>0))return false;
   const legacy=saved.x===undefined&&saved.y===undefined;
   if(!legacy&&(!between(saved.x,0,WORLD_WIDTH)||!between(saved.y,0,WORLD_HEIGHT)))return false;
@@ -100,6 +119,10 @@ function validateSave(d){
  }
  if(q.kills>dead||(!q.completed&&q.kills!==dead))return false;
  if(q.completed&&(!q.accepted||savedHerbs<3||q.kills<1))return false;
+ if(!legacyBoss){
+  const savedGuardian=d.enemies.find(e=>e.id===guardian.id);
+  if(!savedGuardian||savedGuardian.alive===savedGuardianQuest.objectives["guardian-defeated"])return false;
+ }
  const objects=new Map(d.enemies.map(saved=>{
   const origin=world.locations.enemies.find(enemy=>enemy.id===saved.id);
   return [saved.id,{x:saved.x??origin.x,y:saved.y??origin.y,alive:saved.alive}];
@@ -120,15 +143,21 @@ function loadGame(){
  springQuest.objectives={...springQuest.objectives};
  Object.assign(sideQuest,d.version>=6?d.sideQuest:createQuestState(SIDE_QUEST_OBJECTIVES));
  sideQuest.objectives={...sideQuest.objectives};
+ Object.assign(guardianQuest,d.version>=7?d.guardianQuest:createQuestState(GUARDIAN_QUEST_OBJECTIVES));
+ guardianQuest.objectives={...guardianQuest.objectives};
  refreshDerivedStats();
  for(const key of ["x","y","hp","mp","qi","stones","facing"])player[key]=d.player[key];
  player.attack=0;swordReady=0;swordFacing=player.facing;player.skill=0;player.invulnerable=0;player.walk=0;player.moving=false;
  particles=[];floating=[];
  for(const key of ["accepted","completed","kills"])quest[key]=d.quest[key];
  herbs.forEach((h,i)=>h.taken=d.herbs[i]);
- enemies.forEach((enemy,i)=>{
-  const saved=d.enemies.find(e=>e.id===enemy.id),spawn=world.locations.enemies[i];
-  Object.assign(enemy,{x:saved.x??spawn.x,y:saved.y??spawn.y,alive:saved.alive,hp:saved.hp,hit:0,cooldown:0,windup:0,recovery:0,attackType:null,nextAttackType:"strike",moving:false});
+ enemies.forEach(enemy=>{
+  const saved=d.enemies.find(e=>e.id===enemy.id),spawn=world.locations.enemies.find(item=>item.id===enemy.id);
+  Object.assign(enemy,{
+   x:saved?.x??spawn.x,y:saved?.y??spawn.y,alive:saved?.alive??true,hp:saved?.hp??enemy.maxHp,
+   hit:0,cooldown:0,windup:0,recovery:0,attackType:null,nextAttackType:"strike",moving:false,
+   dormant:enemy.kind==="guardian"&&!guardianQuest.accepted,phase:1,speed:enemy.baseSpeed,windupDuration:enemy.baseWindupDuration
+  });
  });
  chest.opened=d.chest;updateHUD();return true;
 }
@@ -185,8 +214,25 @@ function interact(){
     const advancement=grantExperience(60,npc);updateHUD();
     toast("支线完成 · 凝气法衣、灵石 +20"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +60"));
    });
+  }else if(canCompleteQuest(guardianQuest,GUARDIAN_QUEST_OBJECTIVES)){
+   openDialog("玄清道人","东境妖王已伏，青岚谷灵脉终于安定。这枚镇脉玉符赠你，愿你以此守住道心。",()=>{
+    if(!grantItems([{id:"guardian-talisman"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，镇脉玉符暂无法收下"}))return;
+    Object.assign(guardianQuest,completeQuest(guardianQuest,GUARDIAN_QUEST_OBJECTIVES));
+    player.stones+=80;player.qi=Math.min(100,player.qi+30);
+    const advancement=grantExperience(220,npc);updateHUD();
+    toast("最终试炼完成 · 镇脉玉符、灵石 +80"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +220"));
+   });
+  }else if(sideQuest.completed&&!guardianQuest.accepted){
+   openDialog("玄清道人","灵泉余韵已稳固，但东境林地的古封印正在松动。封印之下镇着一头镇脉妖王，三种灵息攻击不可硬接。若你已备好丹药与法器，可前往东境迎战。",()=>{
+    Object.assign(guardianQuest,acceptQuest(guardianQuest,GUARDIAN_QUEST_OBJECTIVES));
+    guardian.dormant=false;updateHUD();toast("接取最终试炼：镇脉妖王");
+   });
+  }else if(guardianQuest.accepted&&!guardianQuest.completed){
+   openDialog("玄清道人","镇脉妖王仍在东境林地。留意裂爪、裂地与灵焰的预警圈，重击结束后会短暂露出破绽。");
+  }else if(guardianQuest.completed){
+   openDialog("玄清道人","镇脉妖王已伏，青岚谷的灵脉恢复安宁。第一章的历练到此圆满。");
   }else if(sideQuest.completed){
-   openDialog("玄清道人","灵泉余韵已稳固，凝气法衣也已赠予你。青岚谷的历练暂告一段落。");
+   openDialog("玄清道人","灵泉余韵已稳固，凝气法衣也已赠予你。");
   }else if(springQuest.completed){
    openDialog("玄清道人","前往灵泉再次吐纳，完成余韵淬炼。");
   }else{
@@ -213,16 +259,39 @@ function attack(){
  player.attack=SWORD_ATTACK_SECONDS;
  swordReady=SWORD_ATTACK_SECONDS+SWORD_READY_SECONDS;
  swordFacing=player.facing;
- const target=enemies.filter(e=>e.alive&&dist(player,e)<e.interactionRadius).sort((a,b)=>dist(player,a)-dist(player,b))[0];
+ const target=enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<e.interactionRadius).sort((a,b)=>dist(player,a)-dist(player,b))[0];
  if(target)damageEnemy(target,derivedCombatStats().attack,"sword");
  else{
   const angle=spriteDirections[swordFacing]*(-Math.PI/4)+Math.PI/2;
   particles.push({x:player.x+Math.cos(angle)*24,y:player.y+Math.sin(angle)*24,life:.22,kind:"slash",facing:swordFacing});
  }
 }
-function castSkill(){if(mode!=="exploration"||player.skill>0)return;if(player.mp<18||player.qi<8){toast("灵力或灵气不足 · 去灵泉吐纳");return;}const target=enemies.filter(e=>e.alive&&dist(player,e)<225).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(!target){toast("附近没有可锁定的妖兽");return;}player.mp-=18;player.qi-=8;player.skill=.75;damageEnemy(target,derivedCombatStats().firePower,"fire");particles.push({x:target.x,y:target.y,life:.65,kind:"burst"});updateHUD();}
+function castSkill(){if(mode!=="exploration"||player.skill>0)return;if(player.mp<18||player.qi<8){toast("灵力或灵气不足 · 去灵泉吐纳");return;}const target=enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<225).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(!target){toast("附近没有可锁定的妖兽");return;}player.mp-=18;player.qi-=8;player.skill=.75;damageEnemy(target,derivedCombatStats().firePower,"fire");particles.push({x:target.x,y:target.y,life:.65,kind:"burst"});updateHUD();}
 function grantExperience(amount,source=player){const result=awardExperience(cultivation,amount);Object.assign(cultivation,result.state);if(result.breakthroughs.length)refreshDerivedStats({restoreGrowth:true});floating.push({x:source.x,y:source.y-42,text:"修为 +"+amount,life:1.1});updateHUD();return result;}
-function damageEnemy(enemy,amount,kind){const resolvedDamage=resolvePlayerDamage(amount,enemy);if(resolvedDamage===null)return;enemy.hp=Math.max(0,enemy.hp-resolvedDamage);enemy.hit=.18;particles.push({x:enemy.x,y:enemy.y-10,life:.55,kind:kind==="fire"?"fire":"slash",facing:player.facing});floating.push({x:enemy.x,y:enemy.y-28,text:"-"+resolvedDamage+(enemy.recovery>0?" · 破绽":""),life:.8});if(enemy.hp===0&&enemy.alive){enemy.alive=false;if(!quest.completed)quest.kills++;player.stones+=5;const advancement=grantExperience(25,enemy);floating.push({x:enemy.x,y:enemy.y-42,text:"+5 灵石",life:1.2});toast(enemy.name+" 已被驱逐 · 修为 +25"+(advancement.breakthroughs.length?" · "+REALM_STAGES[cultivation.realm]:""));updateHUD();}}
+function damageEnemy(enemy,amount,kind){
+ if(!enemy?.alive||enemy.dormant)return;
+ const resolvedDamage=resolvePlayerDamage(amount,enemy);if(resolvedDamage===null)return;
+ enemy.hp=Math.max(0,enemy.hp-resolvedDamage);enemy.hit=.18;
+ particles.push({x:enemy.x,y:enemy.y-10,life:.55,kind:kind==="fire"?"fire":"slash",facing:player.facing});
+ floating.push({x:enemy.x,y:enemy.y-28,text:"-"+resolvedDamage+(enemy.recovery>0?" · 破绽":""),life:.8});
+ if(enemy.hp===0&&enemy.alive){
+  enemy.alive=false;enemy.moving=false;
+  if(enemy.kind==="guardian"){
+   Object.assign(guardianQuest,recordQuestObjective(guardianQuest,"guardian-defeated",GUARDIAN_QUEST_OBJECTIVES));
+   player.stones+=30;
+   const advancement=grantExperience(120,enemy);
+   floating.push({x:enemy.x,y:enemy.y-42,text:"+30 灵石",life:1.2});
+   toast("镇脉妖王已伏 · 修为 +120 · 返回玄清道人处交付");
+  }else{
+   if(!quest.completed)quest.kills++;
+   player.stones+=5;
+   const advancement=grantExperience(25,enemy);
+   floating.push({x:enemy.x,y:enemy.y-42,text:"+5 灵石",life:1.2});
+   toast(enemy.name+" 已被驱逐 · 修为 +25"+(advancement.breakthroughs.length?" · "+REALM_STAGES[cultivation.realm]:""));
+  }
+  updateHUD();
+ }
+}
 function respawnPlayer(){
  const spawn=world.locations.spawn,radius=world.playerRadius;
  let destination=spawn;
@@ -256,7 +325,10 @@ function update(dt){
  const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
  movePlayer(dx,dy,dt);
  enemies.forEach(enemy=>{
-  if(!enemy.alive)return;
+  if(!enemy.alive||enemy.dormant)return;
+  const nextPhase=enemy.kind==="guardian"&&enemy.hp<=enemy.maxHp/2?2:1;
+  if(enemy.phase!==nextPhase){enemy.phase=nextPhase;floating.push({x:enemy.x,y:enemy.y-58,text:"妖王狂暴",life:1.2});toast("镇脉妖王进入二阶段 · 攻势增强");updateHUD();}
+  if(enemy.kind==="guardian"&&enemy.windup===0){enemy.speed=enemy.phase===2?enemy.baseSpeed*1.35:enemy.baseSpeed;enemy.windupDuration=enemy.phase===2?enemy.baseWindupDuration*.68:enemy.baseWindupDuration;}
   enemy.moving=false;
   if(enemy.hit>0)enemy.hit-=dt;
   const wasWindingUp=enemy.windup>0;
@@ -268,14 +340,14 @@ function update(dt){
    }
   }
   const currentPattern=enemy.attackType||enemy.nextAttackType;
-  const currentProfile=enemyAttackProfile(enemy.kind,currentPattern);
+  const currentProfile=enemyAttackProfile(enemy.kind,currentPattern,enemy.phase);
   const inRange=dist(player,enemy)<currentProfile.range||world.objectBlocksCircle(enemy.id,player.x,player.y,world.playerRadius+4,enemy);
   const attack=advanceEnemyAttack(enemy,inRange,dt);
   if(!attack)throw new Error("Invalid enemy attack state: "+enemy.id);
   Object.assign(enemy,{windup:attack.windup,cooldown:attack.cooldown,recovery:attack.recovery,attackType:attack.attackType,nextAttackType:attack.nextAttackType});
   if(attack.started)enemy.moving=false;
   if(attack.hit&&player.invulnerable<=0){
-   const resolvedProfile=enemyAttackProfile(enemy.kind,attack.resolvedType);
+   const resolvedProfile=enemyAttackProfile(enemy.kind,attack.resolvedType,enemy.phase);
    const incomingDamage=Math.max(1,resolvedProfile.damage-equipmentStats(inventory).defense);
    player.hp=Math.max(0,player.hp-incomingDamage);player.invulnerable=.55;
    floating.push({x:player.x,y:player.y-30,text:"-"+incomingDamage,life:.65});
@@ -354,7 +426,10 @@ document.querySelectorAll("[data-inventory-filter]").forEach(button=>button.addE
 }));
 $("inventorySort").addEventListener("change",event=>{inventorySort=event.target.value;renderInventory();});
 function updateHUD(){
- const xp=realmProgress(cultivation),followup=quest.completed,sideActive=sideQuest.accepted&&!sideQuest.completed,stats=derivedCombatStats();
+ const xp=realmProgress(cultivation),followup=quest.completed,sideActive=sideQuest.accepted&&!sideQuest.completed;
+ const bossReady=sideQuest.completed&&!guardianQuest.accepted,bossActive=guardianQuest.accepted&&!guardianQuest.completed;
+ const bossTurnIn=canCompleteQuest(guardianQuest,GUARDIAN_QUEST_OBJECTIVES),bossDone=guardianQuest.completed;
+ const stats=derivedCombatStats();
  $("realmText").textContent=REALM_STAGES[cultivation.realm];
  $("xpText").textContent=xp.required?cultivation.xp+" / "+xp.required:"已臻圆满";
  $("xpFill").style.width=(xp.fraction*100)+"%";
@@ -364,16 +439,28 @@ function updateHUD(){
  $("stoneText").textContent=player.stones;$("inventoryStone").textContent=player.stones;
  $("inventoryHerb").textContent=herbCount();$("inventoryPill").textContent=pillCount();
  $("attackValue").textContent=stats.attack;$("defenseValue").textContent=stats.defense;
- $("herbCount").textContent=sideActive?(sideQuest.objectives.meditation?"1 / 1":"0 / 1"):followup?(springQuest.objectives.shrine?"1 / 1":"0 / 1"):herbCount()+" / 3";
- $("killCount").textContent=sideActive?(sideQuest.objectives.meditation?"待交付":"未完成"):followup?(springQuest.objectives.spring?"1 / 1":"0 / 1"):quest.kills+" / 1";
- $("objectiveOneLabel").textContent=sideActive?"灵泉再次吐纳":followup?"探查山神祠":"采集灵息草";
- $("objectiveTwoLabel").textContent=sideActive?"返回交付凝气法衣":followup?"灵泉吐纳":"驱逐妖兽";
- $("questState").textContent=sideActive?"进行中":sideQuest.completed?"已完成":followup?(springQuest.completed?"已完成":springQuest.accepted?"进行中":"未接取"):(quest.completed?"已完成":quest.accepted?"进行中":"未接取");
- $("questTitle").textContent=sideActive||sideQuest.completed?"灵泉余韵":followup?"灵泉异象":"谷中初试";
- $("questDescription").textContent=sideActive?"再到灵泉吐纳一次，稳固灵脉余韵，完成后可获得凝气法衣。":sideQuest.completed?"你已稳固灵泉余韵，获得凝气法衣与灵石奖励。":followup?(springQuest.completed?"你已平息灵泉异象，青岚谷的灵脉恢复稳定。":springQuest.accepted?"探查山神祠阵纹，并在灵泉完成一次吐纳。":"完成初次历练后，继续调查青岚谷的灵脉异象。"):(quest.completed?"你已平息谷中异动，获得守谷人的认可。":quest.accepted?"采集灵息草，并驱逐一只受邪气侵染的妖兽。":"与玄清道人交谈，了解青岚谷的异动。");
- $("questHint").textContent=sideActive?(sideQuest.objectives.meditation?"返回玄清道人处领取凝气法衣。":"前往灵泉再次吐纳。"):sideQuest.completed?"灵泉余韵已稳固，继续探索青岚谷。":followup?(springQuest.completed?"与玄清道人交谈，接取支线：灵泉余韵。":!springQuest.accepted?"与玄清道人交谈，接取下一段历练。":"前往山神祠探查阵纹，再到灵泉吐纳。"):(quest.completed?"初次历练已完成。玄清道人还有新的委托。":!quest.accepted?"靠近守谷人，按 E 交谈。":herbCount()>=3&&quest.kills>=1?"返回玄清道人处交付历练。":"探索山谷，靠近灵息草即可采集。");
- const progress=sideActive?(sideQuest.objectives.meditation?1:0):sideQuest.completed?1:followup?(springQuest.completed?1:springQuest.accepted?(Number(springQuest.objectives.shrine)+Number(springQuest.objectives.spring))/2:0):(quest.completed?1:quest.accepted?Math.min(herbCount(),3)/3*.65+Math.min(quest.kills,1)*.35:0);
- $("questFill").style.width=(progress*100)+"%";
+ if(bossReady||bossActive||bossTurnIn||bossDone){
+  $("herbCount").textContent=bossActive?Math.ceil(guardian.hp)+" / "+guardian.maxHp:bossTurnIn?"已镇伏":bossDone?"已完成":"待开启";
+  $("killCount").textContent=bossActive?(guardian.phase===2?"二阶段 · 狂暴":"一阶段"):bossTurnIn?"返回交付":bossDone?"奖励已领取":"东境封印";
+  $("objectiveOneLabel").textContent=bossActive?"镇脉妖王气血":"镇脉妖王";
+  $("objectiveTwoLabel").textContent=bossActive?"当前战斗阶段":"返回玄清道人处";
+  $("questState").textContent=bossActive?"进行中":bossTurnIn?"待交付":bossDone?"已完成":"可接取";
+  $("questTitle").textContent=bossReady?"东境封印":bossDone?"青岚谷终试":"镇脉妖王";
+  $("questDescription").textContent=bossReady?"灵泉余韵已稳固，东境封印现已可以开启。前往玄清道人处接取最终试炼。":bossActive?"前往东境林地挑战镇脉妖王。观察裂爪、裂地与灵焰的预警范围，在重击后抓住破绽。":bossTurnIn?"镇脉妖王已被击败，返回玄清道人处领取镇脉玉符与最终奖励。":"镇脉妖王已伏，青岚谷的灵脉恢复安宁。";
+  $("questHint").textContent=bossReady?"与玄清道人交谈，开启东境封印。":bossActive?"远离红色灵焰预警圈；妖王重击后出现破绽，可造成更高伤害。":bossTurnIn?"返回玄清道人处交付最终试炼。":"第一章最终试炼已完成。";
+  $("questFill").style.width=((bossActive?Math.max(0,1-guardian.hp/guardian.maxHp):1)*100)+"%";
+ }else{
+  $("herbCount").textContent=sideActive?(sideQuest.objectives.meditation?"1 / 1":"0 / 1"):followup?(springQuest.objectives.shrine?"1 / 1":"0 / 1"):herbCount()+" / 3";
+  $("killCount").textContent=sideActive?(sideQuest.objectives.meditation?"待交付":"未完成"):followup?(springQuest.objectives.spring?"1 / 1":"0 / 1"):quest.kills+" / 1";
+  $("objectiveOneLabel").textContent=sideActive?"灵泉再次吐纳":followup?"探查山神祠":"采集灵息草";
+  $("objectiveTwoLabel").textContent=sideActive?"返回交付凝气法衣":followup?"灵泉吐纳":"驱逐妖兽";
+  $("questState").textContent=sideActive?"进行中":sideQuest.completed?"已完成":followup?(springQuest.completed?"已完成":springQuest.accepted?"进行中":"未接取"):(quest.completed?"已完成":quest.accepted?"进行中":"未接取");
+  $("questTitle").textContent=sideActive||sideQuest.completed?"灵泉余韵":followup?"灵泉异象":"谷中初试";
+  $("questDescription").textContent=sideActive?"再到灵泉吐纳一次，稳固灵脉余韵，完成后可获得凝气法衣。":sideQuest.completed?"你已稳固灵泉余韵，获得凝气法衣与灵石奖励。":followup?(springQuest.completed?"你已平息灵泉异象，青岚谷的灵脉恢复稳定。":springQuest.accepted?"探查山神祠阵纹，并在灵泉完成一次吐纳。":"完成初次历练后，继续调查青岚谷的灵脉异象。"):(quest.completed?"你已平息谷中异动，获得守谷人的认可。":quest.accepted?"采集灵息草，并驱逐一只受邪气侵染的妖兽。":"与玄清道人交谈，了解青岚谷的异动。");
+  $("questHint").textContent=sideActive?(sideQuest.objectives.meditation?"返回玄清道人处领取凝气法衣。":"前往灵泉再次吐纳。"):sideQuest.completed?"灵泉余韵已稳固，继续探索青岚谷。":followup?(springQuest.completed?"与玄清道人交谈，接取支线：灵泉余韵。":!springQuest.accepted?"与玄清道人交谈，接取下一段历练。":"前往山神祠探查阵纹，再到灵泉吐纳。"):(quest.completed?"初次历练已完成。玄清道人还有新的委托。":!quest.accepted?"靠近守谷人，按 E 交谈。":herbCount()>=3&&quest.kills>=1?"返回玄清道人处交付历练。":"探索山谷，靠近灵息草即可采集。");
+  const progress=sideActive?(sideQuest.objectives.meditation?1:0):sideQuest.completed?1:followup?(springQuest.completed?1:springQuest.accepted?(Number(springQuest.objectives.shrine)+Number(springQuest.objectives.spring))/2:0):(quest.completed?1:quest.accepted?Math.min(herbCount(),3)/3*.65+Math.min(quest.kills,1)*.35:0);
+  $("questFill").style.width=(progress*100)+"%";
+ }
  renderInventory();
 }
 function polygon(points,fill,stroke=null,width=1){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}}
@@ -457,23 +544,45 @@ function drawPerson(x,y,type,frame=0,facing="down"){
 }
 function drawBeast(e){
  if(!e.alive)return;
- const {x,y}=e,flash=e.hit>0;
+ const {x,y}=e,flash=e.hit>0,boss=e.kind==="guardian";
  const direction=spriteDirections[facingFromDelta(player.x-x,player.y-y)]??0;
  const frame=direction*2+(e.moving?Math.floor(gameTime*7)%2:0);
- drawObject(e.kind==="fox"?"mist-fox":"stone-wolf",e.id,x,y,1,"default",frame);
- if(flash){ctx.save();ctx.globalAlpha=.3;ctx.fillStyle="#fff2d6";ctx.beginPath();ctx.ellipse(x,y,18,13,0,0,Math.PI*2);ctx.fill();ctx.restore();}
+ if(e.dormant){
+  drawObject("stone-wolf",e.id,x,y,1.42,"default",frame);
+  ctx.save();ctx.globalAlpha=.72;ctx.strokeStyle="#d6c28a";ctx.lineWidth=3;
+  ctx.beginPath();ctx.arc(x,y,54+Math.sin(gameTime*2)*3,0,Math.PI*2);ctx.stroke();
+  ctx.fillStyle="#e5d6a5";ctx.font="bold 12px serif";ctx.textAlign="center";ctx.fillText("封印中",x,y-68);ctx.restore();
+  return;
+ }
+ if(boss){
+  ctx.save();ctx.globalAlpha=.18+.06*Math.sin(gameTime*5);ctx.fillStyle=e.phase===2?"#b85c4c":"#d6a65f";
+  ctx.beginPath();ctx.ellipse(x,y+3,48,30,0,0,Math.PI*2);ctx.fill();ctx.restore();
+ }
+ drawObject(boss||e.kind==="wolf"?"stone-wolf":"mist-fox",e.id,x,y,boss?1.42:1,"default",frame);
+ if(boss){
+  ctx.save();ctx.strokeStyle=e.phase===2?"#d47a65":"#c7a86c";ctx.lineWidth=e.phase===2?3:2;
+  ctx.beginPath();ctx.arc(x,y,boss?52:38,0,Math.PI*2);ctx.stroke();
+  if(e.phase===2){ctx.fillStyle="#e8a08b";ctx.font="bold 11px serif";ctx.textAlign="center";ctx.fillText("狂暴",x,y-78);}
+  ctx.restore();
+ }
+ if(flash){ctx.save();ctx.globalAlpha=.3;ctx.fillStyle="#fff2d6";ctx.beginPath();ctx.ellipse(x,y,boss?34:18,boss?25:13,0,0,Math.PI*2);ctx.fill();ctx.restore();}
  if(e.recovery>0){
   ctx.save();ctx.globalAlpha=.5+.3*Math.sin(gameTime*20);ctx.strokeStyle="#b5d8c0";ctx.lineWidth=2;
-  ctx.beginPath();ctx.arc(x,y,38,0,Math.PI*2);ctx.stroke();
-  ctx.fillStyle="#c7e5c7";ctx.font="bold 10px serif";ctx.textAlign="center";ctx.fillText("破绽",x,y-58);ctx.restore();
+  ctx.beginPath();ctx.arc(x,y,boss?58:38,0,Math.PI*2);ctx.stroke();
+  ctx.fillStyle="#c7e5c7";ctx.font="bold 10px serif";ctx.textAlign="center";ctx.fillText("破绽",x,y-(boss?88:58));ctx.restore();
  }
  if(e.windup>0){
-  const progress=1-e.windup/e.windupDuration,profile=enemyAttackProfile(e.kind,e.attackType||e.nextAttackType);
-  ctx.save();ctx.globalAlpha=.65+.25*Math.sin(gameTime*18);ctx.strokeStyle=profile.type==="shockwave"?"#f0a36d":"#e9b46f";ctx.lineWidth=2.5;
+  const progress=1-e.windup/e.windupDuration,profile=enemyAttackProfile(e.kind,e.attackType||e.nextAttackType,e.phase);
+  ctx.save();ctx.globalAlpha=.65+.25*Math.sin(gameTime*18);
+  ctx.strokeStyle=profile.type==="spirit-flare"?"#e16e5b":profile.type==="shockwave"?"#f0a36d":"#e9b46f";
+  ctx.lineWidth=boss?4:2.5;
   ctx.beginPath();ctx.arc(x,y,profile.range*progress+24*(1-progress),0,Math.PI*2);ctx.stroke();
-  ctx.fillStyle="#f3c58b";ctx.font="bold 10px serif";ctx.textAlign="center";ctx.fillText(profile.label,x,y-48);ctx.restore();
+  ctx.fillStyle="#f3c58b";ctx.font="bold 10px serif";ctx.textAlign="center";ctx.fillText(profile.label,x,y-(boss?92:48));ctx.restore();
  }
- ctx.fillStyle="#192b29";ctx.fillRect(x-19,y-29,38,4);ctx.fillStyle="#d57965";ctx.fillRect(x-19,y-29,38*(e.hp/e.maxHp),4);ctx.fillStyle="#d6d0bd";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText(e.name,x,y-34);
+ const barWidth=boss?76:38,barX=x-barWidth/2,barY=y-(boss?44:29);
+ ctx.fillStyle="#192b29";ctx.fillRect(barX,barY,barWidth,5);
+ ctx.fillStyle=boss&&e.phase===2?"#dc795e":"#d57965";ctx.fillRect(barX,barY,barWidth*(e.hp/e.maxHp),5);
+ ctx.fillStyle="#d6d0bd";ctx.font=boss?"bold 12px serif":"9px serif";ctx.textAlign="center";ctx.fillText(e.name,x,barY-5);
 }
 function drawEffects(){particles.forEach(p=>{const a=Math.max(.05,p.life);ctx.globalAlpha=Math.min(1,a*4);if((p.kind==="slash"&&slashVfx.complete&&slashVfx.naturalWidth)||( (p.kind==="fire"||p.kind==="burst")&&fireVfx.complete&&fireVfx.naturalWidth)){const sprite=p.kind==="slash"?slashVfx:fireVfx;const angles={"right":0,"down-right":Math.PI/4,"down":Math.PI/2,"down-left":Math.PI*3/4,"left":Math.PI,"up-left":-Math.PI*3/4,"up":-Math.PI/2,"up-right":-Math.PI/4};const size=58+(1-Math.min(1,a)) * 34;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(angles[p.facing||player.facing]||0);ctx.drawImage(sprite,-size/2,-size/2,size,size);ctx.restore();}else if(p.kind==="aura"){ctx.strokeStyle="#b5d8c0";ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,30+(1-a)*35,0,Math.PI*2);ctx.stroke();}else if(p.kind==="fire"||p.kind==="burst"){ctx.fillStyle=p.kind==="fire"?"#f5a45e":"#e5d39a";ctx.beginPath();ctx.arc(p.x,p.y,10+(1-a)*25,0,Math.PI*2);ctx.fill();}else{ctx.strokeStyle="#f1dfb2";ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,12+(1-a)*12,-1,1.1);ctx.stroke();}ctx.globalAlpha=1;});floating.forEach(f=>{ctx.globalAlpha=Math.min(1,f.life*1.5);ctx.fillStyle="#f0dfb5";ctx.font="bold 12px serif";ctx.textAlign="center";ctx.fillText(f.text,f.x,f.y-(1-f.life)*20);ctx.globalAlpha=1;});}
 function updateCamera(){camera.x=Math.max(0,Math.min(WORLD_WIDTH-W,player.x-W/2));camera.y=Math.max(0,Math.min(WORLD_HEIGHT-H,player.y-H/2));}
@@ -557,5 +666,5 @@ if(touchControls){
 }
 window.addEventListener("blur",()=>{Object.keys(keys).forEach(k=>keys[k]=false);touchPointerKeys.clear();});
 updateHUD();requestAnimationFrame(frame);
-if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player,herbCount:herbCount(),pills:pillCount()},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},equipmentStats:equipmentStats(inventory),combatStats:derivedCombatStats(),cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm)},quest:{...quest},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),enemyTelegraphs:enemies.map(e=>({id:e.id,windup:e.windup,cooldown:e.cooldown,recovery:e.recovery,pattern:e.attackType||e.nextAttackType})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
+if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player,herbCount:herbCount(),pills:pillCount()},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},equipmentStats:equipmentStats(inventory),combatStats:derivedCombatStats(),cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm)},quest:{...quest},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp,dormant:e.dormant,phase:e.phase})),enemyTelegraphs:enemies.map(e=>({id:e.id,windup:e.windup,cooldown:e.cooldown,recovery:e.recovery,pattern:e.attackType||e.nextAttackType,phase:e.phase})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
 })();
