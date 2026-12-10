@@ -1,6 +1,6 @@
 import {
   WORLD_CONFIG_KEY, WORLD_CONFIG_SCHEMA, TILE_TYPES,
-  validateWorldConfig, paintTile, updateCollision, cloneWorldConfig, summarizeConfig
+  validateWorldConfig, paintTile, updateCollision, moveObject, getObjectPosition, cloneWorldConfig, summarizeConfig
 } from "./editor-model.mjs";
 
 const world=window.ShGameWorld;
@@ -18,7 +18,7 @@ const policyLabel=id=>({
   "herb-1":"灵息草 · 一","herb-2":"灵息草 · 二","herb-3":"灵息草 · 三",
   "mist-fox":"雾尾灵狐","stone-wolf":"山魈"
 }[id]||id);
-const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&c.width>=320&&c.width<=4096&&Number.isInteger(c.height)&&c.height>=240&&c.height<=4096&&Number.isInteger(c.tileSize)&&c.tileSize>=8&&c.tileSize<=128&&Array.isArray(c.map)&&c.map.every(row=>typeof row==="string")&&Array.isArray(c.rocks)&&c.rocks.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.y))&&Array.isArray(c.trees)&&c.trees.every(o=>Array.isArray(o)&&o.length>=3)&&c.locations&&c.locations.spawn&&c.locations.npc&&c.locations.chest&&c.locations.spring&&Array.isArray(c.locations.herbs)&&Array.isArray(c.locations.enemies)&&Array.isArray(c.collisionPolicies)&&c.collisionPolicies.every(p=>p&&p.id&&p.position&&p.offset&&Number.isFinite(p.position.x)&&Number.isFinite(p.position.y)&&Number.isFinite(p.offset.x)&&Number.isFinite(p.offset.y));
+const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&c.width>=320&&c.width<=4096&&Number.isInteger(c.height)&&c.height>=240&&c.height<=4096&&Number.isInteger(c.tileSize)&&c.tileSize>=8&&c.tileSize<=128&&Array.isArray(c.map)&&c.map.every(row=>typeof row==="string")&&Array.isArray(c.rocks)&&c.rocks.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.y))&&Array.isArray(c.trees)&&c.trees.every(o=>Array.isArray(o)&&o.length>=3)&&c.locations&&c.locations.spawn&&c.locations.shrine&&c.locations.npc&&c.locations.chest&&c.locations.spring&&Array.isArray(c.locations.herbs)&&Array.isArray(c.locations.enemies)&&Array.isArray(c.collisionPolicies)&&c.collisionPolicies.every(p=>p&&p.id&&p.position&&p.offset&&Number.isFinite(p.position.x)&&Number.isFinite(p.position.y)&&Number.isFinite(p.offset.x)&&Number.isFinite(p.offset.y));
 
 function restoreDraft(){
   try{
@@ -99,7 +99,7 @@ function drawObjects(){
   };
   for(const rock of config.rocks)dot(rock.x,rock.y,"#9b9b86","岩",5);
   for(const [x,y] of config.trees)dot(x,y-10,"#70a16c","松",6);
-  dot(180,150,"#c7b47e","祠",8);
+  dot(config.locations.shrine.x,config.locations.shrine.y,"#c7b47e","祠",8);
   dot(config.locations.chest.x,config.locations.chest.y,"#c28d4d","匣",6);
   dot(config.locations.spring.x,config.locations.spring.y,"#73c1c0","泉",7);
   dot(config.locations.npc.x,config.locations.npc.y,"#e0c58b","NPC",7);
@@ -129,7 +129,7 @@ function renderInspector(){
   $("offsetX").value=p.offset.x;$("offsetY").value=p.offset.y;
   $("collisionRadius").value=p.radius??12;$("collisionWidth").value=p.width??24;$("collisionHeight").value=p.height??24;
   $("collisionReason").value=p.reason||"";$("referenceStatusLabel").textContent=p.referenceStatus==="verified_by_frames"?"视频帧已验证":p.referenceStatus==="verified_by_runtime"?"运行时已验证":"未验证";
-  $("objectPosition").textContent="("+p.position.x+", "+p.position.y+")";
+  const objectPosition=getObjectPosition(config,p.id);$("objectX").value=objectPosition?.x??p.position.x;$("objectY").value=objectPosition?.y??p.position.y;
   const shape=p.shape;
   $("circleFields").classList.toggle("hidden",shape!=="circle");
   $("rectFields").classList.toggle("hidden",shape!=="rect");
@@ -166,6 +166,13 @@ function resizeMap(){
   }).join(""));
   config.width=width;config.height=height;config.tileSize=tileSize;config.map=map;
   markDirty();render();
+}
+function applyObjectPosition(){
+  const x=Number($("objectX").value),y=Number($("objectY").value);
+  try{
+    moveObject(config,selectedPolicy,x,y);
+    markDirty();renderObjectList();renderInspector();drawMap();validate();
+  }catch(error){alert("对象位置未应用："+error.message);}
 }
 function applyCollision(event){
   event.preventDefault();
@@ -209,6 +216,7 @@ function selectAtPoint(point){
 $("mapMode").addEventListener("click",()=>setMode("map"));
 $("collisionMode").addEventListener("click",()=>setMode("collision"));
 $("applyDimensions").addEventListener("click",resizeMap);
+$("applyObjectPosition").addEventListener("click",applyObjectPosition);
 $("collisionForm").addEventListener("submit",applyCollision);
 $("collisionShape").addEventListener("change",()=>{
   const shape=$("collisionShape").value;
