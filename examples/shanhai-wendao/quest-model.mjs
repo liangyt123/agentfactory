@@ -48,3 +48,32 @@ export function completeQuest(state, objectiveIds) {
   if (!canCompleteQuest(state, objectiveIds)) return state;
   return { ...state, completed: true, objectives: { ...state.objectives } };
 }
+
+export function transitionQuest(state, event, objectiveIds) {
+  if (!isQuestState(state, objectiveIds)) {
+    return { accepted: false, state, reason: "invalid_state" };
+  }
+  if (!event || typeof event.type !== "string") {
+    return { accepted: false, state, reason: "invalid_event" };
+  }
+  let next = state;
+  switch (event.type) {
+    case "ACCEPT":
+      next = acceptQuest(state, objectiveIds);
+      break;
+    case "RECORD_OBJECTIVE":
+      next = recordQuestObjective(state, event.objectiveId, objectiveIds);
+      break;
+    case "COMPLETE":
+      next = completeQuest(state, objectiveIds);
+      break;
+    default:
+      return { accepted: false, state, reason: "unknown_event" };
+  }
+  if (next === state) {
+    const reason = event.type === "RECORD_OBJECTIVE" && !objectiveIds.includes(event.objectiveId)
+      ? "unknown_objective" : "duplicate_or_out_of_order";
+    return { accepted: false, state, reason };
+  }
+  return { accepted: true, state: next, reason: null };
+}
