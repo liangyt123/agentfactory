@@ -129,3 +129,10 @@ The final release candidate must include:
 Final acceptance is granted only when every mandatory gate above is either passed with evidence or explicitly approved as a documented product deviation. No unresolved visual/tuning gap may be silently converted to a pass.
 
 A passing unit test, a passing browser smoke test, a playable ZIP, or a successful CI run alone is not final acceptance.
+
+
+## Image-derived collision pipeline
+
+For every raster sprite that participates in world collision, the asset manifest must preserve its own image hash, frame rectangle, alpha/color-key source, threshold, component filtering, anchor, offset, and world placement. The offline generator emits exact pixel masks and inspectable outer/inner contour overlays. Runtime collision queries the pixel mask, not the simplified contour, so concave gaps, holes and detached components are not filled by a convex hull. Contour simplification is visualization/export metadata only and cannot silently alter collision behavior.
+
+The current game scene is procedural Canvas art, not a collection of imported world-object PNGs. Until those source assets exist, the manifest remains empty and the current procedural collision policies remain unverified placeholders. Do not claim image-silhouette parity or substitute guessed masks.
