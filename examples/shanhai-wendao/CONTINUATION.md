@@ -198,3 +198,13 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Expanding preserves interior dense-forest tiles while removing only the old outer border; new interior cells are grass and the new map boundary is closed.
 - Shrinking does not silently move scene objects or their colliders. Any object outside the smaller map remains in place and is reported by the normal scene validator.
 - Added model tests for 1920×1152 expansion, interior terrain preservation, source immutability, object-position invariants and invalid dimensions.
+
+
+## Next continuation — 2026-12-10
+
+- Added the first-chapter finale at the eastern forest: the sealed 镇脉妖王 is unlocked only after the spring afterglow side quest. It has claw, ground-wave and spirit-flare telegraphs; heavy attacks expose a damage window; half health triggers phase two.
+- Added the dedicated guardian quest, v7 save schema, v6-and-older save migration, a unique equippable 镇脉玉符 reward, and migration for older persisted world-editor drafts that predate the guardian.
+- Scene editor now lists the guardian and previews the reused stone-wolf sprite with boss-specific metadata.
+- Self-test checkpoint: actual pure model test cases executed in the available JS runtime: combat 12/12, inventory 13/13, world 17/17, editor model 14/14 (56/56). Game/editor source and Playwright smoke source syntax checks pass.
+- The Playwright smoke now attempts the real keyboard-driven boss fight, all three attack patterns, the second phase, reward/equipment and v7/v6 save migration. It has only been syntax-checked, not run in Chromium. Do not claim browser gameplay is verified.
+- Next P0: run the full game and editor Playwright regressions against a mounted local checkout and asset server; fix every real interaction failure. Only after that, do a full first-chapter playthrough. Then build the second independent area as data-driven content and converge the proven workflow into AgentFactory. Keep PR #3 Draft until those gates pass.

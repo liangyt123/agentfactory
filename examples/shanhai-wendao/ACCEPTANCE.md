@@ -308,3 +308,13 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 
 
 - Map resizing is now a pure editor-model operation. Expanding preserves interior terrain and clears the old outer boundary into walkable space; shrinking never teleports objects and instead reports any object left outside the new dimensions. Resize operations preserve a closed border and do not mutate the original draft.
+
+
+## First-chapter finale — eastern guardian (2026-12-10)
+
+- Added the sealed eastern guardian, unlocked only after the spring afterglow side quest is turned in. The encounter has three distinct attacks (close claw, ground shockwave, long-range spirit flare), visible radius telegraphs, a heavy-attack recovery window, and a second phase below half health.
+- The boss uses the existing stone-wolf sprite sheet with a distinct scale, seal aura, phase indicator and boss health bar; it is not a new sprite-sheet asset.
+- Defeating the guardian records a dedicated quest objective. Returning to the NPC grants the unique equippable 镇脉玉符, +80 spirit stones and +220 cultivation experience; the kill itself grants +30 stones and +120 experience.
+- Save schema advanced to v7. v6 and older saves restore the new guardian at its sealed spawn and initialize the final quest as locked. Existing persisted editor worlds also gain the guardian and its explicit non-blocking collision policy without discarding authored terrain.
+- Executed pure logic tests: combat 12/12, inventory 13/13, world 17/17, editor model 14/14 — 56/56 total. Game/editor source and both Playwright smoke files pass syntax checks.
+- The real Chromium boss fight, complete gameplay smoke and editor browser smoke are **not yet executed** in this chat runtime. No CI workflow was dispatched. Do not treat the first chapter as finished until those browser tests and a full manual playthrough pass.

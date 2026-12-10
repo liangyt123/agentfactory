@@ -181,3 +181,8 @@ The default map is now 1440×864 (30×18 tiles), with a 960×576 fixed camera vi
 ## Expanded world and optional quest — 2026-12-10
 
 The default Qinglan Valley world now spans 1440×864, adding an eastern river, two traversable bridges, a lake and a forest clearing; the editor regression also checks a 1920×1152 draft and real keyboard traversal to the far region. The game now includes an optional “灵泉余韵” quest after the second main quest, rewarding an equippable cultivation robe. Save schema v6 persists the side quest and migrates v5/v4/v3/v2. Current pure-model tests: progression 6/6, quests 5/5, inventory 12/12, combat 9/9, world 15/15, editor model 10/10 (57/57). Browser smoke sources passed syntax checks only; Chromium execution remains pending a mounted checkout.
+
+
+## Chapter-finale generation note — 2026-12-10
+
+The first chapter now has an eastern final-trial encounter gated by completion of the spring afterglow quest. The guardian's three attack profiles, phase-two damage increase, heavy-attack recovery windows, quest progression, and unique accessory are implemented and covered by pure-model tests. Browser smoke coverage was extended to use real movement and combat input rather than test-only state mutation. This browser coverage has not yet been executed; current evidence is 56 passing pure logic tests plus source syntax checks, not a completed Chromium playthrough.
