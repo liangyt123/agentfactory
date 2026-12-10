@@ -82,7 +82,9 @@ try{
 
   await page.getByRole("button",{name:/开始修行/}).click();
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="exploration");
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().playerSpriteReady===true,{timeout:5000});
   state=await snapshot(page);
+  assert.equal(state.playerSpriteReady,true,"original player sprite must load before gameplay");
   assert.equal(state.mode,"exploration");
   assert.equal(state.player.x,world.locations.spawn.x);
   assert.equal(state.player.y,world.locations.spawn.y);
