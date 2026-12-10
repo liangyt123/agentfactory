@@ -62,8 +62,29 @@ jobs:
           npm run test:editor-model
           npm run test:content-model
 
+  domain-models:
+    name: "02 · Domain state machines and resource invariants"
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate independent domain state machines
+        run: |
+          npm run test:runtime-state
+          npm run test:inventory
+          npm run test:crafting
+          npm run test:techniques
+          npm run test:meditation
+          npm run test:breakthrough
+          npm run test:combat
+
   world-geometry:
-    name: "02 · Map reachability and collision geometry"
+    name: "03 · Map reachability and collision geometry"
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -76,10 +97,37 @@ jobs:
       - name: Validate map, static colliders and objective paths
         run: npm run test:world
 
-  browser-playthrough:
-    name: "03 · Real-input browser playthrough and visual layout"
+  editor-browser:
+    name: "05 · Scene editor browser acceptance"
     runs-on: ubuntu-24.04
-    needs: [spec-contract, world-geometry]
+    needs: [spec-contract, world-geometry, domain-models]
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install browser test dependency
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Verify scene editor in Chromium
+        run: npm run test:editor
+      - name: Upload editor screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shanhai-wendao-editor-evidence
+          path: examples/shanhai-wendao/artifacts/**
+          if-no-files-found: warn
+
+  browser-playthrough:
+    name: "04 · Real-input browser playthrough"
+    runs-on: ubuntu-24.04
+    needs: [spec-contract, world-geometry, domain-models]
     timeout-minutes: 15
     defaults:
       run:
@@ -97,8 +145,6 @@ jobs:
         run: zip -r shanhai-wendao.zip index.html style.css world.js game.js scene-assets.mjs editor.html editor.css editor.js editor-model.mjs assets README.md game-spec.json production-request.md tutorial-evidence.md ACCEPTANCE.md ASSET-COLLISION.md assets/sprite-sheet-manifest.json scripts/validate-spritesheets.mjs
       - name: Run real keyboard playthrough
         run: npm run test:e2e
-      - name: Verify scene editor in Chromium
-        run: npm run test:editor
       - name: Upload screenshots, trace and playable build
         if: always()
         uses: actions/upload-artifact@v4
