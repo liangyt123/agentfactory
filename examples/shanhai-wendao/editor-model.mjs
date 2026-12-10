@@ -149,7 +149,7 @@ export function getObjectPosition(c,id){
   if(id==="shrine")return clone(c.locations.shrine);
   const rock=c.rocks.find(o=>o.id===id);if(rock)return {x:rock.x,y:rock.y};
   const tree=id.match(/^tree-trunk-(\d+)$/);if(tree){const item=c.trees[Number(tree[1])];if(item)return {x:item[0],y:item[1]};}
-  for(const key of ["npc","chest","spring"])if(id===key)return clone(c.locations[key]);
+  for(const key of ["npc","chest","spring"])if(id===key)return {x:c.locations[key].x,y:c.locations[key].y};
   for(const key of ["herbs","enemies"]){const item=c.locations[key].find(o=>o.id===id);if(item)return {x:item.x,y:item.y};}
   return null;
 }
