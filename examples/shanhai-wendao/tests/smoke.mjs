@@ -158,6 +158,28 @@ try{
   assert.equal(state.combatStats.defense,2,"the equipped starter robe must reduce incoming damage");
   assert.equal(state.inventory.items.find(item=>item.id==="recovery-pill").count,1);
 
+  // Inventory filters and sort controls must change the visible list without
+  // changing saved stacks or equipped items.
+  const inventorySnapshot=structuredClone(state.inventory);
+  const inventoryRows=()=>page.locator("#inventoryItems .inventory-entry");
+  assert.equal(await page.locator("#inventoryCount").textContent(),"3 / 3 件");
+  await page.locator('[data-inventory-filter="equipment"]').click();
+  assert.equal(await inventoryRows().count(),2);
+  assert.equal(await page.locator('[data-inventory-filter="equipment"]').getAttribute("aria-pressed"),"true");
+  await page.locator("#inventorySort").selectOption("name");
+  const namedEquipment=await inventoryRows().evaluateAll(rows=>rows.map(row=>row.dataset.itemId));
+  assert.deepEqual(namedEquipment,["training-robe","bamboo-sword"]);
+  await page.locator('[data-inventory-filter="consumable"]').click();
+  assert.deepEqual(await inventoryRows().evaluateAll(rows=>rows.map(row=>row.dataset.itemId)),["recovery-pill"]);
+  await page.locator('[data-inventory-filter="material"]').click();
+  assert.equal(await inventoryRows().count(),0);
+  assert.match(await page.locator("#inventoryItems").textContent(),/没有符合筛选条件/);
+  assert.deepEqual((await snapshot(page)).inventory,inventorySnapshot,"view controls must not mutate inventory state");
+  await page.locator('[data-inventory-filter="all"]').click();
+  await page.locator("#inventorySort").selectOption("default");
+  assert.deepEqual(await inventoryRows().evaluateAll(rows=>rows.map(row=>row.dataset.itemId)),["recovery-pill","bamboo-sword","training-robe"]);
+  assert.match(await page.locator('[data-item-id="bamboo-sword"]').textContent(),/攻击 \+8/,"equipment details must show derived stat bonuses");
+
   // The test hook is strictly observational: no teleport, setters or direct
   // state mutation helpers may be exposed to manufacture a passing playthrough.
   assert.deepEqual(await page.evaluate(()=>Object.keys(window.__GAME_TEST__||{}).sort()),["snapshot"],

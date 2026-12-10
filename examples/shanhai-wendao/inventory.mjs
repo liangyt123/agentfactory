@@ -129,6 +129,23 @@ export function unequipItem(state, slot) {
   return next;
 }
 
+export function listInventoryItems(state, { filter = "all", sort = "default" } = {}) {
+  const filters = ["all", "material", "consumable", "equipment"];
+  const sorts = ["default", "name", "count"];
+  if (!filters.includes(filter) || !sorts.includes(sort)) throw new TypeError("invalid inventory view options");
+  if (!isInventoryState(state)) return [];
+  const items = state.items
+    .filter(stack => filter === "all" || ITEM_CATALOG[stack.id].kind === filter)
+    .map(stack => ({ ...stack }));
+  if (sort === "name") {
+    items.sort((a, b) => ITEM_CATALOG[a.id].name.localeCompare(ITEM_CATALOG[b.id].name, "zh-CN") || a.id.localeCompare(b.id));
+  } else if (sort === "count") {
+    items.sort((a, b) => b.count - a.count ||
+      ITEM_CATALOG[a.id].name.localeCompare(ITEM_CATALOG[b.id].name, "zh-CN") || a.id.localeCompare(b.id));
+  }
+  return items;
+}
+
 export function equipmentStats(state) {
   if (!isInventoryState(state)) throw new TypeError("invalid inventory state");
   const totals = { attack: 0, defense: 0, maxHp: 0, maxMp: 0, firePower: 0 };

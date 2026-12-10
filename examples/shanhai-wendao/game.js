@@ -1,7 +1,7 @@
 import { loadSceneAssets } from "./scene-assets.mjs";
 import { REALM_STAGES, awardExperience, createProgressionState, experienceRequired, isProgressionState, realmProgress, realmStats } from "./progression.mjs";
 import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuestState, recordQuestObjective } from "./quest-model.mjs";
-import { ITEM_CATALOG, addItem, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, unequipItem, useConsumable } from "./inventory.mjs";
+import { ITEM_CATALOG, addItem, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, listInventoryItems, unequipItem, useConsumable } from "./inventory.mjs";
 const sceneAssets = await loadSceneAssets();
 (() => {
 "use strict";
@@ -18,7 +18,7 @@ const enemyProfiles=[
 const enemies=world.locations.enemies.map((location,index)=>({...location,...enemyProfiles[index],alive:true,cooldown:0,hit:0}));
 const liveCollision={objects:new Map(enemies.map(enemy=>[enemy.id,enemy]))};
 const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0,moving:false};
-let inventory=createStartingInventory();
+let inventory=createStartingInventory(),inventoryFilter="all",inventorySort="default";
 const cultivation=createProgressionState();
 function derivedCombatStats(){const gear=equipmentStats(inventory),realm=realmStats(cultivation.realm);return {maxHp:realm.maxHp+gear.maxHp,maxMp:realm.maxMp+gear.maxMp,attack:38+gear.attack,defense:gear.defense,firePower:68+gear.firePower};}
 function refreshDerivedStats({restoreGrowth=false}={}){const previousHp=player.maxHp,previousMp=player.maxMp,stats=derivedCombatStats();player.maxHp=stats.maxHp;player.maxMp=stats.maxMp;player.hp=Math.min(player.maxHp,player.hp+(restoreGrowth?Math.max(0,player.maxHp-previousHp):0));player.mp=Math.min(player.maxMp,player.mp+(restoreGrowth?Math.max(0,player.maxMp-previousMp):0));}
@@ -203,23 +203,52 @@ function respawnPlayer(){
  updateHUD();
 }
 function update(dt){if(mode!=="exploration")return;gameTime+=dt;if(player.invulnerable>0)player.invulnerable-=dt;player.attack=Math.max(0,player.attack-dt);swordReady=Math.max(0,swordReady-dt);if(player.skill>0)player.skill-=dt;const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);movePlayer(dx,dy,dt);enemies.forEach(e=>{if(!e.alive)return;e.moving=false;if(e.hit>0)e.hit-=dt;const d=dist(player,e);if(d<235&&d>30){const next=world.moveCircle(e.x,e.y,(player.x-e.x)/d*e.speed*dt,(player.y-e.y)/d*e.speed*dt,11,{objects:liveCollision.objects,ignoreId:e.id});if(!world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius,next)){e.moving=Math.hypot(next.x-e.x,next.y-e.y)>1e-4;e.x=next.x;e.y=next.y;}}if(e.cooldown<=0&&(d<34||world.objectBlocksCircle(e.id,player.x,player.y,world.playerRadius+4,e))){e.cooldown=1.35;if(player.invulnerable<=0){const incomingDamage=Math.max(1,7-equipmentStats(inventory).defense);player.hp=Math.max(0,player.hp-incomingDamage);player.invulnerable=.55;floating.push({x:player.x,y:player.y-30,text:"-"+incomingDamage,life:.65});if(player.hp===0)respawnPlayer();else updateHUD();}}if(e.cooldown>0)e.cooldown-=dt;});collectNearby();if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$("toast").classList.remove("show");}particles=particles.filter(p=>(p.life-=dt)>0);floating=floating.filter(f=>(f.life-=dt)>0);}
+function itemDescription(definition){
+ const statLabels={attack:"攻击",defense:"防御",maxHp:"气血上限",maxMp:"灵力上限",firePower:"术法"};
+ const details=[definition.description];
+ if(definition.stats){
+  const stats=Object.entries(definition.stats).filter(([,value])=>value!==0).map(([key,value])=>(statLabels[key]||key)+" +"+value);
+  if(stats.length)details.push(stats.join(" · "));
+ }
+ if(definition.effect){
+  const effect=[];
+  if(definition.effect.hp)effect.push("气血 +"+definition.effect.hp);
+  if(definition.effect.mp)effect.push("灵力 +"+definition.effect.mp);
+  if(effect.length)details.push("使用效果："+effect.join(" · "));
+ }
+ return details.join(" · ");
+}
 function renderInventory(){
+ for(const button of document.querySelectorAll("[data-inventory-filter]")){
+  const active=button.dataset.inventoryFilter===inventoryFilter;
+  button.classList.toggle("active",active);button.setAttribute("aria-pressed",String(active));
+ }
+ $("inventorySort").value=inventorySort;
+ const allItems=listInventoryItems(inventory),visibleItems=listInventoryItems(inventory,{filter:inventoryFilter,sort:inventorySort});
+ $("inventoryCount").textContent=visibleItems.length+" / "+allItems.length+" 件";
  for(const slot of ["weapon","armor","accessory"]){
   const id=inventory.equipment[slot],definition=id?ITEM_CATALOG[id]:null;
   $("equipped"+slot[0].toUpperCase()+slot.slice(1)).textContent=definition?definition.name:"未装备";
  }
  const list=$("inventoryItems");list.replaceChildren();
- if(!inventory.items.length){const empty=document.createElement("p");empty.className="inventory-empty";empty.textContent="行囊空空如也";list.append(empty);return;}
- for(const stack of inventory.items){
+ if(!allItems.length||!visibleItems.length){
+  const empty=document.createElement("p");empty.className="inventory-empty";
+  empty.textContent=allItems.length?"没有符合筛选条件的物品":"行囊空空如也";
+  list.append(empty);return;
+ }
+ for(const stack of visibleItems){
   const definition=ITEM_CATALOG[stack.id],row=document.createElement("div"),info=document.createElement("div");
-  row.className="inventory-entry";info.className="inventory-item-info";
+  row.className="inventory-entry";row.dataset.itemId=stack.id;info.className="inventory-item-info";
   const name=document.createElement("strong"),description=document.createElement("small");
-  name.textContent=definition.name+" × "+stack.count;description.textContent=definition.description;
+  name.textContent=definition.name+" × "+stack.count;description.textContent=itemDescription(definition);
   info.append(name,description);row.append(info);
+  const equipped=definition.kind==="equipment"&&inventory.equipment[definition.slot]===stack.id;
+  const tag=document.createElement("span");tag.className="inventory-item-tag";
+  tag.textContent=equipped?"已装备":({material:"材料",consumable:"丹药",equipment:"装备"})[definition.kind];
+  row.append(tag);
   if(definition.kind==="equipment"||definition.kind==="consumable"){
    const button=document.createElement("button");button.type="button";button.className="item-action";button.dataset.itemId=stack.id;
    if(definition.kind==="equipment"){
-    const equipped=inventory.equipment[definition.slot]===stack.id;
     button.dataset.itemAction=equipped?"unequip":"equip";button.textContent=equipped?"卸下":"装备";
     button.setAttribute("aria-label",(equipped?"卸下 ":"装备 ")+definition.name);
    }else{
@@ -233,12 +262,14 @@ function renderInventory(){
     toast((equippedNow?"装备 ":"卸下 ")+definition.name);
    });
    row.append(button);
-  }else{
-   const tag=document.createElement("span");tag.className="inventory-item-tag";tag.textContent="材料";row.append(tag);
   }
   list.append(row);
  }
 }
+document.querySelectorAll("[data-inventory-filter]").forEach(button=>button.addEventListener("click",()=>{
+ inventoryFilter=button.dataset.inventoryFilter;renderInventory();
+}));
+$("inventorySort").addEventListener("change",event=>{inventorySort=event.target.value;renderInventory();});
 function updateHUD(){
  const xp=realmProgress(cultivation),followup=quest.completed,stats=derivedCombatStats();
  $("realmText").textContent=REALM_STAGES[cultivation.realm];

@@ -90,3 +90,11 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 
 
 - Follow-up self-test harness correction: the Playwright navigator's eight-direction movement scorer now receives the same current enemy collision map as `findPath`, matching the game runtime's movement resolver on both sides of the test.
+
+
+## Inventory usability — 2026-12-10
+
+- Added pure `listInventoryItems` view selection to the inventory model, with validated category filters and deterministic acquisition/name/quantity sorting.
+- Added UI controls for all/material/consumable/equipment filters, three sort modes, live visible/total count, category/equipped labels and stat/effect detail strings.
+- Added actual model tests and Playwright assertions verifying the UI changes without mutating persisted inventory state.
+- Next: add meaningful side-quest rewards and a reusable item-pickup feedback path, then build a second explorable region and a tested elite/boss encounter.

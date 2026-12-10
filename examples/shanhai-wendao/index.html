@@ -47,6 +47,20 @@
  <div><span>武器</span><b id="equippedWeapon">青竹剑</b></div><div><span>防具</span><b id="equippedArmor">青布道袍</b></div><div><span>饰品</span><b id="equippedAccessory">未装备</b></div>
 </div>
 <div class="combat-stat-line"><span>攻击 <b id="attackValue">46</b></span><span>防御 <b id="defenseValue">2</b></span></div>
+<div class="inventory-toolbar">
+ <div class="inventory-filters" role="group" aria-label="物品筛选">
+  <button type="button" data-inventory-filter="all" aria-pressed="true" class="active">全部</button>
+  <button type="button" data-inventory-filter="material" aria-pressed="false">材料</button>
+  <button type="button" data-inventory-filter="consumable" aria-pressed="false">丹药</button>
+  <button type="button" data-inventory-filter="equipment" aria-pressed="false">装备</button>
+ </div>
+ <label class="inventory-sort">排序
+  <select id="inventorySort">
+   <option value="default">获得顺序</option><option value="name">名称</option><option value="count">数量</option>
+  </select>
+ </label>
+ <span id="inventoryCount" class="inventory-count" aria-live="polite">3 / 3 件</span>
+</div>
 <div id="inventoryItems" class="inventory-list" aria-label="物品列表"></div></section>
 <section class="panel-card tip-card"><div class="panel-heading"><span>修行札记</span><small>小提示</small></div><p>灵泉附近按 R 吐纳，可恢复灵力并积攒灵气。灵气充足后，火符术威力更强。</p></section>
 </aside></section>

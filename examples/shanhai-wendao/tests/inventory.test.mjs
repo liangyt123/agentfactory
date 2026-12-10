@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   INVENTORY_SLOT_LIMIT, ITEM_CATALOG, addItem, consumeItem, countItem,
   createInventoryState, createLegacyInventory, createStartingInventory,
-  equipmentStats, equipItem, isInventoryState, removeItem, unequipItem, useConsumable
+  equipmentStats, equipItem, isInventoryState, listInventoryItems, removeItem, unequipItem, useConsumable
 } from "../inventory.mjs";
 
 test("starting and migrated inventories include valid default equipment", () => {
@@ -84,4 +84,35 @@ test("full resources do not waste a consumable and partial recovery consumes exa
   assert.equal(partial.hpGain, 15);
   assert.equal(partial.mpGain, 5);
   assert.equal(countItem(partial.state, "recovery-pill"), 0);
+});
+
+
+test("inventory filters preserve the source state and default acquisition order", () => {
+  const inventory = createStartingInventory();
+  const before = structuredClone(inventory);
+  assert.deepEqual(listInventoryItems(inventory).map(item => item.id), ["recovery-pill", "bamboo-sword", "training-robe"]);
+  assert.deepEqual(listInventoryItems(inventory, { filter: "equipment" }).map(item => item.id), ["bamboo-sword", "training-robe"]);
+  assert.deepEqual(listInventoryItems(inventory, { filter: "consumable" }).map(item => item.id), ["recovery-pill"]);
+  assert.deepEqual(listInventoryItems(inventory, { filter: "material" }), []);
+  assert.deepEqual(inventory, before);
+});
+
+test("inventory sorting is deterministic by localized name and descending stack count", () => {
+  let inventory = createInventoryState();
+  inventory = addItem(inventory, "spirit-herb", 7);
+  inventory = addItem(inventory, "recovery-pill", 2);
+  inventory = addItem(inventory, "iron-ore", 4);
+  const byCount = listInventoryItems(inventory, { sort: "count" });
+  assert.deepEqual(byCount.map(item => item.id), ["spirit-herb", "iron-ore", "recovery-pill"]);
+  const byName = listInventoryItems(inventory, { sort: "name" });
+  assert.deepEqual(byName.map(item => item.id), ["iron-ore", "recovery-pill", "spirit-herb"].sort((a,b) =>
+    ITEM_CATALOG[a].name.localeCompare(ITEM_CATALOG[b].name, "zh-CN") || a.localeCompare(b)));
+  assert.deepEqual(inventory.items.map(item => item.id), ["spirit-herb", "recovery-pill", "iron-ore"]);
+});
+
+test("inventory view rejects unknown filters and sort modes", () => {
+  const inventory = createStartingInventory();
+  assert.throws(() => listInventoryItems(inventory, { filter: "quest" }), /invalid inventory view options/);
+  assert.throws(() => listInventoryItems(inventory, { sort: "rarity" }), /invalid inventory view options/);
+  assert.deepEqual(listInventoryItems({ items: [], equipment: {} }), []);
 });

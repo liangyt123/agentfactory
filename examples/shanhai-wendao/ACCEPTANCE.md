@@ -221,3 +221,10 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 
 
 - The browser navigation helper now supplies the same live collision context to route planning and to its eight-direction keyboard-step scorer; test-side movement prediction can no longer ignore moving enemy colliders.
+
+
+## Inventory usability — 2026-12-10
+
+- Added material, consumable and equipment filters plus acquisition/name/quantity sorting. The view is derived from the validated inventory state and never changes saved item stacks.
+- Item descriptions now show equipment stat bonuses and consumable recovery effects; equipped items are explicitly marked.
+- Added unit and Chromium regression coverage for filters, empty results, stable acquisition order, localized name sorting, quantity sorting and non-mutation.
