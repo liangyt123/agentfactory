@@ -1,3 +1,8 @@
+export const EDITOR_FLOW_TRANSITIONS = Object.freeze({
+  map: Object.freeze({ OPEN_COLLISION: "collision" }),
+  collision: Object.freeze({ OPEN_MAP: "map" })
+});
+
 export const GAME_FLOW_TRANSITIONS = Object.freeze({
   title: Object.freeze({ START: "exploration" }),
   exploration: Object.freeze({ OPEN_DIALOG: "dialogue", PAUSE: "paused", DEFEAT: "dead", COMPLETE: "completed" }),
