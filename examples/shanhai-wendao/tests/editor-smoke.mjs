@@ -105,7 +105,7 @@ try{
   while(Date.now()<deadline){
     const state=await page.evaluate(()=>window.__GAME_TEST__.snapshot());
     if(Math.hypot(state.player.x-farTarget.x,state.player.y-farTarget.y)<30)break;
-    const route=await page.evaluate(target=>window.ShGameWorld.findPath(window.__GAME_TEST__.snapshot().player,target,30,window.ShGameWorld.playerRadius),farTarget);
+    const route=await page.evaluate(target=>{const state=window.__GAME_TEST__.snapshot();const collision={objects:new Map(state.enemies.map(enemy=>[enemy.id,enemy]))};return window.ShGameWorld.findPath(state.player,target,30,window.ShGameWorld.playerRadius,12,collision);},farTarget);
     assert.ok(route&&route.length>1,"far region must be reachable in the expanded map");
     const waypoint=route[Math.min(2,route.length-1)],from=state.player,dx=waypoint.x-from.x,dy=waypoint.y-from.y,keys=[];
     if(dx>0.5)keys.push("d");else if(dx< -0.5)keys.push("a");
