@@ -72,6 +72,14 @@ async function tapToward(page,from,to,failedDirections,simulationTime,collision)
     after=await snapshot(page);
     if(distance(from,after.player)>.01)break;
   }
+  // Playwright's paused clock can occasionally leave RAF callbacks dormant
+  // after long async path-planning work. If simulation time did not advance,
+  // resume the real browser clock while preserving the held physical keys.
+  if(distance(from,after.player)<=.01&&after.gameTime===simulationTime){
+    await page.clock.resume();
+    await page.waitForTimeout(120);
+    after=await snapshot(page);
+  }
   for(const key of keys)await page.keyboard.up(key);
   if(distance(from,after.player)<=.01){
     const diagnostics={direction:best.direction,keys,input:after.input,mode:after.mode,
