@@ -66,11 +66,12 @@
           <label>显示锚点 Y<input id="displayAnchorY" type="number" step="any" min="0" max="1" required></label>
           <label>阴影偏移 X<input id="shadowX" type="number" step="any" min="-4096" max="4096" required></label>
           <label>阴影偏移 Y<input id="shadowY" type="number" step="any" min="-4096" max="4096" required></label>
-          <label>阴影宽度比例<input id="shadowScaleX" type="number" step="any" min="0.001" max="4" required></label>
-          <label>阴影高度比例<input id="shadowScaleY" type="number" step="any" min="0.001" max="4" required></label>
+          <label>阴影宽度比例<input id="shadowScaleX" type="number" step="any" min="0" max="4" required></label>
+          <label>阴影高度比例<input id="shadowScaleY" type="number" step="any" min="0" max="4" required></label>
           <label>阴影不透明度<input id="shadowOpacity" type="number" step="any" min="0" max="1" required></label>
           <label>阴影模糊（px）<input id="shadowBlur" type="number" step="any" min="0" max="64" required></label>
         </div>
+        <p id="appearanceError" class="hint" role="status" hidden></p>
       </fieldset>
       <form id="collisionForm" class="collision-form hidden">
         <label>碰撞模式<select id="collisionShape"><option value="circle">圆形</option><option value="rect">矩形</option><option value="none">无碰撞</option></select></label>

@@ -22,16 +22,25 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const snapshot=page=>page.evaluate(()=>window.__GAME_TEST__?.snapshot());
 
 async function tapToward(page,from,to){
-  const dx=to.x-from.x,dy=to.y-from.y,keys=[];
-  // Keep small-axis corrections: a sub-pixel shoreline clearance can be
-  // necessary before the other axis becomes traversable.
-  if(dx>0.5)keys.push("d");else if(dx< -0.5)keys.push("a");
-  if(dy>0.5)keys.push("s");else if(dy< -0.5)keys.push("w");
-  if(!keys.length)return;
+  // A continuous path edge may need a cardinal tap to clear a corner. Score
+  // the actual eight keyboard directions with the runtime movement resolver.
+  let best;
+  for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){
+    const stride=168*.016/Math.hypot(dx,dy);
+    let point=from;
+    for(let frames=1;frames<=4;frames++){
+      point=world.moveCircle(point.x,point.y,dx*stride,dy*stride);
+      if(distance(point,from)<.5)continue;
+      const remaining=distance(point,to);
+      if(!best||remaining<best.remaining)best={dx,dy,frames,remaining};
+    }
+  }
+  assert.ok(best,"path waypoint must admit a real keyboard step");
+  const keys=[];
+  if(best.dx)keys.push(best.dx>0?"d":"a");
+  if(best.dy)keys.push(best.dy>0?"s":"w");
   for(const key of keys)await page.keyboard.down(key);
-  const travel=Math.hypot(dx,dy);
-  const tapDuration=Math.round(Math.max(17,Math.min(66,travel/168*1000*.6)));
-  await page.clock.runFor(tapDuration);
+  await page.clock.runFor(best.frames*16);
   for(const key of keys)await page.keyboard.up(key);
 }
 

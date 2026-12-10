@@ -144,7 +144,22 @@ try{
   await page.locator("#offsetY").fill("0");
   await page.getByRole("button",{name:"应用碰撞设置"}).click();
   assert.deepEqual(await page.evaluate(()=>appearanceCalls.collider),[340,386,24,20]);
+  const appliedBeforeInvalid=await page.evaluate(()=>localStorage.getItem("shanhai-wendao-world-config-v3"));
+  await page.locator("#displayAnchorX").fill("1.5");
+  await page.locator("#shadowOpacity").fill("0.45");
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3-draft")).collisionPolicies.find(p=>p.id==="npc").shadow.opacity),.45,
+    "valid shadow edits must remain independent of an out-of-range display anchor");
+  await page.getByRole("button",{name:"保存并应用"}).click();
+  assert.equal(await page.locator("#saveState").textContent(),"外观数值无效，未应用");
+  assert.equal(await page.locator("#appearanceError").isVisible(),true);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),"displayAnchorX");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("shanhai-wendao-world-config-v3")),appliedBeforeInvalid);
+  await page.locator("#runGame").click();
+  assert.equal(context.pages().length,1,"invalid appearance must block opening the game");
+  assert.equal(await page.evaluate(()=>document.activeElement.id),"displayAnchorX");
   await page.locator("#displayAnchorX").fill("0.25");
+  assert.equal(await page.locator("#appearanceError").isVisible(),false);
+
   await page.locator("#displayAnchorY").fill("0.5");
   await page.locator("#shadowX").fill("40");
   await page.locator("#shadowY").fill("16");

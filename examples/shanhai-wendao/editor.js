@@ -147,12 +147,31 @@ function renderAssetPreview(id){
  if(!asset){img.hidden=true;img.removeAttribute("src");meta.textContent="该对象没有关联的素材定义。";return;}
  img.hidden=false;img.src=asset.src;img.alt=asset.name+" 素材预览";meta.textContent=asset.name+" · "+asset.meta;
 }
-const appearanceInputs = ["displayAnchorX","displayAnchorY","shadowX","shadowY","shadowScaleX","shadowScaleY","shadowOpacity","shadowBlur"];
+const anchorInputs = ["displayAnchorX","displayAnchorY"];
+const shadowInputs = ["shadowX","shadowY","shadowScaleX","shadowScaleY","shadowOpacity","shadowBlur"];
+const appearanceInputs = [...anchorInputs,...shadowInputs];
+function invalidAppearanceInput(ids=appearanceInputs){
+  return ids.map($).find(input=>!input.validity.valid ||
+    ((input.id==="shadowScaleX"||input.id==="shadowScaleY")&&input.valueAsNumber===0));
+}
+function checkAppearance(focus=false){
+  const inUse=!$("appearanceFields").classList.contains("hidden");
+  const invalid=inUse&&invalidAppearanceInput();
+  const feedback=$("appearanceError");
+  feedback.hidden=!invalid;
+  feedback.textContent=invalid?"请修正外观数值。阴影宽高比例必须大于 0。":"";
+  if(invalid&&focus){
+    $("saveState").textContent="外观数值无效，未应用";
+    invalid.focus();
+  }
+  return !invalid;
+}
 function renderInspector(){
   const p=config.collisionPolicies.find(policy=>policy.id===selectedPolicy);
   $("collisionForm").classList.toggle("hidden",!p);
   const asset=p&&assetFor(p.id);
   $("appearanceFields").classList.toggle("hidden",!asset);
+  $("appearanceError").hidden=true;
   renderAssetPreview(p?.id ?? "");
   $("selectedObjectTitle").textContent=p?policyLabel(p.id):"选择一个场景对象";
   if(!p)return;
@@ -170,13 +189,21 @@ function renderInspector(){
   appearanceInputs.forEach((id,i)=>$(id).value=values[i]);
 }
 function updateAppearance(event){
-  const inputs=appearanceInputs.map($);
-  if(inputs.some(input=>!input.validity.valid))return;
-  const [ax,ay,x,y,sx,sy,opacity,blur]=inputs.map(input=>input.valueAsNumber);
-  const p=config.collisionPolicies.find(policy=>policy.id===selectedPolicy);
-  if(event.target.id.startsWith("displayAnchor"))p.display_anchor={x:ax,y:ay};
-  else p.shadow={enabled:$("shadowEnabled").checked,offset:{x,y},scale:{x:sx,y:sy},opacity,blur};
-  markDirty();drawMap();validate(false);
+  const editingAnchor=anchorInputs.includes(event.target.id);
+  const ids=editingAnchor?anchorInputs:shadowInputs;
+  if(!invalidAppearanceInput(ids)){
+    const p=config.collisionPolicies.find(policy=>policy.id===selectedPolicy);
+    const values=ids.map(id=>$(id).valueAsNumber);
+    if(editingAnchor){
+      const [x,y]=values;
+      p.display_anchor={x,y};
+    }else{
+      const [x,y,sx,sy,opacity,blur]=values;
+      p.shadow={enabled:$("shadowEnabled").checked,offset:{x,y},scale:{x:sx,y:sy},opacity,blur};
+    }
+    markDirty();drawMap();validate(false);
+  }
+  checkAppearance();
 }
 $("appearanceFields").addEventListener("input",updateAppearance);
 function render(){
@@ -184,8 +211,9 @@ function render(){
 }
 function selectPolicy(id){selectedPolicy=id;renderObjectList();renderInspector();drawMap();}
 function saveDraft(){
+  if(!checkAppearance(true))return false;
   const errors=validate();
-  if(errors.length){alert("配置未应用。请先修复地图和碰撞错误。");return false;}
+  if(errors.length){alert("配置未应用。请先修复校验错误。");return false;}
   try{
     localStorage.setItem(WORLD_CONFIG_KEY,JSON.stringify(config));
     localStorage.removeItem(DRAFT_KEY);dirty=false;$("saveState").textContent="已保存并应用到本地游戏";
@@ -193,6 +221,7 @@ function saveDraft(){
   }catch(error){alert("无法保存到浏览器本地存储："+error.message);return false;}
 }
 function downloadJSON(){
+  if(!checkAppearance(true))return;
   const blob=new Blob([JSON.stringify(config,null,2)],{type:"application/json"});
   const url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="qinglan-valley-world.json";a.click();URL.revokeObjectURL(url);
@@ -292,7 +321,7 @@ $("worldCanvas").addEventListener("pointermove",event=>{
 $("worldCanvas").addEventListener("pointerup",()=>{if(painting){painting=false;validate();}});
 $("worldCanvas").addEventListener("pointercancel",()=>{painting=false;validate();});
 $("worldCanvas").addEventListener("contextmenu",event=>event.preventDefault());
-$("runGame")?.addEventListener("click",event=>{if(dirty&&!saveDraft()){event.preventDefault();return;}});
+$("runGame")?.addEventListener("click",event=>{if(!(dirty?saveDraft():checkAppearance(true)))event.preventDefault();});
 $("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;
 restoreDraft();
 $("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;
