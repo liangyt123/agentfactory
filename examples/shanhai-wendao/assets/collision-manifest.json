@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "description": "Per-image collision authoring. Do not add guessed assets: source sprites and object placements must be supplied with evidence-backed per-asset tuning.",
+  "assets": [],
+  "instances": []
+}
