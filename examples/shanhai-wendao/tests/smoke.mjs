@@ -424,7 +424,7 @@ try{
   assert.equal(afterPill.player.pills,beforeCast.player.pills-1,"a recovery pill must be consumed exactly once");
   assert.ok(afterPill.player.mp>afterCast.player.mp,"a recovery pill must restore mana");
   await walkTo(page,s=>{const enemy=enemyReader(s);return enemy||{x:720,y:300};},78,30000);
-  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().enemyTelegraphs.some(enemy=>enemy.windup>0),null,{timeout:10000});
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().enemyTelegraphs.some(enemy=>enemy.id==="stone-wolf"&&enemy.windup>0),null,{timeout:10000});
   const telegraphState=await snapshot(page);
   const telegraphEnemy=enemyReader(telegraphState);
   const telegraphAttack=telegraphState.enemyTelegraphs.find(enemy=>enemy.id===telegraphEnemy?.id);
