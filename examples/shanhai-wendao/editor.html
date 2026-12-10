@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101b22">
+<title>青岚谷 · 场景工坊</title>
+<link rel="icon" href="./assets/seal.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./editor.css">
+</head>
+<body>
+<header class="editor-topbar">
+  <a class="brand" href="./index.html"><img src="./assets/seal.svg" width="38" height="38" alt=""><span><strong>青岚谷 · 场景工坊</strong><small>地图绘制与逐对象碰撞调校</small></span></a>
+  <div class="top-actions">
+    <span id="saveState" class="save-state">本地草稿</span>
+    <button id="resetEditor">恢复默认</button>
+    <button id="importEditor">导入配置</button><input id="configFile" type="file" accept="application/json,.json" hidden>
+    <button id="exportEditor">导出 JSON</button>
+    <button id="saveEditor" class="primary">保存并应用</button>
+    <a class="play-link" href="./index.html" target="_blank" rel="noopener">运行游戏 ↗</a>
+  </div>
+</header>
+<main class="editor-shell">
+  <aside class="tool-panel">
+    <div class="panel-heading"><span>编辑模式</span><small>WORLD TOOLS</small></div>
+    <div class="mode-switch">
+      <button id="mapMode" class="mode active">地图绘制</button>
+      <button id="collisionMode" class="mode">碰撞调校</button>
+    </div>
+    <section id="tileTools">
+      <div class="subheading">地形图块</div>
+      <div id="tilePalette" class="tile-palette"></div>
+      <p class="hint">选择图块后在地图上点击或拖动。T 是封闭边界，W 是阻挡水域；保存前会检查边界和任务路线。</p>
+    </section>
+    <section id="collisionTools" class="hidden">
+      <div class="subheading">场景对象</div>
+      <div id="objectList" class="object-list"></div>
+      <p class="hint">选择对象后查看其碰撞轮廓。对象位置由游戏实体控制；这里调整碰撞形状、锚点与偏移，避免碰撞体和画面中的物件脱节。</p>
+    </section>
+    <div class="legend">
+      <div><i class="legend-walk"></i>可通行</div><div><i class="legend-block"></i>地形阻挡</div><div><i class="legend-collider"></i>对象碰撞体</div><div><i class="legend-none"></i>无碰撞</div>
+    </div>
+  </aside>
+  <section class="stage-panel">
+    <div class="stage-head"><div><span class="eyebrow">QINGLAN VALLEY / WORLD EDITOR</span><h1 id="stageTitle">青岚谷 · 外门试炼地</h1><p id="stageMeta">960 × 576 · 20 × 12 格 · 每格 48 px</p></div><div class="zoom-tools"><button id="zoomOut" aria-label="缩小">−</button><span id="zoomValue">100%</span><button id="zoomIn" aria-label="放大">＋</button></div></div>
+    <div class="canvas-wrap"><canvas id="worldCanvas" width="960" height="576" aria-label="青岚谷地图编辑画布"></canvas></div>
+    <div class="canvas-footer"><span id="canvasHint">地图模式：选择地形后点击地图绘制</span><span id="cursorPosition">X — · Y —</span></div>
+    <div class="validation-panel"><div class="validation-head"><strong>地图与碰撞验证</strong><span id="validationCount">等待校验</span></div><div id="validationMessages" class="validation-messages">验证地图边界、出生点、所有任务目标的可达性，以及每个对象独立的碰撞策略。</div></div>
+  </section>
+  <aside class="inspector-panel">
+    <div class="panel-heading"><span>属性检查器</span><small>INSPECTOR</small></div>
+    <section id="mapInspector">
+      <div class="inspector-card"><strong>地图尺寸</strong><div class="field-grid"><label>宽度<input id="worldWidth" type="number" min="320" max="4096" step="48"></label><label>高度<input id="worldHeight" type="number" min="240" max="4096" step="48"></label><label>图块尺寸<input id="tileSize" type="number" min="8" max="128" step="1"></label></div><button id="applyDimensions" class="apply-button">应用地图尺寸</button><p class="hint">当前游戏角色、镜头和任务坐标仍按既有场景设计。修改地图尺寸不会自动移动这些对象；如果边界或路径被破坏，校验会阻止应用。</p></div>
+      <div class="inspector-card"><strong>当前绘制图块</strong><div id="selectedTileInfo" class="selected-tile-info">草地 · 可通行</div></div>
+    </section>
+    <section id="collisionInspector" class="hidden">
+      <div id="selectedObjectTitle" class="selected-object-title">选择一个场景对象</div>
+      <div id="selectedObjectBody" class="hint">在左侧对象列表或画布中选择对象，以调校它自己的碰撞形状。</div>
+      <form id="collisionForm" class="collision-form hidden">
+        <label>碰撞模式<select id="collisionShape"><option value="circle">圆形</option><option value="rect">矩形</option><option value="none">无碰撞</option></select></label>
+        <label>锚点 / 枢轴<input id="collisionAnchor" maxlength="64" required></label>
+        <div class="field-grid"><label>偏移 X<input id="offsetX" type="number" step="0.5"></label><label>偏移 Y<input id="offsetY" type="number" step="0.5"></label></div>
+        <div id="circleFields"><label>半径<input id="collisionRadius" type="number" min="0.5" step="0.5"></label></div>
+        <div id="rectFields" class="field-grid hidden"><label>宽度<input id="collisionWidth" type="number" min="0.5" step="0.5"></label><label>高度<input id="collisionHeight" type="number" min="0.5" step="0.5"></label></div>
+        <div id="noneFields"><label>无碰撞原因<textarea id="collisionReason" rows="3"></textarea></label></div>
+        <div class="read-only-position"><span>游戏对象位置</span><strong id="objectPosition">—</strong><small>为保持画面与碰撞一致，此版本不单独移动对象。</small></div>
+        <label>参考验证状态<select id="referenceStatus"><option value="unverified">未验证（当前）</option><option value="verified_by_frames">已由视频帧验证</option><option value="verified_by_runtime">已由运行时验证</option></select></label>
+        <button type="submit" class="apply-button">应用碰撞设置</button>
+      </form>
+    </section>
+    <div class="inspector-foot">编辑数据只保存在当前浏览器。点击“保存并应用”后，重新打开游戏即可使用这份地图与碰撞配置。</div>
+  </aside>
+</main>
+<script src="./assets/collision-data.js"></script>
+<script src="./world.js"></script>
+<script type="module" src="./editor.js"></script>
+</body></html>
