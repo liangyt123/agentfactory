@@ -240,3 +240,12 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Connected the recipe to the live inventory panel; crafted pills use the existing consumable, equipment-independent inventory and save pipeline.
 - Added four focused unit tests and wired them into `npm test`. Tests have not been executed in this session because there is no local checkout/runtime; do not report them as passed.
 - Next: add meaningful cultivation techniques and a second independent exploration region, then exercise the complete production flow in a real browser runtime.
+
+
+## Cultivation technique loop — 2026-12-10
+
+- Added four realm-gated techniques and connected their effects to combat: 灵盾诀 grants +3 defense, 周天行气 grants +12 max MP, and 烈焰符 replaces the basic fire spell with 1.55× damage at higher resource cost.
+- Learning consumes 灵石 once, validates realm requirements, and is immutable on failure. Active spells are switchable; learned passive bonuses are included in derived combat stats.
+- Save schema advanced to v8. v7 and older saves migrate to the basic 火符术 loadout; invalid learned/active technique references are rejected.
+- Added `tests/techniques.test.mjs`, wired `test:techniques` into `npm test`, and extended browser smoke coverage for the initial technique state and v7 migration. None of these new tests have been executed in this chat runtime; they remain unverified.
+- Next: build cultivation manual/meditation advancement as a gameplay choice and add a second region with a distinct resource and enemy ecology. Then execute the full local browser suite before calling chapter one complete.
