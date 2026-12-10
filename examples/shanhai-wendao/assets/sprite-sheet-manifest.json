@@ -382,7 +382,7 @@
       "attribution": "Original AgentFactory-created replacement art; not copied from tutorial footage."
     }
   ],
-  "notes": "Original player, Xuanqing NPC, Mist Fox, Stone Wolf and combat VFX are integrated. Each character has its own sprite sheet and shadow settings; VFX use transparent vector assets. Environment-object replacement art remains a follow-on pass.",
+  "notes": "Original player, Xuanqing NPC, Mist Fox, Stone Wolf, sword/fire VFX and six environment object families are integrated. Environment props have independent anchors, display scales and collision policy references; opened chest has a distinct visual state.",
   "effects": [
     {
       "id": "sword-crescent",
@@ -413,6 +413,121 @@
       "rotation_source": "player.facing",
       "opacity": "particle.life",
       "attribution": "Original AgentFactory-created VFX art."
+    }
+  ],
+  "objects": [
+    {
+      "id": "ancient-pine",
+      "image": "objects/ancient-pine.svg",
+      "anchor": {
+        "x": 80,
+        "y": 176
+      },
+      "scale": {
+        "x": 128,
+        "y": 176
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 0
+        },
+        "scale": {
+          "x": 0.7,
+          "y": 0.18
+        },
+        "opacity": 0.32,
+        "blur": 3
+      },
+      "collision_source": "tree-trunk-*",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "moss-rock",
+      "image": "objects/moss-rock.svg",
+      "anchor": {
+        "x": 56,
+        "y": 76
+      },
+      "scale": {
+        "x": 112,
+        "y": 88
+      },
+      "shadow": {
+        "enabled": false
+      },
+      "collision_source": "rock-*",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "mountain-shrine",
+      "image": "objects/mountain-shrine.svg",
+      "anchor": {
+        "x": 100,
+        "y": 148
+      },
+      "scale": {
+        "x": 200,
+        "y": 160
+      },
+      "shadow": {
+        "enabled": false
+      },
+      "collision_source": "shrine",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "spirit-spring",
+      "image": "objects/spirit-spring.svg",
+      "anchor": {
+        "x": 80,
+        "y": 56
+      },
+      "scale": {
+        "x": 160,
+        "y": 112
+      },
+      "shadow": {
+        "enabled": false
+      },
+      "collision_source": "spring",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "old-wood-chest",
+      "image": "objects/old-wood-chest.svg",
+      "opened_image": "objects/old-wood-chest-open.svg",
+      "anchor": {
+        "x": 48,
+        "y": 72
+      },
+      "scale": {
+        "x": 96,
+        "y": 80
+      },
+      "shadow": {
+        "enabled": false
+      },
+      "collision_source": "chest",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "spirit-herb",
+      "image": "objects/spirit-herb.svg",
+      "anchor": {
+        "x": 36,
+        "y": 78
+      },
+      "scale": {
+        "x": 72,
+        "y": 88
+      },
+      "shadow": {
+        "enabled": false
+      },
+      "collision_source": "herb-*",
+      "attribution": "Original AgentFactory-created environment art."
     }
   ]
 }
