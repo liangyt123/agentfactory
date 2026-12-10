@@ -237,7 +237,9 @@ try{
   await page.getByRole("button",{name:"碰撞调校"}).click();
   await page.getByRole("button",{name:/雾尾灵狐/}).click();
   await page.locator("#objectX").fill("235");
-  await page.locator("#objectY").fill("315");
+  // Keep the fox outside its attack range so this assertion exercises pursuit,
+  // not the higher-priority telegraph/wind-up state machine.
+  await page.locator("#objectY").fill("250");
   await page.getByRole("button",{name:"应用对象位置"}).click();
   await page.locator("#collisionShape").selectOption("circle");
   await page.locator("#collisionRadius").fill("18");
@@ -258,7 +260,7 @@ try{
   const fox=state=>state.enemies.find(enemy=>enemy.id==="mist-fox");
   const live=await snapshot();
   assert.deepEqual({x:live.player.x,y:live.player.y},spawn,"the game starts at the scene editor spawn");
-  assert.ok(fox(live).y>345,"configured enemy still chases the player despite its own collider");
+  assert.ok(fox(live).y>275,"configured enemy still chases the player despite its own collider");
   const footprints=await page.evaluate(enemy=>{
     const world=window.ShGameWorld,objects=new Map([[enemy.id,enemy]]);
     return [world.isBlocked(235,320,1,{objects}),world.isBlocked(enemy.x,enemy.y+5,1,{objects})];
