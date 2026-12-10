@@ -193,6 +193,9 @@ func addID(ids map[string]bool, id, kind string) error {
 }
 
 func safeAssetPath(p string) bool {
+	if strings.ContainsAny(p, ":?#") {
+		return false
+	}
 	if p == "" || strings.Contains(p, "\\") || strings.HasPrefix(p, "/") {
 		return false
 	}
