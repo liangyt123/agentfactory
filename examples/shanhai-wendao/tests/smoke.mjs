@@ -127,15 +127,15 @@ try{
     };
     proto.fill=function(...args){
       if(this.canvas.id==="game"&&this.fillStyle==="#e6ead9"){
-        const {a,b}=this.getTransform();
-        pose.sword=Math.atan2(b,a);
+        const transform=this.getTransform?.();
+        if(transform)pose.sword=Math.atan2(transform.b,transform.a);
       }
       return fill.apply(this,args);
     };
     proto.drawImage=function(image,...args){
       if(this.canvas.id==="game"&&image.src?.endsWith("/player-8way-2frame.png")){
-        const {c,d}=this.getTransform();
-        pose.body={c,d,frame:[args[0],args[1]]};
+        const transform=this.getTransform?.();
+        pose.body={c:transform?.c??1,d:transform?.d??0,frame:[args[0],args[1]]};
         pose.bodyFrames.push([args[0],args[1]]);
         if(pose.bodyFrames.length>160)pose.bodyFrames.shift();
       }
