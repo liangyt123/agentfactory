@@ -30,7 +30,7 @@ A narrator saying that something works is not proof that it works. A screenshot 
 ### A. Map and world
 
 - The playable map must reproduce the reference composition and scale once reference frames establish them.
-- The reference describes a large seamless map. The final dimensions and transition behavior must be captured from frames or a controlled reference measurement; do not guess them.
+- A 1440×864 single tile world with a fixed 960×576 camera viewport, follow behavior, clamped bounds and visible-tile rendering is implemented. This is not chunk streaming. The reference composition, final dimensions and seamless transition behavior must still be captured from frames or controlled measurement; do not guess them.
 - All visible landmarks, entrances, paths, interactables and encounter areas must be reachable where the reference permits.
 - No player, NPC, enemy, pickup or camera may escape the valid world bounds.
 - The map must not contain invisible blockers, accidental holes, disconnected walkable regions or visually inconsistent tile boundaries.
@@ -38,7 +38,7 @@ A narrator saying that something works is not proof that it works. A screenshot 
 
 ### B. Character movement and animation
 
-- Eight-direction movement must be supported.
+- Eight-direction movement and normalized diagonal speed are implemented and browser-tested. Eight-way sprite animation is still blocked on actual character sheets and frame-order evidence.
 - Diagonal speed must be normalized and movement must remain continuous at corners and obstacle edges.
 - Directional walking animation must correspond to movement direction; exact sheet rows, columns, frame order and timing are taken from source frames or measured behavior, not guessed.
 - A separate battle pose is required if the reference frames confirm it; walking frames must not be reused as a substitute.
