@@ -127,7 +127,7 @@
   // These are current game design choices, not yet verified against tutorial frames.
   const defaultCollisionPolicies = [
     ...defaultRocks.map(c => ({id:c.id,shape:"circle",anchor:"center",position:{x:c.x,y:c.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},radius:c.r,referenceStatus:"unverified"})),
-    ...defaultTrees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},anchorPoint:{x:0,y:6*s},offset:{x:0,y:0},radius:7*s,referenceStatus:"unverified"})),
+    ...defaultTrees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},anchorPoint:{x:0,y:10*s},offset:{x:0,y:0},radius:7*s,referenceStatus:"unverified"})),
     {id:"shrine",shape:"rect",anchor:"top-left",position:{x:defaultLocations.shrine.x,y:defaultLocations.shrine.y},anchorPoint:{x:-48,y:-6},offset:{x:0,y:0},width:96,height:48,referenceStatus:"unverified"},
     {id:"chest",shape:"circle",anchor:"interaction-point",position:defaultLocations.chest,anchorPoint:{x:0,y:0},offset:{x:0,y:2},radius:13,referenceStatus:"unverified"},
     {id:"spring",shape:"circle",anchor:"interaction-point",position:defaultLocations.spring,anchorPoint:{x:0,y:0},offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
