@@ -46,7 +46,7 @@ A narrator saying that something works is not proof that it works. A screenshot 
 
 ### C. Per-object collision and anchors
 
-- Every collidable object must have an explicit policy: `none`, `circle`, `rectangle`, or a documented custom shape.
+- Every collidable object must have an explicit policy: `none`, `circle`, `rectangle`, `alpha_mask`, or a documented custom shape. For raster sprites, image-derived alpha masks are the preferred source of geometry unless object-specific evidence requires another policy.
 - Each policy is per object/asset. There is no universal collider default.
 - Anchor/pivot, offset, dimensions and enabled/disabled state must be recorded separately from visual sprite bounds.
 - Some objects may intentionally have no collision. Adding collision to every visible object is a failure.
