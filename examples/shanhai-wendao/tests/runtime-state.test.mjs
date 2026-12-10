@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  GAME_FLOW_TRANSITIONS, EDITOR_FLOW_TRANSITIONS, transitionState, normalizeMovementInput,
+  GAME_FLOW_TRANSITIONS, EDITOR_FLOW_TRANSITIONS, EDITOR_INTERACTION_TRANSITIONS, transitionState, normalizeMovementInput,
   resolvePlayerMotionState, shouldChaseEnemy, deriveQuestLifecycle,
   isValidQuestLifecycle, deriveEnemyLifecycle, deriveCultivationLifecycle
 } from "../runtime-state.mjs";
@@ -83,4 +83,21 @@ test("editor mode changes are explicit and cannot enter unknown tools", () => {
   assert.equal(transitionState("map", "OPEN_COLLISION", EDITOR_FLOW_TRANSITIONS).state, "collision");
   assert.equal(transitionState("collision", "OPEN_MAP", EDITOR_FLOW_TRANSITIONS).state, "map");
   assert.equal(transitionState("map", "OPEN_PREVIEW", EDITOR_FLOW_TRANSITIONS).accepted, false);
+});
+
+test("editor pointer and save interactions reject invalid event order and duplicate completion", () => {
+  assert.equal(transitionState("idle", "END_POINTER", EDITOR_INTERACTION_TRANSITIONS).accepted, false);
+  assert.equal(transitionState("idle", "BEGIN_PAINT", EDITOR_INTERACTION_TRANSITIONS).state, "painting");
+  assert.equal(transitionState("painting", "BEGIN_PAINT", EDITOR_INTERACTION_TRANSITIONS).accepted, false);
+  assert.equal(transitionState("painting", "END_POINTER", EDITOR_INTERACTION_TRANSITIONS).state, "idle");
+  assert.equal(transitionState("idle", "BEGIN_SAVE", EDITOR_INTERACTION_TRANSITIONS).state, "saving");
+  assert.equal(transitionState("saving", "SAVE_SUCCESS", EDITOR_INTERACTION_TRANSITIONS).state, "idle");
+  assert.equal(transitionState("idle", "SAVE_SUCCESS", EDITOR_INTERACTION_TRANSITIONS).accepted, false);
+  assert.equal(transitionState("saving", "SAVE_FAILURE", EDITOR_INTERACTION_TRANSITIONS).state, "idle");
+});
+
+test("cancelled editor pointer gestures return to idle without entering save or preview", () => {
+  assert.equal(transitionState("selecting", "CANCEL", EDITOR_INTERACTION_TRANSITIONS).state, "idle");
+  assert.equal(transitionState("painting", "CANCEL", EDITOR_INTERACTION_TRANSITIONS).state, "idle");
+  assert.equal(transitionState("painting", "BEGIN_PREVIEW", EDITOR_INTERACTION_TRANSITIONS).accepted, false);
 });
