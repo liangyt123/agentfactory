@@ -29,7 +29,7 @@ Preserve source-specific tuned details. Do not generalize incomplete evidence, a
   - 1526.01s: a circular shape is mentioned.
   - 1531.11s: an object with no collision is mentioned.
 - These are transcript-only clues. The transcript also mentions a seamless large map, eight-direction sprite sheets, cell-boundary constraints, map enlargement, separate battle poses, asset-specific shadows, monster/NPC assets and VFX cutout/outline handling. Original video frames, editor inspector screenshots, asset identity, exact anchor values, collider dimensions and before/after visual proof are still missing.
-- See `tutorial-evidence.md`. The fidelity ledger is intentionally incomplete.
+- See `tutorial-evidence.md` and `ACCEPTANCE.md`. The fidelity ledger is intentionally incomplete.
 
 ## Learning pipeline changes in PR #2
 
