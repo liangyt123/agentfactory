@@ -137,6 +137,8 @@ try{
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().sceneAssetsReady);
   let state=await snapshot(page);
   assert.equal(state.mode,"title","game must start in title mode");
+  assert.deepEqual(state.techniques,{learned:["fire-talisman"],active:"fire-talisman"},"new characters must start with the basic fire technique");
+  assert.deepEqual(state.techniqueStats,{defense:0,maxMp:0},"unlearned passive techniques must not affect derived stats");
   assert.deepEqual(state.guardianQuest,{accepted:false,completed:false,objectives:{"guardian-defeated":false}},"the final guardian quest must start locked");
   const sealedGuardian=state.enemies.find(enemy=>enemy.id==="qingluan-warden");
   assert.equal(sealedGuardian.alive,true);
