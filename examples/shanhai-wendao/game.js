@@ -50,7 +50,7 @@ function drawChest(){const x=chest.x,y=chest.y;ctx.fillStyle="#17231e99";ctx.beg
 const playerSprite=new Image();playerSprite.src="./assets/sprites/player-8way-2frame.png";
 const npcSprite=new Image();npcSprite.src="./assets/sprites/npc-xuanqing-8way.svg";
 const npcSpriteShadow={offset:{x:0,y:10},scale:{x:0.68,y:0.25},opacity:0.25,blur:2};
-function facingFromDelta(dx,dy){if(Math.abs(dx)<0.001&&Math.abs(dy)<0.001)return "down";const sector=Math.round(Math.atan2(dy,dx)/(Math.PI/4)+2);return ["right","down-right","down","down-left","left","up-left","up","up-right"][((sector%8)+8)%8];}
+function facingFromDelta(dx,dy){if(Math.abs(dx)<0.001&&Math.abs(dy)<0.001)return "down";const sector=Math.round(Math.atan2(dy,dx)/(Math.PI/4));return ["right","down-right","down","down-left","left","up-left","up","up-right"][((sector%8)+8)%8];}
 const spriteDirections={"down":0,"down-right":1,"right":2,"up-right":3,"up":4,"up-left":5,"left":6,"down-left":7};
 const playerSpriteShadow={offset:{x:0,y:11},scale:{x:0.62,y:0.24},opacity:0.28,blur:2};
 function drawPerson(x,y,type,frame=0,facing="down"){
