@@ -47,8 +47,9 @@ type chunkReview struct {
 type learningReport struct {
 	Status          string                  `json:"status"`
 	Inventory       artifact.Ref            `json:"inventory"`
-	SourceArtifacts map[string]artifact.Ref `json:"source_artifacts,omitempty"`
-	Model           string                  `json:"model"`
+	SourceArtifacts     map[string]artifact.Ref `json:"source_artifacts,omitempty"`
+	EvidenceLimitations []string             `json:"evidence_limitations,omitempty"`
+	Model               string               `json:"model"`
 	Calls           int64                   `json:"model_calls"`
 	ChunkReviews    []artifact.Ref          `json:"chunk_reviews"`
 	SemanticPlan    *artifact.Ref           `json:"semantic_plan,omitempty"`
