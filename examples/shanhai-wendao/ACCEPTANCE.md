@@ -359,3 +359,13 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Practice uses the same progression award path as quest and combat rewards, so experience overflow and realm resource growth remain consistent. Each successful session increments a persisted session count.
 - Save schema v9 persists meditation cooldown and session count. v8 and older valid saves migrate to a ready practice state; malformed meditation state is rejected before live state mutation.
 - Added pure model tests, test runner wiring, browser snapshot assertions and a v8-to-v9 migration case. Tests are authored but not executed in this chat runtime.
+
+
+## Explicit realm breakthrough and save schema v10 — 2026-12-10
+
+- Experience rewards now accumulate without automatically advancing the realm. Reaching the current realm threshold marks breakthrough as ready; the current realm and its derived stats remain unchanged until the ritual succeeds.
+- The ritual is performed at the 山神祠. It requires 3 灵息草, 1 回气散 and 30 灵石. Success consumes all costs atomically and advances exactly one realm; insufficient experience, wrong location, missing materials or insufficient currency leaves state untouched.
+- Meditation is disabled while a breakthrough is pending, preventing repeated practice from accumulating unlimited experience before the player makes the realm decision. Existing quest/combat reward paths continue to award experience through the same progression model.
+- Technique unlocks and realm-derived HP/MP bonuses continue to depend on the current realm, so they only become available after the ritual.
+- Save schema advanced to v10. Pending breakthrough is represented by the persisted cultivation experience threshold; v9 and older saves preserve their existing realm/experience and migrate without losing progress.
+- Added progression, breakthrough and meditation regression tests; extended browser smoke checks to assert experience does not automatically advance realm and added v9 migration coverage. Tests have not been executed in this chat runtime.
