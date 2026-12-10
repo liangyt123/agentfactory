@@ -23,9 +23,14 @@ test("movement slides along obstacles and cannot tunnel through water", () => {
   const water = world.moveCircle(550, 220, 0, -100, world.playerRadius);
   assert.ok(water.y >= 202, "player radius must remain outside the water tile");
   assert.ok(water.y < 220, "player should still move up to the shoreline");
-  const tree = world.moveCircle(300, 130, 0, -80, world.playerRadius);
-  assert.ok(tree.y >= 120, "player should stop before the tree trunk");
-  assert.ok(tree.y < 130, "player should approach the tree");
+  const trunk=world.colliders.find(c=>c.id==="tree-trunk-2");
+  const edge=trunk.y+trunk.r+world.playerRadius;
+  const startY=edge+18;
+  assert.equal(world.isBlocked(trunk.x,startY,world.playerRadius),false);
+  const tree=world.moveCircle(trunk.x,startY,0,-80,world.playerRadius);
+  assert.ok(tree.y>=edge-1e-6,"player should stop before the tree trunk");
+  assert.ok(tree.y<startY,"player should approach the tree");
+  assert.equal(world.isBlocked(tree.x,tree.y,world.playerRadius),false);
   const slide = world.moveCircle(510, 220, 90, -80, world.playerRadius);
   assert.ok(slide.x > 510 || slide.y < 220, "movement should preserve a free axis when sliding");
 });
@@ -62,7 +67,10 @@ test("all first-quest locations are reachable through collision-safe paths", () 
 });
 
  test("pathfinding remains available beside a tree collision boundary",()=>{
-  const pathAroundTree=world.findPath({x:300,y:125},{x:550,y:210},8,world.playerRadius);
+  const trunk=world.colliders.find(c=>c.id==="tree-trunk-2");
+  const start={x:trunk.x,y:trunk.y+trunk.r+world.playerRadius+0.5};
+  assert.equal(world.isBlocked(start.x,start.y,world.playerRadius),false,"test must start outside the actual trunk footprint");
+  const pathAroundTree=world.findPath(start,{x:550,y:210},8,world.playerRadius);
   assert.ok(pathAroundTree&&pathAroundTree.length>0,"a valid position next to a tree must still be routable");
  });
 
