@@ -516,8 +516,8 @@ try{
   assert.equal(state.inventory.equipment.accessory,"guardian-talisman");
   assert.equal(state.combatStats.attack,statsBeforeTalisman.attack+8);
   assert.equal(state.combatStats.defense,statsBeforeTalisman.defense+3);
-  assert.equal(state.player.maxHp,hpBeforeTalisman+20,"the guardian talisman must increase maximum HP");
-  assert.equal(state.player.maxMp,mpBeforeTalisman+12,"the guardian talisman must increase maximum MP");
+  assert.equal(state.player.maxHp,hpBeforeTalisman+8,"the guardian talisman must replace the jade pendant with a net +8 HP bonus");
+  assert.equal(state.player.maxMp,mpBeforeTalisman+6,"the guardian talisman must replace the jade pendant with a net +6 MP bonus");
 
   // Save a moving, wounded enemy and load into paused gameplay so a new
   // simulation frame cannot hide the exact restored coordinates.
@@ -604,9 +604,9 @@ try{
   delete legacyV6.guardianQuest;
   legacyV6.enemies=legacyV6.enemies.filter(enemy=>enemy.id!=="qingluan-warden");
   legacyV6.inventory.items=legacyV6.inventory.items.filter(item=>item.id!=="guardian-talisman");
-  if(legacyV6.inventory.equipment.accessory==="guardian-talisman")legacyV6.inventory.equipment.accessory=null;
-  legacyV6.player.hp=Math.min(legacyV6.player.hp,state.player.maxHp-20);
-  legacyV6.player.mp=Math.min(legacyV6.player.mp,state.player.maxMp-12);
+  legacyV6.inventory.equipment.accessory="jade-pendant";
+  legacyV6.player.hp=Math.min(legacyV6.player.hp,state.player.maxHp-8);
+  legacyV6.player.mp=Math.min(legacyV6.player.mp,state.player.maxMp-6);
   await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v7");localStorage.setItem("shanhai-wendao-save-v6",JSON.stringify(value));},legacyV6);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
