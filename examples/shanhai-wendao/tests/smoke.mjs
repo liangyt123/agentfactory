@@ -239,6 +239,9 @@ try{
   // an animation test must not accidentally start with its diagonal vector
   // pressed into that collider.
   await walkTo(page,{x:450,y:650},24,45000);
+  // walkTo owns and resumes its controlled clock; restore the paused clock
+  // before measuring fixed-duration keyboard input below.
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
   const diagonalStartState=await snapshot(page);
   const diagonalStart=diagonalStartState.player;
   // Move left into clear space, then return right. The NPC stands to the
