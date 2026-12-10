@@ -38,14 +38,14 @@ Preserve source-specific tuned details. Do not generalize incomplete evidence, a
 - Reject a tuning-sensitive source object being classified as irrelevant or extracted without an exact preserved detail.
 - Keep differing values/scopes separate during reconciliation; do not normalize or average them.
 - Carry transcript-only visual limitations into the Recipe gap ledger as `missing_visual_evidence`.
-- The core preservation implementation passed Go formatting, vet, race tests and StepHarbor consumer quality on PR #2 head `935442e83db5ddd10fcc29cccd1a39acdaf46706`. Expanded source-signal coverage is now on PR #2 head `627b4b91f56c925b214eaed140f569f292735dfc`; its latest CI run is still in progress and must be checked before acceptance.
+- PR #2 head `627b4b91f56c925b214eaed140f569f292735dfc` passed Go formatting, `go vet ./...`, `go test -race ./...` and StepHarbor consumer quality. It now protects additional map, sprite-sheet, shadow, pose, VFX and asset-specific tuning signals.
 
 ## Game QA status
 
 - Old smoke test is historical only; it used teleport and is not accepted as gameplay evidence.
 - New QA stages: spec contract, map reachability/collision geometry, real keyboard browser playthrough, save/state boundaries, desktop/mobile layout, source fidelity ledger and observable outcome comparison.
 - Earlier real-input runs exposed two test harness defects (small-axis steering ignored near a collider boundary and enemy coordinates missing from the read-only observer); both were fixed. The current run passes. Do not treat this as visual reference parity.
-- On game branch head `98179f163446bccb752ea030ae57424f9d7afbe7`, spec/asset, geometry, real-input browser playthrough, AgentFactory CI and StepHarbor consumer quality all passed. The browser test uses keyboard input; test hooks are read-only snapshots.
+- On game branch head `81af1a51db3e22103d189bef764924bf2374755d`, spec/asset, geometry, real-input browser playthrough, AgentFactory CI and StepHarbor consumer quality all passed. The browser test uses keyboard input; test hooks are read-only snapshots.
 - Manual playtest and visual comparison are pending.
 - PR #3 remains Draft and must not be merged until the actual game and evidence gaps are addressed.
 
