@@ -1,6 +1,18 @@
 # AgentFactory production request — 山海问道：青岚谷
 
-Create a new, original, browser-playable Chinese cultivation RPG. This is the first narrow product target: do not generalize into a universal game factory and do not reproduce the tutorial game one-to-one.
+Create the first browser-playable Chinese cultivation RPG using the supplied tutorial as the reference outcome. Do not generalize into a universal game factory. The implementation route may differ from the tutorial, but the externally observable game result and behavior must match the reference contract.
+
+## Reference-fidelity contract
+
+The tutorial is an outcome reference, not an implementation blueprint.
+
+- Do not copy the tutorial's source code, engine, framework, editor workflow, or internal architecture. A different technical route is explicitly allowed.
+- Do preserve the externally observable result: scene/map composition, object placement, controls, collision behavior, animation, interaction, UI, progression, feedback, and asset appearance wherever the supplied evidence shows them.
+- Keep object-specific tuning separate. A building, tree, rock, NPC, pickup, and decoration may require different collision policies, anchors, offsets, shapes, or no collider at all. Never force them into one generic default.
+- Preserve exact values, ranges, conditions, order, exceptions, and before/after outcomes with source locators. Do not average, normalize, or replace them with guessed defaults.
+- Mark every item as confirmed, transcript-only, visually observed, measured, unknown, or conflicting. Unknown is a blocking evidence gap, not permission to invent a plausible value.
+- A different implementation passes only when browser interaction traces and visual comparison show the same reference outcome within an explicitly documented tolerance.
+- The currently available subtitle transcript is not enough to confirm visual/editor settings. Until original video frames or screenshots are added and compared, the game is a provisional implementation and must not be marked as reference-faithful.
 
 ## Product intent
 
@@ -28,4 +40,4 @@ Original Chinese fantasy mountain valley: layered pine forest, stone paths, a sm
 - Preserve source and tests in the repository.
 - Include clear controls and local run instructions.
 - Automated browser smoke test must cover the critical quest loop and save/load.
-- Do not claim full tutorial parity; this is a new game using selected knowledge from the tutorial.
+- Do not claim reference parity from a playable build alone. Reference fidelity requires a completed evidence ledger, real-input gameplay comparison, and visual comparison.
