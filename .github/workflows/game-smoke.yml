@@ -33,6 +33,14 @@ jobs:
           node --check world.js
           node --check tests/smoke.mjs
           node -e "JSON.parse(require('fs').readFileSync('game-spec.json','utf8'))"
+      - name: Install asset-processing dependency
+        run: npm install --no-audit --no-fund
+      - name: Validate source-derived collider generator
+        run: npm run test:assets
+      - name: Rebuild checked-in collision data
+        run: |
+          npm run assets:colliders
+          git diff --exit-code -- examples/shanhai-wendao/assets/collision-data.js examples/shanhai-wendao/assets/collision-debug
       - name: Validate game specification and required assets
         run: npm run test:spec
 
