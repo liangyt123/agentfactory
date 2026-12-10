@@ -1,0 +1,57 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
+const types={".html":"text/html",".js":"text/javascript",".mjs":"text/javascript",".css":"text/css",".svg":"image/svg+xml",".json":"application/json"};
+const server=http.createServer((req,res)=>{
+  const pathname=decodeURIComponent(new URL(req.url,"http://localhost").pathname);
+  const target=path.resolve(root,pathname==="/"?"index.html":"."+pathname);
+  if(!target.startsWith(root+path.sep)&&target!==root){res.writeHead(403);res.end("forbidden");return;}
+  if(!fs.existsSync(target)||fs.statSync(target).isDirectory()){res.writeHead(404);res.end("not found");return;}
+  res.writeHead(200,{"content-type":types[path.extname(target)]||"application/octet-stream"});
+  fs.createReadStream(target).pipe(res);
+});
+const port=await new Promise(resolve=>server.listen(0,"127.0.0.1",()=>resolve(server.address().port)));
+const browser=await chromium.launch({headless:true});
+const context=await browser.newContext({viewport:{width:1800,height:1100}});
+const page=await context.newPage();
+const errors=[];
+page.on("pageerror",error=>errors.push(error.message));
+try{
+  await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
+  await page.locator("#worldCanvas").waitFor();
+  assert.match(await page.title(),/场景工坊/);
+  assert.equal(await page.locator("#validationCount").textContent(),"通过 · 可应用");
+
+  await page.getByRole("button",{name:/P · 石径/}).click();
+  await page.locator("#worldCanvas").click({position:{x:5*48+24,y:5*48+24}});
+  const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1-draft")));
+  assert.equal(draft.map[5][5],"P","map paint must update the persisted editor draft");
+  await page.getByRole("button",{name:"保存并应用"}).click();
+  const applied=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1")));
+  assert.equal(applied.map[5][5],"P","save must publish the edited map for the runtime");
+
+  await page.goto("http://127.0.0.1:"+port+"/index.html",{waitUntil:"networkidle"});
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.map[5][5]),"P","game runtime must load the editor's applied map");
+  assert.ok(await page.locator('a[href="./editor.html"]').count(),"game page must link to the scene editor");
+
+  await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
+  await page.getByRole("button",{name:"碰撞调校"}).click();
+  await page.getByRole("button",{name:/rock-west-1/}).click();
+  await page.locator("#offsetX").fill("2");
+  await page.getByRole("button",{name:"应用碰撞设置"}).click();
+  await page.getByRole("button",{name:"保存并应用"}).click();
+  const collision=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1")).collisionPolicies.find(p=>p.id==="rock-west-1"));
+  assert.equal(collision.offset.x,2,"collision offset must persist per object");
+
+  await page.goto("http://127.0.0.1:"+port+"/index.html",{waitUntil:"networkidle"});
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="rock-west-1").offset.x),2,"runtime collider must use the saved per-object offset");
+  assert.deepEqual(errors,[],"editor and game must not throw browser runtime errors");
+  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, per-object collision tuning, navigation.\n");
+}finally{
+  await context.close();await browser.close();await new Promise(resolve=>server.close(resolve));
+}
