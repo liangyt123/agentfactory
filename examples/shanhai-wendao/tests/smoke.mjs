@@ -466,7 +466,7 @@ try{
       observedPatterns.add(telegraph.pattern);
       const ranges={strike:42,shockwave:138,"spirit-flare":198};
       const dx=state.player.x-boss.x,dy=state.player.y-boss.y,length=Math.hypot(dx,dy)||1;
-      const distanceOut=(ranges[telegraph.pattern]||198)+52;
+      const distanceOut=(ranges[telegraph.pattern]||198)+24;
       const evadeTarget={
         x:Math.max(72,Math.min(world.width-72,boss.x+dx/length*distanceOut)),
         y:Math.max(72,Math.min(world.height-72,boss.y+dy/length*distanceOut))
@@ -482,7 +482,7 @@ try{
     }
     if(state.player.hp<62&&state.player.pills>0){
       await page.keyboard.press("q");
-    }else if(telegraph.recovery>0&&state.player.mp>=18&&state.player.qi>=8){
+    }else if(telegraph.recovery>0&&distance(state.player,boss)<=225&&state.player.mp>=18&&state.player.qi>=8&&state.player.skill<=0){
       await page.keyboard.press("k");
     }else if(distance(state.player,boss)>88){
       await walkTo(page,guardianReader,82,15000);
