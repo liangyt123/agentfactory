@@ -52,6 +52,7 @@ function validate(show=true){
 }
 function setMode(next){
   if(next===mode)return true;
+  if(interactionState==="painting"||interactionState==="selecting")transitionInteraction("CANCEL");
   const event=next==="collision"?"OPEN_COLLISION":next==="map"?"OPEN_MAP":null;
   const transition=event?transitionState(mode,event,EDITOR_FLOW_TRANSITIONS):{accepted:false};
   if(!transition.accepted)return false;
@@ -346,7 +347,7 @@ $("worldCanvas").addEventListener("pointermove",event=>{
 $("worldCanvas").addEventListener("pointerup",()=>{if(transitionInteraction("END_POINTER"))validate();});
 $("worldCanvas").addEventListener("pointercancel",()=>{if(transitionInteraction("CANCEL"))validate();});
 $("worldCanvas").addEventListener("contextmenu",event=>event.preventDefault());
-$("runGame")?.addEventListener("click",event=>{if(!(dirty?saveDraft():checkAppearance(true)))event.preventDefault();});
+$("runGame")?.addEventListener("click",event=>{if(!(dirty?saveDraft():checkAppearance(true))||!transitionInteraction("BEGIN_PREVIEW"))event.preventDefault();});
 $("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;
 restoreDraft();
 $("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;
