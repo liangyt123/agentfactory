@@ -341,9 +341,19 @@ try{
   await advanceSimulation(page,270);
   await page.keyboard.up("w");
   assert.ok((await snapshot()).player.y<fox(blocked).y+5,"defeated enemy must no longer block real movement");
-  async function defeatFrom(save){
+  async function defeatFrom(save,{reload=false,blockedSpawn=false}={}){
     save.player.hp=1;
     await writeGameSave(page,saveKey,save);
+    if(reload){
+      await page.reload();
+      await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().sceneAssetsReady);
+      await page.getByRole("button",{name:/开始修行/}).click();
+      await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().mode==="exploration");
+      if(blockedSpawn){
+        const blocked=await page.evaluate(spawn=>window.ShGameWorld.isBlocked(spawn.x,spawn.y,window.ShGameWorld.playerRadius),spawn);
+        assert.equal(blocked,true,"the static NPC collider fixture must block the authored spawn before loading the save");
+      }
+    }
     await page.getByRole("button",{name:"读取存档"}).click();
     assert.equal((await snapshot()).player.hp,1,"the lethal-hit fixture must load before the enemy attacks");
     const recovered=await waitForSnapshot(page,snapshot,state=>state?.player?.hp>1,{
@@ -356,9 +366,25 @@ try{
   assert.deepEqual({x:regular.player.x,y:regular.player.y},spawn,"defeat returns to the edited spawn");
   const obstructed=structuredClone(contactSave);
   Object.assign(obstructed.player,{x:235,y:510});
-  Object.assign(obstructed.enemies.find(e=>e.id==="mist-fox"),{...spawn,dormant:true});
-  Object.assign(obstructed.enemies.find(e=>e.id==="stone-wolf"),{x:235,y:480});
-  const recovered=await defeatFrom(obstructed);
+  // This scenario needs a stationary obstacle at the authored spawn. A
+  // dormant flag on a normal enemy is not part of the save contract: loadGame
+  // deliberately derives dormancy only for the sealed guardian. Move the
+  // static NPC collider in the test world config instead of relying on an
+  // unsupported dormant-enemy fixture that the live AI can immediately move.
+  await page.evaluate(spawn=>{
+    const world=window.ShGameWorld;
+    const config=JSON.parse(localStorage.getItem(world.worldConfigKey));
+    config.locations.npc={...config.locations.npc,x:spawn.x,y:spawn.y};
+    const policy=config.collisionPolicies.find(item=>item.id==="npc");
+    policy.position={x:spawn.x,y:spawn.y};
+    policy.anchorPoint={x:0,y:0};
+    policy.offset={x:0,y:0};
+    policy.shape="rect";
+    policy.width=24;
+    policy.height=20;
+    localStorage.setItem(world.worldConfigKey,JSON.stringify(config));
+  },spawn);
+  const recovered=await defeatFrom(obstructed,{reload:true,blockedSpawn:true});
   const clearance=await page.evaluate(({state,spawn})=>{
     const world=window.ShGameWorld,objects=new Map(state.enemies.map(e=>[e.id,e]));
     const {x,y}=state.player;
