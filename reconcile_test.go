@@ -84,7 +84,7 @@ func TestHierarchicalReconciliation(t *testing.T) {
 	for _, id := range []string{"a", "b"} {
 		o := Object{ID: id, Text: "original evidence"}
 		chunk := put(Inventory{Objects: []Object{o}})
-		candidate := put(Candidate{Claims: []Claim{{id, strings.Repeat("x", 13000), "source", []Evidence{{id, o.Text}}}}, Coverage: []Disposition{{id, "extracted", ""}}})
+		candidate := put(Candidate{Claims: []Claim{{ID: id, Statement: strings.Repeat("x", 13000), Origin: "source", Evidence: []Evidence{{id, o.Text}}}}, Coverage: []Disposition{{id, "extracted", ""}}})
 		receipt.Reviews = append(receipt.Reviews, put(chunkReview{Chunk: chunk, Extraction: candidate, Review: candidate}))
 	}
 	calls := 0
