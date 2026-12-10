@@ -102,26 +102,29 @@ try{
   await page.locator("#game").focus();
   assert.equal(await page.evaluate(()=>document.activeElement?.id),"game","game canvas must receive keyboard focus");
   const diagonalStart=(await snapshot(page)).player;
-  await page.keyboard.down("ArrowRight");
-  await page.waitForTimeout(350);
-  const cardinalEnd=(await snapshot(page)).player;
-  await page.keyboard.up("ArrowRight");
-  const cardinalDistance=cardinalEnd.x-diagonalStart.x;
-  assert.ok(cardinalDistance>30&&cardinalDistance<80,"cardinal keyboard movement must advance at the configured speed");
+  // Move left into clear space, then return right. The NPC stands to the
+  // player's east, so testing eastward travel first would mix movement speed
+  // with a legitimate NPC collider.
   await page.keyboard.down("ArrowLeft");
   await page.waitForTimeout(350);
+  const cardinalEnd=(await snapshot(page)).player;
   await page.keyboard.up("ArrowLeft");
+  const cardinalDistance=diagonalStart.x-cardinalEnd.x;
+  assert.ok(cardinalDistance>30&&cardinalDistance<80,"cardinal keyboard movement must advance at the configured speed");
+  await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(350);
+  await page.keyboard.up("ArrowRight");
   const returned=await snapshot(page);
   assert.ok(Math.abs(returned.player.x-diagonalStart.x)<12,"opposite cardinal input must return near the original position");
-  await page.keyboard.down("ArrowRight");
-  await page.keyboard.down("ArrowDown");
+  await page.keyboard.down("ArrowLeft");
+  await page.keyboard.down("ArrowUp");
   await page.waitForTimeout(350);
   const diagonalDuring=await snapshot(page);
-  await page.keyboard.up("ArrowRight");await page.keyboard.up("ArrowDown");
-  assert.deepEqual(diagonalDuring.input,{right:true,down:true},"both real keyboard inputs must reach the game");
+  await page.keyboard.up("ArrowLeft");await page.keyboard.up("ArrowUp");
+  assert.deepEqual(diagonalDuring.input,{right:false,down:false,left:true,up:true},"both real diagonal keyboard inputs must reach the game");
   const diagonalEnd=diagonalDuring.player;
-  assert.equal(diagonalEnd.facing,"down-right","diagonal input must select its own eight-way facing");
-  assert.ok(diagonalEnd.x>returned.player.x&&diagonalEnd.y>returned.player.y,"diagonal input must move on both world axes");
+  assert.equal(diagonalEnd.facing,"up-left","diagonal input must select its own eight-way facing");
+  assert.ok(diagonalEnd.x<returned.player.x&&diagonalEnd.y<returned.player.y,"diagonal input must move on both world axes");
   const diagonalDistance=Math.hypot(diagonalEnd.x-returned.player.x,diagonalEnd.y-returned.player.y);
   assert.ok(diagonalDistance>cardinalDistance*.72&&diagonalDistance<cardinalDistance*1.28,
     "diagonal travel distance must match cardinal travel distance over equal wall-clock intervals");
