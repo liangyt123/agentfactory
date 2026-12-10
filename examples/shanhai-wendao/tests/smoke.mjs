@@ -96,12 +96,13 @@ try{
   await page.locator("#game").focus();
   assert.equal(await page.evaluate(()=>document.activeElement?.id),"game","game canvas must receive keyboard focus");
   const diagonalStart=(await snapshot(page)).player;
-  await page.keyboard.down("d");
-  await page.waitForTimeout(40);
-  await page.keyboard.down("s");
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.down("ArrowDown");
   await page.waitForTimeout(250);
-  await page.keyboard.up("d");await page.keyboard.up("s");
-  const diagonalEnd=(await snapshot(page)).player;
+  const diagonalDuring=await snapshot(page);
+  await page.keyboard.up("ArrowRight");await page.keyboard.up("ArrowDown");
+  assert.deepEqual(diagonalDuring.input,{right:true,down:true},"both real keyboard inputs must reach the game");
+  const diagonalEnd=diagonalDuring.player;
   assert.equal(diagonalEnd.facing,"down-right","diagonal input must select its own eight-way facing");
   assert.ok(diagonalEnd.x>diagonalStart.x&&diagonalEnd.y>diagonalStart.y,"diagonal input must move on both world axes");
   const diagonalDistance=Math.hypot(diagonalEnd.x-diagonalStart.x,diagonalEnd.y-diagonalStart.y);
