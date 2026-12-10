@@ -143,6 +143,7 @@
     if (minX>maxX || minY>maxY) return false;
     let bytes;
     try { bytes=getCollisionMaskBytes(mask); } catch (_) { return false; }
+    if(bytes.length!==Math.ceil(mask.width*mask.height/8))return false;
     for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){
       const index=y*mask.width+x;
       if((bytes[index>>3]&(1<<(index&7)))===0)continue;
