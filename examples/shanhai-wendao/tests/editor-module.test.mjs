@@ -33,7 +33,7 @@ test("module validates candidate content before publishing it through shared sto
  const module=createShanhaiWendaoEditorModule(),registry=new GameEditorRegistry();
  registry.register(module);
  const store=new VersionedContentStore();
- const document={envelope:"agentfactory.editor-document/v1",project_id:"shanhai-wendao",module_id:module.id,schema_id:WORLD_CONFIG_SCHEMA,schema_version:"2",revision:1,payload:makeConfig(),provenance:[]};
+ const document={envelope:"agentfactory.editor-document/v1",project_id:"shanhai-wendao",module_id:module.id,schema_id:WORLD_CONFIG_SCHEMA,schema_version:"3",revision:1,payload:makeConfig(),provenance:[]};
  store.seed(document,registry);
  const result=applyGameEdit({document,command:{type:"world.paint-tile",row:2,column:2,tile:"P"},registry,store});
  assert.equal(result.ok,true);
