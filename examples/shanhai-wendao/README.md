@@ -54,3 +54,8 @@ npm run test:e2e
 ```
 
 浏览器测试不允许通过内部接口修改游戏状态；它只读取状态快照，并通过键盘完成移动、碰撞、任务、战斗、暂停与存档验收。失败时会上传截图和 Playwright trace。
+
+
+## Reference fidelity
+
+The tutorial's implementation technology is not copied, but the observable result is the acceptance target. The current subtitle-derived collision/anchor clues and unresolved visual evidence are tracked in [`tutorial-evidence.md`](./tutorial-evidence.md). Do not mark reference parity as passed until video frames and real-input outcome comparisons are complete.
