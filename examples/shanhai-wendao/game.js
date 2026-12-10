@@ -30,8 +30,50 @@ $("saveBtn").addEventListener("click",saveGame);
 $("loadBtn").addEventListener("click",()=>{if(loadGame())toast("存档读取成功");else toast("尚无可用存档");});
 const SAVE_KEY="shanhai-wendao-save-v2";
 function saveGame(){const data={version:2,player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,pills:player.pills,herbCount:player.herbCount,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));toast("修行记录已保存");return true;}catch(e){toast("浏览器不允许写入本地存档");return false;}}
-function validateSave(d){if(!d||d.version!==2||!d.player||!d.quest)return false;const p=d.player,q=d.quest;const between=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;if(!between(p.x,10,WORLD_WIDTH-10)||!between(p.y,10,WORLD_HEIGHT-10)||world.isBlocked(p.x,p.y,world.playerRadius))return false;if(!between(p.hp,1,player.maxHp)||!between(p.mp,0,player.maxMp)||!between(p.qi,0,100))return false;if(!Number.isInteger(p.stones)||p.stones<0||!Number.isInteger(p.pills)||p.pills<0||p.pills>5||!Number.isInteger(p.herbCount)||p.herbCount<0||p.herbCount>herbs.length)return false;if(!["up","up-left","left","down-left","down","down-right","right","up-right"].includes(p.facing))return false;if(typeof q.accepted!=="boolean"||typeof q.completed!=="boolean"||!Number.isInteger(q.kills)||q.kills<0||q.kills>enemies.length)return false;if(!Array.isArray(d.herbs)||d.herbs.length!==herbs.length||!d.herbs.every(v=>typeof v==="boolean"))return false;if(d.herbs.filter(Boolean).length!==p.herbCount||(!q.accepted&&p.herbCount>0))return false;if(!Array.isArray(d.enemies)||d.enemies.length!==enemies.length)return false;const seen=new Set();let dead=0;for(const current of enemies){const saved=d.enemies.find(e=>e&&e.id===current.id);if(!saved||seen.has(saved.id)||typeof saved.alive!=="boolean"||!between(saved.hp,0,current.maxHp))return false;seen.add(saved.id);if(saved.alive&&saved.hp<=0)return false;if(!saved.alive&&saved.hp!==0)return false;if(!saved.alive)dead++;}if(seen.size!==enemies.length||q.kills!==dead)return false;if(q.completed&&(!q.accepted||p.herbCount<3||q.kills<1))return false;return typeof d.chest==="boolean";}
-function loadGame(){try{const raw=localStorage.getItem(SAVE_KEY);if(!raw)return false;const d=JSON.parse(raw);if(!validateSave(d))return false;for(const key of ["x","y","hp","mp","qi","stones","pills","herbCount","facing"])player[key]=d.player[key];player.attack=0;swordReady=0;swordFacing=player.facing;player.skill=0;player.invulnerable=0;player.walk=0;Object.assign(quest,d.quest);herbs.forEach((h,i)=>h.taken=d.herbs[i]);enemies.forEach(e=>{const saved=d.enemies.find(x=>x.id===e.id);e.alive=saved.alive;e.hp=saved.hp;});chest.opened=d.chest;updateHUD();return true;}catch(e){return false;}}
+function validateSave(d){
+ if(!d||d.version!==2||!d.player||!d.quest)return false;
+ const p=d.player,q=d.quest;
+ const between=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
+ if(!between(p.x,10,WORLD_WIDTH-10)||!between(p.y,10,WORLD_HEIGHT-10)||world.isBlocked(p.x,p.y,world.playerRadius))return false;
+ if(!between(p.hp,1,player.maxHp)||!between(p.mp,0,player.maxMp)||!between(p.qi,0,100))return false;
+ if(!Number.isInteger(p.stones)||p.stones<0||!Number.isInteger(p.pills)||p.pills<0||p.pills>5||!Number.isInteger(p.herbCount)||p.herbCount<0||p.herbCount>herbs.length)return false;
+ if(typeof p.facing!=="string"||!Object.hasOwn(spriteDirections,p.facing))return false;
+ if(typeof q.accepted!=="boolean"||typeof q.completed!=="boolean"||!Number.isInteger(q.kills)||q.kills<0||q.kills>enemies.length)return false;
+ if(!Array.isArray(d.herbs)||d.herbs.length!==herbs.length||!d.herbs.every(v=>typeof v==="boolean"))return false;
+ if(d.herbs.filter(Boolean).length!==p.herbCount||(!q.accepted&&p.herbCount>0))return false;
+ if(!Array.isArray(d.enemies)||d.enemies.length!==enemies.length)return false;
+ let dead=0;
+ for(const current of enemies){
+  const saved=d.enemies.find(e=>e&&e.id===current.id);
+  if(!saved||typeof saved.alive!=="boolean"||!between(saved.hp,0,current.maxHp)||saved.alive!==(saved.hp>0))return false;
+  const legacy=saved.x===undefined&&saved.y===undefined;
+  if(!legacy&&(!between(saved.x,0,WORLD_WIDTH)||!between(saved.y,0,WORLD_HEIGHT)))return false;
+  if(!saved.alive)dead++;
+ }
+ // The quest kill count stops advancing once the reward is granted.
+ if(q.kills>dead||(!q.completed&&q.kills!==dead))return false;
+ if(q.completed&&(!q.accepted||p.herbCount<3||q.kills<1))return false;
+ return typeof d.chest==="boolean";
+}
+function loadGame(){
+ try{
+  const raw=localStorage.getItem(SAVE_KEY);
+  if(!raw)return false;
+  const d=JSON.parse(raw);
+  if(!validateSave(d))return false;
+  for(const key of ["x","y","hp","mp","qi","stones","pills","herbCount","facing"])player[key]=d.player[key];
+  player.attack=0;swordReady=0;swordFacing=player.facing;player.skill=0;player.invulnerable=0;player.walk=0;
+  particles=[];floating=[];
+  for(const key of ["accepted","completed","kills"])quest[key]=d.quest[key];
+  herbs.forEach((h,i)=>h.taken=d.herbs[i]);
+  enemies.forEach((enemy,i)=>{
+   const saved=d.enemies.find(e=>e.id===enemy.id);
+   const spawn=world.locations.enemies[i];
+   Object.assign(enemy,{x:saved.x??spawn.x,y:saved.y??spawn.y,alive:saved.alive,hp:saved.hp,hit:0,cooldown:0});
+  });
+  chest.opened=d.chest;updateHUD();return true;
+ }catch(e){return false;}
+}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
 function blocked(x,y,radius=world.playerRadius){return world.isBlocked(x,y,radius);}
 function movePlayer(dx,dy,dt){if(!dx&&!dy)return;const len=Math.hypot(dx,dy);dx/=len;dy/=len;const sx=Math.sign(dx),sy=Math.sign(dy);if(sx&&sy)player.facing=(sy<0?"up":"down")+"-"+(sx<0?"left":"right");else if(sx)player.facing=sx<0?"left":"right";else player.facing=sy<0?"up":"down";const next=world.moveCircle(player.x,player.y,dx*168*dt,dy*168*dt,world.playerRadius);player.x=next.x;player.y=next.y;player.walk+=dt*10;}

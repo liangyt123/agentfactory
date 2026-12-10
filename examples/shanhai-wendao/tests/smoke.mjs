@@ -306,22 +306,75 @@ try{
   assert.equal((await snapshot(page)).player.stones,rewardAfterCompletion,"completed quest must not grant duplicate rewards");
   await page.screenshot({path:path.join(artifacts,"04-quest-complete-desktop.png"),fullPage:true});
 
-  // A valid save survives reload; an invalid/old save is rejected atomically.
+  // Save a moving, wounded enemy and load into paused gameplay so a new
+  // simulation frame cannot hide the exact restored coordinates.
+  const survivorId=(await snapshot(page)).enemies.find(enemy=>enemy.alive).id;
+  const survivorSpawn=world.locations.enemies.find(enemy=>enemy.id===survivorId);
+  const survivor=s=>s.enemies.find(enemy=>enemy.id===survivorId);
+  await walkTo(page,survivor,72,45000);
+  const beforeWound=survivor(await snapshot(page));
+  if(beforeWound.hp>38){
+    await page.keyboard.press("j");
+    await page.waitForFunction(({id,hp})=>window.__GAME_TEST__.snapshot().enemies.find(e=>e.id===id).hp===hp-38,beforeWound);
+  }
+  await page.keyboard.press("Escape");
   await page.getByRole("button",{name:"保存修为"}).click();
   const saved=await snapshot(page);
-  await page.reload();
-  await page.getByRole("button",{name:/开始修行/}).click();
-  await page.getByRole("button",{name:"读取存档"}).click();
-  state=await snapshot(page);
+  assert.equal(saved.mode,"paused");
+  assert.ok(survivor(saved).alive&&distance(survivor(saved),survivorSpawn)>5,"the wounded beast must have moved from its spawn");
+  async function reloadPaused(){
+    await page.reload();
+    await page.getByRole("button",{name:/开始修行/}).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button",{name:"读取存档"}).click();
+    return snapshot(page);
+  }
+  state=await reloadPaused();
   assert.equal(state.quest.completed,true,"completed quest must survive reload");
   assert.equal(state.player.herbCount,saved.player.herbCount);
   assert.equal(state.player.stones,saved.player.stones);
-  const beforeCorruptLoad={player:{...state.player},quest:{...state.quest}};
-  await page.evaluate(()=>localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify({version:1,player:{x:-999,y:0},quest:{completed:true}})));
+  assert.deepEqual(state.enemies,saved.enemies,"enemy positions, health and defeat flags must survive reload");
+
+  // Defeating another beast after receiving the reward must leave the
+  // completed quest and subsequent saves reloadable.
+  await page.keyboard.press("Escape");
+  for(let attempt=0;attempt<3&&survivor(await snapshot(page)).alive;attempt++){
+    await walkTo(page,survivor,76,30000);
+    await page.keyboard.press("j");
+    await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().player.attack===0);
+  }
+  await page.keyboard.press("Escape");
+  const postQuest=await snapshot(page);
+  assert.equal(survivor(postQuest).alive,false);
+  assert.equal(postQuest.quest.kills,saved.quest.kills,"the rewarded quest counter is frozen");
+  await page.getByRole("button",{name:"保存修为"}).click();
+  state=await reloadPaused();
+  assert.deepEqual(state.enemies,postQuest.enemies);
+  assert.deepEqual(state.quest,postQuest.quest);
+  const beforeCorruptLoad={player:state.player,quest:state.quest,enemies:state.enemies};
+  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v2")));
+  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value)),data);
+  const valid=await readStored();
+  const corrupt=structuredClone(valid);
+  corrupt.player.stones+=100;
+  corrupt.enemies[1].x=-1;
+  for(const record of [corrupt,{...valid,version:1}]){
+    await setStored(record);
+    await page.getByRole("button",{name:"读取存档"}).click();
+    state=await snapshot(page);
+    assert.deepEqual({player:state.player,quest:state.quest,enemies:state.enemies},beforeCorruptLoad,
+      "an invalid save must leave player, quest and enemies untouched");
+    assert.match(await page.locator("#toast").textContent(),/尚无可用存档/);
+  }
+  const legacy=structuredClone(valid);
+  for(const enemy of legacy.enemies){delete enemy.x;delete enemy.y;}
+  await setStored(legacy);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
-  assert.deepEqual(state.player,beforeCorruptLoad.player,"invalid save must not partially mutate player state");
-  assert.deepEqual(state.quest,beforeCorruptLoad.quest,"invalid save must not partially mutate quest state");
+  assert.deepEqual(state.enemies.map(({id,x,y})=>({id,x,y})),world.locations.enemies.map(({id,x,y})=>({id,x,y})),
+    "coordinate-less v2 saves must use scene spawn positions");
+  assert.deepEqual(state.enemies.map(e=>e.alive),postQuest.enemies.map(e=>e.alive));
+  await page.keyboard.press("Escape");
 
   // The game and primary HUD must remain usable at a narrow mobile viewport.
   await page.setViewportSize({width:390,height:844});
@@ -336,7 +389,7 @@ try{
   assert.ok(layout.scrollWidth<=layout.innerWidth,"mobile layout must not overflow horizontally");
   await page.screenshot({path:path.join(artifacts,"05-mobile-layout.png"),fullPage:true});
   assert.deepEqual(errors,[],"browser must not emit runtime or console errors");
-  console.log("PASS: spec observer only; keyboard-only movement; sword swing and ready pose; tree/water collision; pause/resume; NPC quest; herb collection; spell costs; enemy combat; spring; one-time reward; valid/corrupt save; mobile layout.");
+  console.log("PASS: spec observer only; keyboard-only movement; sword swing and ready pose; tree/water collision; pause/resume; NPC quest; herb collection; spell costs; enemy combat; spring; one-time reward; enemy position round-trip; post-quest save; corrupt and legacy saves; mobile layout.");
 }catch(error){
   if(page)await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
   throw error;
