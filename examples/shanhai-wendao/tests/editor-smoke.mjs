@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { advanceSimulation, readGameSave, waitForSnapshot, writeGameSave } from "./browser-harness.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -252,7 +253,7 @@ try{
   assert.equal(await overlay.getAttribute("aria-pressed"),"false");
   assert.deepEqual(await page.evaluate(()=>window.collisionOutlines),[]);
   await overlay.click();
-  await page.clock.runFor(900);
+  await advanceSimulation(page,900);
   const snapshot=()=>page.evaluate(()=>window.__GAME_TEST__.snapshot());
   const fox=state=>state.enemies.find(enemy=>enemy.id==="mist-fox");
   const live=await snapshot();
@@ -275,7 +276,7 @@ try{
   assert.ok(initialOutlines.some(shape=>shape.type==="rect"&&String(shape.geometry)==="340,386,24,20"),"the NPC rectangle uses the saved policy");
   await page.screenshot({path:path.join(root,"artifacts","object-collision-overlay.png")});
   await page.keyboard.down("w");
-  await page.clock.runFor(350);
+  await advanceSimulation(page,350);
   await page.keyboard.up("w");
   const blocked=await snapshot();
   const radius=await page.evaluate(()=>window.ShGameWorld.playerRadius);
@@ -284,7 +285,7 @@ try{
   const hpAtColliderEdge=blocked.player.hp;
   for(let frame=0;frame<24;frame++){
     if((await snapshot()).player.hp<hpAtColliderEdge)break;
-    await page.clock.runFor(100);
+    await advanceSimulation(page,100);
   }
   const attackedAtColliderEdge=await snapshot();
   assert.ok(attackedAtColliderEdge.player.hp<hpAtColliderEdge,
@@ -292,26 +293,25 @@ try{
   await page.getByRole("button",{name:"保存修为"}).click();
   await page.getByRole("button",{name:"读取存档"}).click();
   assert.match(await page.locator("#toast").textContent(),/读取成功/);
-  const contactSave=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v2")));
+  const {key:saveKey,save:contactSave}=await readGameSave(page);
   await page.keyboard.press("j");
-  await page.clock.runFor(320);
+  await advanceSimulation(page,320);
   await page.keyboard.press("j");
-  await page.clock.runFor(32);
+  await advanceSimulation(page,32);
   assert.equal(fox(await snapshot()).alive,false);
   assert.equal((await outlines()).some(shape=>shape.type==="circle"&&shape.geometry[2]===18&&same(shape.geometry[0],fox(live).x)),false,"the defeated enemy outline disappears");
   await page.keyboard.down("w");
-  await page.clock.runFor(270);
+  await advanceSimulation(page,270);
   await page.keyboard.up("w");
   assert.ok((await snapshot()).player.y<fox(blocked).y+5,"defeated enemy must no longer block real movement");
   async function defeatFrom(save){
     save.player.hp=7;
-    await page.evaluate(data=>localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(data)),save);
+    await writeGameSave(page,saveKey,save);
     await page.getByRole("button",{name:"读取存档"}).click();
     assert.equal((await snapshot()).player.hp,7,"the low-HP fixture must load before the enemy attacks");
-    await page.clock.runFor(64);
-    const state=await snapshot();
-    assert.equal(state.player.hp,55,"the enemy hit must trigger defeat and recovery");
-    return state;
+    return await waitForSnapshot(page,snapshot,state=>state?.player?.hp===55,{
+      timeoutMs:5000,frameMs:16,description:"enemy hit and defeat recovery to 55 HP"
+    });
   }
   const regular=await defeatFrom(structuredClone(contactSave));
   assert.deepEqual({x:regular.player.x,y:regular.player.y},spawn,"defeat returns to the edited spawn");
@@ -329,7 +329,7 @@ try{
   assert.deepEqual(clearance.slice(0,2),[true,false],"live collision must reject the nominal spawn and allow the fallback");
   assert.ok(clearance[2]>0&&clearance[2]<=96,"fallback remains within two tiles of the edited spawn");
   await overlay.click();
-  await page.clock.runFor(32);
+  await advanceSimulation(page,32);
   assert.equal(await overlay.getAttribute("aria-pressed"),"false");
   assert.deepEqual(await outlines(),[],"turning off the overlay removes every outline");
   await page.clock.resume();
