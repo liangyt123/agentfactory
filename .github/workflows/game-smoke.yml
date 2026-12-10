@@ -31,6 +31,7 @@ jobs:
         run: |
           node --check game.js
           node --check world.js
+          node --check scripts/build-colliders.mjs
           node --check tests/smoke.mjs
           node -e "JSON.parse(require('fs').readFileSync('game-spec.json','utf8'))"
       - name: Install asset-processing dependency
