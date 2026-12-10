@@ -43,3 +43,13 @@
 .inventory-sort select{max-width:92px;border:1px solid #bca46e55;border-radius:4px;padding:4px;background:#172b2d;color:#d9d0b2;font-size:9px}
 .inventory-count{grid-column:1/-1;color:#83988d;font-size:9px;text-align:right}
 @media(max-width:720px){.inventory-toolbar{grid-template-columns:1fr}.inventory-count{grid-column:auto;text-align:left}}
+
+.alchemy-panel{margin-top:12px;padding:10px;border:1px solid #cbb98944;border-radius:5px;background:linear-gradient(145deg,#172d2c,#102126)}
+.alchemy-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;color:#dfc995;font-size:11px}
+.alchemy-heading small,.alchemy-recipe small{color:#8fa296;font-size:9px}
+.alchemy-recipe{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.alchemy-recipe>div{display:grid;gap:4px;min-width:0}
+.alchemy-recipe b{font-size:11px;color:#e8d8ae}
+.alchemy-recipe small{line-height:1.5}
+.alchemy-status{margin:7px 0 0;color:#91a397;font-size:9px;line-height:1.5}
+#craftRecoveryPill:disabled{opacity:.42;cursor:not-allowed}
