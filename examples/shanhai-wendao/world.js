@@ -168,8 +168,14 @@
       if(mask.collision_mode!=="mask")errors.push(instance.id+" references an asset without mask collision");
       if(!Number.isInteger(mask.width)||mask.width<=0||!Number.isInteger(mask.height)||mask.height<=0||
         typeof mask.mask_bits!=="string"||!mask.anchor||!mask.offset||
-        ![mask.anchor.x,mask.anchor.y,mask.offset.x,mask.offset.y].every(Number.isFinite))
+        ![mask.anchor.x,mask.anchor.y,mask.offset.x,mask.offset.y].every(Number.isFinite)){
         errors.push(instance.id+" references invalid mask geometry");
+      }else{
+        try{
+          const expectedBytes=Math.ceil(mask.width*mask.height/8);
+          if(getCollisionMaskBytes(mask).length!==expectedBytes)errors.push(instance.id+" references a truncated or oversized alpha mask");
+        }catch(_){errors.push(instance.id+" references an unreadable alpha mask");}
+      }
       if(![instance.x,instance.y,instance.scale].every(Number.isFinite)||instance.scale<=0)
         errors.push(instance.id+" has invalid world placement or scale");
     }
