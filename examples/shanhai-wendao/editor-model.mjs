@@ -67,7 +67,7 @@ function reachable(c,start,target,range){
 export function validateWorldConfig(c,{checkReachability=true}={}){
   const errors=[];
   if(!c||c.schema_version!==WORLD_CONFIG_SCHEMA)return ["世界配置版本不受支持"];
-  if(!Number.isInteger(c.width)||!Number.isInteger(c.height)||!Number.isInteger(c.tileSize)||c.tileSize<8||c.width<320||c.height<240||c.width%c.tileSize||c.height%c.tileSize)errors.push("地图尺寸必须为正整数，且宽高能被图块尺寸整除");
+  if(!Number.isInteger(c.width)||!Number.isInteger(c.height)||!Number.isInteger(c.tileSize)||c.tileSize<8||c.width<320||c.height<240||c.width>4096||c.height>4096||c.width%c.tileSize||c.height%c.tileSize)errors.push("地图尺寸必须为正整数，且宽高能被图块尺寸整除");
   const cols=c.width/c.tileSize,rows=c.height/c.tileSize;
   if(!Array.isArray(c.map)||c.map.length!==rows)errors.push("地图行数与高度不匹配");
   else c.map.forEach((row,i)=>{
