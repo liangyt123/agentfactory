@@ -110,3 +110,14 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 - Registered VFX asset paths, anchors, scale and rotation source in the sprite manifest.
 - Browser smoke waits for both VFX assets to load before running the real keyboard playthrough.
 - Environment props and terrain art remain the next original replacement-art pass.
+
+
+## Original environment object art integration
+
+- Added original transparent vector art for ancient pine trees, mossy rocks, the mountain shrine, the spirit spring, the old wooden chest (closed and opened states), and spirit herbs.
+- Replaced the live scene's procedural environment rendering with the new object images while retaining deterministic fallback drawing until each image has loaded.
+- Kept object positions, collision policies, interaction radii and collectible behavior independent from visual artwork.
+- Registered display dimensions, semantic anchors, shadow policy and collision-policy references in the sprite manifest.
+- Extended the editor's selected-object preview to tree trunks, rocks, shrine, spring, chest and herbs. The existing NPC and monster previews remain intact.
+- Browser smoke now waits for all seven environment image states (including both chest states) before keyboard gameplay checks; editor smoke asserts rock, shrine and herb preview switching.
+- All artwork is original AgentFactory-created replacement art and is not claimed to be extracted from tutorial footage.
