@@ -399,6 +399,9 @@ try{
   assert.deepEqual(clearance.slice(0,2),[true,false],"live collision must reject the nominal spawn and allow the fallback");
   assert.ok(clearance[2]>0&&clearance[2]<=96,"fallback remains within two tiles of the edited spawn");
   await page.evaluate(raw=>localStorage.setItem(window.ShGameWorld.worldConfigKey,raw),originalWorldConfig);
+  if(await overlay.getAttribute("aria-pressed")==="false")await overlay.click();
+  await advanceSimulation(page,32);
+  assert.equal(await overlay.getAttribute("aria-pressed"),"true","the collision overlay must be enabled before testing its removal");
   await overlay.click();
   await advanceSimulation(page,32);
   assert.equal(await overlay.getAttribute("aria-pressed"),"false");
