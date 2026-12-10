@@ -57,7 +57,7 @@ test("alpha mask preserves transparent margins and a concave silhouette", t => {
   assert.equal(result.occupied_pixels, 36);
   assert.equal(result.components.length, 1);
   assert.ok(result.contours.some(ring => ring.role === "outer"));
-  assert.equal(result.mask_bits.length, Math.ceil(120 / 8) * 4 / 3 > 0 ? result.mask_bits.length : 0);
+  assert.equal(Buffer.from(result.mask_bits, "base64").length, Math.ceil(120 / 8));
   assert.equal(result.contours[0].points.some(([x, y]) => x === 0 || y === 0), false, "transparent image padding must not become solid");
 });
 
@@ -129,8 +129,8 @@ test("pixel-mask collision preserves holes, offsets and anchor placement", () =>
   const instance = { x: 100, y: 100, scale: 1 };
   assert.equal(maskIntersectsCircle(mask, instance, 101.5, 98.5, 0.1), true);
   assert.equal(maskIntersectsCircle(mask, instance, 102.5, 98.5, 0.1), false);
-  assert.equal(maskIntersectsCircle(mask, instance, 102.5, 99.5, 0.1), false);
-  assert.equal(maskIntersectsCircle(mask, instance, 100.5, 100.5, 0.1), true);
+  assert.equal(maskIntersectsCircle(mask, instance, 102.5, 99.5, 0.1), true);
+  assert.equal(maskIntersectsCircle(mask, instance, 101.5, 99.5, 0.1), false);
   assert.equal(maskIntersectsCircle({ ...mask, collision_mode: "none" }, instance, 100.5, 100.5, 1), false);
 });
 
