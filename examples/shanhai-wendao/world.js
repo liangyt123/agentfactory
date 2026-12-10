@@ -64,6 +64,7 @@
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
   function circleIntersectsRect(cx, cy, radius, rect) {
+    if (radius === 0) return cx >= rect.x && cx <= rect.x + rect.width && cy >= rect.y && cy <= rect.y + rect.height;
     const px = clamp(cx, rect.x, rect.x + rect.width);
     const py = clamp(cy, rect.y, rect.y + rect.height);
     const dx = cx - px, dy = cy - py;
