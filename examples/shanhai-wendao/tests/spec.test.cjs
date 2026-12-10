@@ -32,6 +32,9 @@ test("required browser assets and test layers exist",()=>{
     assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
   }
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
+  const productionRequest=fs.readFileSync(path.join(root,"production-request.md"),"utf8");
+  assert.match(productionRequest,/exact packed pixel mask/,"production request must preserve image silhouette as the runtime collision source");
+  assert.match(productionRequest,/mask_image/,"production request must support per-asset manual collision mattes");
   const collisionData=fs.readFileSync(path.join(root,"assets/collision-data.js"),"utf8");
   assert.match(collisionData,/ShGameCollisionData/,"generated collision data bootstrap must exist");
   assert.ok(html.indexOf("collision-data.js")<html.indexOf("world.js"),"generated masks must load before world collision rules");
