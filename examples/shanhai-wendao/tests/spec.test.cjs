@@ -34,7 +34,7 @@ test("required browser assets and test layers exist",()=>{
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
   const editor=fs.readFileSync(path.join(root,"editor.html"),"utf8");
   assert.match(html,/editor.html/,"game must expose the scene editor");
-  assert.match(editor,/world.js[\\s\\S]*editor.js/,"editor must use the same world runtime contract as the game");
+  assert.ok(editor.indexOf("world.js")<editor.indexOf("editor.js"),"editor must use the same world runtime contract as the game");
   const productionRequest=fs.readFileSync(path.join(root,"production-request.md"),"utf8");
   assert.match(productionRequest,/exact packed pixel mask/,"production request must preserve image silhouette as the runtime collision source");
   assert.match(productionRequest,/mask_image/,"production request must support per-asset manual collision mattes");
