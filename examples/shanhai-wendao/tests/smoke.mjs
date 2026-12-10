@@ -439,7 +439,7 @@ try{
   state=await snapshot(page);
   assert.equal(state.inventory.equipment.weapon,"iron-sword");
   assert.equal(state.combatStats.attack,54,"equipping the iron sword must increase physical attack");
-  const stonesBeforeBreakthrough=state.player.stones;
+  const stonesBeforeBreakthrough=state.player.stones,pillsBeforeBreakthrough=state.player.pills;
   await walkTo(page,world.locations.shrine,82,45000);
   await page.keyboard.press("e");
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().cultivation.realm===1);
@@ -448,7 +448,7 @@ try{
   assert.ok(state.cultivation.xp>=160&&state.breakthroughReady,"overflow experience must remain pending for the next realm ritual");
   assert.equal(state.player.stones,stonesBeforeBreakthrough-30,"the ritual must consume thirty spirit stones");
   assert.equal(state.player.herbCount,0,"the ritual must consume three collected spirit herbs");
-  assert.equal(state.player.pills,0,"the ritual must consume one recovery pill");
+  assert.equal(state.player.pills,pillsBeforeBreakthrough-1,"the ritual must consume exactly one recovery pill");
   assert.equal(state.player.maxHp,124,"realm breakthrough must apply the new realm HP ceiling");
   assert.equal(state.player.maxMp,72,"realm breakthrough must apply the new realm MP ceiling");
   await walkTo(page,world.locations.npc,70,45000);
