@@ -54,12 +54,12 @@ export function validateProject(p) {
   const equipmentIDs=unique(p.equipment,errors,"装备"), skillIDs=unique(p.skills,errors,"技能");
   const assetPaths=new Set();
   for(const a of p.assets||[]) {
-    if(!a.path||a.path.startsWith("/")||a.path.includes("\\\\")||a.path.split("/").includes("..")||assetPaths.has(a.path)) errors.push("素材 "+a.id+" 路径不安全或重复");
+    if(!a.path||a.path.startsWith("/")||a.path.includes("\\\\")||/[\\:?#]/.test(a.path)||a.path.split("/").includes("..")||assetPaths.has(a.path)) errors.push("素材 "+a.id+" 路径不安全或重复");
     assetPaths.add(a.path);
     if(!Number.isInteger(a.width)||a.width<1||!Number.isInteger(a.height)||a.height<1||!/^[a-f0-9]{64}$/i.test(a.sha256||"")) errors.push("素材 "+a.id+" 缺少尺寸或 SHA-256");
     const c=a.collision||{};
-    const anchor=c.anchor||{};
-    if(!["none","alpha_mask","polygon","circle","rect"].includes(c.mode)||!finite(anchor.x)||!finite(anchor.y)||anchor.x<0||anchor.x>1||anchor.y<0||anchor.y>1) errors.push("素材 "+a.id+" 碰撞模式或锚点无效");
+    const anchor=c.anchor||{},offset=c.offset||{};
+    if(!["none","alpha_mask","polygon","circle","rect"].includes(c.mode)||!finite(anchor.x)||!finite(anchor.y)||anchor.x<0||anchor.x>1||anchor.y<0||anchor.y>1||!finite(offset.x)||!finite(offset.y)) errors.push("素材 "+a.id+" 碰撞模式或锚点无效");
     if(c.mode==="alpha_mask"&&(!Number.isInteger(c.alpha_threshold)||c.alpha_threshold<1||c.alpha_threshold>255)) errors.push("素材 "+a.id+" Alpha 阈值必须为 1..255");
     if(c.mode==="polygon"&&(!Array.isArray(c.polygon)||c.polygon.length<3||c.polygon.some(pt=>!finite(pt.x)||!finite(pt.y)||pt.x<0||pt.x>1||pt.y<0||pt.y>1))) errors.push("素材 "+a.id+" 多边形轮廓无效");
     if(c.mode==="circle"&&(!finite(c.radius)||c.radius<=0)) errors.push("素材 "+a.id+" 圆形半径无效");
