@@ -36,7 +36,7 @@ The tutorial transcript reveals additional requirements that the current procedu
 - Asset cleanup/cutout and outline handling.
 - Per-object collision shape and anchor/pivot tuning, including objects that intentionally have no collision.
 
-These are tracked in `game-spec.json` and `tutorial-evidence.md`. The current game does not yet pass visual/reference parity. The game CI passing below proves the current implemented slice works through the tested keyboard flow; it does not prove these reference gaps are closed.
+These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pass/fail standard in `ACCEPTANCE.md`. The current game does not yet pass visual/reference parity. The game CI passing below proves the current implemented slice works through the tested keyboard flow; it does not prove these reference gaps are closed.
 
 ## Acceptance status
 
