@@ -66,3 +66,8 @@
 .practice-controls small{font-size:9px;line-height:1.4;color:#9eb1a2}
 .practice-controls button{white-space:nowrap;flex-shrink:0}
 .practice-controls button:disabled{opacity:.45;cursor:default}
+
+.breakthrough-controls{display:grid;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #cbb98922}
+.breakthrough-controls small{font-size:9px;line-height:1.5;color:#a6a18a}
+.breakthrough-controls button{justify-self:stretch}
+.breakthrough-controls button:disabled{opacity:.42;cursor:not-allowed}
