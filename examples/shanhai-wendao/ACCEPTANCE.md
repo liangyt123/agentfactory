@@ -147,7 +147,7 @@ The editor is a product-side authoring tool designed for this game because no so
 
 - The editor paints the live world tile map and preserves rectangular dimensions and closed borders.
 - Every existing world object exposes its own circle, rectangle or explicit no-collision profile.
-- Anchor, offset and shape parameters are independent per object. The object world position is read-only until the renderer and gameplay entity can be moved together.
+- Anchor labels are descriptive metadata; numeric offsets and shape parameters affect runtime collision independently per object. The object world position is read-only until the renderer and gameplay entity can be moved together. The editor cannot self-certify frame fidelity.
 - The editor validates spawn safety, world bounds, objective reachability, collider coverage and object/collider position agreement.
 - A valid configuration is persisted locally and the actual game runtime must load it after a page reload.
 - Import/export must preserve the complete `shanhai-wendao.world/v1` configuration.
