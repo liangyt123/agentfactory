@@ -351,6 +351,7 @@ try{
   await page.clock.runFor(32);
   const relaxed=await readPose();
   assert.equal(relaxed.sword,null,"sword clears when the ready stance expires");
+  assert.ok(relaxed.body,"the player sprite must be painted after the ready stance expires; pose="+JSON.stringify(relaxed)+"; game="+JSON.stringify(await snapshot(page)));
   assert.equal(relaxed.body.d,1,"player returns to the exploration pose");
   await page.clock.resume();
   const beforeSnapshotMutation=await snapshot(page);
