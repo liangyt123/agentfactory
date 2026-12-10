@@ -1,5 +1,11 @@
 name: Game quality gates
 on:
+  push:
+    branches:
+      - "feat/shanhai-wendao-first-playable"
+    paths:
+      - "examples/shanhai-wendao/**"
+      - ".github/workflows/game-smoke.yml"
   pull_request:
     paths:
       - "examples/shanhai-wendao/**"
