@@ -86,7 +86,8 @@ try{
   const farState=await page.evaluate(()=>window.__GAME_TEST__.snapshot());
   assert.ok(Math.hypot(farState.player.x-farTarget.x,farState.player.y-farTarget.y)<30,"real keyboard input must reach the far map region");
   assert.ok(farState.camera.x>0&&farState.camera.y>0,"camera must follow the player into the expanded world");
-  assert.ok(farState.camera.x+960<=window.ShGameWorld.width+1&&farState.camera.y+576<=window.ShGameWorld.height+1,"camera must remain clamped to world bounds");
+  const farWorldSize=await page.evaluate(()=>({width:window.ShGameWorld.width,height:window.ShGameWorld.height}));
+  assert.ok(farState.camera.x+960<=farWorldSize.width+1&&farState.camera.y+576<=farWorldSize.height+1,"camera must remain clamped to world bounds");
 
   await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
   await page.getByRole("button",{name:"碰撞调校"}).click();
