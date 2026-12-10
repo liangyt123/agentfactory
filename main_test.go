@@ -10,7 +10,14 @@ func TestCoverage(t *testing.T) {
 	if len(inv.Objects) != 5 {
 		t.Fatalf("got %d objects", len(inv.Objects))
 	}
-	c := Candidate{Claims: []Claim{{ID: "walk", Statement: "five rows", Origin: "source", Evidence: []Evidence{{inv.Objects[1].ID, "Five rows"}}}}}
+	c := Candidate{Claims: []Claim{{
+		ID: "walk", Statement: "five rows", Origin: "source",
+		Evidence: []Evidence{{inv.Objects[1].ID, "Five rows"}},
+		PreservedDetails: []PreservedDetail{{
+			Kind: "parameter", Text: "Five rows, eight frames per row.",
+			Evidence: []Evidence{{inv.Objects[1].ID, "Five rows, eight frames per row."}},
+		}},
+	}}}
 	for _, o := range inv.Objects {
 		c.Coverage = append(c.Coverage, Disposition{o.ID, "unknown", "not inspected"})
 	}
@@ -35,10 +42,16 @@ func TestCoverage(t *testing.T) {
 }
 func TestTranscript(t *testing.T) {
 	s := []byte("1\n00:00:01,000 --> 00:00:02,000\nHello\n")
-	j := []byte(`{"segments":[{"start":1,"end":2,"text":"Hello"}]}`)
+	j := []byte(`{"segments":[{"start":1,"end":2,"text":"Hello","words":[{"start":1,"end":1.5,"text":"Hel"},{"start":1.5,"end":2,"text":"lo"}]}]}`)
 	inv, e := inventory(s, j, nil)
 	if e != nil || len(inv.Objects) != 1 {
 		t.Fatalf("%v %+v", e, inv)
+	}
+	if len(inv.Objects[0].Words) != 2 || inv.Objects[0].Words[1].Start != 1.5 {
+		t.Fatalf("word-level timestamps were dropped: %+v", inv.Objects[0].Words)
+	}
+	if _, e = inventory(s, []byte(`{"segments":[{"start":1,"end":2,"text":"Hello","words":[{"start":0.5,"end":1.5,"text":"bad"}]}]}`), nil); e == nil {
+		t.Fatal("out-of-segment word timing accepted")
 	}
 	if _, e = inventory(s, []byte(`{"segments":[{"start":1,"end":3,"text":"Hello"}]}`), nil); e == nil {
 		t.Fatal("timestamp mismatch accepted")
