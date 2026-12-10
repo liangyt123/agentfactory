@@ -62,14 +62,14 @@
     "desktop and mobile layouts keep the game canvas and primary HUD visible",
     "reference-visible gameplay and visual outcomes match the source-specific fidelity ledger even when the implementation technology differs",
     "per-object collision shape, anchor/offset and intentional no-collision decisions are preserved rather than replaced by a universal default",
-    "unknown or ambiguous tutorial details remain explicit gaps until frame evidence or a controlled experiment resolves them"
+    "unknown or ambiguous tutorial details remain explicit gaps until frame evidence or a controlled experiment resolves them",
+    "scene editor map painting and per-object collision tuning round-trip into the actual game runtime"
   ],
   "scope_exclusions": [
     "multiplayer",
     "accounts",
     "online services",
     "full cultivation realm progression",
-    "map editor",
     "copying the tutorial's source code, engine, framework or internal implementation route"
   ],
   "game_modes": [
@@ -108,6 +108,16 @@
         "all quest and interaction locations reachable from spawn"
       ],
       "failure_artifact": "world-geometry test output"
+    },
+    {
+      "id": "scene_editor",
+      "required_checks": [
+        "map tile painting preserves dimensions and closed boundaries",
+        "each world object retains its own circle, rectangle or explicit no-collision policy",
+        "anchor and offset edits persist per object without moving the rendered object independently",
+        "saved editor configuration is consumed by the game runtime after reload"
+      ],
+      "failure_artifact": "editor model tests and real-browser editor/runtime integration report"
     },
     {
       "id": "asset_silhouette_collision",
