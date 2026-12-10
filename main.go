@@ -26,8 +26,8 @@ type Object struct {
 	ID      string `json:"id"`
 	Kind    string `json:"kind"`
 	Locator string `json:"locator"`
-	Text    string  `json:"text"`
-	Words   []Word  `json:"words,omitempty"`
+	Text    string `json:"text"`
+	Words   []Word `json:"words,omitempty"`
 }
 type Inventory struct {
 	Sources map[string]string `json:"source_sha256"`
@@ -168,7 +168,7 @@ func inventory(srt, transcript, doc []byte) (Inventory, error) {
 	inv := Inventory{Sources: map[string]string{}}
 	add := func(source, kind, loc, text string, words []Word) {
 		object := Object{
-			ID: digest([]byte(inv.Sources[source] + "\x00" + source + "\x00" + kind + "\x00" + loc)),
+			ID:   digest([]byte(inv.Sources[source] + "\x00" + source + "\x00" + kind + "\x00" + loc)),
 			Kind: kind, Locator: source + ":" + loc, Text: text,
 		}
 		if len(words) > 0 {
