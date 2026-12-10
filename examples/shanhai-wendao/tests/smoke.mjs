@@ -154,6 +154,8 @@ try{
   await page.keyboard.press("t");
   const afterPractice=await snapshot(page);
   assert.equal(afterPractice.cultivation.xp,beforePractice.cultivation.xp+10,"T at the spring must grant first-stage cultivation experience");
+  assert.equal(afterPractice.cultivation.realm,beforePractice.cultivation.realm,"experience alone must never advance the realm");
+  assert.equal(afterPractice.breakthroughReady,false,"the first practice must remain below the breakthrough threshold");
   assert.equal(afterPractice.player.qi,beforePractice.player.qi-8,"cultivation practice must spend eight qi");
   assert.ok(afterPractice.meditation.cooldown>24.9&&afterPractice.meditation.cooldown<=25,"successful practice must start a 25-second cooldown");
   assert.equal(afterPractice.meditation.sessions,1,"successful practice must record one session");
@@ -595,10 +597,10 @@ try{
   assert.deepEqual(state.enemies,postQuest.enemies);
   assert.deepEqual(state.quest,postQuest.quest);
   const beforeCorruptLoad={player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,techniques:state.techniques,meditation:state.meditation,quest:state.quest,springQuest:state.springQuest,sideQuest:state.sideQuest,guardianQuest:state.guardianQuest,enemies:state.enemies};
-  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v9")));
-  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v9",JSON.stringify(value)),data);
+  const readStored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v10")));
+  const setStored=data=>page.evaluate(value=>localStorage.setItem("shanhai-wendao-save-v10",JSON.stringify(value)),data);
   const valid=await readStored();
-  assert.equal(valid.version,9,"new saves must use the version 9 schema");
+  assert.equal(valid.version,10,"new saves must use the version 10 schema");
   const corrupt=structuredClone(valid);
   corrupt.player.stones+=100;
   corrupt.enemies[1].x=-1;
@@ -622,10 +624,17 @@ try{
       "an invalid save must leave player, quest and enemies untouched");
     assert.match(await page.locator("#toast").textContent(),/尚无可用存档/);
   }
+  const legacyV9=structuredClone(valid);
+  legacyV9.version=9;
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.setItem("shanhai-wendao-save-v9",JSON.stringify(value));},legacyV9);
+  await page.getByRole("button",{name:"读取存档"}).click();
+  state=await snapshot(page);
+  assert.deepEqual(state.cultivation,valid.cultivation,"v9 saves must preserve experience and pending breakthrough readiness");
+
   const legacyV8=structuredClone(valid);
   legacyV8.version=8;
   delete legacyV8.meditation;
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v9");localStorage.setItem("shanhai-wendao-save-v8",JSON.stringify(value));},legacyV8);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.setItem("shanhai-wendao-save-v8",JSON.stringify(value));},legacyV8);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.meditation,{cooldown:0,sessions:0},"v8 saves must migrate to a ready meditation state");
@@ -633,7 +642,7 @@ try{
   const legacyV7=structuredClone(valid);
   legacyV7.version=7;
   delete legacyV7.techniques;
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.setItem("shanhai-wendao-save-v7",JSON.stringify(value));},legacyV7);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.setItem("shanhai-wendao-save-v7",JSON.stringify(value));},legacyV7);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.techniques,{learned:["fire-talisman"],active:"fire-talisman"},"v7 saves must receive the baseline technique loadout");
@@ -646,7 +655,7 @@ try{
   legacyV6.inventory.equipment.accessory="jade-pendant";
   legacyV6.player.hp=Math.min(legacyV6.player.hp,state.player.maxHp-8);
   legacyV6.player.mp=Math.min(legacyV6.player.mp,state.player.maxMp-6);
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.setItem("shanhai-wendao-save-v6",JSON.stringify(value));},legacyV6);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.setItem("shanhai-wendao-save-v6",JSON.stringify(value));},legacyV6);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.guardianQuest,{accepted:false,completed:false,objectives:{"guardian-defeated":false}},"v6 saves must initialize the final quest as locked");
@@ -656,7 +665,7 @@ try{
   const legacyV5=structuredClone(legacyV6);
   legacyV5.version=5;
   delete legacyV5.sideQuest;
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.setItem("shanhai-wendao-save-v5",JSON.stringify(value));},legacyV5);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.setItem("shanhai-wendao-save-v5",JSON.stringify(value));},legacyV5);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.sideQuest,{accepted:false,completed:false,objectives:{meditation:false}},"v5 saves must initialize the optional quest safely");
@@ -668,7 +677,7 @@ try{
   legacyV4.player.pills=valid.inventory.items.find(item=>item.id==="recovery-pill")?.count??0;
   legacyV4.player.hp=Math.min(124,legacyV4.player.hp);
   legacyV4.player.mp=Math.min(72,legacyV4.player.mp);
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value));},legacyV4);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value));},legacyV4);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.equal(state.player.herbCount,legacyV4.player.herbCount,"v4 herb counters must migrate into inventory stacks");
@@ -677,7 +686,7 @@ try{
   const legacyV3=structuredClone(legacyV4);
   legacyV3.version=3;
   delete legacyV3.springQuest;
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.equal(state.cultivation.realm,valid.cultivation.realm,"v3 saves must retain cultivation progress");
@@ -689,7 +698,7 @@ try{
   legacy.player.hp=Math.min(100,legacy.player.hp);
   legacy.player.mp=Math.min(60,legacy.player.mp);
   for(const enemy of legacy.enemies){delete enemy.x;delete enemy.y;}
-  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
+  await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
   await page.getByRole("button",{name:"读取存档"}).click();
   state=await snapshot(page);
   assert.deepEqual(state.enemies.map(({id,x,y})=>({id,x,y})),world.locations.enemies.map(({id,x,y})=>({id,x,y})),
