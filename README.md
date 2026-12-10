@@ -293,3 +293,23 @@ locally: 3108 matching segments ending at 5905.000 s. Full companion-document
 integration, semantic review, held-out generalization, StepHarbor recovery
 and real model evaluation remain pending. No third-party tutorial text is
 committed to this repository.
+
+
+## Game authoring contract and Studio
+
+AgentFactory now defines a reusable, data-first contract for top-down 2D browser games. The contract is product-neutral; the cultivation game is one consumer, not a hardcoded special case.
+
+Open the local authoring workspace:
+
+```sh
+python3 -m http.server 8080
+# open http://localhost:8080/studio/
+```
+
+The Studio supports scene/tilemap painting and structured records for assets, per-asset collision profiles, entities, NPC dialogue graphs, quests, items, equipment, skills, and executable acceptance scenarios. It imports and exports local JSON only; it does not upload project data.
+
+The authoritative Go contract is `GameProject` in `gameproject.go`. `DecodeGameProject` rejects unknown fields and trailing JSON; `ValidateGameProject` checks safe asset paths, dimensions, SHA-256 formatting, explicit collision modes/anchors, map grids and tile references, entity bounds, NPC dialogue links, quest targets/rewards/prerequisites and cycles, equipment/skill references, and acceptance actions/assertions. The browser-side validator provides immediate editing feedback; the Go validator is authoritative.
+
+**Editor provenance:** no editor walkthrough video was supplied. The Studio UI and authoring workflow are an explicit AgentFactory design decision based on the required game output. They are not presented as tutorial-derived facts. Unknown game behavior remains an evidence gap; the editor is a tool to author and validate the chosen implementation, not a substitute for reference evidence.
+
+**Important current boundary:** this is the authoring/data-contract layer. It does not yet generate game source code, import and hash real assets automatically, run the generated game, or perform browser acceptance/repair loops. Those are the next AgentFactory production-execution capabilities. Schema validation alone is not a playable-game acceptance result.

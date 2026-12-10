@@ -25,5 +25,14 @@ jobs:
             gofmt -d $unformatted
             exit 1
           fi
+      - name: Game Studio contract tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Game Studio
+        run: |
+          node --check studio/model.mjs
+          node --check studio/editor.js
+          node --test studio/model.test.mjs
       - run: go vet ./...
       - run: go test -race ./...
