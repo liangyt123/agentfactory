@@ -92,6 +92,7 @@ try{
   await page.goto("http://127.0.0.1:"+port+"/editor.html",{waitUntil:"networkidle"});
   await page.getByRole("button",{name:"碰撞调校"}).click();
   await page.getByRole("button",{name:/rock-west-1/}).click();
+  assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/moss-rock\\.svg$/,"rock selection must preview the original rock art");
   await page.locator("#offsetX").fill("2");
   await page.getByRole("button",{name:"应用碰撞设置"}).click();
   await page.getByRole("button",{name:/玄清道人/}).click();
@@ -99,6 +100,10 @@ try{
   assert.match(await page.locator("#assetPreviewMeta").textContent(),/八方向/);
   await page.getByRole("button",{name:/雾尾灵狐/}).click();
   assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/monster-mist-fox-8way\.svg$/,"monster selection must switch the asset preview");
+  await page.getByRole("button",{name:/山神祠/}).click();
+  assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/mountain-shrine\\.svg$/,"shrine selection must preview its independent object art");
+  await page.getByRole("button",{name:/灵息草/}).first().click();
+  assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/spirit-herb\\.svg$/,"collectible selection must preview the original herb art");
   await page.getByRole("button",{name:/玄清道人/}).click();
   await page.locator("#objectX").fill("310");
   await page.locator("#objectY").fill("386");
