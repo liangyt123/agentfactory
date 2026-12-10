@@ -366,6 +366,9 @@ try{
   assert.deepEqual({x:regular.player.x,y:regular.player.y},spawn,"defeat returns to the edited spawn");
   const obstructed=structuredClone(contactSave);
   Object.assign(obstructed.player,{x:235,y:510});
+  // Keep the wolf close enough to attack from the south side of the static
+  // spawn blocker; the fox is intentionally allowed to remain behind it.
+  Object.assign(obstructed.enemies.find(e=>e.id==="stone-wolf"),{x:235,y:480});
   // This scenario needs a stationary obstacle at the authored spawn. A
   // dormant flag on a normal enemy is not part of the save contract: loadGame
   // deliberately derives dormancy only for the sealed guardian. Move the
