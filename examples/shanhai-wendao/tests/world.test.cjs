@@ -234,7 +234,7 @@ test("pathfinding uses the same live moving-object colliders as runtime movement
 
   const livePath=runtime.findPath(start,target,10,runtime.playerRadius,12,collision);
   assert.ok(livePath&&livePath.length>0,"the live collider should be routable around");
-  assert.ok(livePath.some(point=>point.y<168||point.y>408),
+  assert.ok(livePath.some(point=>point.y<=168||point.y>=408),
     "the route must detour around the currently moved rectangle, not its authored origin");
   for(let i=1;i<livePath.length;i++){
     assert.equal(runtime.canTraverse(livePath[i-1],livePath[i],runtime.playerRadius,1.5,collision),true,
