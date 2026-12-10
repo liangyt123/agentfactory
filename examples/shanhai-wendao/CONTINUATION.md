@@ -1,41 +1,63 @@
 # Continuation checkpoint — 山海问道：青岚谷
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
-## Active target
+## Acceptance target
 
-Only target: finish the first playable new cultivation RPG. Do not broaden into a universal game factory yet.
+Reproduce the tutorial's observable game outcomes for the requested cultivation-game target. The implementation route may differ; the result must not. Do not copy the tutorial's source code, engine, framework or internal architecture.
 
-- Game: 山海问道：青岚谷
+Preserve source-specific tuned details. Do not generalize incomplete evidence, average parameter values, replace unknowns with defaults, or assume every object has the same collision policy.
+
+## Active project
+
 - Repository: https://github.com/liangyt123/agentfactory
 - Game PR: https://github.com/liangyt123/agentfactory/pull/3
-- Branch: `feat/shanhai-wendao-first-playable`
-- Base: `feat/knowledge-learning-dag`
-- Latest game branch commit at checkpoint: `69b35e29d0936838726d2fc6a04e17dcaee12ec3`
+- Game branch: `feat/shanhai-wendao-first-playable`
+- Base branch: `feat/knowledge-learning-dag`
+- Learning PR: https://github.com/liangyt123/agentfactory/pull/2
+- Game directory: `examples/shanhai-wendao/`
 
-## Latest implementation
+## Source evidence recovered
 
-- Browser game in `examples/shanhai-wendao/`
-- Procedural Canvas 2D environment, player, NPC, two beasts, pickups and effects.
-- Eight-direction movement, collision, quest, combat, skill resources, spirit spring, inventory, save/load.
-- Original SVG seal, structured game spec, production request, README and generation record.
-- Playwright browser smoke test and GitHub Actions workflow.
-- Smoke test captures a screenshot artifact.
+- Prior tutorial transcript artifacts: `output.srt` and `output.json`; the JSON includes word-level timestamps.
+- The current source inventory had been dropping word-level timings. PR #2 now carries them into immutable source objects.
+- The transcript contains collision/anchor tuning clues:
+  - 1453.10s: collision point is discussed.
+  - 1502.91s: anchor adjustment is discussed.
+  - 1518.06s: the narrator checks whether the change works.
+  - 1520.52s: ASR wording for a shape is ambiguous; do not reinterpret it without frames.
+  - 1526.01s: a circular shape is mentioned.
+  - 1531.11s: an object with no collision is mentioned.
+- These are transcript-only clues. Original video frames, editor inspector screenshots, asset identity, exact anchor values, collider dimensions and before/after visual proof are still missing.
+- See `tutorial-evidence.md`. The fidelity ledger is intentionally incomplete.
 
-## Validation history
+## Learning pipeline changes in PR #2
 
-- Latest code and packaging validation on commit `69b35e29d0936838726d2fc6a04e17dcaee12ec3`: browser smoke PASS, AgentFactory CI PASS (`gofmt`, `go vet`, race tests), StepHarbor consumer quality PASS.
-- Playable ZIP and screenshot artifact from Actions run `48365546541`: `shanhai-wendao-playable-build`.
-- Manual playtest and visual comparison are still pending.
+- Preserve transcript word-level timestamps rather than silently dropping them.
+- Add exact, separately cited `preserved_details` for parameters, conditions, sequences, exceptions, assets, interactions and observed-result descriptions.
+- Reject a tuning-sensitive source object being classified as irrelevant or extracted without an exact preserved detail.
+- Keep differing values/scopes separate during reconciliation; do not normalize or average them.
+- Carry transcript-only visual limitations into the Recipe gap ledger as `missing_visual_evidence`.
+- These changes are still awaiting a clean Go CI, vet, race-test and StepHarbor consumer-quality run. Do not call them accepted until CI passes.
 
-## Important honesty boundary
+## Game QA status
 
-AgentFactory's current production planner still emits `execution_status: not_executable`. It does not yet generate source code or execute a project. ChatGPT (OpenAI) authored the current playable implementation and game spec; no Doubao, Ollama, or other LLM provider was used. This is a supervised ChatGPT-created output, not proof of autonomous AgentFactory code generation.
+- Old smoke test is historical only; it used teleport and is not accepted as gameplay evidence.
+- New QA stages: spec contract, map reachability/collision geometry, real keyboard browser playthrough, save/state boundaries, desktop/mobile layout, source fidelity ledger and observable outcome comparison.
+- The latest real-input browser test previously failed while walking to the shoreline target near player position `(522.78, 203.22)`. This is an unresolved path-following/collision test failure; do not weaken the test tolerance just to get a green run.
+- Geometry/spec stages have passed on some earlier heads, but the complete current-head browser test has not passed.
+- Manual playtest and visual comparison are pending.
+- PR #3 remains Draft and must not be merged until the actual game and evidence gaps are addressed.
 
-## Next actions
+## Important system boundary
 
-1. Check all GitHub Actions checks for the latest commit; fix failures and rerun.
-2. Inspect the browser screenshot artifact visually; adjust the map, readability, sprites and UI based on evidence.
-3. Manually play the game in a browser and confirm the complete quest loop.
-4. Keep PR #3 as draft until the above is complete.
-5. Then decide whether the next smallest task is to add the missing AgentFactory code-generation/execution stage. Do not generalize beyond this one cultivation-game target.
+AgentFactory's current production planner still reports `execution_status: not_executable`; it does not autonomously generate source code or execute the project. ChatGPT authored the current game implementation; no Doubao or Ollama provider was used. This is not proof of autonomous AgentFactory generation.
+
+## Next steps
+
+1. Get the PR #2 learning changes through Go formatting, vet, race tests and StepHarbor consumer checks.
+2. Inspect the actual tutorial frames around 24:10–25:40 and resolve the collision/anchor clues per object.
+3. Fix the shoreline real-input path-following failure without weakening collision assertions.
+4. Build a per-object fidelity ledger: collider shape, anchor/pivot, offset, dimensions, enabled/disabled state, source locator, and test evidence. Keep unknown values unknown.
+5. Compare the game's map, assets, UI, animations and interaction outcomes against the reference. Different implementation technology is allowed; different observable results are not.
+6. Keep PR #3 Draft until every mandatory gate passes and a human confirms the build.
