@@ -12,7 +12,7 @@
     if (!c || c.schema_version !== WORLD_CONFIG_SCHEMA ||
       !Number.isInteger(c.width) || !Number.isInteger(c.height) ||
       !Number.isInteger(c.tileSize) || c.tileSize < 8 ||
-      c.width < 320 || c.height < 240 || c.width % c.tileSize || c.height % c.tileSize ||
+      c.width < 320 || c.height < 240 || c.width > 4096 || c.height > 4096 || c.width % c.tileSize || c.height % c.tileSize ||
       !Array.isArray(c.map) || c.map.length !== c.height / c.tileSize ||
       !c.map.every(row => typeof row === "string" && row.length === c.width / c.tileSize && !/[^TGWP]/.test(row)) ||
       !Array.isArray(c.rocks) || !Array.isArray(c.trees) ||
