@@ -67,3 +67,11 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 - Integrated mask-vs-player-circle checks into `world.js` and loaded generated collision data before the world runtime.
 - **Not yet applied to the live world objects:** this game currently draws its world objects procedurally in Canvas 2D and has no raster world-object sprite PNGs. The manifest is intentionally empty. Existing procedural collision policies remain unverified placeholders; no masks or tuning values were fabricated from the decorative seal SVG.
 - GitHub Actions now runs the image-collider tests and verifies generated collision data is reproducible. Image-silhouette parity remains blocked until actual source/reference sprites are added, per-asset settings are reviewed, and the generated debug overlays are inspected.
+
+
+## Scene editor
+
+- Added a local-first scene editor for the actual Qinglan Valley game rather than fabricating a UI from missing editor footage.
+- The editor paints map tiles, tunes per-object collision shapes/anchors/offsets, validates reachability, and exports/imports a versioned world config.
+- The game runtime consumes the saved configuration on reload; map resizing also resizes the game canvas.
+- Model and Chromium integration tests are included. This verifies editor/runtime wiring, not tutorial visual fidelity or the correctness of unknown source tuning values.
