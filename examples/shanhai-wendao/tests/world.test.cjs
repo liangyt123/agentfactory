@@ -30,6 +30,20 @@ test("movement slides along obstacles and cannot tunnel through water", () => {
   assert.ok(slide.x > 510 || slide.y < 220, "movement should preserve a free axis when sliding");
 });
 
+test("every world object has an explicit per-object collider or no-collision policy",()=>{
+  assert.deepEqual(world.validateCollisionPolicies(),[]);
+  const policies=new Map(world.collisionPolicies.map(policy=>[policy.id,policy]));
+  assert.equal(policies.get("herb-1").shape,"none");
+  assert.equal(policies.get("mist-fox").shape,"none");
+  assert.equal(policies.get("npc").shape,"circle");
+  assert.equal(policies.get("shrine").shape,"rect");
+  for(const policy of world.collisionPolicies){
+    assert.ok(policy.anchor,policy.id+" must declare its anchor");
+    assert.ok(policy.offset&&Number.isFinite(policy.offset.x)&&Number.isFinite(policy.offset.y),policy.id+" must declare an offset");
+    if(policy.shape==="none")assert.ok(policy.reason,policy.id+" must explain why it is non-blocking");
+  }
+});
+
 test("all first-quest locations are reachable through collision-safe paths", () => {
   const start=world.locations.spawn;
   const targets=[
