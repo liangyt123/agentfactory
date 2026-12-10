@@ -4,7 +4,7 @@ export async function loadSceneAssets() {
   const response = await fetch(MANIFEST_URL);
   if (!response.ok) throw new Error("Unable to load scene asset manifest: " + response.status);
   const manifest = await response.json();
-  if (manifest.schema_version !== 1 || !Array.isArray(manifest.objects)) {
+  if (manifest.schema_version !== "agentfactory.sprite-sheet-manifest/v1" || !Array.isArray(manifest.objects)) {
     throw new Error("Unsupported scene asset manifest schema");
   }
   const objects = new Map();
