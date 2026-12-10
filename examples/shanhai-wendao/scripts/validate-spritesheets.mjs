@@ -74,6 +74,30 @@ export function validateSpriteSheetBuffer(buffer,spec){
   return [...new Set(errors)];
 }
 
+export function validateVectorSpriteSheet(svg,spec){
+  const errors=[];
+  const root=svg.match(/<svg\\b[^>]*>/);
+  const width=root?.[0].match(/\\bwidth="(\\d+)"/),height=root?.[0].match(/\\bheight="(\\d+)"/);
+  if(!width||!height||Number(width[1])!==spec.frame_width*spec.columns||Number(height[1])!==spec.frame_height*spec.rows)errors.push(spec.id+" SVG dimensions do not match the declared cell grid");
+  const frames=[...svg.matchAll(/data-frame="(\\d+)"/g)].map(m=>Number(m[1]));
+  const total=spec.columns*spec.rows;
+  if(frames.length!==total||new Set(frames).size!==total||frames.some(n=>!Number.isInteger(n)||n<0||n>=total))errors.push(spec.id+" SVG must declare every sprite cell exactly once with data-frame");
+  if(!isRecord(spec.clips))errors.push(spec.id+".clips must be an object");
+  else{
+    for(const name of spec.required_clips||[])if(!isRecord(spec.clips[name]))errors.push(spec.id+" is missing required clip "+name);
+    for(const [name,clip] of Object.entries(spec.clips)){
+      if(!isRecord(clip)||!isRecord(clip.directions)){errors.push(spec.id+"."+name+" must define directional frame lists");continue;}
+      for(const direction of DIRECTIONS){
+        const indexes=clip.directions[direction];
+        if(!Array.isArray(indexes)||!indexes.length)errors.push(spec.id+"."+name+" is missing direction "+direction);
+        else for(const index of indexes)if(!Number.isInteger(index)||index<0||index>=total)errors.push(spec.id+"."+name+"."+direction+" references invalid frame "+index);
+      }
+    }
+  }
+  if(spec.shadow?.enabled&&(!validPoint(spec.shadow.offset)||!validPoint(spec.shadow.scale)||spec.shadow.scale.x<=0||spec.shadow.scale.y<=0||!Number.isFinite(spec.shadow.opacity)||spec.shadow.opacity<0||spec.shadow.opacity>1||!Number.isFinite(spec.shadow.blur)||spec.shadow.blur<0))errors.push(spec.id+".shadow has invalid per-asset offset, scale, opacity or blur");
+  return [...new Set(errors)];
+}
+
 export function validateSpriteManifest(manifest,manifestDirectory){
   if(!isRecord(manifest)||manifest.schema_version!=="agentfactory.sprite-sheet-manifest/v1"||!Array.isArray(manifest.sheets)){
     return ["sprite manifest schema or sheets collection is invalid"];
@@ -86,7 +110,9 @@ export function validateSpriteManifest(manifest,manifestDirectory){
     const imagePath=path.resolve(manifestDirectory,spec.image);
     if(!imagePath.startsWith(path.resolve(manifestDirectory)+path.sep)){errors.push(spec.id+" image path escapes the manifest directory");continue;}
     if(!fs.existsSync(imagePath)){errors.push(spec.id+" image is missing: "+spec.image);continue;}
-    errors.push(...validateSpriteSheetBuffer(fs.readFileSync(imagePath),spec));
+    const extension=path.extname(imagePath).toLowerCase();
+    if(extension===".svg")errors.push(...validateVectorSpriteSheet(fs.readFileSync(imagePath,"utf8"),spec));
+    else errors.push(...validateSpriteSheetBuffer(fs.readFileSync(imagePath),spec));
   }
   return errors;
 }
