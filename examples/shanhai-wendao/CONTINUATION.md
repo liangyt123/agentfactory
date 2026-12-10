@@ -165,3 +165,11 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 
 - Stone Ape's shockwave now creates a 0.85-second recovery window after impact or a successful dodge. A visible “破绽” cue marks the opportunity; correctly timed player attacks deal 1.5× damage.
 - Recovery state is transient, ticks on the simulation clock, and resets on save loading. Damage scaling is a pure combat-model function with unit coverage.
+
+
+## Timed combat recovery window — 2026-12-10
+
+- Completing Stone Ape's shockwave opens a 0.85-second recovery window, whether the attack hits or misses. A visible “破绽” halo marks the window; player physical and spell attacks receive a 1.5× multiplier while it is active.
+- Added pure `resolvePlayerDamage` logic and tests for the multiplier, countdown, expiry and ordinary-strike behavior. Recovery is transient and resets on save loading.
+- Self-tests: combat 9/9, inventory 12/12, world 14/14, editor model 10/10; 45/45 passed. Game/editor and both browser smoke files pass syntax checks. Chromium remains unexecuted; no CI workflow was dispatched.
+- Next: complete a full elite/boss encounter around this telegraph/dodge/recovery loop, then expand the region and optional quests.

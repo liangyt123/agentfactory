@@ -166,3 +166,8 @@ Added a pure enemy attack timing model. Enemies telegraph with a pulsing ring an
 ## Stone Ape attack-pattern update — 2026-12-10
 
 Stone Ape now alternates a close strike and a wide ground shockwave. Each pattern has its own damage and range, and the telegraph ring matches the impact radius. The shockwave uses a 116 px marked area and can be dodged before impact. Combat tests verify pattern selection, alternation and misses. Current self-test totals: combat 7/7, inventory 12/12, world 14/14, editor model 10/10 (43/43 total). Browser smoke sources passed syntax checks only; Chromium execution remains pending a mounted checkout.
+
+
+## Combat vulnerability window — 2026-12-10
+
+Stone Ape's shockwave now opens a 0.85-second recovery window after resolution. The enemy displays a “破绽” halo, and player attacks receive 1.5× damage during the opening. The window expires on the simulation clock and is not persisted. Combat tests cover multiplier and expiry. Self-test totals: combat 9/9, inventory 12/12, world 14/14, editor model 10/10 (45/45 total). Browser smoke sources passed syntax checks only; Chromium execution remains pending a mounted checkout.

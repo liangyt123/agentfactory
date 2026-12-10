@@ -282,3 +282,9 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 
 - A completed shockwave opens a short 0.85-second recovery window. The enemy displays a “破绽” cue, and player attacks deal 1.5× damage while the window remains open.
 - The window expires through the same simulation clock and is not persisted across save/load. Combat model tests verify its duration, multiplier and expiry.
+
+
+## Timed combat recovery window — 2026-12-10
+
+- Stone Ape's shockwave now opens a visible 0.85-second recovery window. Player strikes and spells deal 1.5× damage during the opening; a “破绽” halo marks the opportunity.
+- Combat tests pass 9/9; inventory 12/12; world 14/14; editor model 10/10 (45/45 total). Game/editor and both browser smoke files pass syntax checks. Actual Chromium execution remains unrun in this session.
