@@ -9,6 +9,8 @@
   const height = 576;
   const tileSize = 48;
   const playerRadius = 12;
+  const generatedCollisionData = globalThis.ShGameCollisionData || { schema_version: 1, assets: {}, instances: [] };
+  const collisionMaskCache = new Map();
   const map = [
     "TTTTTTTTTTTTTTTTTTTT",
     "TGGGGGGGGGGGGGGGGGGT",
@@ -116,6 +118,64 @@
     return dx * dx + dy * dy < radius * radius - 1e-7;
   }
 
+  function getCollisionMaskBytes(mask) {
+    const key = mask.mask_bits;
+    if (collisionMaskCache.has(key)) return collisionMaskCache.get(key);
+    const binary = typeof atob === "function"
+      ? atob(key)
+      : Buffer.from(key, "base64").toString("binary");
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+    collisionMaskCache.set(key, bytes);
+    return bytes;
+  }
+
+  function assetMaskIntersectsCircle(mask, instance, circleX, circleY, radius) {
+    if (!mask || mask.collision_mode !== "mask" || !instance ||
+      ![instance.x,instance.y,instance.scale,circleX,circleY,radius].every(Number.isFinite) ||
+      instance.scale <= 0 || radius < 0) return false;
+    const anchor = mask.anchor || {x:0,y:0}, offset = mask.offset || {x:0,y:0}, scale = instance.scale;
+    const originX = instance.x + offset.x - anchor.x * scale;
+    const originY = instance.y + offset.y - anchor.y * scale;
+    const minX = Math.max(0,Math.floor((circleX-radius-originX)/scale));
+    const maxX = Math.min(mask.width-1,Math.floor((circleX+radius-originX)/scale));
+    const minY = Math.max(0,Math.floor((circleY-radius-originY)/scale));
+    const maxY = Math.min(mask.height-1,Math.floor((circleY+radius-originY)/scale));
+    if (minX>maxX || minY>maxY) return false;
+    let bytes;
+    try { bytes=getCollisionMaskBytes(mask); } catch (_) { return false; }
+    for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){
+      const index=y*mask.width+x;
+      if((bytes[index>>3]&(1<<(index&7)))===0)continue;
+      const left=originX+x*scale,top=originY+y*scale;
+      const nearestX=Math.max(left,Math.min(circleX,left+scale));
+      const nearestY=Math.max(top,Math.min(circleY,top+scale));
+      const dx=circleX-nearestX,dy=circleY-nearestY;
+      if(dx*dx+dy*dy<radius*radius-1e-7||(radius===0&&dx===0&&dy===0))return true;
+    }
+    return false;
+  }
+
+  function validateAssetCollisionData() {
+    const errors=[],assets=generatedCollisionData.assets||{},instances=generatedCollisionData.instances||[],seen=new Set();
+    if(!Array.isArray(instances))return ["generated collision instances must be an array"];
+    for(const instance of instances){
+      if(!instance||typeof instance.id!=="string"||!instance.id||seen.has(instance.id)){
+        errors.push("asset collider instance has an empty or duplicate id");continue;
+      }
+      seen.add(instance.id);
+      const mask=assets[instance.asset_id];
+      if(!mask){errors.push(instance.id+" references missing collision asset "+instance.asset_id);continue;}
+      if(mask.collision_mode!=="mask")errors.push(instance.id+" references an asset without mask collision");
+      if(!Number.isInteger(mask.width)||mask.width<=0||!Number.isInteger(mask.height)||mask.height<=0||
+        typeof mask.mask_bits!=="string"||!mask.anchor||!mask.offset||
+        ![mask.anchor.x,mask.anchor.y,mask.offset.x,mask.offset.y].every(Number.isFinite))
+        errors.push(instance.id+" references invalid mask geometry");
+      if(![instance.x,instance.y,instance.scale].every(Number.isFinite)||instance.scale<=0)
+        errors.push(instance.id+" has invalid world placement or scale");
+    }
+    return errors;
+  }
+
   function isBlocked(x, y, radius = playerRadius) {
     if (![x,y,radius].every(Number.isFinite) || radius < 0) return true;
     if (x - radius < 0 || y - radius < 0 || x + radius > width || y + radius > height) return true;
@@ -140,6 +200,10 @@
       } else if (collider.type === "rect" && circleIntersectsRect(x,y,radius,collider)) {
         return true;
       }
+    }
+    for (const instance of generatedCollisionData.instances || []) {
+      const mask=generatedCollisionData.assets?.[instance.asset_id];
+      if(mask&&assetMaskIntersectsCircle(mask,instance,x,y,radius))return true;
     }
     return false;
   }
@@ -222,8 +286,9 @@
     if(map[0]?.includes("G")||map[0]?.includes("P")||map[0]?.includes("W"))errors.push("north boundary must be solid");
     if(map[map.length-1]?.includes("G")||map[map.length-1]?.includes("P")||map[map.length-1]?.includes("W"))errors.push("south boundary must be solid");
     if(isBlocked(locations.spawn.x,locations.spawn.y,10))errors.push("player spawn is blocked");
+    errors.push(...validateAssetCollisionData());
     return errors;
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,moveCircle,findPath,validateMap,validateCollisionPolicies});
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,findPath,validateMap,validateCollisionPolicies});
 });
