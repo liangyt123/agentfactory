@@ -55,7 +55,7 @@ AgentFactory's current production planner still reports `execution_status: not_e
 
 ## Scene editor implementation
 
-- Added `editor.html`, `editor.css`, and `editor.js`: local-first map painting, per-object collision inspector, draft recovery, JSON import/export, map resizing, and validation feedback.
+- Added `editor.html`, `editor.css`, and `editor.js`: local-first map painting, per-object collision inspector, synchronized object placement, draft recovery, JSON import/export, map resizing, and validation feedback.
 - Added `editor-model.mjs` with map boundary, collider coverage, object/collider alignment and objective reachability checks.
 - The game runtime reads the applied `shanhai-wendao.world/v1` local configuration; the browser integration test edits a tile and collider offset, reloads the game, and verifies both changes are live.
 - This editor is an intentional design decision because the source editor video/frames are absent. Its controls are not claimed to match the tutorial UI; source-specific tuning values remain unverified.
