@@ -28,7 +28,7 @@ func TestSemanticPlanningLinksDistantEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Topics) != 2 || len(chunks[0].Objects) != 2 || chunks[0].Objects[0] != inv.Objects[0] || chunks[0].Objects[1] != inv.Objects[semanticWindowObjects] {
+	if len(p.Topics) != 2 || len(chunks[0].Objects) != 2 || !sameObject(chunks[0].Objects[0], inv.Objects[0]) || !sameObject(chunks[0].Objects[1], inv.Objects[semanticWindowObjects]) {
 		t.Fatal("distant evidence was not grouped in source order")
 	}
 	if err := validateAnalysisChunks(inv, chunks); err != nil {

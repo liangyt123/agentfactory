@@ -31,7 +31,11 @@ func TestLearningGraph(t *testing.T) {
 				out.Coverage = append(out.Coverage, Disposition{obj.ID, "unknown", "unresolved idle"})
 				continue
 			}
-			out.Claims = append(out.Claims, Claim{obj.ID, obj.Text, "source", []Evidence{{obj.ID, obj.Text}}})
+			claim := Claim{ID: obj.ID, Statement: obj.Text, Origin: "source", Evidence: []Evidence{{obj.ID, obj.Text}}}
+			if preservationSignal.MatchString(obj.Text) {
+				claim.PreservedDetails = []PreservedDetail{{Kind: "parameter", Text: obj.Text, Evidence: []Evidence{{obj.ID, obj.Text}}}}
+			}
+			out.Claims = append(out.Claims, claim)
 			out.Coverage = append(out.Coverage, Disposition{obj.ID, "extracted", ""})
 		}
 		return out, nil
@@ -92,7 +96,7 @@ func TestSplitPreservesEveryObject(t *testing.T) {
 	var n int
 	for _, chunk := range chunks {
 		for _, obj := range chunk.Objects {
-			if obj != inv.Objects[n] {
+			if !sameObject(obj, inv.Objects[n]) {
 				t.Fatal("source object changed")
 			}
 			n++

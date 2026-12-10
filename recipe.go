@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/liangyt123/stepharbor/plugins/artifact"
@@ -31,12 +32,13 @@ type recipeCitation struct {
 }
 
 type recipeFact struct {
-	ID       string           `json:"id"`
-	Origin   string           `json:"origin"`
-	Status   string           `json:"status"`
-	Text     string           `json:"text"`
-	Evidence []recipeCitation `json:"evidence"`
-	Receipt  artifact.Ref     `json:"receipt"`
+	ID               string            `json:"id"`
+	Origin           string            `json:"origin"`
+	Status           string            `json:"status"`
+	Text             string            `json:"text"`
+	Evidence         []recipeCitation  `json:"evidence"`
+	PreservedDetails []PreservedDetail `json:"preserved_details,omitempty"`
+	Receipt          artifact.Ref      `json:"receipt"`
 }
 
 type recipeGap struct {
@@ -265,7 +267,7 @@ func collectReceiptFacts(ctx context.Context, store artifact.Store, inv Inventor
 				if claim.Origin == "inferred" {
 					origin = "inferred_candidate"
 				}
-				fact := recipeFact{ID: id, Origin: origin, Status: "candidate_only", Text: claim.Statement, Receipt: ref}
+				fact := recipeFact{ID: id, Origin: origin, Status: "candidate_only", Text: claim.Statement, PreservedDetails: append([]PreservedDetail(nil), claim.PreservedDetails...), Receipt: ref}
 				for _, evidence := range claim.Evidence {
 					fact.Evidence = append(fact.Evidence, recipeCitation{Kind: "tutorial", ObjectID: evidence.ObjectID, Quote: evidence.Quote})
 				}
@@ -409,6 +411,13 @@ func collectRecipeKnowledge(ctx context.Context, store artifact.Store, learningR
 		originalObjects[object.ID] = object
 	}
 	provenance.Inventory = learning.Inventory
+	for i, limitation := range learning.EvidenceLimitations {
+		appendRecipeGap(&input.Gaps, recipeGap{
+			ID:   "gap-" + digest([]byte(learning.Inventory.SHA256 + "\x00evidence-limitation\x00" + strconv.Itoa(i)))[:16],
+			Kind: "missing_visual_evidence", Question: limitation, Status: "context_unresolved",
+			Reason: "The source inventory does not contain the missing modality; do not infer visual-only details.",
+		})
+	}
 	chunkCoverage := map[string]bool{}
 	for _, ref := range learning.ChunkReviews {
 		pair, err := artifact.ReadJSON[chunkReview](ctx, store, ref, maxArtifact)
@@ -422,7 +431,7 @@ func collectRecipeKnowledge(ctx context.Context, store artifact.Store, learningR
 		chunkSeen := map[string]bool{}
 		for _, object := range chunk.Objects {
 			original, ok := originalObjects[object.ID]
-			if !ok || original != object || chunkSeen[object.ID] || chunkCoverage[object.ID] {
+			if !ok || !sameObject(original, object) || chunkSeen[object.ID] || chunkCoverage[object.ID] {
 				return input, provenance, errors.New("chunk review source does not match original inventory")
 			}
 			chunkSeen[object.ID], chunkCoverage[object.ID] = true, true
@@ -967,6 +976,22 @@ func validateRecipeEvidence(ctx context.Context, store artifact.Store, r Recipe)
 			return errors.New("invalid or untraceable recipe candidate fact")
 		}
 		factIDs[fact.ID] = true
+		for _, detail := range fact.PreservedDetails {
+			switch detail.Kind {
+			case "parameter", "condition", "sequence", "exception", "observed_result", "asset", "interaction", "other":
+			default:
+				return errors.New("invalid recipe preserved detail kind")
+			}
+			if strings.TrimSpace(detail.Text) == "" || len(detail.Evidence) == 0 {
+				return errors.New("recipe preserved detail lacks exact evidence")
+			}
+			for _, evidence := range detail.Evidence {
+				source, ok := objects[evidence.ObjectID]
+				if !ok || strings.TrimSpace(evidence.Quote) == "" || !strings.Contains(source, evidence.Quote) || !strings.Contains(evidence.Quote, detail.Text) {
+					return errors.New("recipe preserved detail does not match immutable source evidence")
+				}
+			}
+		}
 		for _, citation := range fact.Evidence {
 			if strings.TrimSpace(citation.Quote) == "" {
 				return errors.New("empty recipe evidence quote")

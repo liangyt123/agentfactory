@@ -45,15 +45,16 @@ type chunkReview struct {
 }
 
 type learningReport struct {
-	Status          string                  `json:"status"`
-	Inventory       artifact.Ref            `json:"inventory"`
-	SourceArtifacts map[string]artifact.Ref `json:"source_artifacts,omitempty"`
-	Model           string                  `json:"model"`
-	Calls           int64                   `json:"model_calls"`
-	ChunkReviews    []artifact.Ref          `json:"chunk_reviews"`
-	SemanticPlan    *artifact.Ref           `json:"semantic_plan,omitempty"`
-	PlanningCalls   int                     `json:"planning_calls"`
-	Reconciliations []artifact.Ref          `json:"reconciliations"`
+	Status              string                  `json:"status"`
+	Inventory           artifact.Ref            `json:"inventory"`
+	SourceArtifacts     map[string]artifact.Ref `json:"source_artifacts,omitempty"`
+	EvidenceLimitations []string                `json:"evidence_limitations,omitempty"`
+	Model               string                  `json:"model"`
+	Calls               int64                   `json:"model_calls"`
+	ChunkReviews        []artifact.Ref          `json:"chunk_reviews"`
+	SemanticPlan        *artifact.Ref           `json:"semantic_plan,omitempty"`
+	PlanningCalls       int                     `json:"planning_calls"`
+	Reconciliations     []artifact.Ref          `json:"reconciliations"`
 }
 
 // Split without dropping or rewriting an original object. Oversized input is
@@ -123,6 +124,12 @@ func analyzeChunk(ctx context.Context, model learningModel, role string, inv Inv
 			e := &out.Claims[i].Evidence[j]
 			e.ObjectID = ids[e.ObjectID]
 		}
+		for j := range out.Claims[i].PreservedDetails {
+			for k := range out.Claims[i].PreservedDetails[j].Evidence {
+				e := &out.Claims[i].PreservedDetails[j].Evidence[k]
+				e.ObjectID = ids[e.ObjectID]
+			}
+		}
 	}
 	for i := range out.Coverage {
 		out.Coverage[i].ObjectID = ids[out.Coverage[i].ObjectID]
@@ -141,6 +148,14 @@ func compareCandidates(inv Inventory, a, b Candidate) []string {
 		for _, claim := range c.Claims {
 			for _, e := range claim.Evidence {
 				out[e.ObjectID][claim.Origin+"\x00"+claim.Statement+"\x00"+e.Quote] = true
+			}
+			for _, detail := range claim.PreservedDetails {
+				for _, e := range detail.Evidence {
+					if out[e.ObjectID] == nil {
+						out[e.ObjectID] = map[string]bool{}
+					}
+					out[e.ObjectID]["preserved:"+detail.Kind+"\x00"+detail.Text+"\x00"+e.Quote] = true
+				}
 			}
 		}
 		return out

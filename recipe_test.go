@@ -106,7 +106,11 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := Candidate{
-		Claims:   []Claim{{ID: "claim-1", Statement: "The game runs in a browser.", Origin: "source", Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}}}},
+		Claims: []Claim{{
+			ID: "claim-1", Statement: "The game runs in a browser.", Origin: "source",
+			Evidence:         []Evidence{{ObjectID: "object-1", Quote: "browser"}},
+			PreservedDetails: []PreservedDetail{{Kind: "parameter", Text: "browser", Evidence: []Evidence{{ObjectID: "object-1", Quote: "browser"}}}},
+		}},
 		Coverage: []Disposition{{ObjectID: "object-1", Status: "extracted"}},
 	}
 	candidateRef, err := saveJSON(ctx, store, candidate)
@@ -126,7 +130,8 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	}
 	learningRef, err := saveJSON(ctx, store, learningReport{
 		Status: "candidate_only", Inventory: invRef, Model: "fixture",
-		ChunkReviews: []artifact.Ref{pairRef}, Reconciliations: []artifact.Ref{receiptRef},
+		EvidenceLimitations: []string{"Transcript-only: visual settings are not verified."},
+		ChunkReviews:        []artifact.Ref{pairRef}, Reconciliations: []artifact.Ref{receiptRef},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +145,18 @@ func TestRecipeVersionChainAndImmutability(t *testing.T) {
 	}
 	if first.Version != 1 || first.Parent != nil || first.Execution != "not_executable" || validateRecipe(first) != nil {
 		t.Fatalf("invalid first recipe: %+v", first)
+	}
+	if len(first.Facts[0].PreservedDetails) != 1 || first.Facts[0].PreservedDetails[0].Text != "browser" {
+		t.Fatal("recipe compilation dropped exact preserved source details")
+	}
+	hasVisualGap := false
+	for _, gap := range first.Gaps {
+		if gap.Kind == "missing_visual_evidence" && gap.Status == "context_unresolved" {
+			hasVisualGap = true
+		}
+	}
+	if !hasVisualGap {
+		t.Fatal("transcript-only source limitation was not carried into the Recipe gap ledger")
 	}
 	tampered := first
 	tampered.Facts = append([]recipeFact(nil), first.Facts...)
