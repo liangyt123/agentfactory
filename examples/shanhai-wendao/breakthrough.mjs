@@ -1,4 +1,4 @@
-import { breakthroughProgression, isProgressionState } from "./progression.mjs";
+import { REALM_STAGES, breakthroughProgression, experienceRequired, isProgressionState } from "./progression.mjs";
 import { countItem, isInventoryState, removeItem } from "./inventory.mjs";
 
 export const BREAKTHROUGH_COST = Object.freeze({
@@ -9,8 +9,8 @@ export const BREAKTHROUGH_COST = Object.freeze({
 
 export function canAttemptBreakthrough(progression, inventory, spiritStones) {
   return isProgressionState(progression) &&
-    progression.realm < 11 &&
-    progression.xp >= 100 + progression.realm * 60 &&
+    progression.realm < REALM_STAGES.length - 1 &&
+    progression.xp >= experienceRequired(progression.realm) &&
     isInventoryState(inventory) &&
     countItem(inventory, "spirit-herb") >= BREAKTHROUGH_COST["spirit-herb"] &&
     countItem(inventory, "recovery-pill") >= BREAKTHROUGH_COST["recovery-pill"] &&
@@ -23,8 +23,8 @@ export function performBreakthrough(progression, inventory, spiritStones, atRitu
     return { ok: false, reason: "invalid" };
   }
   if (!atRitualSite) return { ok: false, reason: "location" };
-  if (progression.realm >= 11) return { ok: false, reason: "mastery" };
-  if (progression.xp < 100 + progression.realm * 60) return { ok: false, reason: "experience" };
+  if (progression.realm >= REALM_STAGES.length - 1) return { ok: false, reason: "mastery" };
+  if (progression.xp < experienceRequired(progression.realm)) return { ok: false, reason: "experience" };
   if (countItem(inventory, "spirit-herb") < BREAKTHROUGH_COST["spirit-herb"] ||
       countItem(inventory, "recovery-pill") < BREAKTHROUGH_COST["recovery-pill"]) return { ok: false, reason: "materials" };
   if (spiritStones < BREAKTHROUGH_COST.spiritStones) return { ok: false, reason: "stones" };
