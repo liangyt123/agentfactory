@@ -146,3 +146,8 @@ The pathfinding/runtime collision mismatch was reproduced with an enemy rectangl
 ## Eight-way animation and test update — 2026-12-10
 
 Player and monster sprite cycles now depend on actual movement, not merely held input or distance from the player. Idle poses remain stable, collision-blocked movement does not animate, and pause/dialogue freezes the simulation clock and actor movement. The browser smoke observer now records real canvas sprite-sheet frames and asserts idle/walk frame transitions. The available JS self-test harness executed the actual inventory, world and editor-model test cases: 31/31 passed (7 + 14 + 10). Browser Playwright execution remains pending a mounted checkout; CI was not used.
+
+
+## Inventory UX and model verification — 2026-12-10
+
+Added pure inventory view selection with validated category filters and deterministic acquisition/name/quantity sorting. The in-game inventory now exposes filter buttons, sorting, a visible/total count, equipped labels and explicit equipment/consumable effects. The view does not mutate saved inventory. Executed inventory 10/10, world 14/14 and editor model 10/10 tests (34/34 total); game/editor and both browser smoke sources passed syntax checks. Actual Chromium execution remains pending a local checkout.

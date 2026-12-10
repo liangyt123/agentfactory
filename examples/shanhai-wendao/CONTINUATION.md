@@ -98,3 +98,12 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Added UI controls for all/material/consumable/equipment filters, three sort modes, live visible/total count, category/equipped labels and stat/effect detail strings.
 - Added actual model tests and Playwright assertions verifying the UI changes without mutating persisted inventory state.
 - Next: add meaningful side-quest rewards and a reusable item-pickup feedback path, then build a second explorable region and a tested elite/boss encounter.
+
+
+## Inventory usability — 2026-12-10
+
+- Added `listInventoryItems` to the inventory model with validated category filters and deterministic acquisition/name/quantity sorting.
+- Added all/material/consumable/equipment filters, three sort modes, live visible/total count, category/equipped labels and stat/effect details in the game UI.
+- Added model tests and Playwright smoke assertions for filtered empty states, stable acquisition order, localized name sorting and the guarantee that view controls do not mutate inventory.
+- Self-test checkpoint after this change: inventory 10/10, world 14/14, editor model 10/10; 34/34 passed. Game/editor and both browser smoke files pass syntax checks. Chromium tests remain unexecuted here; no CI was dispatched.
+- Next: unify item pickup/reward feedback and stop repeated full-bag notifications, then continue with meaningful side quests, a second explorable region and a tested elite/boss encounter.

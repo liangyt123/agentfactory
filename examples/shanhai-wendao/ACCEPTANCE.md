@@ -228,3 +228,11 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Added material, consumable and equipment filters plus acquisition/name/quantity sorting. The view is derived from the validated inventory state and never changes saved item stacks.
 - Item descriptions now show equipment stat bonuses and consumable recovery effects; equipped items are explicitly marked.
 - Added unit and Chromium regression coverage for filters, empty results, stable acquisition order, localized name sorting, quantity sorting and non-mutation.
+
+
+## Inventory usability — 2026-12-10
+
+- The game inventory now supports all/material/consumable/equipment filters, acquisition/name/quantity sorting and a live visible/total count.
+- Equipment descriptions include stat bonuses; consumables show their HP/MP recovery effects; equipped items are explicitly marked.
+- The inventory view is derived from the validated state and does not mutate or persist changes to item stacks.
+- The inventory model suite passes 10/10 tests, including filtering, deterministic sorting and invalid view options. The combined inventory/world/editor-model suites pass 34/34. Game and editor browser smoke sources pass syntax checks; Chromium execution has not been run in this session.
