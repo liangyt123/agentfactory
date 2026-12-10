@@ -53,7 +53,7 @@ const playerSpriteShadow={offset:{x:0,y:11},scale:{x:0.62,y:0.24},opacity:0.28,b
 function drawPerson(x,y,type,frame=0,facing="down"){
  const isPlayer=type==="player";
  if(isPlayer&&playerSprite.complete&&playerSprite.naturalWidth){
-  const row=spriteDirections[facing]??0,col=Math.floor(frame*8)%2;
+  const direction=spriteDirections[facing]??0,frameIndex=direction*2+Math.floor(frame*8)%2,sx=(frameIndex%4)*64,sy=Math.floor(frameIndex/4)*64;
   ctx.save();
   ctx.globalAlpha=playerSpriteShadow.opacity;
   ctx.filter="blur("+playerSpriteShadow.blur+"px)";
@@ -62,7 +62,7 @@ function drawPerson(x,y,type,frame=0,facing="down"){
   ctx.ellipse(x+playerSpriteShadow.offset.x,y+playerSpriteShadow.offset.y,15*playerSpriteShadow.scale.x,7*playerSpriteShadow.scale.y,0,0,Math.PI*2);
   ctx.fill();
   ctx.restore();
-  ctx.drawImage(playerSprite,col*64,row*64,64,64,x-24,y-49,48,60);
+  ctx.drawImage(playerSprite,sx,sy,64,64,x-24,y-49,48,60);
   ctx.fillStyle="#d5e4cb";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("林砚",x,y-53);
   return;
  }
