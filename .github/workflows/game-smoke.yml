@@ -33,6 +33,7 @@ jobs:
           node --check game.js
           node --check world.js
           node --check scripts/build-colliders.mjs
+          node --check scripts/validate-spritesheets.mjs
           node --check editor.js
           node --check editor-model.mjs
           node --check tests/smoke.mjs
@@ -83,7 +84,7 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Package playable game
-        run: zip -r shanhai-wendao.zip index.html style.css world.js game.js editor.html editor.css editor.js editor-model.mjs assets README.md game-spec.json production-request.md tutorial-evidence.md ACCEPTANCE.md ASSET-COLLISION.md
+        run: zip -r shanhai-wendao.zip index.html style.css world.js game.js editor.html editor.css editor.js editor-model.mjs assets README.md game-spec.json production-request.md tutorial-evidence.md ACCEPTANCE.md ASSET-COLLISION.md assets/sprite-sheet-manifest.json scripts/validate-spritesheets.mjs
       - name: Run real keyboard playthrough
         run: npm run test:e2e
       - name: Verify scene editor in Chromium
