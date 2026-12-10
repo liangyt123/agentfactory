@@ -18,7 +18,7 @@ const policyLabel=id=>({
   "herb-1":"灵息草 · 一","herb-2":"灵息草 · 二","herb-3":"灵息草 · 三",
   "mist-fox":"雾尾灵狐","stone-wolf":"山魈"
 }[id]||id);
-const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&c.width>=320&&c.width<=4096&&Number.isInteger(c.height)&&c.height>=240&&c.height<=4096&&Number.isInteger(c.tileSize)&&c.tileSize>=8&&c.tileSize<=128&&Array.isArray(c.map)&&c.map.every(row=>typeof row==="string")&&Array.isArray(c.rocks)&&c.rocks.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.y))&&Array.isArray(c.trees)&&c.trees.every(o=>Array.isArray(o)&&o.length>=3)&&c.locations&&c.locations.spawn&&c.locations.shrine&&c.locations.npc&&c.locations.chest&&c.locations.spring&&Array.isArray(c.locations.herbs)&&Array.isArray(c.locations.enemies)&&Array.isArray(c.collisionPolicies)&&c.collisionPolicies.every(p=>p&&p.id&&p.position&&p.offset&&Number.isFinite(p.position.x)&&Number.isFinite(p.position.y)&&Number.isFinite(p.offset.x)&&Number.isFinite(p.offset.y));
+const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&c.width>=320&&c.width<=4096&&Number.isInteger(c.height)&&c.height>=240&&c.height<=4096&&Number.isInteger(c.tileSize)&&c.tileSize>=8&&c.tileSize<=128&&Array.isArray(c.map)&&c.map.every(row=>typeof row==="string")&&Array.isArray(c.rocks)&&c.rocks.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.y))&&Array.isArray(c.trees)&&c.trees.every(o=>Array.isArray(o)&&o.length>=3)&&c.locations&&c.locations.spawn&&c.locations.shrine&&c.locations.npc&&c.locations.chest&&c.locations.spring&&Array.isArray(c.locations.herbs)&&Array.isArray(c.locations.enemies)&&Array.isArray(c.collisionPolicies)&&c.collisionPolicies.every(p=>p&&p.id&&p.position&&p.anchorPoint&&p.offset&&Number.isFinite(p.position.x)&&Number.isFinite(p.position.y)&&Number.isFinite(p.anchorPoint.x)&&Number.isFinite(p.anchorPoint.y)&&Number.isFinite(p.offset.x)&&Number.isFinite(p.offset.y));
 
 function restoreDraft(){
   try{
@@ -126,7 +126,7 @@ function renderInspector(){
   $("selectedObjectBody").textContent="对象 ID："+p.id+"。碰撞数据独立于视觉素材；形状与偏移只影响运行时阻挡。";
   $("collisionForm").classList.remove("hidden");
   $("collisionShape").value=p.shape;$("collisionAnchor").value=p.anchor;
-  $("offsetX").value=p.offset.x;$("offsetY").value=p.offset.y;
+  $("anchorPointX").value=p.anchorPoint.x;$("anchorPointY").value=p.anchorPoint.y;$("offsetX").value=p.offset.x;$("offsetY").value=p.offset.y;
   $("collisionRadius").value=p.radius??12;$("collisionWidth").value=p.width??24;$("collisionHeight").value=p.height??24;
   $("collisionReason").value=p.reason||"";$("referenceStatusLabel").textContent=p.referenceStatus==="verified_by_frames"?"视频帧已验证":p.referenceStatus==="verified_by_runtime"?"运行时已验证":"未验证";
   const objectPosition=getObjectPosition(config,p.id);$("objectX").value=objectPosition?.x??p.position.x;$("objectY").value=objectPosition?.y??p.position.y;
@@ -177,7 +177,7 @@ function applyObjectPosition(){
 function applyCollision(event){
   event.preventDefault();
   const shape=$("collisionShape").value;
-  const patch={shape,anchor:$("collisionAnchor").value.trim(),offset:{x:Number($("offsetX").value),y:Number($("offsetY").value)}};
+  const patch={shape,anchor:$("collisionAnchor").value.trim(),anchorPoint:{x:Number($("anchorPointX").value),y:Number($("anchorPointY").value)},offset:{x:Number($("offsetX").value),y:Number($("offsetY").value)}};
   if(shape==="circle")patch.radius=Number($("collisionRadius").value);
   if(shape==="rect"){patch.width=Number($("collisionWidth").value);patch.height=Number($("collisionHeight").value);}
   if(shape==="none")patch.reason=$("collisionReason").value.trim();
@@ -188,7 +188,7 @@ function applyCollision(event){
 }
 function loadImported(text){
   const parsed=JSON.parse(text);
-  if(!safeDraft(parsed))throw new Error("文件不是青岚谷 world/v1 配置");
+  if(!safeDraft(parsed))throw new Error("文件不是青岚谷 world/v3 配置");
   config=parsed;dirty=true;markDirty();$("worldWidth").value=config.width;$("worldHeight").value=config.height;$("tileSize").value=config.tileSize;render();
 }
 function setCanvasZoom(next){zoom=Math.max(.5,Math.min(2,next));$("zoomValue").textContent=Math.round(zoom*100)+"%";drawMap();}
