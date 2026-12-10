@@ -68,3 +68,11 @@ AgentFactory's current production planner still reports `execution_status: not_e
 4. Build a per-object fidelity ledger: collider shape, anchor/pivot, offset, dimensions, enabled/disabled state, asset identity, source locator, and test evidence. Keep unknown values unknown.
 5. Compare the game's map, assets, UI, animations and interaction outcomes against the reference. Different implementation technology is allowed; different observable results are not.
 6. Keep PR #3 Draft until every mandatory gate passes and a human confirms the build.
+
+## 2026-12-10 continuation update
+
+- Added `scene-assets.mjs`, a shared manifest-backed registry. The browser game and scene editor now load the same `sprite-sheet-manifest.json`; environment drawing uses per-asset anchor/scale metadata, and painter depth is derived from each manifest ground anchor rather than duplicated hardcoded offsets.
+- The game boot waits for all manifest-declared environment images (including the opened chest state) to decode before exposing gameplay. The editor previews object art from the same registry.
+- Updated browser test steering to use distance-bounded keyboard taps. The prior fixed 85 ms tap oscillated across a nearby target; the next browser run must prove this correction against actual keyboard input.
+- Latest verified state before this update: manifest/schema, syntax, asset/collider generation and static map geometry gates passed; browser playthrough is running and has not yet passed on this head. Go CI and StepHarbor consumer checks are also being re-run.
+- **Autonomous production is still not implemented.** `-produce` currently emits a structurally validated plan with `execution_status: not_executable`; it explicitly forbids code generation and execution. Do not describe the current game as autonomously generated. Remaining work is a bounded code-generation/apply/test/diagnose/repair runner with an auditable iteration ledger, isolated workspace, path allowlist, invocation budget, and final human acceptance gate.
