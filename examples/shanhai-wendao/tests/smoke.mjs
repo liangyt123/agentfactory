@@ -705,11 +705,16 @@ try{
   const survivorSpawn=world.locations.enemies.find(enemy=>enemy.id===survivorId);
   const survivor=s=>s.enemies.find(enemy=>enemy.id===survivorId);
   await walkTo(page,survivor,72,45000);
+  const survivorMaxHp=survivorId==="stone-wolf"?90:70;
   const beforeWound=survivor(await snapshot(page));
-  const physicalDamage=(await snapshot(page)).combatStats.attack;
-  if(beforeWound.hp>physicalDamage){
+  if(beforeWound.hp===survivorMaxHp){
+    // Use the weaker weapon so a wolf's recovery multiplier cannot kill the
+    // survivor we need to save. Already wounded enemies need no extra attack.
+    await page.locator('[data-item-action=equip][data-item-id="bamboo-sword"]').click();
     await page.keyboard.press("j");
-    await page.waitForFunction(({id,hp,damage})=>window.__GAME_TEST__.snapshot().enemies.find(e=>e.id===id).hp===hp-damage,{...beforeWound,damage:physicalDamage});
+    const wounded=survivor(await snapshot(page));
+    assert.ok(wounded.alive&&wounded.hp<beforeWound.hp,"the save probe must wound the surviving enemy without defeating it");
+    await page.locator('[data-item-action=equip][data-item-id="iron-sword"]').click();
   }
   await page.keyboard.press("Escape");
   await page.getByRole("button",{name:"保存修为"}).click();
