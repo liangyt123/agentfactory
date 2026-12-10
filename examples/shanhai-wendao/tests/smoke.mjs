@@ -20,6 +20,21 @@ const server=http.createServer((req,res)=>{
 const listen=()=>new Promise(resolve=>server.listen(0,"127.0.0.1",()=>resolve(server.address().port)));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const snapshot=page=>page.evaluate(()=>window.__GAME_TEST__?.snapshot());
+function findClearDiagonalTarget(state){
+  const collision={objects:new Map(state.enemies.map(enemy=>[enemy.id,enemy]))};
+  const candidates=[];
+  for(let y=128;y<world.height-128;y+=64)for(let x=128;x<world.width-128;x+=64){
+    const point={x,y};
+    if(distance(point,state.player)>720||world.isBlocked(x,y,world.playerRadius,collision))continue;
+    const moved=world.moveCircle(x,y,-64,-64,world.playerRadius,collision);
+    if(moved.x<=x-36&&moved.y<=y-36&&distance(point,moved)>=50){
+      const path=world.findPath(state.player,point,12,world.playerRadius,12,collision);
+      if(path?.length)candidates.push({point,pathLength:path.length,distance:distance(point,state.player)});
+    }
+  }
+  candidates.sort((a,b)=>a.distance-b.distance||a.pathLength-b.pathLength);
+  return candidates[0]?.point||null;
+}
 
 async function tapToward(page,from,to,failedDirections,simulationTime,collision){
   // A continuous path edge may need a cardinal tap to clear a corner. Score
@@ -238,7 +253,9 @@ try{
   // The spring interaction point sits beside decorative collision geometry;
   // an animation test must not accidentally start with its diagonal vector
   // pressed into that collider.
-  await walkTo(page,{x:450,y:650},24,45000);
+  const diagonalTarget=findClearDiagonalTarget(await snapshot(page));
+  assert.ok(diagonalTarget,"the map must contain reachable terrain with an unobstructed up-left movement segment");
+  await walkTo(page,diagonalTarget,8,45000);
   // walkTo owns and resumes its controlled clock; restore the paused clock
   // before measuring fixed-duration keyboard input below.
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
@@ -783,7 +800,11 @@ try{
   assert.deepEqual(errors,[],"browser must not emit runtime or console errors");
   console.log("PASS: read-only observer; keyboard and CDP touch movement/actions; collision; pause/resume; two linked quests; shrine investigation and spring meditation; inventory stacks; equipment-derived attack/defense/HP/MP; consumables; XP and realm breakthroughs; one-time rewards; optional spring afterglow quest; v6 save/load; v5/v4/v3/v2 migration; corrupt inventory rejection; mobile layout.");
 }catch(error){
-  if(page)await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
+  if(page){
+    const state=await snapshot(page).catch(()=>null);
+    fs.writeFileSync(path.join(artifacts,"failure-state.json"),JSON.stringify({message:error.message,state},null,2));
+    await page.screenshot({path:path.join(artifacts,"failure.png"),fullPage:true}).catch(()=>{});
+  }
   throw error;
 }finally{
   if(traceStarted&&context)await context.tracing.stop({path:path.join(artifacts,"e2e-trace.zip")}).catch(()=>{});
