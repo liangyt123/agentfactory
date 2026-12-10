@@ -14,6 +14,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
   assert.equal(spec.reference_fidelity.status,"incomplete_transcript_only");
   assert.equal(spec.reference_fidelity.evidence_status.video_frames,"missing");
   assert.equal(spec.reference_fidelity.evidence_ledger,"tutorial-evidence.md");
+  assert.equal(spec.reference_fidelity.acceptance_standard,"ACCEPTANCE.md");
   assert.ok(fs.existsSync(path.join(root,"ACCEPTANCE.md")),"final acceptance standard must be versioned with the game");
   const gates=Object.fromEntries(spec.quality_gates.map(g=>[g.id,g]));
   assert.equal(gates.source_fidelity_ledger.execution_status,"partial");
