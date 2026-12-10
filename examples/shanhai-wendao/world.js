@@ -25,14 +25,33 @@
     if (!c.rocks.every(o => o && typeof o.id === "string" && point(o) && Number.isFinite(o.r) && o.r > 0)) return false;
     if (!c.trees.every(o => Array.isArray(o) && o.length >= 3 && o.every(Number.isFinite) && o[2] > 0)) return false;
     const ids = new Set();
+    if (!/^T+$/.test(c.map[0]) || !/^T+$/.test(c.map[c.map.length-1]) ||
+      c.map.some(row => row[0] !== "T" || row[row.length-1] !== "T")) return false;
+    if (![c.locations.spawn,c.locations.npc,c.locations.chest,c.locations.spring,
+      ...c.locations.herbs,...c.locations.enemies].every(p => p.x >= 0 && p.y >= 0 && p.x <= c.width && p.y <= c.height)) return false;
     for (const p of c.collisionPolicies) {
       if (!p || typeof p.id !== "string" || ids.has(p.id) ||
         !["circle","rect","none"].includes(p.shape) || !p.position || !p.offset ||
-        !point(p.position) || !point(p.offset) || typeof p.anchor !== "string" || !p.anchor) return false;
+        !point(p.position) || !point(p.offset) || typeof p.anchor !== "string" || !p.anchor ||
+        !["unverified","verified_by_frames","verified_by_runtime"].includes(p.referenceStatus)) return false;
       ids.add(p.id);
       if (p.shape === "circle" && (!Number.isFinite(p.radius) || p.radius <= 0)) return false;
       if (p.shape === "rect" && (!Number.isFinite(p.width) || !Number.isFinite(p.height) || p.width <= 0 || p.height <= 0)) return false;
-      if (p.shape === "none" && typeof p.reason !== "string") return false;
+      if (p.shape === "none" && (typeof p.reason !== "string" || !p.reason.trim())) return false;
+    }
+    const expected = [
+      ...c.rocks.map(o => o.id), ...c.trees.map((_,i) => "tree-trunk-"+i),
+      "shrine","chest","spring","npc",...c.locations.herbs.map(o => o.id),...c.locations.enemies.map(o => o.id)
+    ];
+    if (expected.length !== ids.size || expected.some(id => !ids.has(id))) return false;
+    const positions = new Map([
+      ...c.rocks.map(o => [o.id,o]), ...c.trees.map((o,i) => ["tree-trunk-"+i,{x:o[0],y:o[1]}]),
+      ["chest",c.locations.chest],["spring",c.locations.spring],["npc",c.locations.npc],
+      ...c.locations.herbs.map(o => [o.id,o]), ...c.locations.enemies.map(o => [o.id,o])
+    ]);
+    for (const p of c.collisionPolicies) {
+      const source = positions.get(p.id);
+      if (source && (Math.abs(source.x-p.position.x)>1e-6 || Math.abs(source.y-p.position.y)>1e-6)) return false;
     }
     return true;
   }
