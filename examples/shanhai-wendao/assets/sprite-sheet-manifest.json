@@ -1,5 +1,101 @@
 {
   "schema_version": "agentfactory.sprite-sheet-manifest/v1",
-  "sheets": [],
-  "notes": "No source sprite sheets are registered yet. Add only inspected assets and measured per-asset frame/shadow metadata."
+  "sheets": [
+    {
+      "id": "linyan-player",
+      "image": "sprites/player-8way.svg",
+      "frame_width": 64,
+      "frame_height": 64,
+      "columns": 4,
+      "rows": 4,
+      "alpha_threshold": 0,
+      "safe_inset_px": 2,
+      "require_nonempty_frames": true,
+      "required_clips": [
+        "idle",
+        "walk"
+      ],
+      "clips": {
+        "idle": {
+          "directions": {
+            "up": [
+              8
+            ],
+            "up-right": [
+              6
+            ],
+            "right": [
+              4
+            ],
+            "down-right": [
+              2
+            ],
+            "down": [
+              0
+            ],
+            "down-left": [
+              14
+            ],
+            "left": [
+              12
+            ],
+            "up-left": [
+              10
+            ]
+          }
+        },
+        "walk": {
+          "directions": {
+            "up": [
+              9
+            ],
+            "up-right": [
+              7
+            ],
+            "right": [
+              5
+            ],
+            "down-right": [
+              3
+            ],
+            "down": [
+              1
+            ],
+            "down-left": [
+              15
+            ],
+            "left": [
+              13
+            ],
+            "up-left": [
+              11
+            ]
+          }
+        }
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 11
+        },
+        "scale": {
+          "x": 0.62,
+          "y": 0.24
+        },
+        "opacity": 0.28,
+        "blur": 2
+      },
+      "anchor": {
+        "x": 32,
+        "y": 60
+      },
+      "scale": {
+        "x": 48,
+        "y": 60
+      },
+      "attribution": "Original AgentFactory-created substitute art; not copied from tutorial footage."
+    }
+  ],
+  "notes": "The player sprite is original substitute art created for this project. It uses an 8-direction, 2-frame-per-direction SVG sheet. NPC, enemy, VFX and world-object replacement art will be added in follow-on asset passes."
 }
