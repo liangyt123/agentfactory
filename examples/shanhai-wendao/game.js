@@ -43,35 +43,28 @@ function update(dt){gameTime+=dt;if(mode!=="exploration")return;if(player.invuln
 function updateHUD(){$("hpText").textContent=Math.ceil(player.hp)+" / "+player.maxHp;$("hpFill").style.width=(player.hp/player.maxHp*100)+"%";$("mpText").textContent=Math.ceil(player.mp)+" / "+player.maxMp;$("mpFill").style.width=(player.mp/player.maxMp*100)+"%";$("qiText").textContent=Math.floor(player.qi)+" / 100";$("qiFill").style.width=player.qi+"%";$("stoneText").textContent=player.stones;$("inventoryStone").textContent=player.stones;$("inventoryHerb").textContent=player.herbCount;$("inventoryPill").textContent=player.pills;$("herbCount").textContent=player.herbCount+" / 3";$("killCount").textContent=quest.kills+" / 1";$("questState").textContent=quest.completed?"已完成":quest.accepted?"进行中":"未接取";$("questTitle").textContent=quest.completed?"谷中初试 · 已完成":"谷中初试";$("questDescription").textContent=quest.completed?"你已平息谷中异动，获得守谷人的认可。":quest.accepted?"采集灵息草，并驱逐一只受邪气侵染的妖兽。":"与玄清道人交谈，了解青岚谷的异动。";$("questHint").textContent=quest.completed?"历练已完成。灵泉仍可帮助你继续修行。":!quest.accepted?"靠近守谷人，按 E 交谈。":player.herbCount>=3&&quest.kills>=1?"返回玄清道人处交付历练。":"探索山谷，靠近灵息草即可采集。";const p=quest.completed?1:quest.accepted?Math.min(player.herbCount,3)/3*.65+Math.min(quest.kills,1)*.35:0;$("questFill").style.width=(p*100)+"%";}
 function polygon(points,fill,stroke=null,width=1){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}}
 function drawGround(){const startCol=Math.max(0,Math.floor(camera.x/TILE)),endCol=Math.min(map[0]?.length||0,Math.ceil((camera.x+W)/TILE)),startRow=Math.max(0,Math.floor(camera.y/TILE)),endRow=Math.min(map.length,Math.ceil((camera.y+H)/TILE));for(let y=startRow;y<endRow;y++)for(let x=startCol;x<endCol;x++){const t=map[y][x],px=x*TILE,py=y*TILE;if(t==="G"){ctx.fillStyle=(x*13+y*7)%5===0?"#496b4d":"#3f6248";ctx.fillRect(px,py,TILE,TILE);ctx.fillStyle="#75916a22";ctx.fillRect(px+(x*17+y*11)%35,py+(x*7+y*19)%34,3,2);}else if(t==="P"){ctx.fillStyle="#887c61";ctx.fillRect(px,py,TILE,TILE);ctx.fillStyle="#b5a27b22";ctx.fillRect(px+5,py+8,15,2);ctx.fillRect(px+27,py+31,12,2);}else if(t==="W"){ctx.fillStyle="#315e64";ctx.fillRect(px,py,TILE,TILE);ctx.strokeStyle="#8ab6aa33";ctx.beginPath();ctx.moveTo(px+5,py+16+(x%3)*5);ctx.quadraticCurveTo(px+23,py+8,px+42,py+17+(y%2)*5);ctx.stroke();}else{ctx.fillStyle="#1d3434";ctx.fillRect(px,py,TILE,TILE);}}ctx.strokeStyle="#d5c58a20";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(365,600);ctx.bezierCurveTo(385,490,420,440,470,385);ctx.bezierCurveTo(520,325,520,290,500,240);ctx.stroke();ctx.beginPath();ctx.moveTo(470,385);ctx.bezierCurveTo(560,370,600,350,665,335);ctx.stroke();}
-function drawRock(o){const r=o.r,x=o.x,y=o.y;if(rockObject.complete&&rockObject.naturalWidth){sceneAssets.draw(ctx,"moss-rock",x,y,r*2.45/112);return;}ctx.fillStyle="#14241e99";ctx.beginPath();ctx.ellipse(x,y+8,r*.95,r*.42,-.12,0,Math.PI*2);ctx.fill();ctx.fillStyle="#58675a";ctx.strokeStyle="#9aa187";ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(x-r*.92,y+r*.05);ctx.lineTo(x-r*.58,y-r*.62);ctx.lineTo(x-r*.08,y-r*.96);ctx.lineTo(x+r*.56,y-r*.68);ctx.lineTo(x+r*.96,y-r*.08);ctx.lineTo(x+r*.73,y+r*.62);ctx.lineTo(x+r*.12,y+r*.83);ctx.lineTo(x-r*.62,y+r*.58);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle="#c1c2a04d";ctx.beginPath();ctx.ellipse(x-r*.22,y-r*.38,r*.32,r*.13,-.45,0,Math.PI*2);ctx.fill();}
-function drawTree(x,y,s=1){if(treeObject.complete&&treeObject.naturalWidth){sceneAssets.draw(ctx,"ancient-pine",x,y,s);return;}ctx.fillStyle="#13272288";ctx.beginPath();ctx.ellipse(x,y+15*s,22*s,9*s,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#5a4933";ctx.fillRect(x-4*s,y-5*s,8*s,22*s);ctx.fillStyle="#294b3d";ctx.beginPath();ctx.arc(x,y-12*s,22*s,0,Math.PI*2);ctx.fill();ctx.fillStyle="#3d6b4e";ctx.beginPath();ctx.arc(x-8*s,y-19*s,15*s,0,Math.PI*2);ctx.fill();ctx.fillStyle="#6f9160";ctx.beginPath();ctx.arc(x+5*s,y-23*s,10*s,0,Math.PI*2);ctx.fill();ctx.fillStyle="#b5c18a33";ctx.beginPath();ctx.arc(x-8*s,y-26*s,5*s,0,Math.PI*2);ctx.fill();}
-function drawShrine(){const x=world.locations.shrine.x,y=world.locations.shrine.y;if(shrineObject.complete&&shrineObject.naturalWidth){sceneAssets.draw(ctx,"mountain-shrine",x,y);return;}ctx.fillStyle="#17282599";ctx.beginPath();ctx.ellipse(x,y+40,70,19,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#8b8a70";ctx.fillRect(x-48,y-3,96,42);ctx.fillStyle="#b2a989";ctx.fillRect(x-44,y-7,88,8);polygon([[x-61,y-8],[x,y-45],[x+61,y-8],[x+50,y-3],[x,y-30],[x-50,y-3]],"#3b5146","#a7a17d",2);polygon([[x-43,y-10],[x,y-38],[x+43,y-10],[x,y-19]],"#7d8b6c");ctx.fillStyle="#ddc78c";ctx.fillRect(x-3,y+4,6,26);ctx.fillStyle="#273c38";ctx.fillRect(x-15,y+5,30,30);ctx.fillStyle="#cdbb8d";ctx.fillRect(x-1,y+9,2,19);}
-function drawSpring(){if(springObject.complete&&springObject.naturalWidth)sceneAssets.draw(ctx,"spirit-spring",spring.x,spring.y);else{ctx.fillStyle="#132b2e99";ctx.beginPath();ctx.ellipse(spring.x,spring.y+17,55,29,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#447e7a";ctx.beginPath();ctx.ellipse(spring.x,spring.y,48,23,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#a6d1b077";ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(spring.x,spring.y,34,13,0,0,Math.PI*2);ctx.stroke();ctx.strokeStyle="#d1e4bf88";ctx.beginPath();ctx.moveTo(spring.x-18,spring.y-3);ctx.quadraticCurveTo(spring.x,spring.y-12,spring.x+20,spring.y-2);ctx.stroke();}ctx.fillStyle="#d6c38b";ctx.font="12px serif";ctx.textAlign="center";ctx.fillText("灵泉",spring.x,spring.y+42);}
-function drawHerb(h){if(h.taken)return;if(herbObject.complete&&herbObject.naturalWidth)sceneAssets.draw(ctx,"spirit-herb",h.x,h.y);else{ctx.fillStyle="#14251d77";ctx.beginPath();ctx.ellipse(h.x,h.y+8,13,5,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#9dc58a";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(h.x,h.y+6);ctx.lineTo(h.x,h.y-12);ctx.stroke();ctx.fillStyle="#8ab77c";ctx.beginPath();ctx.ellipse(h.x-7,h.y-4,8,4,-.6,0,Math.PI*2);ctx.ellipse(h.x+7,h.y-8,8,4,.6,0,Math.PI*2);ctx.fill();ctx.fillStyle="#d9d89a";ctx.beginPath();ctx.arc(h.x,h.y-13,3,0,Math.PI*2);ctx.fill();}ctx.fillStyle="#d6d09a";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText("灵息草",h.x,h.y+21);}
-function drawChest(){const x=chest.x,y=chest.y;const sprite=chest.opened?chestOpenObject:chestObject;if(sprite.complete&&sprite.naturalWidth)sceneAssets.draw(ctx,"old-wood-chest",x,y,1,chest.opened?"opened":"default");else{ctx.fillStyle="#17231e99";ctx.beginPath();ctx.ellipse(x,y+13,22,8,0,0,Math.PI*2);ctx.fill();ctx.fillStyle=chest.opened?"#574936":"#805b36";ctx.fillRect(x-17,y-7,34,19);ctx.fillStyle="#c2a46b";ctx.fillRect(x-18,y-9,36,6);ctx.fillRect(x-3,y-6,6,18);ctx.fillStyle="#e6d08d";ctx.fillRect(x-2,y-1,4,5);}if(!chest.opened){ctx.fillStyle="#d9c28b";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText("旧木匣",x,y+26);}}
-const treeObject=sceneAssets.images.get("ancient-pine");
-const rockObject=sceneAssets.images.get("moss-rock");
-const shrineObject=sceneAssets.images.get("mountain-shrine");
-const springObject=sceneAssets.images.get("spirit-spring");
-const chestObject=sceneAssets.images.get("old-wood-chest");
-const chestOpenObject=sceneAssets.images.get("old-wood-chest:opened");
-const herbObject=sceneAssets.images.get("spirit-herb");
+const policies = new Map(world.collisionPolicies.map(policy => [policy.id, policy]));
+function drawObject(asset, id, x, y, scale = 1, state = "default", frame = 0) {
+  sceneAssets.draw(ctx, asset, x, y, scale, state, policies.get(id), frame);
+}
+function objectDepth(asset, id, y, scale = 1) {
+  return sceneAssets.depthY(asset, y, scale, policies.get(id));
+}
+function drawShrine(){const {x,y}=world.locations.shrine;drawObject("mountain-shrine","shrine",x,y);}
+function drawSpring(){drawObject("spirit-spring","spring",spring.x,spring.y);ctx.fillStyle="#d6c38b";ctx.font="12px serif";ctx.textAlign="center";ctx.fillText("灵泉",spring.x,spring.y+42);}
+function drawHerb(h){if(h.taken)return;drawObject("spirit-herb",h.id,h.x,h.y);ctx.fillStyle="#d6d09a";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText("灵息草",h.x,h.y+21);}
+function drawChest(){drawObject("old-wood-chest","chest",chest.x,chest.y,1,chest.opened?"opened":"default");if(!chest.opened){ctx.fillStyle="#d9c28b";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText("旧木匣",chest.x,chest.y+26);}}
 const playerSprite=new Image();playerSprite.src="./assets/sprites/player-8way-2frame.png";
-const npcSprite=new Image();npcSprite.src="./assets/sprites/npc-xuanqing-8way.svg";
-const foxSprite=new Image();foxSprite.src="./assets/sprites/monster-mist-fox-8way.svg";
-const wolfSprite=new Image();wolfSprite.src="./assets/sprites/monster-stone-wolf-8way.svg";
 const slashVfx=new Image();slashVfx.src="./assets/vfx/sword-crescent.svg";
 const fireVfx=new Image();fireVfx.src="./assets/vfx/fire-talisman-burst.svg";
-const npcSpriteShadow={offset:{x:0,y:10},scale:{x:0.68,y:0.25},opacity:0.25,blur:2};
 function facingFromDelta(dx,dy){if(Math.abs(dx)<0.001&&Math.abs(dy)<0.001)return "down";const sector=Math.round(Math.atan2(dy,dx)/(Math.PI/4));return ["right","down-right","down","down-left","left","up-left","up","up-right"][((sector%8)+8)%8];}
 const spriteDirections={"down":0,"down-right":1,"right":2,"up-right":3,"up":4,"up-left":5,"left":6,"down-left":7};
 const playerSpriteShadow={offset:{x:0,y:11},scale:{x:0.62,y:0.24},opacity:0.28,blur:2};
 function drawPerson(x,y,type,frame=0,facing="down"){
  const isPlayer=type==="player";
- if(type==="npc"&&npcSprite.complete&&npcSprite.naturalWidth){
-  const direction=spriteDirections[facing]??0,frameIndex=direction*2,sx=(frameIndex%4)*64,sy=Math.floor(frameIndex/4)*64;
-  ctx.save();ctx.globalAlpha=npcSpriteShadow.opacity;ctx.filter="blur("+npcSpriteShadow.blur+"px)";ctx.fillStyle="#17241e";ctx.beginPath();ctx.ellipse(x+npcSpriteShadow.offset.x,y+npcSpriteShadow.offset.y,15*npcSpriteShadow.scale.x,7*npcSpriteShadow.scale.y,0,0,Math.PI*2);ctx.fill();ctx.restore();
-  ctx.drawImage(npcSprite,sx,sy,64,64,x-24,y-49,48,60);ctx.fillStyle="#f0e4c5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("玄清道人",x,y-53);return;
+ if(type==="npc"){
+  drawObject("npc","npc",x,y,1,"default",(spriteDirections[facing]??0)*2);
+  ctx.fillStyle="#f0e4c5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("玄清道人",x,y-53);return;
  }
  if(isPlayer&&playerSprite.complete&&playerSprite.naturalWidth){
   const direction=spriteDirections[facing]??0,frameIndex=direction*2+Math.floor(frame*8)%2,sx=(frameIndex%4)*64,sy=Math.floor(frameIndex/4)*64;
@@ -99,28 +92,11 @@ function drawPerson(x,y,type,frame=0,facing="down"){
 }
 function drawBeast(e){
  if(!e.alive)return;
- const x=e.x,y=e.y,flash=e.hit>0,isFox=e.kind==="fox",sprite=isFox?foxSprite:wolfSprite;
- if(sprite.complete&&sprite.naturalWidth){
-  const facing=facingFromDelta(player.x-e.x,player.y-e.y),direction=spriteDirections[facing]??0;
-  const moving=dist(player,e)>34,frameIndex=direction*2+(moving?Math.floor(gameTime*7)%2:0);
-  const sx=(frameIndex%4)*64,sy=Math.floor(frameIndex/4)*64;
-  ctx.save();ctx.globalAlpha=isFox ? 0.25 : 0.3;ctx.filter="blur(2px)";ctx.fillStyle="#17241e";ctx.beginPath();ctx.ellipse(x,y+11,16,5,0,0,Math.PI*2);ctx.fill();ctx.restore();
-  ctx.drawImage(sprite,sx,sy,64,64,x-26,y-42,52,52);
-  if(flash){ctx.save();ctx.globalAlpha=.3;ctx.fillStyle="#fff2d6";ctx.beginPath();ctx.ellipse(x,y,18,13,0,0,Math.PI*2);ctx.fill();ctx.restore();}
- }else{
-  ctx.fillStyle="#10221f99";ctx.beginPath();ctx.ellipse(x,y+12,23,8,0,0,Math.PI*2);ctx.fill();
-  if(isFox){
-   ctx.fillStyle=flash?"#fff2d6":"#b56e4f";ctx.beginPath();ctx.ellipse(x,y,18,12,-.1,0,Math.PI*2);ctx.fill();
-   ctx.beginPath();ctx.ellipse(x-18,y-10,9,5,-.8,0,Math.PI*2);ctx.ellipse(x+18,y-10,9,5,.8,0,Math.PI*2);ctx.fill();
-   ctx.fillStyle="#d8a978";ctx.beginPath();ctx.ellipse(x+2,y-8,12,9,0,0,Math.PI*2);ctx.fill();
-   ctx.strokeStyle="#d89b6b";ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(x-12,y+3);ctx.quadraticCurveTo(x-34,y-8,x-27,y-24);ctx.stroke();
-  }else{
-   ctx.fillStyle=flash?"#fff2d6":"#687d68";ctx.beginPath();ctx.ellipse(x,y,21,13,0,0,Math.PI*2);ctx.fill();
-   ctx.beginPath();ctx.arc(x+14,y-8,10,0,Math.PI*2);ctx.fill();
-   ctx.fillStyle="#3d4d40";ctx.beginPath();ctx.moveTo(x+7,y-15);ctx.lineTo(x+10,y-29);ctx.lineTo(x+17,y-15);ctx.fill();
-   ctx.fillStyle="#e6b37e";ctx.beginPath();ctx.arc(x+18,y-9,2.5,0,Math.PI*2);ctx.fill();
-  }
- }
+ const {x,y}=e,flash=e.hit>0;
+ const direction=spriteDirections[facingFromDelta(player.x-x,player.y-y)]??0;
+ const frame=direction*2+(dist(player,e)>34?Math.floor(gameTime*7)%2:0);
+ drawObject(e.kind==="fox"?"mist-fox":"stone-wolf",e.id,x,y,1,"default",frame);
+ if(flash){ctx.save();ctx.globalAlpha=.3;ctx.fillStyle="#fff2d6";ctx.beginPath();ctx.ellipse(x,y,18,13,0,0,Math.PI*2);ctx.fill();ctx.restore();}
  ctx.fillStyle="#192b29";ctx.fillRect(x-19,y-29,38,4);ctx.fillStyle="#d57965";ctx.fillRect(x-19,y-29,38*(e.hp/e.maxHp),4);ctx.fillStyle="#d6d0bd";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText(e.name,x,y-34);
 }
 function drawEffects(){particles.forEach(p=>{const a=Math.max(.05,p.life);ctx.globalAlpha=Math.min(1,a*4);if((p.kind==="slash"&&slashVfx.complete&&slashVfx.naturalWidth)||( (p.kind==="fire"||p.kind==="burst")&&fireVfx.complete&&fireVfx.naturalWidth)){const sprite=p.kind==="slash"?slashVfx:fireVfx;const angles={"right":0,"down-right":Math.PI/4,"down":Math.PI/2,"down-left":Math.PI*3/4,"left":Math.PI,"up-left":-Math.PI*3/4,"up":-Math.PI/2,"up-right":-Math.PI/4};const size=58+(1-Math.min(1,a)) * 34;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(angles[p.facing||player.facing]||0);ctx.drawImage(sprite,-size/2,-size/2,size,size);ctx.restore();}else if(p.kind==="aura"){ctx.strokeStyle="#b5d8c0";ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,30+(1-a)*35,0,Math.PI*2);ctx.stroke();}else if(p.kind==="fire"||p.kind==="burst"){ctx.fillStyle=p.kind==="fire"?"#f5a45e":"#e5d39a";ctx.beginPath();ctx.arc(p.x,p.y,10+(1-a)*25,0,Math.PI*2);ctx.fill();}else{ctx.strokeStyle="#f1dfb2";ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,12+(1-a)*12,-1,1.1);ctx.stroke();}ctx.globalAlpha=1;});floating.forEach(f=>{ctx.globalAlpha=Math.min(1,f.life*1.5);ctx.fillStyle="#f0dfb5";ctx.font="bold 12px serif";ctx.textAlign="center";ctx.fillText(f.text,f.x,f.y-(1-f.life)*20);ctx.globalAlpha=1;});}
@@ -131,14 +107,14 @@ function render(){
  // Visual height must not decide depth: tree canopies remain above the
  // character only while the trunk's foot is behind the character.
  const depth=[];
- obstacles.forEach(o=>depth.push({y:sceneAssets.depthY("moss-rock",o.y,o.r*2.45/112),draw:()=>drawRock(o)}));
- trees.forEach(t=>depth.push({y:sceneAssets.depthY("ancient-pine",t[1],t[2]),draw:()=>drawTree(t[0],t[1],t[2])}));
- depth.push({y:sceneAssets.depthY("mountain-shrine",world.locations.shrine.y),draw:drawShrine});
- depth.push({y:sceneAssets.depthY("spirit-spring",spring.y),draw:drawSpring});
- depth.push({y:sceneAssets.depthY("old-wood-chest",chest.y),draw:drawChest});
- herbs.forEach(h=>depth.push({y:sceneAssets.depthY("spirit-herb",h.y),draw:()=>drawHerb(h)}));
- depth.push({y:npc.y+10,draw:()=>drawPerson(npc.x,npc.y,"npc",gameTime,facingFromDelta(player.x-npc.x,player.y-npc.y))});
- enemies.forEach(e=>depth.push({y:e.y+11,draw:()=>drawBeast(e)}));
+ obstacles.forEach(o=>{const scale=o.r*2.45/112;depth.push({y:objectDepth("moss-rock",o.id,o.y,scale),draw:()=>drawObject("moss-rock",o.id,o.x,o.y,scale)});});
+ trees.forEach(([x,y,scale],i)=>{const id="tree-trunk-"+i;depth.push({y:objectDepth("ancient-pine",id,y,scale),draw:()=>drawObject("ancient-pine",id,x,y,scale)});});
+ depth.push({y:objectDepth("mountain-shrine","shrine",world.locations.shrine.y),draw:drawShrine});
+ depth.push({y:objectDepth("spirit-spring","spring",spring.y),draw:drawSpring});
+ depth.push({y:objectDepth("old-wood-chest","chest",chest.y),draw:drawChest});
+ herbs.forEach(h=>depth.push({y:objectDepth("spirit-herb",h.id,h.y),draw:()=>drawHerb(h)}));
+ depth.push({y:objectDepth("npc","npc",npc.y),draw:()=>drawPerson(npc.x,npc.y,"npc",gameTime,facingFromDelta(player.x-npc.x,player.y-npc.y))});
+ enemies.forEach(e=>depth.push({y:objectDepth(e.kind==="fox"?"mist-fox":"stone-wolf",e.id,e.y),draw:()=>drawBeast(e)}));
  if(!(player.invulnerable>0&&Math.floor(gameTime*18)%2===0))depth.push({y:player.y+11,draw:()=>drawPerson(player.x,player.y,"player",player.walk,player.facing)});
  depth.sort((a,b)=>a.y-b.y);
  depth.forEach(item=>item.draw());
@@ -151,5 +127,5 @@ function frame(now){const dt=Math.min(.04,(now-last)/1000||0);last=now;update(dt
 window.addEventListener("keydown",e=>{const k=e.key.toLowerCase();if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(k))e.preventDefault();if(k==="escape"){if(mode==="exploration"){setMode("paused");Object.keys(keys).forEach(key=>keys[key]=false);}else if(mode==="paused")setMode("exploration");else if(mode==="dialogue")closeDialog();return;}if(k==="enter"&&mode==="dialogue"){closeDialog();return;}if(mode!=="exploration")return;if(k==="e"){interact();return;}if(k==="j"){attack();return;}if(k==="k"){castSkill();return;}if(k==="r"){meditate();return;}keys[k]=true;});
 window.addEventListener("keyup",e=>{keys[e.key.toLowerCase()]=false;});window.addEventListener("blur",()=>Object.keys(keys).forEach(k=>keys[k]=false));
 updateHUD();requestAnimationFrame(frame);
-if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player},quest:{...quest},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:npcSprite.complete&&npcSprite.naturalWidth>0,foxSpriteReady:foxSprite.complete&&foxSprite.naturalWidth>0,wolfSpriteReady:wolfSprite.complete&&wolfSprite.naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
+if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player},quest:{...quest},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
 })();

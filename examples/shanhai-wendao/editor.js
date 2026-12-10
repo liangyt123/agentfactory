@@ -7,7 +7,7 @@ import {
 } from "./editor-model.mjs";
 
 const world=window.ShGameWorld;
-if(!world)throw new Error("world.js must load before editor.js");
+if(!world)throw new Error("World configuration failed to initialize");
 const DRAFT_KEY=WORLD_CONFIG_KEY+"-draft";
 const $=id=>document.getElementById(id);
 const clone=value=>JSON.parse(JSON.stringify(value));
@@ -19,10 +19,10 @@ const tileLabels={G:"草地",P:"石径",W:"水域",T:"边界 / 密林"};
 const policyLabel=id=>{
   const labels={shrine:"山神祠",chest:"旧木匣",spring:"灵泉",npc:"玄清道人","herb-1":"灵息草 · 一","herb-2":"灵息草 · 二","herb-3":"灵息草 · 三","mist-fox":"雾尾灵狐","stone-wolf":"山魈"};
   if(id.startsWith("rock-"))return "苔石 · "+id;
-  if(id.startsWith("tree-trunk-"))return "古松 · "+id.slice("tree-trunk-".length);
+  if(id.startsWith("tree-trunk-"))return "古松 · "+id;
   return labels[id]||id;
 };
-const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&c.width>=320&&c.width<=4096&&Number.isInteger(c.height)&&c.height>=240&&c.height<=4096&&Number.isInteger(c.tileSize)&&c.tileSize>=8&&c.tileSize<=128&&Array.isArray(c.map)&&c.map.every(row=>typeof row==="string")&&Array.isArray(c.rocks)&&c.rocks.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.y))&&Array.isArray(c.trees)&&c.trees.every(o=>Array.isArray(o)&&o.length>=3)&&c.locations&&c.locations.spawn&&c.locations.shrine&&c.locations.npc&&c.locations.chest&&c.locations.spring&&Array.isArray(c.locations.herbs)&&Array.isArray(c.locations.enemies)&&Array.isArray(c.collisionPolicies)&&c.collisionPolicies.every(p=>p&&p.id&&p.position&&p.anchorPoint&&p.offset&&Number.isFinite(p.position.x)&&Number.isFinite(p.position.y)&&Number.isFinite(p.anchorPoint.x)&&Number.isFinite(p.anchorPoint.y)&&Number.isFinite(p.offset.x)&&Number.isFinite(p.offset.y));
+const safeDraft=c=>c&&c.schema_version===WORLD_CONFIG_SCHEMA&&Number.isInteger(c.width)&&c.width>=320&&c.width<=4096&&Number.isInteger(c.height)&&c.height>=240&&c.height<=4096&&Number.isInteger(c.tileSize)&&c.tileSize>=8&&c.tileSize<=128&&Array.isArray(c.map)&&c.map.every(row=>typeof row==="string")&&Array.isArray(c.rocks)&&c.rocks.every(o=>o&&Number.isFinite(o.x)&&Number.isFinite(o.y))&&Array.isArray(c.trees)&&c.trees.every(o=>Array.isArray(o)&&o.length>=3)&&c.locations&&c.locations.spawn&&c.locations.shrine&&c.locations.npc&&c.locations.chest&&c.locations.spring&&Array.isArray(c.locations.herbs)&&Array.isArray(c.locations.enemies)&&Array.isArray(c.collisionPolicies)&&c.collisionPolicies.every(p=>p&&p.id&&p.position&&p.anchorPoint&&p.offset&&Number.isFinite(p.position.x)&&Number.isFinite(p.position.y)&&Number.isFinite(p.anchorPoint.x)&&Number.isFinite(p.anchorPoint.y)&&Number.isFinite(p.offset.x)&&Number.isFinite(p.offset.y)&&world.validDisplayAnchor(p.display_anchor)&&world.validShadow(p.shadow));
 
 function restoreDraft(){
   try{
@@ -101,19 +101,22 @@ function drawObjects(){
     ctx.strokeStyle="#081411";ctx.lineWidth=2;ctx.stroke();
     ctx.fillStyle="#fff1c9";ctx.font="11px sans-serif";ctx.textAlign="left";ctx.fillText(label,x+r+3,y-3);
   };
-  for(const rock of config.rocks)dot(rock.x,rock.y,"#9b9b86","岩",5);
-  for(const [x,y] of config.trees)dot(x,y-10,"#70a16c","松",6);
-  dot(config.locations.shrine.x,config.locations.shrine.y,"#c7b47e","祠",8);
-  dot(config.locations.chest.x,config.locations.chest.y,"#c28d4d","匣",6);
-  dot(config.locations.spring.x,config.locations.spring.y,"#73c1c0","泉",7);
-  dot(config.locations.npc.x,config.locations.npc.y,"#e0c58b","NPC",7);
-  for(const p of config.locations.herbs)dot(p.x,p.y,"#a8d18a","草",4);
-  for(const p of config.locations.enemies)dot(p.x,p.y,"#d48a83","妖",7);
+  const items = config.collisionPolicies.flatMap(policy => {
+    const asset = assetFor(policy.id);
+    if (!asset) return [];
+    const rock = config.rocks.find(item => item.id === policy.id);
+    const tree = config.trees[Number(policy.id.slice("tree-trunk-".length))];
+    const scale = rock ? rock.r*2.45/112 : (policy.id.startsWith("tree-trunk-") ? tree?.[2] ?? 1 : 1);
+    const {x,y} = policy.position;
+    return [{depth:sceneAssets.depthY(asset,y,scale,policy), asset, x, y, scale, policy}];
+  });
+  items.sort((a,b)=>a.depth-b.depth);
+  for (const {asset,x,y,scale,policy} of items) sceneAssets.draw(ctx,asset,x,y,scale,"default",policy);
   dot(config.locations.spawn.x,config.locations.spawn.y,"#e9e3d4","出生",6);
 }
 function drawCollisionOverlay(){
   for(const p of config.collisionPolicies){
-    const x=p.position.x+p.offset.x,y=p.position.y+p.offset.y,selected=p.id===selectedPolicy;
+    const {x,y}=world.collisionOrigin(p),selected=p.id===selectedPolicy;
     ctx.save();ctx.lineWidth=selected?3:1.5;ctx.strokeStyle=selected?"#ffe29a":"#f0a96e";ctx.fillStyle=selected?"#f4d17c33":"#f0a96e20";
     if(p.shape==="circle"){ctx.beginPath();ctx.arc(x,y,p.radius,0,Math.PI*2);ctx.fill();ctx.stroke();}
     else if(p.shape==="rect"){ctx.fillRect(x,y,p.width,p.height);ctx.strokeRect(x,y,p.width,p.height);}
@@ -123,25 +126,59 @@ function drawCollisionOverlay(){
     ctx.restore();
   }
 }
+function assetFor(id){
+ if(id.startsWith("tree-trunk-"))return "ancient-pine";
+ if(config.rocks.some(item=>item.id===id))return "moss-rock";
+ if(config.locations.herbs.some(item=>item.id===id))return "spirit-herb";
+ const enemy = config.locations.enemies.findIndex(item=>item.id===id);
+ if(enemy>=0)return ["mist-fox","stone-wolf"][enemy];
+ return ({shrine:"mountain-shrine",chest:"old-wood-chest",spring:"spirit-spring",npc:"npc"})[id];
+}
 function renderAssetPreview(id){
- const byInstance=id=>{
-  if(id.startsWith("tree-trunk-"))return "ancient-pine";
-  if(id.startsWith("rock-"))return "moss-rock";
-  if(id.startsWith("herb-"))return "spirit-herb";
-  return ({shrine:"mountain-shrine",chest:"old-wood-chest",spring:"spirit-spring"})[id]||null;
- };
- const assetId=byInstance(id);
+ const assetId=assetFor(id);
  const sprites={
   npc:{name:"玄清道人",src:"./assets/sprites/npc-xuanqing-8way.svg",meta:"八方向 · 待机 / 行走 · 独立锚点与阴影"},
   "mist-fox":{name:"雾尾灵狐",src:"./assets/sprites/monster-mist-fox-8way.svg",meta:"八方向 · 待机 / 追击 · 独立锚点与阴影"},
   "stone-wolf":{name:"山魈",src:"./assets/sprites/monster-stone-wolf-8way.svg",meta:"八方向 · 待机 / 追击 · 独立锚点与阴影"}
  };
  const item=assetId&&sceneAssets.objects.get(assetId);
- const asset=item?{name:({ "ancient-pine":"古松","moss-rock":"苔石","mountain-shrine":"山神祠","spirit-spring":"灵泉","old-wood-chest":"旧木匣","spirit-herb":"灵息草"})[assetId],src:"./assets/"+item.image,meta:"Manifest 驱动 · "+item.scale.x+"×"+item.scale.y+" · 锚点 "+item.anchor.x+","+item.anchor.y}:sprites[id];
+ const asset=item&&!item.sheet?{name:({ "ancient-pine":"古松","moss-rock":"苔石","mountain-shrine":"山神祠","spirit-spring":"灵泉","old-wood-chest":"旧木匣","spirit-herb":"灵息草"})[assetId],src:"./assets/"+item.image,meta:"Manifest 驱动 · "+item.scale.x+"×"+item.scale.y+" · 锚点 "+item.anchor.x+","+item.anchor.y}:sprites[assetId];
  const img=$("assetPreviewImage"),meta=$("assetPreviewMeta");
  if(!asset){img.hidden=true;img.removeAttribute("src");meta.textContent="该对象没有关联的素材定义。";return;}
  img.hidden=false;img.src=asset.src;img.alt=asset.name+" 素材预览";meta.textContent=asset.name+" · "+asset.meta;
 }
+const appearanceInputs = ["displayAnchorX","displayAnchorY","shadowX","shadowY","shadowScaleX","shadowScaleY","shadowOpacity","shadowBlur"];
+function renderInspector(){
+  const p=config.collisionPolicies.find(policy=>policy.id===selectedPolicy);
+  $("collisionForm").classList.toggle("hidden",!p);
+  const asset=p&&assetFor(p.id);
+  $("appearanceFields").classList.toggle("hidden",!asset);
+  renderAssetPreview(p?.id ?? "");
+  $("selectedObjectTitle").textContent=p?policyLabel(p.id):"选择一个场景对象";
+  if(!p)return;
+  $("selectedObjectBody").textContent="碰撞、显示锚点和阴影可独立调整。";
+  const fields={collisionShape:p.shape,collisionAnchor:p.anchor,anchorPointX:p.anchorPoint.x,anchorPointY:p.anchorPoint.y,
+    offsetX:p.offset.x,offsetY:p.offset.y,collisionRadius:p.radius??12,collisionWidth:p.width??24,
+    collisionHeight:p.height??24,collisionReason:p.reason??"",objectX:p.position.x,objectY:p.position.y};
+  for(const [id,value] of Object.entries(fields))$(id).value=value;
+  $("referenceStatusLabel").textContent=({unverified:"未验证",verified_by_frames:"已通过画面验证",verified_by_runtime:"已通过运行验证"})[p.referenceStatus];
+  $("collisionShape").dispatchEvent(new Event("change"));
+  if(!asset)return;
+  const {display_anchor:a,shadow:s}=sceneAssets.appearance(asset,p);
+  $("shadowEnabled").checked=s.enabled;
+  const values=[a.x,a.y,s.offset.x,s.offset.y,s.scale.x,s.scale.y,s.opacity,s.blur];
+  appearanceInputs.forEach((id,i)=>$(id).value=values[i]);
+}
+function updateAppearance(event){
+  const inputs=appearanceInputs.map($);
+  if(inputs.some(input=>!input.validity.valid))return;
+  const [ax,ay,x,y,sx,sy,opacity,blur]=inputs.map(input=>input.valueAsNumber);
+  const p=config.collisionPolicies.find(policy=>policy.id===selectedPolicy);
+  if(event.target.id.startsWith("displayAnchor"))p.display_anchor={x:ax,y:ay};
+  else p.shadow={enabled:$("shadowEnabled").checked,offset:{x,y},scale:{x:sx,y:sy},opacity,blur};
+  markDirty();drawMap();validate(false);
+}
+$("appearanceFields").addEventListener("input",updateAppearance);
 function render(){
   renderPalette();renderObjectList();renderInspector();drawMap();validate(false);
 }
@@ -213,7 +250,7 @@ function paintAt(event){
 function selectAtPoint(point){
   let nearest=null,best=Infinity;
   for(const p of config.collisionPolicies){
-    const x=p.position.x+p.offset.x,y=p.position.y+p.offset.y;
+    const {x,y}=world.collisionOrigin(p);
     const distance=Math.hypot(point.x-x,point.y-y);
     const hit=p.shape==="circle"?distance<=Math.max(p.radius,14):p.shape==="rect"?point.x>=x-8&&point.x<=x+p.width+8&&point.y>=y-8&&point.y<=y+p.height+8:distance<=18;
     if(hit&&distance<best){nearest=p;best=distance;}

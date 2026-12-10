@@ -28,21 +28,49 @@ export async function loadSceneAssets() {
       images.set(item.id + ":opened", opened);
     }
   }
+  for (const [id, sheetId, width, height, ax, ay] of [
+    ["npc","xuanqing-npc",48,60,24,49], ["mist-fox","mist-fox",52,52,26,42],
+    ["stone-wolf","stone-wolf",52,52,26,42]
+  ]) {
+    const sheet = manifest.sheets.find(item => item.id === sheetId);
+    const image = new Image();
+    image.src = new URL("./assets/" + sheet.image, import.meta.url).href;
+    await image.decode();
+    objects.set(id, {...sheet, sheet: true, scale: {x:width,y:height}, anchor: {x:ax,y:ay}});
+    images.set(id,image);
+  }
+  const appearance = (id, policy) => {
+    const item = objects.get(id);
+    return { display_anchor: policy?.display_anchor ?? {x:item.anchor.x/item.scale.x,y:item.anchor.y/item.scale.y},
+      shadow: policy?.shadow ?? item.shadow };
+  };
   return Object.freeze({
+    appearance,
     manifest,
     objects,
     images,
-    draw(ctx, id, x, y, scale = 1, state = "default") {
+    draw(ctx, id, x, y, scale = 1, state = "default", policy, frame = 0) {
       const item = objects.get(id);
       const image = images.get(state === "opened" ? id + ":opened" : id);
-      if (!item || !image) throw new Error("Unknown scene asset or state: " + id + "/" + state);
+      const { display_anchor: anchor, shadow } = appearance(id, policy);
       const width = item.scale.x * scale, height = item.scale.y * scale;
-      ctx.drawImage(image, x - item.anchor.x * scale, y - item.anchor.y * scale, width, height);
+      if (shadow?.enabled) {
+        ctx.save();
+        ctx.globalAlpha = shadow.opacity;
+        ctx.filter = shadow.blur ? "blur(" + shadow.blur * scale + "px)" : "none";
+        ctx.fillStyle = "#10251f";
+        ctx.beginPath();
+        ctx.ellipse(x + shadow.offset.x * scale, y + shadow.offset.y * scale,
+          width * shadow.scale.x / 2, height * shadow.scale.y / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      const left = x - anchor.x * width, top = y - anchor.y * height;
+      if (item.sheet) ctx.drawImage(image, (frame%4)*64, Math.floor(frame/4)*64, 64, 64, left, top, width, height);
+      else ctx.drawImage(image, left, top, width, height);
     },
-    depthY(id, y, scale = 1) {
-      const item = objects.get(id);
-      if (!item) throw new Error("Unknown scene asset: " + id);
-      return y + (item.scale.y - item.anchor.y) * scale;
+    depthY(id, y, scale = 1, policy) {
+      return y + objects.get(id).scale.y * (1 - appearance(id, policy).display_anchor.y) * scale;
     },
     src(id, state = "default") {
       const item = objects.get(id);

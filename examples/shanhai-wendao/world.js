@@ -8,6 +8,15 @@
   const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v3";
   const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v3";
   const cloneData = value => JSON.parse(JSON.stringify(value));
+  const finitePoint = p => Boolean(p && Number.isFinite(p.x) && Number.isFinite(p.y));
+  const validDisplayAnchor = p => p === undefined || (finitePoint(p) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
+  const validShadow = s => s === undefined || Boolean(s && typeof s.enabled === "boolean" &&
+    finitePoint(s.offset) && Math.abs(s.offset.x) <= 4096 && Math.abs(s.offset.y) <= 4096 &&
+    finitePoint(s.scale) && s.scale.x > 0 && s.scale.x <= 4 && s.scale.y > 0 && s.scale.y <= 4 &&
+    Number.isFinite(s.opacity) && s.opacity >= 0 && s.opacity <= 1 && Number.isFinite(s.blur) && s.blur >= 0 && s.blur <= 64);
+  function collisionOrigin(p) {
+    return {x:p.position.x+p.anchorPoint.x+p.offset.x,y:p.position.y+p.anchorPoint.y+p.offset.y};
+  }
   function usableConfig(c) {
     if (!c || c.schema_version !== WORLD_CONFIG_SCHEMA ||
       !Number.isInteger(c.width) || !Number.isInteger(c.height) ||
@@ -30,7 +39,7 @@
     if (![c.locations.spawn,c.locations.npc,c.locations.chest,c.locations.spring,
       ...c.locations.herbs,...c.locations.enemies].every(p => p.x >= 0 && p.y >= 0 && p.x <= c.width && p.y <= c.height)) return false;
     for (const p of c.collisionPolicies) {
-      if (!p || typeof p.id !== "string" || ids.has(p.id) ||
+      if (!p || typeof p.id !== "string" || ids.has(p.id) || !validDisplayAnchor(p.display_anchor) || !validShadow(p.shadow) ||
         !["circle","rect","none"].includes(p.shape) || !p.position || !p.offset ||
         !point(p.position) || !point(p.anchorPoint) || !point(p.offset) || p.position.x < 0 || p.position.y < 0 || p.position.x > c.width || p.position.y > c.height || typeof p.anchor !== "string" || !p.anchor || p.anchor.length > 64 ||
         !["unverified","verified_by_frames","verified_by_runtime"].includes(p.referenceStatus)) return false;
@@ -147,7 +156,7 @@
   const collisionPolicies = cloneData(persistedConfig?.collisionPolicies ?? defaultCollisionPolicies);
 
   const colliders = collisionPolicies.filter(p=>p.shape!=="none").map(p=>{
-    const x=p.position.x+p.anchorPoint.x+p.offset.x,y=p.position.y+p.anchorPoint.y+p.offset.y;
+    const {x,y}=collisionOrigin(p);
     if(p.shape==="circle")return {type:"circle",id:p.id,x,y,r:p.radius};
     return {type:"rect",id:p.id,x,y,width:p.width,height:p.height};
   });
@@ -407,5 +416,5 @@
     return snapshotConfig({width:defaultWidth,height:defaultHeight,tileSize:defaultTileSize,map:defaultMap,rocks:defaultRocks,trees:defaultTrees,locations:defaultLocations,collisionPolicies:defaultCollisionPolicies});
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
 });

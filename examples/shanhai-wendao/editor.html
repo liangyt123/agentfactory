@@ -57,9 +57,24 @@
       <div class="inspector-card asset-preview-card"><strong>对象素材预览</strong><img id="assetPreviewImage" alt="当前对象素材预览" hidden><div id="assetPreviewMeta" class="hint">选择对象查看它的独立素材与动画规格。</div></div>
       <div id="selectedObjectTitle" class="selected-object-title">选择一个场景对象</div>
       <div id="selectedObjectBody" class="hint">在左侧对象列表或画布中选择对象，以调校它自己的碰撞形状。</div>
+      <fieldset id="appearanceFields" class="inspector-card hidden">
+        <legend>显示锚点与阴影</legend>
+        <p class="hint">显示锚点按素材宽高归一化。阴影偏移相对于对象原点。</p>
+        <label><input id="shadowEnabled" type="checkbox">显示阴影</label>
+        <div class="field-grid">
+          <label>显示锚点 X<input id="displayAnchorX" type="number" step="any" min="0" max="1" required></label>
+          <label>显示锚点 Y<input id="displayAnchorY" type="number" step="any" min="0" max="1" required></label>
+          <label>阴影偏移 X<input id="shadowX" type="number" step="any" min="-4096" max="4096" required></label>
+          <label>阴影偏移 Y<input id="shadowY" type="number" step="any" min="-4096" max="4096" required></label>
+          <label>阴影宽度比例<input id="shadowScaleX" type="number" step="any" min="0.001" max="4" required></label>
+          <label>阴影高度比例<input id="shadowScaleY" type="number" step="any" min="0.001" max="4" required></label>
+          <label>阴影不透明度<input id="shadowOpacity" type="number" step="any" min="0" max="1" required></label>
+          <label>阴影模糊（px）<input id="shadowBlur" type="number" step="any" min="0" max="64" required></label>
+        </div>
+      </fieldset>
       <form id="collisionForm" class="collision-form hidden">
         <label>碰撞模式<select id="collisionShape"><option value="circle">圆形</option><option value="rect">矩形</option><option value="none">无碰撞</option></select></label>
-        <label>锚点标识（说明）<input id="collisionAnchor" maxlength="64" required></label><p class="hint">锚点标识用于记录对象的语义位置；真正改变运行时碰撞位置的是下面的 X / Y 偏移。</p>
+        <label>锚点标识（说明）<input id="collisionAnchor" maxlength="64" required></label><p class="hint">锚点标识用于记录对象的语义位置；运行时使用下方的局部坐标和偏移。</p>
         <div class="field-grid"><label>锚点局部 X<input id="anchorPointX" type="number" step="0.5"></label><label>锚点局部 Y<input id="anchorPointY" type="number" step="0.5"></label></div><p class="hint">锚点局部坐标相对于对象原点；圆形以锚点作为圆心，矩形以锚点作为左上角。偏移是在锚点基础上的额外微调。</p><div class="field-grid"><label>偏移 X<input id="offsetX" type="number" step="0.5"></label><label>偏移 Y<input id="offsetY" type="number" step="0.5"></label></div>
         <div id="circleFields"><label>半径<input id="collisionRadius" type="number" min="0.5" step="0.5"></label></div>
         <div id="rectFields" class="field-grid hidden"><label>宽度<input id="collisionWidth" type="number" min="0.5" step="0.5"></label><label>高度<input id="collisionHeight" type="number" min="0.5" step="0.5"></label></div>
@@ -73,6 +88,5 @@
   </aside>
 </main>
 <script src="./assets/collision-data.js"></script>
-<script src="./world.js"></script>
 <script type="module" src="./editor.js"></script>
 </body></html>

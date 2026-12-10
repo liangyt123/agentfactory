@@ -430,15 +430,15 @@
       "shadow": {
         "enabled": true,
         "offset": {
-          "x": 0,
-          "y": 0
+          "x": -7,
+          "y": -3.5
         },
         "scale": {
-          "x": 0.7,
-          "y": 0.18
+          "x": 0.5375,
+          "y": 0.125
         },
         "opacity": 0.32,
-        "blur": 3
+        "blur": 0
       },
       "collision_source": "tree-trunk-*",
       "attribution": "Original AgentFactory-created environment art."
@@ -455,7 +455,17 @@
         "y": 88
       },
       "shadow": {
-        "enabled": false
+        "enabled": true,
+        "offset": {
+          "x": -1,
+          "y": -4
+        },
+        "scale": {
+          "x": 0.8571428571428571,
+          "y": 0.25
+        },
+        "opacity": 0.3,
+        "blur": 0
       },
       "collision_source": "rock-*",
       "attribution": "Original AgentFactory-created environment art."
@@ -472,7 +482,17 @@
         "y": 160
       },
       "shadow": {
-        "enabled": false
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 25
+        },
+        "scale": {
+          "x": 0.88,
+          "y": 0.1625
+        },
+        "opacity": 0.35,
+        "blur": 0
       },
       "collision_source": "shrine",
       "attribution": "Original AgentFactory-created environment art."
@@ -489,7 +509,17 @@
         "y": 112
       },
       "shadow": {
-        "enabled": false
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 22
+        },
+        "scale": {
+          "x": 0.9,
+          "y": 0.44642857142857145
+        },
+        "opacity": 0.34,
+        "blur": 0
       },
       "collision_source": "spring",
       "attribution": "Original AgentFactory-created environment art."
@@ -507,7 +537,17 @@
         "y": 80
       },
       "shadow": {
-        "enabled": false
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": -4
+        },
+        "scale": {
+          "x": 0.8333333333333334,
+          "y": 0.2
+        },
+        "opacity": 0.34,
+        "blur": 0
       },
       "collision_source": "chest",
       "attribution": "Original AgentFactory-created environment art."
@@ -524,7 +564,17 @@
         "y": 88
       },
       "shadow": {
-        "enabled": false
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 0
+        },
+        "scale": {
+          "x": 0.6111111111111112,
+          "y": 0.13636363636363635
+        },
+        "opacity": 0.3,
+        "blur": 0
       },
       "collision_source": "herb-*",
       "attribution": "Original AgentFactory-created environment art."

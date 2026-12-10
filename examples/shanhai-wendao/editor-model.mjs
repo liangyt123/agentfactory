@@ -1,3 +1,5 @@
+import "./world.js";
+
 export const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v3";
 export const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v3";
 export const TILE_TYPES = [
@@ -66,6 +68,7 @@ function reachable(c,start,target,range){
 }
 export function validateWorldConfig(c,{checkReachability=true}={}){
   const errors=[];
+  const world=globalThis.ShGameWorld;
   if(!c||c.schema_version!==WORLD_CONFIG_SCHEMA)return ["世界配置版本不受支持"];
   if(!Number.isInteger(c.width)||!Number.isInteger(c.height)||!Number.isInteger(c.tileSize)||c.tileSize<8||c.tileSize>128||c.width<320||c.height<240||c.width>4096||c.height>4096||c.width%c.tileSize||c.height%c.tileSize)errors.push("地图尺寸必须为正整数，且宽高能被图块尺寸整除");
   const cols=c.width/c.tileSize,rows=c.height/c.tileSize;
@@ -94,11 +97,12 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
     if(!p||!p.id||ids.has(p.id)){errors.push("碰撞策略 ID 为空或重复："+(p?.id||""));continue;}
     ids.add(p.id);
     if(!["circle","rect","none"].includes(p.shape))errors.push(p.id+" 的碰撞形状无效");
+    if(!world.validDisplayAnchor(p.display_anchor)||!world.validShadow(p.shadow))errors.push(p.id+" 的显示锚点或阴影无效");
     if(!p.position||!p.anchorPoint||!p.offset||!finite(p.position.x)||!finite(p.position.y)||!finite(p.anchorPoint.x)||!finite(p.anchorPoint.y)||!finite(p.offset.x)||!finite(p.offset.y)||p.position.x<0||p.position.y<0||p.position.x>c.width||p.position.y>c.height||typeof p.anchor!=="string"||!p.anchor||p.anchor.length>64)errors.push(p.id+" 的锚点、位置或偏移无效");
     if(p.shape==="circle"&&(!finite(p.radius)||p.radius<=0))errors.push(p.id+" 的圆形半径必须大于 0");
     if(p.shape==="rect"&&(!finite(p.width)||!finite(p.height)||p.width<=0||p.height<=0))errors.push(p.id+" 的矩形宽高必须大于 0");
-    if(p.shape==="circle"&&finite(p.radius)&&p.position&&p.offset&&(p.position.x+p.anchorPoint.x+p.offset.x-p.radius<0||p.position.y+p.anchorPoint.y+p.offset.y-p.radius<0||p.position.x+p.anchorPoint.x+p.offset.x+p.radius>c.width||p.position.y+p.anchorPoint.y+p.offset.y+p.radius>c.height))errors.push(p.id+" 的圆形碰撞体超出地图");
-    if(p.shape==="rect"&&finite(p.width)&&finite(p.height)&&p.position&&p.offset&&(p.position.x+p.anchorPoint.x+p.offset.x<0||p.position.y+p.anchorPoint.y+p.offset.y<0||p.position.x+p.anchorPoint.x+p.offset.x+p.width>c.width||p.position.y+p.anchorPoint.y+p.offset.y+p.height>c.height))errors.push(p.id+" 的矩形碰撞体超出地图");
+    if(p.shape==="circle"&&finite(p.radius)&&p.position&&p.anchorPoint&&p.offset&&(p.position.x+p.anchorPoint.x+p.offset.x-p.radius<0||p.position.y+p.anchorPoint.y+p.offset.y-p.radius<0||p.position.x+p.anchorPoint.x+p.offset.x+p.radius>c.width||p.position.y+p.anchorPoint.y+p.offset.y+p.radius>c.height))errors.push(p.id+" 的圆形碰撞体超出地图");
+    if(p.shape==="rect"&&finite(p.width)&&finite(p.height)&&p.position&&p.anchorPoint&&p.offset&&(p.position.x+p.anchorPoint.x+p.offset.x<0||p.position.y+p.anchorPoint.y+p.offset.y<0||p.position.x+p.anchorPoint.x+p.offset.x+p.width>c.width||p.position.y+p.anchorPoint.y+p.offset.y+p.height>c.height))errors.push(p.id+" 的矩形碰撞体超出地图");
     if(p.shape==="none"&&(!p.reason||!p.reason.trim()))errors.push(p.id+" 选择无碰撞时必须填写原因");
     if(!["unverified","verified_by_frames","verified_by_runtime"].includes(p.referenceStatus))errors.push(p.id+" 的参考验证状态无效");
   }

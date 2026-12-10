@@ -95,3 +95,9 @@ These are tracked in `game-spec.json`, `tutorial-evidence.md`, and the final pas
 
 
 场景环境素材：古松、苔石、山神祠、灵泉、旧木匣（含开启状态）和灵息草均已使用原创素材接入运行时；编辑器支持按对象预览素材，视觉锚点与碰撞策略分离。
+
+### Object appearance and collision
+
+The scene editor previews the same sprites and ground shadows as the game. Display anchors are normalized to the displayed sprite. Collision uses the object origin plus its local collision anchor and its collision offset. An object can override its ground shadow independently, including its visibility, offset, size, opacity and blur.
+
+Save and apply before reloading the game on the same origin. The editor exports these optional overrides in the existing world/v3 object records. Earlier world files inherit defaults from the asset manifest. The reusable Studio contract uses the same display and shadow fields on its entity records.

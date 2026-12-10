@@ -42,8 +42,7 @@ test("required browser assets and test layers exist",()=>{
   assert.match(collisionData,/ShGameCollisionData/,"generated collision data bootstrap must exist");
   assert.ok(html.indexOf("collision-data.js")<html.indexOf("world.js"),"generated masks must load before world collision rules");
   const game=fs.readFileSync(path.join(root,"game.js"),"utf8");
-  assert.ok(game.includes("draw:()=>drawRock(o)") && game.includes("function render()"),"every rock collider must enter the depth-sorted visible renderer");
-  assert.ok(game.includes("function drawRock("),"rock geometry must be rendered, not invisible collision");
+  assert.ok(game.includes('draw:()=>drawObject("moss-rock",o.id') && game.includes("function render()"),"every rock collider must enter the depth-sorted visible renderer");
   assert.ok(game.includes("x:e.x,y:e.y") && game.includes("window.__GAME_TEST__"),"read-only browser observer must expose live enemy positions for real-input combat tests");
   assert.ok(html.indexOf("world.js")<html.indexOf("game.js"),"world rules must load before the game runtime");
 });

@@ -18,6 +18,23 @@ const server=http.createServer((req,res)=>{
 const port=await new Promise(resolve=>server.listen(0,"127.0.0.1",()=>resolve(server.address().port)));
 const browser=await chromium.launch({headless:true});
 const context=await browser.newContext({viewport:{width:1800,height:1100}});
+await context.addInitScript(()=>{
+  const proto=CanvasRenderingContext2D.prototype;
+  const calls=window.appearanceCalls={};
+  const draw=proto.drawImage, ellipse=proto.ellipse, rect=proto.strokeRect;
+  proto.drawImage=function(image,...args){
+    if(image.src?.endsWith("/npc-xuanqing-8way.svg"))calls.npc=args.slice(-4);
+    return draw.call(this,image,...args);
+  };
+  proto.ellipse=function(...args){
+    if(args[0]===350&&args[1]===402)calls.shadow=[...args.slice(0,4),this.globalAlpha,this.filter];
+    return ellipse.apply(this,args);
+  };
+  proto.strokeRect=function(...args){
+    if(args[2]===24&&args[3]===20)calls.collider=args;
+    return rect.apply(this,args);
+  };
+});
 const page=await context.newPage();
 const errors=[];
 page.on("pageerror",error=>errors.push(error.message));
@@ -126,6 +143,29 @@ try{
   await page.locator("#offsetX").fill("10");
   await page.locator("#offsetY").fill("0");
   await page.getByRole("button",{name:"应用碰撞设置"}).click();
+  assert.deepEqual(await page.evaluate(()=>appearanceCalls.collider),[340,386,24,20]);
+  await page.locator("#displayAnchorX").fill("0.25");
+  await page.locator("#displayAnchorY").fill("0.5");
+  await page.locator("#shadowX").fill("40");
+  await page.locator("#shadowY").fill("16");
+  await page.locator("#shadowScaleX").fill("0.75");
+  await page.locator("#shadowScaleY").fill("0.2");
+  await page.locator("#shadowOpacity").fill("0.5");
+  await page.locator("#shadowBlur").fill("4");
+  const expectedSprite=[298,356,48,60],expectedShadow=[350,402,18,6,0.5,"blur(4px)"];
+  assert.deepEqual(await page.evaluate(()=>appearanceCalls.npc),expectedSprite,"display anchor must redraw the sprite immediately");
+  assert.deepEqual(await page.evaluate(()=>appearanceCalls.shadow),expectedShadow,"shadow edits must redraw immediately");
+  await page.evaluate(()=>delete appearanceCalls.shadow);
+  await page.locator("#shadowEnabled").uncheck();
+  assert.equal(await page.evaluate(()=>appearanceCalls.shadow),undefined,"disabled shadow must stop drawing");
+  await page.locator("#shadowEnabled").check();
+  await page.reload({waitUntil:"networkidle"});
+  await page.getByRole("button",{name:"碰撞调校"}).click();
+  await page.getByRole("button",{name:/玄清道人/}).click();
+  assert.equal(await page.locator("#displayAnchorX").inputValue(),"0.25");
+  assert.equal(await page.locator("#shadowBlur").inputValue(),"4");
+  fs.mkdirSync(path.join(root,"artifacts"),{recursive:true});
+  await page.screenshot({path:path.join(root,"artifacts","editor-appearance.png")});
   await page.getByRole("button",{name:"保存并应用"}).click();
   const savedWorld=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v3")));
   const collision=savedWorld.collisionPolicies.find(p=>p.id==="rock-west-1");
@@ -145,10 +185,16 @@ try{
     "the old NPC footprint must become walkable after the collider is offset");
   assert.equal(await page.evaluate(()=>window.ShGameWorld.isBlocked(350,396,1)),true,
     "the new rectangle footprint must block the runtime collision query");
+  await page.reload({waitUntil:"networkidle"});
+  await page.getByRole("button",{name:/开始修行/}).click();
+  await page.waitForFunction(()=>appearanceCalls.npc&&appearanceCalls.shadow);
+  assert.deepEqual(await page.evaluate(()=>appearanceCalls.npc),expectedSprite,"reloaded game must render the edited sprite");
+  assert.deepEqual(await page.evaluate(()=>appearanceCalls.shadow),expectedShadow,"reloaded game must render the edited shadow");
+  await page.screenshot({path:path.join(root,"artifacts","runtime-appearance.png")});
   const moved=await page.evaluate(()=>window.ShGameWorld.moveCircle(320,396,40,0,window.ShGameWorld.playerRadius));
   assert.ok(moved.x<340&&moved.x>320,"keyboard movement resolver must stop at the relocated runtime collider");
   assert.deepEqual(errors,[],"editor and game must not throw browser runtime errors");
-  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, per-object collision tuning, navigation.\n");
+  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, independent display and collision anchors, live per-object shadow, navigation.\n");
 }finally{
   await context.close();await browser.close();await new Promise(resolve=>server.close(resolve));
 }

@@ -8,7 +8,7 @@ import world from "../world.js";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const artifacts=path.join(root,"artifacts");
-const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml"};
+const types={".html":"text/html",".js":"text/javascript",".mjs":"text/javascript",".json":"application/json",".png":"image/png",".css":"text/css",".svg":"image/svg+xml"};
 const server=http.createServer((req,res)=>{
   const pathname=decodeURIComponent(new URL(req.url,"http://localhost").pathname);
   const target=path.resolve(root,pathname==="/"?"index.html":"."+pathname);
@@ -79,6 +79,7 @@ try{
   page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
   await page.goto("http://127.0.0.1:"+port+"/?test=1");
   await page.getByRole("button",{name:/开始修行/}).waitFor({state:"visible"});
+  await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().sceneAssetsReady);
   let state=await snapshot(page);
   assert.equal(state.mode,"title","game must start in title mode");
   await page.screenshot({path:path.join(artifacts,"01-title-desktop.png"),fullPage:true});
@@ -110,30 +111,34 @@ try{
   // player's east, so testing eastward travel first would mix movement speed
   // with a legitimate NPC collider.
   await page.keyboard.down("ArrowLeft");
-  await page.waitForTimeout(350);
+  await page.waitForFunction(x=>window.__GAME_TEST__.snapshot().player.x<x,diagonalStart.x);
+  const cardinalSample=await snapshot(page);
+  await page.waitForFunction(x=>window.__GAME_TEST__.snapshot().player.x<x-48,diagonalStart.x);
   const cardinalEndState=await snapshot(page);
   const cardinalEnd=cardinalEndState.player;
   await page.keyboard.up("ArrowLeft");
   const cardinalDistance=diagonalStart.x-cardinalEnd.x;
-  const cardinalElapsed=cardinalEndState.gameTime-diagonalStartState.gameTime;
-  const cardinalSpeed=cardinalDistance/cardinalElapsed;
+  const cardinalElapsed=cardinalEndState.gameTime-cardinalSample.gameTime;
+  const cardinalSpeed=(cardinalSample.player.x-cardinalEnd.x)/cardinalElapsed;
   assert.ok(cardinalDistance>30&&cardinalDistance<80,"cardinal keyboard movement must advance at the configured speed");
   await page.keyboard.down("ArrowRight");
-  await page.waitForTimeout(350);
+  await page.waitForFunction(x=>window.__GAME_TEST__.snapshot().player.x>=x-4,diagonalStart.x);
   await page.keyboard.up("ArrowRight");
   const returned=await snapshot(page);
   assert.ok(Math.abs(returned.player.x-diagonalStart.x)<12,"opposite cardinal input must return near the original position");
   await page.keyboard.down("ArrowLeft");
   await page.keyboard.down("ArrowUp");
-  await page.waitForTimeout(350);
+  await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().player.facing==="up-left");
+  const diagonalSample=await snapshot(page);
+  await page.waitForFunction(t=>window.__GAME_TEST__.snapshot().gameTime>=t+.23,diagonalSample.gameTime);
   const diagonalDuring=await snapshot(page);
   await page.keyboard.up("ArrowLeft");await page.keyboard.up("ArrowUp");
   assert.deepEqual(diagonalDuring.input,{right:false,down:false,left:true,up:true},"both real diagonal keyboard inputs must reach the game");
   const diagonalEnd=diagonalDuring.player;
   assert.equal(diagonalEnd.facing,"up-left","diagonal input must select its own eight-way facing");
   assert.ok(diagonalEnd.x<returned.player.x&&diagonalEnd.y<returned.player.y,"diagonal input must move on both world axes");
-  const diagonalDistance=Math.hypot(diagonalEnd.x-returned.player.x,diagonalEnd.y-returned.player.y);
-  const diagonalElapsed=diagonalDuring.gameTime-returned.gameTime;
+  const diagonalDistance=distance(diagonalEnd,diagonalSample.player);
+  const diagonalElapsed=diagonalDuring.gameTime-diagonalSample.gameTime;
   const diagonalSpeed=diagonalDistance/diagonalElapsed;
   assert.ok(Math.abs(diagonalSpeed-cardinalSpeed)<cardinalSpeed*.12,
     `diagonal and cardinal world speed must match (cardinal=${cardinalSpeed.toFixed(2)}, diagonal=${diagonalSpeed.toFixed(2)}, elapsed=${cardinalElapsed.toFixed(3)}/${diagonalElapsed.toFixed(3)} game seconds)`);
