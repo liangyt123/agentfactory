@@ -5,6 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import world from "../world.js";
+import { advanceSimulation } from "./browser-harness.mjs";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const artifacts=path.join(root,"artifacts");
@@ -247,7 +248,7 @@ try{
   await page.locator("#game").focus();
   assert.equal(await page.evaluate(()=>document.activeElement?.id),"game","game canvas must receive keyboard focus");
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
-  await page.clock.runFor(1000);
+  await advanceSimulation(page,1000);
   state=await snapshot(page);
   assert.equal(state.player.moving,false,"an idle player must not retain a walking animation state");
   const idleMonsterFrames=await page.evaluate(()=>{
@@ -286,7 +287,7 @@ try{
   // player's east, so testing eastward travel first would mix movement speed
   // with a legitimate NPC collider.
   await page.keyboard.down("ArrowLeft");
-  await page.clock.runFor(350);
+  await advanceSimulation(page,350);
   const cardinalEndState=await snapshot(page);
   const cardinalEnd=cardinalEndState.player;
   await page.keyboard.up("ArrowLeft");
@@ -295,7 +296,7 @@ try{
   const cardinalSpeed=cardinalDistance/cardinalElapsed;
   assert.ok(cardinalDistance>30&&cardinalDistance<80,"cardinal keyboard movement must advance at the configured speed");
   await page.keyboard.down("ArrowRight");
-  await page.clock.runFor(350);
+  await advanceSimulation(page,350);
   await page.keyboard.up("ArrowRight");
   const returned=await snapshot(page);
   assert.ok(Math.abs(returned.player.x-diagonalStart.x)<12,"opposite cardinal input must return near the original position");
@@ -303,7 +304,7 @@ try{
   const animationFrameStart=0;
   await page.keyboard.down("ArrowLeft");
   await page.keyboard.down("ArrowUp");
-  await page.clock.runFor(350);
+  await advanceSimulation(page,350);
   const diagonalDuring=await snapshot(page);
   await page.keyboard.up("ArrowLeft");await page.keyboard.up("ArrowUp");
   assert.deepEqual(diagonalDuring.input,{right:false,down:false,left:true,up:true},"both real diagonal keyboard inputs must reach the game");
@@ -314,12 +315,12 @@ try{
   const walkingFrames=await page.evaluate(start=>window.playerPose.bodyFrames.slice(start).map(frame=>frame.join(",")),animationFrameStart);
   assert.ok(walkingFrames.includes("128,128")&&walkingFrames.includes("192,128"),
     "the up-left walking cycle must alternate both directional sprite frames; samples="+JSON.stringify(walkingFrames)+"; start="+JSON.stringify(diagonalStart)+"; end="+JSON.stringify(diagonalEnd)+"; gameTime="+diagonalStartState.gameTime+"→"+diagonalDuring.gameTime);
-  await page.clock.runFor(32);
+  await advanceSimulation(page,32);
   const stopped=await snapshot(page);
   assert.equal(stopped.player.moving,false,"releasing movement must return the player to idle");
   let idleBody=await page.evaluate(()=>window.playerPose.body);
   for(let frame=0;frame<8&&!idleBody;frame++){
-    await page.clock.runFor(16);
+    await advanceSimulation(page,16);
     idleBody=await page.evaluate(()=>window.playerPose.body);
   }
   assert.ok(idleBody,"idle player sprite must be visible within one invulnerability blink cycle");
@@ -338,7 +339,7 @@ try{
     // Damage invulnerability intentionally skips alternate actor paints. A
     // pose assertion must inspect a visible complete frame, not the blink gap.
     for(let frame=0;frame<8&&!pose.body;frame++){
-      await page.clock.runFor(16);
+      await advanceSimulation(page,16);
       pose=await readPose();
     }
     assert.ok(pose.body,"player pose must be visible within one invulnerability blink cycle; pose="+JSON.stringify(pose)+"; game="+JSON.stringify(await snapshot(page)));
@@ -346,33 +347,33 @@ try{
   };
   assert.equal((await readPose()).sword,null,"walking has no drawn sword");
   await page.keyboard.press("j");
-  await page.clock.runFor(48);
+  await advanceSimulation(page,48);
   // Canvas clear and actor paint are separate operations in one RAF. Sample
   // after a complete paint boundary, never between clearRect and drawImage.
-  await page.clock.runFor(16);
+  await advanceSimulation(page,16);
   const windup=await readVisiblePose();
   assert.ok(Math.abs(windup.body.d-.93)<1e-6,"attack uses a visibly different body pose");
   assert.deepEqual(windup.body.frame,[128,128],"attack begins using the up-left sprite");
   assert.ok(Number.isFinite(windup.sword),"the sword must render on the canvas");
   await page.keyboard.down("ArrowRight");
-  await page.clock.runFor(96);
+  await advanceSimulation(page,96);
   await page.keyboard.up("ArrowRight");
   const swing=await readVisiblePose();
   assert.equal((await snapshot(page)).player.facing,"right");
   assert.deepEqual(swing.body.frame,windup.body.frame,"an active swing holds its original direction");
   assert.ok(Number.isFinite(swing.sword)&&Math.abs(swing.sword-windup.sword)>.5,"blade angle advances during the swing");
   await page.screenshot({path:path.join(artifacts,"blade-swing.png")});
-  await page.clock.runFor(192);
+  await advanceSimulation(page,192);
   const armed=await readVisiblePose();
   assert.equal((await snapshot(page)).player.attack,0);
   assert.deepEqual(armed.body.frame,[0,64],"ready stance follows the current direction after the swing");
   assert.ok(Number.isFinite(armed.sword),"ready stance stays armed");
-  await page.clock.runFor(650);
+  await advanceSimulation(page,650);
   // Invulnerability deliberately blinks the player by skipping every other
   // actor paint. Sample complete RAF frames until the visible half-cycle.
   let relaxed=await readPose();
   for(let frame=0;frame<8&&!relaxed.body;frame++){
-    await page.clock.runFor(16);
+    await advanceSimulation(page,16);
     relaxed=await readPose();
   }
   assert.equal(relaxed.sword,null,"sword clears when the ready stance expires");
@@ -460,7 +461,7 @@ try{
   const awayDistance=Math.hypot(telegraphState.player.x-telegraphEnemy.x,telegraphState.player.y-telegraphEnemy.y)||1;
   const evadeTarget={x:telegraphState.player.x+(telegraphState.player.x-telegraphEnemy.x)/awayDistance*90,y:telegraphState.player.y+(telegraphState.player.y-telegraphEnemy.y)/awayDistance*90};
   await walkTo(page,evadeTarget,18,12000);
-  await page.clock.runFor(180);
+  await advanceSimulation(page,180);
   const evaded=await snapshot(page);
   assert.equal(evaded.player.hp,telegraphState.player.hp,"moving clear during the telegraph must evade the attack");
   const wolfAfterEvade=enemyReader(await snapshot(page));
@@ -603,12 +604,12 @@ try{
         y:Math.max(72,Math.min(world.height-72,boss.y+dy/length*distanceOut))
       };
       await walkTo(page,evadeTarget,18,15000);
-      await page.clock.runFor(100);
+      await advanceSimulation(page,100);
       continue;
     }
     if(observedPatterns.size<3){
       if(distance(state.player,boss)>80)await walkTo(page,guardianReader,80,15000);
-      else await page.clock.runFor(120);
+      else await advanceSimulation(page,120);
       continue;
     }
     if(state.player.hp<62&&state.player.pills>0){
@@ -622,7 +623,7 @@ try{
     }else{
       await page.keyboard.press("j");
     }
-    await page.clock.runFor(300);
+    await advanceSimulation(page,300);
   }
   state=await snapshot(page);
   assert.equal(guardianReader(state).alive,false,"real keyboard combat must defeat the final guardian");
