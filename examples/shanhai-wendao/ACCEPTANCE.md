@@ -350,3 +350,12 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Technique learning validates realm, inventory currency and duplicate learning; active techniques can be switched only after learning; passive bonuses are derived from learned techniques and feed the same combat/resource stat pipeline.
 - Save schema v8 persists learned and active techniques. Valid v7 and older saves migrate to the baseline 火符术 loadout; malformed or realm-inconsistent technique states are rejected before mutating live state.
 - Added pure model tests and browser-smoke assertions for the baseline loadout, v8 round-trip contract and v7 migration. These tests are authored but have not been executed in this chat runtime.
+
+
+## Active cultivation practice and save schema v9 — 2026-12-10
+
+- Added a separate active practice action at the spirit spring (T / touch control). It spends 8 qi and grants 10 + 2 × current realm-index cultivation experience. Existing R meditation remains the restorative action and retains quest-objective behavior.
+- A successful practice starts a 25-second simulation-time cooldown. The cooldown pauses with the game and is reduced only while exploration simulation advances; insufficient qi and cooldown attempts do not consume resources or grant experience.
+- Practice uses the same progression award path as quest and combat rewards, so experience overflow and realm resource growth remain consistent. Each successful session increments a persisted session count.
+- Save schema v9 persists meditation cooldown and session count. v8 and older valid saves migrate to a ready practice state; malformed meditation state is rejected before live state mutation.
+- Added pure model tests, test runner wiring, browser snapshot assertions and a v8-to-v9 migration case. Tests are authored but not executed in this chat runtime.
