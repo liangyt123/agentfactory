@@ -37,7 +37,8 @@
     "equipment-derived attack, defense and resource ceilings",
     "30×18 default tile world with eastern river, dual bridges, lake and forest clearing",
     "optional spring afterglow side quest unlocked after the second main quest",
-    "inventory filtering and sorting by category, name and stack count"
+    "inventory filtering and sorting by category, name and stack count",
+    "pure immutable world resizing with boundary preservation and object-position invariants"
   ],
   "art_direction": {
     "style": "original stylized top-down Chinese fantasy",
@@ -97,7 +98,8 @@
     "the first quest grants a real jade pendant and the second quest grants a real iron sword; both can be equipped through the inventory UI",
     "version 6 saves persist inventory, equipment and the optional side quest; valid v5/v4/v3/v2 saves migrate safely",
     "The default map is 1440×864 and the scene editor can expand it to 1920×1152; real keyboard navigation must reach the far region with a clamped 960×576 camera.",
-    "the optional spring afterglow quest cannot be accepted before the second main quest is complete, requires spirit-spring meditation, and grants the cultivation robe and spirit stones exactly once"
+    "the optional spring afterglow quest cannot be accepted before the second main quest is complete, requires spirit-spring meditation, and grants the cultivation robe and spirit stones exactly once",
+    "map resizing preserves interior tile types, keeps a closed boundary, does not mutate the source draft or silently move objects, and reports objects outside a shrunken map"
   ],
   "scope_exclusions": [
     "multiplayer",
@@ -149,7 +151,8 @@
         "each world object retains its own circle, rectangle or explicit no-collision policy",
         "anchor and offset edits persist per object without moving the rendered object independently",
         "saved editor configuration is consumed by the game runtime after reload",
-        "object placement updates both the rendered/gameplay entity and its collider position"
+        "object placement updates both the rendered/gameplay entity and its collider position",
+        "map resizing is a pure model operation with preserved interior terrain, closed borders and explicit out-of-bounds object validation"
       ],
       "failure_artifact": "editor model tests and real-browser editor/runtime integration report"
     },

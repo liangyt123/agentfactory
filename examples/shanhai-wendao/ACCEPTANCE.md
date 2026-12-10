@@ -305,3 +305,6 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Equipping 凝气法衣 replaces the starter robe, raises defense and maximum HP, and preserves the unequipped item in the bag.
 - Version 6 saves persist the optional quest; v5 saves migrate with the side quest unaccepted. Existing v4/v3/v2 migration paths remain covered by browser regression.
 - Inventory now supports category filters and sorting by acquisition order, Chinese item name or stack count; view sorting does not mutate saved inventory state.
+
+
+- Map resizing is now a pure editor-model operation. Expanding preserves interior terrain and clears the old outer boundary into walkable space; shrinking never teleports objects and instead reports any object left outside the new dimensions. Resize operations preserve a closed border and do not mutate the original draft.

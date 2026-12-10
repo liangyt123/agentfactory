@@ -3,7 +3,7 @@ const sceneAssets = await loadSceneAssets();
 
 import {
   WORLD_CONFIG_KEY, WORLD_CONFIG_SCHEMA, TILE_TYPES,
-  validateWorldConfig, paintTile, updateCollision, moveObject, getObjectPosition, cloneWorldConfig, summarizeConfig
+  validateWorldConfig, paintTile, updateCollision, moveObject, getObjectPosition, cloneWorldConfig, resizeWorld, summarizeConfig
 } from "./editor-model.mjs";
 
 const world=window.ShGameWorld;
@@ -233,16 +233,8 @@ function downloadJSON(){
 }
 function resizeMap(){
   const width=Number($("worldWidth").value),height=Number($("worldHeight").value),tileSize=Number($("tileSize").value);
-  if(!Number.isInteger(width)||!Number.isInteger(height)||!Number.isInteger(tileSize)||tileSize<8||width<320||height<240||width%tileSize||height%tileSize){
-    alert("宽高必须是图块尺寸的整数倍；宽度至少 320，高度至少 240。");return;
-  }
-  const old=clone(config),cols=width/tileSize,rows=height/tileSize;
-  const map=Array.from({length:rows},(_,y)=>Array.from({length:cols},(_,x)=>{
-    if(y===0||y===rows-1||x===0||x===cols-1)return "T";
-    const oldY=Math.floor(y*tileSize/old.tileSize),oldX=Math.floor(x*tileSize/old.tileSize);
-    const tile=old.map[oldY]?.[oldX];return tile&&tile!=="T"?tile:"G";
-  }).join(""));
-  config.width=width;config.height=height;config.tileSize=tileSize;config.map=map;
+  try{config=resizeWorld(config,width,height,tileSize);}
+  catch(error){alert(error.message);return;}
   markDirty();render();
 }
 function applyObjectPosition(){

@@ -143,3 +143,22 @@ export function cloneWorldConfig(c){return clone(c);}
 export function summarizeConfig(c){
   return {mapWidth:c.width,mapHeight:c.height,tileSize:c.tileSize,rows:c.map.length,columns:c.map[0]?.length||0,objects:c.collisionPolicies.length,blocked:c.collisionPolicies.filter(p=>p.shape!=="none").length};
 }
+
+export function resizeWorld(c,width,height,tileSize=c?.tileSize){
+  if(!c||!Array.isArray(c.map)||!Number.isInteger(c.width)||!Number.isInteger(c.height)||
+     !Number.isInteger(c.tileSize)||c.tileSize<8||!Number.isInteger(width)||!Number.isInteger(height)||
+     !Number.isInteger(tileSize)||tileSize<8||tileSize>128||width<320||height<240||
+     width>4096||height>4096||width%tileSize||height%tileSize){
+    throw new RangeError("地图宽高必须在有效范围内，且能被图块尺寸整除");
+  }
+  const old=clone(c),oldColumns=old.width/old.tileSize,oldRows=old.height/old.tileSize;
+  const columns=width/tileSize,rows=height/tileSize;
+  const map=Array.from({length:rows},(_,y)=>Array.from({length:columns},(_,x)=>{
+    if(y===0||y===rows-1||x===0||x===columns-1)return "T";
+    const oldY=Math.floor(y*tileSize/old.tileSize),oldX=Math.floor(x*tileSize/old.tileSize);
+    const tile=old.map[oldY]?.[oldX];
+    const wasOldBoundary=oldY===0||oldY===oldRows-1||oldX===0||oldX===oldColumns-1;
+    return tile==="T"&&wasOldBoundary?"G":tile||"G";
+  }).join(""));
+  return {...old,width,height,tileSize,map};
+}

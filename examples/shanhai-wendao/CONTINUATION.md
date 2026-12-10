@@ -190,3 +190,11 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Expanded default Qinglan Valley to 1440×864 with a connected eastern forest, river, two bridges and lake. The world regression verifies the bridge route and every route edge.
 - Self-tests: progression 6/6, quests 5/5, inventory 12/12, combat 9/9, world 15/15, editor model 10/10; 57/57 passed. Browser smoke files were syntax-checked only, not run in Chromium.
 - Next: execute the full Chromium gameplay/editor regression in a mounted local checkout, then complete a dedicated elite/boss encounter and a second independent area before considering the first chapter complete.
+
+
+## Pure map resize model — 2026-12-10
+
+- Moved map resizing out of the editor DOM handler into `editor-model.mjs` as an immutable, validated operation.
+- Expanding preserves interior dense-forest tiles while removing only the old outer border; new interior cells are grass and the new map boundary is closed.
+- Shrinking does not silently move scene objects or their colliders. Any object outside the smaller map remains in place and is reported by the normal scene validator.
+- Added model tests for 1920×1152 expansion, interior terrain preservation, source immutability, object-position invariants and invalid dimensions.

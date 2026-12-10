@@ -56,3 +56,6 @@
 
 
 - Default Qinglan Valley world: 1440×864 (30×18 tiles), with an eastern river, two bridges, lake and forest clearing. The scene editor regression expands it to 1920×1152 and tests far-region keyboard traversal and camera bounds.
+
+
+- 场景编辑器的地图缩放由纯模型函数完成：扩展时保留内部地形、移除旧边界并生成新边界；缩小时不偷偷移动对象，而是明确报告越界对象。

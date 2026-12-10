@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
-import {cloneWorldConfig,paintTile,updateCollision,moveObject,getObjectPosition,validateWorldConfig,WORLD_CONFIG_SCHEMA} from "./editor-model.mjs";
+import {cloneWorldConfig,paintTile,updateCollision,moveObject,getObjectPosition,resizeWorld,validateWorldConfig,WORLD_CONFIG_SCHEMA} from "./editor-model.mjs";
 
 const require=createRequire(import.meta.url);
 const world=require("./world.js");
@@ -91,4 +91,38 @@ test("local collision anchor point and offset both affect the collision footprin
   assert.deepEqual(policy.anchorPoint,{x:20,y:0});
   assert.deepEqual(policy.offset,{x:10,y:0});
   assert.deepEqual(validateWorldConfig(config),[]);
+});
+
+
+test("resizing is immutable, preserves interior terrain and creates a closed larger boundary",()=>{
+  const source=defaults();
+  paintTile(source,5,5,"T");
+  const expanded=resizeWorld(source,1920,1152);
+  assert.equal(expanded.width,1920);
+  assert.equal(expanded.height,1152);
+  assert.equal(expanded.map.length,24);
+  assert.equal(expanded.map[0].length,40);
+  assert.ok(expanded.map.every(row=>row[0]==="T"&&row.at(-1)==="T"));
+  assert.ok(/^T+$/.test(expanded.map[0])&&/^T+$/.test(expanded.map.at(-1)));
+  assert.equal(expanded.map[5][5],"T","interior dense-forest tiles must survive resizing");
+  assert.equal(expanded.map[5][35],"G","new interior space must be walkable grass");
+  assert.equal(source.width,1440,"resizing must not mutate the source draft");
+  assert.equal(source.height,864);
+  assert.deepEqual(getObjectPosition(expanded,"npc"),getObjectPosition(source,"npc"),
+    "resizing must not silently teleport scene objects");
+  assert.deepEqual(validateWorldConfig(expanded),[]);
+});
+
+test("shrinking never teleports objects; out-of-bounds objects remain visible as validation errors",()=>{
+  const source=defaults(),position=getObjectPosition(source,"rock-east-lake");
+  const smaller=resizeWorld(source,960,576);
+  assert.deepEqual(getObjectPosition(smaller,"rock-east-lake"),position);
+  assert.ok(validateWorldConfig(smaller).some(error=>error.includes("超出地图")));
+});
+
+test("invalid map resize dimensions are rejected before allocating a map",()=>{
+  const source=defaults();
+  assert.throws(()=>resizeWorld(source,959,576),RangeError);
+  assert.throws(()=>resizeWorld(source,1920,1152,7),RangeError);
+  assert.throws(()=>resizeWorld(source,5000,576),RangeError);
 });
