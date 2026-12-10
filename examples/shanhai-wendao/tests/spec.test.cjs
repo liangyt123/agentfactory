@@ -14,6 +14,11 @@ test("game spec declares a single-player exploration mode and explicit quality g
   assert.equal(spec.reference_fidelity.status,"incomplete_transcript_only");
   assert.equal(spec.reference_fidelity.evidence_status.video_frames,"missing");
   assert.equal(spec.reference_fidelity.evidence_ledger,"tutorial-evidence.md");
+  const gates=Object.fromEntries(spec.quality_gates.map(g=>[g.id,g]));
+  assert.equal(gates.source_fidelity_ledger.execution_status,"partial");
+  assert.equal(gates.observable_outcome_comparison.execution_status,"blocked_missing_video_frames");
+  assert.ok(spec.reference_fidelity.known_gaps.some(g=>g.id==="eight-direction-sprite-sheet"));
+  assert.ok(spec.reference_fidelity.known_gaps.some(g=>g.id==="object-collider-anchor-policy"));
   for(const gate of spec.quality_gates){
     assert.ok(gate.required_checks.length>0,gate.id+" must have executable checks");
     assert.ok(gate.failure_artifact,gate.id+" must define a failure artifact");
