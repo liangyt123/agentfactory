@@ -1,12 +1,13 @@
 # AgentFactory
 
-P0: offline source evidence and coverage contract. This is **not** a semantic
-knowledge compiler or a production-ready knowledge base.
+P1: StepHarbor-backed tutorial learning and evidence coverage. Outputs are
+**unverified candidates**, not a production-ready knowledge base.
 
 ## Run
 
-Go 1.25.0 or newer. The project pins StepHarbor, but this first evidence
-slice uses only the standard library; workflow execution is not integrated yet.
+Go 1.25.0 or newer. StepHarbor supplies DAG execution, immutable artifacts,
+and structured model calls. No database, GPU or external services are needed
+for the offline tests.
 
 ### Development setup
 
@@ -60,17 +61,229 @@ There is no promotion to a certified knowledge base.
 StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 (commit d03af54007cc8809ce0c22abe1924f322ee511e3). The reusable consumer CI
 is pinned to the same commit. Development guidance is installed through the
-official CLI. Actual runtime integration is pending; this slice does not
-import or replace the engine. Follow the installed consumer Skill for subsequent
-work and synchronize it after any reviewed dependency upgrade.
-Next: use StepHarbor workflow registry / BindDAG for bounded extraction,
-blind source review, reconciliation and validation; artifact for evidence;
-knowledge for advisory records. Reuse existing MCP bridge for registered
-workflow execution; read-only external research is a separate capability.
-Configure a real text provider (e.g. Ark) with explicit credentials, model,
-request budget and permission to send tutorial data. No unofficial API.
-Keep source-backed statements separate from inferences and experiment status.
-No model or tool call is made by P0. No GPU needed.
+official CLI. The learning workflow uses the registered capability DAG, native memory
+storage, artifact and llm plugins. Follow the installed consumer Skill.
+Next: persistent run recovery, independent external source authentication,
+Recipe-to-request generalization, project execution and independent
+experimental validation.
+
+### Candidate learning
+
+First calculate the request budget without sending data to any provider:
+
+    go run . -doc companion.md -learn-plan
+
+For a small approved document, configure an OpenAI-compatible JSON-object
+chat-completions endpoint and model. `AF_ENDPOINT` must be the full endpoint,
+not just the API base URL. Set `AF_API_KEY` securely in your shell for remote
+services (do not commit it); `AF_MODEL` is the actual configured model ID.
+Use `-learn` only if authorized to transmit this tutorial to that endpoint.
+
+    go run . -doc companion.md -learn -max-calls 20 -artifacts data/artifacts
+
+`-learn-plan` reports a deterministic lower bound and a conservative upper bound
+for calls without replay, not the final count. Local semantic planning uses
+windows of up to 48 original objects / 24 KiB of encoded object data, then one
+bounded global topic-catalog call. Both use the configured model. The topic
+plan is validated for full, nonoverlapping coverage and valid candidate links;
+raw objects are regrouped by topic before the learning DAG starts. Planning
+calls count against the same budget. If the budget is insufficient after
+planning, extraction does not start. No fallback silently drops material.
+Use the reported bounds, not the example budget blindly.
+Provider fees and quotas are separate from the invocation limit. The model
+is called twice per chunk (extraction and blind review), plus a base call
+per primary topic and per deduplicated proposed related-topic pair. Spare
+calls within the same global budget are distributed across reconciliation
+groups, capped at fifteen calls per group including its root. At most
+two DAG nodes run concurrently, with no provider-level correction retries. The
+process-local invocation limit also covers repeated handler invocations.
+Each proposed topic is partitioned again to respect the analysis input limit.
+The immutable `semantic_plan` artifact records original object IDs, candidate
+topics and related-topic links. These are proposals, not proven dependencies.
+The analysis DAG validates that every original object appears exactly once
+and remains unchanged. Both analysis branches receive original objects, not
+planner summaries. Planning is currently a synchronous preflight, not a
+recoverable DAG stage. Reconciliation nodes depend on all relevant chunk
+comparisons and read both candidates and the original evidence. Every prior
+claim must have a retained, merged, rejected or unresolved decision. Retained
+and merged decisions must reference an existing output claim; all output
+quotes and object coverage are checked. Groups over 48 KiB of serialized input are split recursively by original
+chunk boundaries when spare call budget permits. Every child receipt is
+stored immutably. A parent may consolidate child claims only if all original
+objects and reduced claims fit the same limit. Otherwise it remains unresolved
+with child and original comparison references intact. No truncated group is
+sent to the provider. Every reconciliation must explicitly return a knowledge
+gap list, even if empty: missing requirement, missing method, conflict,
+missing asset, verification or dependency. Questions and referenced object
+IDs are validated; gaps are research questions, not facts. Any child unresolved
+state propagates to the parent. Empty gap lists do not prove completeness. This is bounded topic and proposed
+related-pair reconciliation, not exhaustive conflict discovery or a single
+canonical knowledge base. Invalid or incomplete coverage rejects the affected
+analysis. A completed run emits an artifact reference to a `candidate_only`
+or `unresolved` report, stored in the private filesystem
+artifact directory under its SHA-256 name. Follow `chunk_reviews` to inspect
+both candidates and the differences; follow `reconciliations` for adjudication
+receipts and explicit unresolved reasons. Exact textual agreement is not proof
+of correctness, and paraphrases can be flagged. Failed runs may leave local
+artifacts but do not produce a success report. Native memory execution cannot
+resume across a process restart. The optional MCP research stage below collects unverified external results;
+it does not certify or automatically merge knowledge.
+The offline fixture model tests execution, not AI understanding.
+
+### Optional gap-driven MCP research
+
+Save the learning command's JSON artifact reference in a private file under
+data/ (the directory is ignored by Git). Preview the research plan offline:
+
+    go run . -research-from data/learning-ref.json -artifacts data/artifacts
+
+This traverses the root and child reconciliation receipts and merges exact
+duplicate gap questions of the same kind, retaining every referenced original
+object and receipt. Unresolved receipts remain in local_review_required even
+if they contain no explicit question. The original learning report is never
+modified.
+
+To execute, configure a trusted, separately permission-restricted MCP server:
+AF_MCP_ENDPOINT is the exact HTTPS Streamable HTTP endpoint (HTTP is allowed
+only for literal loopback IPs). AF_MCP_TOKEN is a separate bearer credential
+(required for non-loopback endpoints); keep it in protected environment
+configuration. AF_MCP_TOOL is one explicitly permitted tool name.
+AF_MCP_QUERY_PARAMETER defaults to query. The tool must advertise readOnlyHint
+and accept the configured string parameter without other required inputs.
+The hint is advisory, not an enforceable server permission boundary. Use a
+dedicated server/tool that cannot perform writes or arbitrary code execution.
+
+Review the plan before enabling external calls: gap questions are generated
+from private tutorial data and can themselves contain sensitive material.
+Only the question string is passed as the tool argument, not the inventory
+or receipt references. No tool or endpoint is chosen by a model.
+
+    go run . -research-from data/learning-ref.json -research -research-max-calls 10 -artifacts data/artifacts > data/research-ref.json
+
+The explicit call budget is 1..100; the bounded sequential batch is separate
+from the learning DAG and its model budget. Results are immutable artifacts
+marked external_unverified, with failures and the count of unattempted items
+recorded separately. Responses are capped at 1 MiB, redirects are disabled,
+and no returned commands or links are executed. The report is not a verified
+source citation or proof that a gap was resolved. Independent source authentication, incremental resume and Recipe compilation
+remain future work. Running the same research command again may
+repeat calls. Keep all artifacts private. No real external provider is needed
+for the local mock MCP integration test.
+
+### External evidence review
+
+Explicitly authorize model review of the research report, using the same
+AF_ENDPOINT, AF_MODEL and AF_API_KEY settings as learning:
+
+    go run . -review-research-from data/research-ref.json -review-max-calls 20 -artifacts data/artifacts > data/review-ref.json
+
+The review reconstructs the original gap plan, validates result identity
+and coverage, and pairs each retrieved text result with its original
+referenced tutorial objects. It sends these texts to the configured model;
+review them for sensitivity before authorizing this command. Two separate
+model calls assess support and challenge the evidence without seeing each
+other's output. Exact quote membership is checked for both original and
+external evidence. Only matching supported answers become candidate_only;
+conflict takes precedence. Other results remain unresolved, failed, or
+pending. Missing research items remain visible. Each pair needs two
+available calls, with a maximum of 200 total invocations and 48 KiB of
+serialized input per assessment; oversized or non-text responses remain
+unresolved. No automatic external fetch, source authentication, original
+claim modification, or certification occurs. Both assessments may use the
+same model and the same source, so agreement is not independent evidence.
+The review artifact retains links to the research report and both opinions.
+
+
+### Versioned Recipe compilation
+
+Compile a reusable production Recipe from a completed learning report:
+
+    go run . -compile-recipe-from data/learning-ref.json -artifacts data/artifacts > data/recipe-v1-ref.json
+
+Optionally include the external research review artifact. Only review items
+that passed both support and challenge assessments become external candidate
+facts; failed, conflicting, pending and unresolved items remain in the gap
+ledger:
+
+    go run . -compile-recipe-from data/learning-ref.json -recipe-review-from data/review-ref.json -artifacts data/artifacts > data/recipe-v1-ref.json
+
+A Recipe records the product goal, platform, source-based and inferred
+requirements, capability dependencies, workflow steps, a top-level
+product-request contract, and explicit typed bindings from request fields or
+direct dependency outputs into each node's inputs. Required inputs cannot be
+left unbound, reference unknown outputs, or silently receive values of a
+different type. It also records acceptance criteria, automated and manual
+verification, and provenance links back to immutable learning, research and
+reconciliation artifacts. Every generated requirement and step must cite
+known candidate fact or gap IDs. Before accepting a Recipe or using it as a version parent,
+the compiler reconstructs its facts, gaps and provenance from immutable source
+artifacts and rejects detached or injected claims. Inferred engineering steps are labelled as inference and
+must state their rationale. The compiler rejects missing or fabricated
+provenance, unknown dependencies, cycles, invalid contract types, orphan
+capabilities, unregistered plugin claims, and recipes without both automated
+and human verification gates.
+
+StepHarbor owns DAG scheduling, dependency ordering, workflow state
+transitions, workflow run lifecycle and server/runtime orchestration through
+its registered framework capabilities. Concrete server operations still need
+capability-level verification. AgentFactory AI owns product interpretation,
+software design and code generation. Specialized tools belong behind
+explicitly registered plugins. The Recipe model cannot assign orchestration
+ownership or claim that a plugin is already registered. The framework
+dependency is recorded separately from product-specific capabilities.
+
+Every compiled Recipe is an immutable artifact with schema version,
+recipe ID, version number and optional parent reference. To create a new
+version, explicitly supply the prior Recipe reference:
+
+    go run . -compile-recipe-from data/learning-v2-ref.json -recipe-previous data/recipe-v1-ref.json -artifacts data/artifacts > data/recipe-v2-ref.json
+
+The previous artifact is not overwritten. Every parent link must resolve to an
+immutable Recipe with the same Recipe ID and exactly the preceding version;
+the compiler validates the complete chain before accepting a new version.
+A consumer can select an earlier artifact as its rollback target. Automated
+deployment rollback is not implemented.
+
+Recipe status is candidate_only, validation is structural_only and
+execution_status is not_executable. Compilation does not generate or run
+application code, certify external sources, register plugins, execute tests,
+or prove that the workflow will produce a correct product. A separate
+generalization and execution stage must map a new user request to this Recipe,
+bind verified capabilities, generate the project and run its acceptance
+suite. The compiler currently rejects input ledgers larger than 48 KiB rather
+than silently truncating evidence.
+
+### New-request production planning
+
+Use a learned Recipe to plan a different product request. First preview the
+inputs and one-call budget without contacting a model:
+
+    go run . -production-from-recipe data/recipe-v1-ref.json -production-request data/new-product-request.md -production-plan -artifacts data/artifacts
+
+After inspecting the request and confirming that sending it to the configured
+model is authorized, explicitly generate a candidate plan:
+
+    go run . -production-from-recipe data/recipe-v1-ref.json -production-request data/new-product-request.md -produce -max-calls 1 -artifacts data/artifacts > data/production-plan-ref.json
+
+The planner accounts for every non-empty request line and extracted URL as a
+requirement, context or unclear item. Source requirements must quote the new
+request exactly. Each requirement is classified as covered by a learned
+Recipe requirement, partially covered, or uncovered. Partial and uncovered
+requirements must create explicit unresolved knowledge gaps; a missing
+capability cannot be invented or silently treated as registered. Workflow
+steps have typed inputs, outputs, explicit request/direct-parent bindings,
+dependency edges, acceptance criteria and verification targets. StepHarbor
+continues to own orchestration and state transitions.
+
+The resulting immutable ProductionPlan is only a structurally validated
+candidate. A must requirement without full learned coverage, or one that
+depends on an unregistered plugin or human approval, blocks the plan.
+Even an unblocked plan remains execution_status not_executable: this stage
+does not generate source code, run tools, deploy a server, register plugins,
+or prove semantic completeness. Review source coverage, requirement mapping,
+knowledge gaps, capability status and acceptance criteria before any later
+code-generation stage. The model-call budget is exactly one; the preview
+mode makes no model call. Keep request and artifact files private.
 
 ## Acceptance
 
