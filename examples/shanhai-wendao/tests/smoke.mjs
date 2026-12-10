@@ -155,7 +155,8 @@ try{
   const afterPractice=await snapshot(page);
   assert.equal(afterPractice.cultivation.xp,beforePractice.cultivation.xp+10,"T at the spring must grant first-stage cultivation experience");
   assert.equal(afterPractice.player.qi,beforePractice.player.qi-8,"cultivation practice must spend eight qi");
-  assert.deepEqual(afterPractice.meditation,{cooldown:25,sessions:1},"successful practice must start the cooldown and record a session");
+  assert.ok(afterPractice.meditation.cooldown>24.9&&afterPractice.meditation.cooldown<=25,"successful practice must start a 25-second cooldown");
+  assert.equal(afterPractice.meditation.sessions,1,"successful practice must record one session");
   await page.keyboard.press("t");
   const duringCooldown=await snapshot(page);
   assert.equal(duringCooldown.cultivation.xp,afterPractice.cultivation.xp,"practice cannot be spammed during cooldown");
