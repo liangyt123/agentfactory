@@ -5,8 +5,8 @@
 })(globalThis, function (root) {
   "use strict";
 
-  const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v1";
-  const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v1";
+  const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v2";
+  const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v2";
   const cloneData = value => JSON.parse(JSON.stringify(value));
   function usableConfig(c) {
     if (!c || c.schema_version !== WORLD_CONFIG_SCHEMA ||
