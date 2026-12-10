@@ -1,0 +1,26 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const root=path.resolve(__dirname,"..");
+const spec=JSON.parse(fs.readFileSync(path.join(root,"game-spec.json"),"utf8"));
+
+test("game spec declares a single-player exploration mode and explicit quality gates",()=>{
+  assert.equal(spec.game_id,"shanhai-wendao");
+  assert.ok(spec.game_modes.includes("single_player_exploration"));
+  assert.deepEqual(spec.quality_gates.map(g=>g.id),[
+    "spec_contract","map_geometry","collision_rules","browser_playthrough","state_and_save","visual_layout"
+  ]);
+  for(const gate of spec.quality_gates){
+    assert.ok(gate.required_checks.length>0,gate.id+" must have executable checks");
+    assert.ok(gate.failure_artifact,gate.id+" must define a failure artifact");
+  }
+});
+
+test("required browser assets and test layers exist",()=>{
+  for(const file of ["index.html","style.css","world.js","game.js","README.md","assets/seal.svg","tests/world.test.cjs","tests/smoke.mjs"]){
+    assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
+  }
+  const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
+  assert.ok(html.indexOf("world.js")<html.indexOf("game.js"),"world rules must load before the game runtime");
+});
