@@ -119,7 +119,7 @@ test("guardian phase two increases pressure while preserving readable warning ra
 
 test("guardian rejects impossible pattern and phase combinations", () => {
   const base={kind:"guardian",windup:0,cooldown:0,recovery:0,windupDuration:1,attackType:null,nextAttackType:"strike"};
-  assert.equal(advanceEnemyAttack({...base,nextAttackType:"shockwave"},true,.1),null);
+  assert.equal(advanceEnemyAttack({...base,nextAttackType:"quake"},true,.1),null);
   assert.equal(advanceEnemyAttack({...base,phase:3},true,.1),null);
   assert.equal(advanceEnemyAttack({...base,kind:"fox",phase:2},true,.1),null);
 });
