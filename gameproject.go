@@ -114,7 +114,7 @@ func ValidateGameProject(p GameProject) error {
 	assets:=map[string]bool{}
 	for _,a:=range p.Assets {
 		if err:=addID(assets,a.ID,"asset"); err!=nil{return err}
-		if !safeAssetPath(a.Path)||a.Width<=0||a.Height<=0||len(a.SHA256)!=64 { return fmt.Errorf("asset %s requires a safe path, dimensions and SHA-256",a.ID) }
+		if !safeAssetPath(a.Path)||a.Width<=0||a.Height<=0||len(a.SHA256)!=64 { return fmt.Errorf("asset %s requires a safe path, dimensions and SHA-256",a.ID) }; switch a.Kind { case "tile","character","object","effect","ui","audio": default: return fmt.Errorf("asset %s has unsupported kind",a.ID) }
 		if raw,err:=hex.DecodeString(a.SHA256); err!=nil || len(raw)!=32 { return fmt.Errorf("asset %s has invalid SHA-256",a.ID) }
 		if err:=validateCollision(a.Collision); err!=nil{return fmt.Errorf("asset %s: %w",a.ID,err)}
 	}
@@ -148,7 +148,7 @@ func ValidateGameProject(p GameProject) error {
 	entities:=map[string]GameEntity{}
 	for _,e:=range p.Entities {
 		if err:=addID(boolMap(entities),e.ID,"entity");err!=nil{return err}
-		if _,ok:=scenes[e.SceneID];!ok||!assets[e.AssetID]||!finite(e.X)||!finite(e.Y){return fmt.Errorf("entity %s has invalid scene, asset or position",e.ID)}
+		scene,sceneOK:=scenes[e.SceneID]; if !sceneOK||!assets[e.AssetID]||!finite(e.X)||!finite(e.Y)||e.X<0||e.Y<0||e.X>=float64(scene.Width)||e.Y>=float64(scene.Height){return fmt.Errorf("entity %s has invalid scene, asset or out-of-bounds position",e.ID)}
 		switch e.Kind{case "player","npc","enemy","prop","pickup":default:return fmt.Errorf("entity %s has invalid kind",e.ID)}
 		if e.DialogueID!=""&&!dialogueExists(dialogues,e.DialogueID){return fmt.Errorf("entity %s references unknown dialogue",e.ID)}
 		if e.Kind=="npc"&&e.DialogueID==""{return fmt.Errorf("NPC %s requires a dialogue graph",e.ID)}
@@ -163,7 +163,7 @@ func ValidateGameProject(p GameProject) error {
 	equipment:=map[string]bool{}
 	for _,e:=range p.Equipment{if err:=addID(equipment,e.ID,"equipment");err!=nil{return err};it,ok:=items[e.ItemID];if !ok||it.Kind!="equipment"||e.Slot==""{return fmt.Errorf("equipment %s must reference an equipment item and slot",e.ID)};if e.SkillID!=""&&!skills[e.SkillID]{return fmt.Errorf("equipment %s references unknown skill",e.ID)};for k,v:=range e.Stats{if strings.TrimSpace(k)==""||!finite(v){return fmt.Errorf("equipment %s has invalid stat modifier",e.ID)}}}
 	for _,e:=range p.Entities{if e.QuestID!=""&&!quests[e.QuestID]{return fmt.Errorf("entity %s references unknown quest",e.ID)}}
-	for _,s:=range p.Acceptance{if !validGameID(s.ID)||len(s.Steps)==0||len(s.Assertions)==0{return fmt.Errorf("acceptance scenario %s needs steps and assertions",s.ID)};for _,step:=range s.Steps{switch step.Action{case "move","interact","attack","cast","collect","equip","buy","save","load","wait":default:return fmt.Errorf("scenario %s has unsupported action %s",s.ID,step.Action)}};for _,a:=range s.Assertions{if !strings.HasPrefix(a.Path,"state."){return fmt.Errorf("scenario %s assertion path must start with state.",s.ID)}}}
+	scenarioIDs:=map[string]bool{}; for _,s:=range p.Acceptance{if err:=addID(scenarioIDs,s.ID,"acceptance scenario");err!=nil{return err}; if len(s.Steps)==0||len(s.Assertions)==0{return fmt.Errorf("acceptance scenario %s needs steps and assertions",s.ID)};for _,step:=range s.Steps{switch step.Action{case "move","interact","attack","cast","collect","equip","buy","save","load","wait":default:return fmt.Errorf("scenario %s has unsupported action %s",s.ID,step.Action)}};for _,a:=range s.Assertions{if !strings.HasPrefix(a.Path,"state."){return fmt.Errorf("scenario %s assertion path must start with state.",s.ID)}}}
 	if len(p.Scenes)==0||len(p.Entities)==0||len(p.Acceptance)==0{return errors.New("game project needs scenes, entities and executable acceptance scenarios")}
 	return nil
 }
