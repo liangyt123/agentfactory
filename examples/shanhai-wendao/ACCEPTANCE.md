@@ -139,3 +139,18 @@ The current game scene is procedural Canvas art, not a collection of imported wo
 
 
 Implementation details and manifest coordinate conventions are documented in [`ASSET-COLLISION.md`](./ASSET-COLLISION.md).
+
+
+## 7. Scene editor acceptance
+
+The editor is a product-side authoring tool designed for this game because no source video or editor screenshots were supplied. It must not be described as a reproduction of an unseen editor.
+
+- The editor paints the live world tile map and preserves rectangular dimensions and closed borders.
+- Every existing world object exposes its own circle, rectangle or explicit no-collision profile.
+- Anchor, offset and shape parameters are independent per object. The object world position is read-only until the renderer and gameplay entity can be moved together.
+- The editor validates spawn safety, world bounds, objective reachability, collider coverage and object/collider position agreement.
+- A valid configuration is persisted locally and the actual game runtime must load it after a page reload.
+- Import/export must preserve the complete `shanhai-wendao.world/v1` configuration.
+- Invalid configurations cannot be applied to the game. A passing editor test is not evidence that the values match the tutorial; reference tuning remains unverified until the original frames are available.
+
+Automated evidence: `editor-model.test.mjs` and `tests/editor-smoke.mjs`.
