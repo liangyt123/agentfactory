@@ -14,6 +14,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
   assert.equal(spec.reference_fidelity.status,"incomplete_transcript_only");
   assert.equal(spec.reference_fidelity.evidence_status.video_frames,"missing");
   assert.equal(spec.reference_fidelity.evidence_ledger,"tutorial-evidence.md");
+  assert.ok(fs.existsSync(path.join(root,"ACCEPTANCE.md")),"final acceptance standard must be versioned with the game");
   const gates=Object.fromEntries(spec.quality_gates.map(g=>[g.id,g]));
   assert.equal(gates.source_fidelity_ledger.execution_status,"partial");
   assert.equal(gates.observable_outcome_comparison.execution_status,"blocked_missing_video_frames");
@@ -26,7 +27,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
 });
 
 test("required browser assets and test layers exist",()=>{
-  for(const file of ["index.html","style.css","world.js","game.js","README.md","tutorial-evidence.md","assets/seal.svg","tests/world.test.cjs","tests/smoke.mjs"]){
+  for(const file of ["index.html","style.css","world.js","game.js","README.md","tutorial-evidence.md","ACCEPTANCE.md","assets/seal.svg","tests/world.test.cjs","tests/smoke.mjs"]){
     assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
   }
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
