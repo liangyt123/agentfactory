@@ -83,7 +83,7 @@ try{
 
   await page.getByRole("button",{name:/开始修行/}).click();
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="exploration");
-  await page.waitForFunction(()=>{const s=window.__GAME_TEST__?.snapshot();return s?.playerSpriteReady===true&&s?.npcSpriteReady===true&&s?.foxSpriteReady===true&&s?.wolfSpriteReady===true&&s?.slashVfxReady===true&&s?.fireVfxReady===true;},{timeout:5000});
+  await page.waitForFunction(()=>{const s=window.__GAME_TEST__?.snapshot();return s?.playerSpriteReady===true&&s?.npcSpriteReady===true&&s?.foxSpriteReady===true&&s?.wolfSpriteReady===true&&s?.slashVfxReady===true&&s?.fireVfxReady===true&&s?.treeObjectReady===true&&s?.rockObjectReady===true&&s?.shrineObjectReady===true&&s?.springObjectReady===true&&s?.chestObjectReady===true&&s?.chestOpenObjectReady===true&&s?.herbObjectReady===true;},{timeout:5000});
   state=await snapshot(page);
   assert.equal(state.playerSpriteReady,true,"original player sprite must load before gameplay");
   assert.equal(state.npcSpriteReady,true,"original Xuanqing NPC sprite must load before gameplay");
@@ -91,6 +91,7 @@ try{
   assert.equal(state.wolfSpriteReady,true,"original Stone Wolf sprite must load before gameplay");
   assert.equal(state.slashVfxReady,true,"original sword VFX must load before gameplay");
   assert.equal(state.fireVfxReady,true,"original fire VFX must load before gameplay");
+  for(const key of ["treeObjectReady","rockObjectReady","shrineObjectReady","springObjectReady","chestObjectReady","chestOpenObjectReady","herbObjectReady"])assert.equal(state[key],true,`original environment object ${key} must load before gameplay`);
   assert.equal(state.mode,"exploration");
   assert.equal(state.player.x,world.locations.spawn.x);
   assert.equal(state.player.y,world.locations.spawn.y);
