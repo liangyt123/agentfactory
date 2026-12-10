@@ -211,7 +211,7 @@
         "title/exploration/dialogue/pause transitions",
         "save schema validation and corrupt-save rejection",
         "completed quest reward cannot be granted twice",
-        "v7 guardian quest and enemy state round-trip; v6 and older saves migrate to a sealed guardian without partial state mutation"
+        "v9 meditation, technique, guardian quest and enemy state round-trip; v8 and older saves migrate to a ready meditation state and baseline techniques without partial state mutation"
       ],
       "failure_artifact": "browser state and save assertions"
     },
