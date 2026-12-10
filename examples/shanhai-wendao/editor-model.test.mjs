@@ -82,3 +82,13 @@ test("object placement rejects unknown IDs and coordinates outside the world",()
   assert.throws(()=>moveObject(config,"missing-object",100,100),/找不到场景对象/);
   assert.throws(()=>moveObject(config,"npc",5000,100),RangeError);
 });
+
+
+test("local collision anchor point and offset both affect the collision footprint",()=>{
+  const config=defaults(),policy=config.collisionPolicies.find(x=>x.id==="npc");
+  assert.deepEqual(policy.anchorPoint,{x:0,y:0});
+  updateCollision(config,"npc",{anchorPoint:{x:20,y:0},offset:{x:10,y:0}});
+  assert.deepEqual(policy.anchorPoint,{x:20,y:0});
+  assert.deepEqual(policy.offset,{x:10,y:0});
+  assert.deepEqual(validateWorldConfig(config),[]);
+});
