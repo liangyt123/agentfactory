@@ -1,17 +1,57 @@
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
   root.ShGameWorld = api;
-})(globalThis, function () {
+})(globalThis, function (root) {
   "use strict";
 
-  const width = 960;
-  const height = 576;
-  const tileSize = 48;
+  const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v1";
+  const WORLD_CONFIG_SCHEMA = "shanhai-wendao.world/v1";
+  const cloneData = value => JSON.parse(JSON.stringify(value));
+  function usableConfig(c) {
+    if (!c || c.schema_version !== WORLD_CONFIG_SCHEMA ||
+      !Number.isInteger(c.width) || !Number.isInteger(c.height) ||
+      !Number.isInteger(c.tileSize) || c.tileSize < 8 ||
+      c.width < 320 || c.height < 240 || c.width % c.tileSize || c.height % c.tileSize ||
+      !Array.isArray(c.map) || c.map.length !== c.height / c.tileSize ||
+      !c.map.every(row => typeof row === "string" && row.length === c.width / c.tileSize && !/[^TGWP]/.test(row)) ||
+      !Array.isArray(c.rocks) || !Array.isArray(c.trees) ||
+      !c.locations || !c.locations.spawn || !c.locations.npc || !c.locations.chest || !c.locations.spring ||
+      !Array.isArray(c.locations.herbs) || !Array.isArray(c.locations.enemies) ||
+      !Array.isArray(c.collisionPolicies)) return false;
+    const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
+    if (![c.locations.spawn,c.locations.npc,c.locations.chest,c.locations.spring,
+      ...c.locations.herbs,...c.locations.enemies].every(point)) return false;
+    if (!c.rocks.every(o => o && typeof o.id === "string" && point(o) && Number.isFinite(o.r) && o.r > 0)) return false;
+    if (!c.trees.every(o => Array.isArray(o) && o.length >= 3 && o.every(Number.isFinite) && o[2] > 0)) return false;
+    const ids = new Set();
+    for (const p of c.collisionPolicies) {
+      if (!p || typeof p.id !== "string" || ids.has(p.id) ||
+        !["circle","rect","none"].includes(p.shape) || !p.position || !p.offset ||
+        !point(p.position) || !point(p.offset) || typeof p.anchor !== "string" || !p.anchor) return false;
+      ids.add(p.id);
+      if (p.shape === "circle" && (!Number.isFinite(p.radius) || p.radius <= 0)) return false;
+      if (p.shape === "rect" && (!Number.isFinite(p.width) || !Number.isFinite(p.height) || p.width <= 0 || p.height <= 0)) return false;
+      if (p.shape === "none" && typeof p.reason !== "string") return false;
+    }
+    return true;
+  }
+  function readPersistedConfig() {
+    try {
+      const raw = root.localStorage?.getItem(WORLD_CONFIG_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return usableConfig(parsed) ? parsed : null;
+    } catch (_) { return null; }
+  }
+
+  const defaultWidth = 960;
+  const defaultHeight = 576;
+  const defaultTileSize = 48;
   const playerRadius = 12;
   const generatedCollisionData = globalThis.ShGameCollisionData || { schema_version: 1, assets: {}, instances: [] };
   const collisionMaskCache = new Map();
-  const map = [
+  const defaultMap = [
     "TTTTTTTTTTTTTTTTTTTT",
     "TGGGGGGGGGGGGGGGGGGT",
     "TGGGGGGGGGGWWWWGGGGT",
@@ -26,7 +66,7 @@
     "TTTTTTTTTTTTTTTTTTTT"
   ];
 
-  const rocks = [
+  const defaultRocks = [
     { id: "rock-west-1", x: 125, y: 210, r: 27 },
     { id: "rock-west-2", x: 125, y: 265, r: 25 },
     { id: "rock-east-1", x: 835, y: 250, r: 25 },
@@ -39,14 +79,14 @@
     { id: "rock-south-mid", x: 380, y: 515, r: 18 }
   ];
 
-  const trees = [
+  const defaultTrees = [
     [70,90,1.1],[180,92,.9],[300,100,.8],[430,85,.85],[550,85,.9],
     [690,90,1.1],[875,95,1],[75,300,1],[170,280,.85],[120,430,.9],
     [225,520,.8],[355,520,.9],[540,530,.85],[680,510,1],[880,420,1],
     [890,535,.8],[850,205,.72],[620,190,.7],[390,180,.7]
   ];
 
-  const locations = {
+  const defaultLocations = {
     spawn: { x: 235, y: 390 },
     npc: { x: 300, y: 386, interactionRadius: 76 },
     chest: { x: 260, y: 235, interactionRadius: 58 },
@@ -64,7 +104,7 @@
 
   // Every visible/interactive object has an explicit, object-scoped policy.
   // These are current game design choices, not yet verified against tutorial frames.
-  const collisionPolicies = [
+  const defaultCollisionPolicies = [
     ...rocks.map(c => ({id:c.id,shape:"circle",anchor:"center",position:{x:c.x,y:c.y},offset:{x:0,y:0},radius:c.r,referenceStatus:"unverified"})),
     ...trees.map(([x,y,s],i) => ({id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},offset:{x:0,y:6*s},radius:7*s,referenceStatus:"unverified"})),
     {id:"shrine",shape:"rect",anchor:"top-left",position:{x:132,y:144},offset:{x:0,y:0},width:96,height:48,referenceStatus:"unverified"},
@@ -74,6 +114,16 @@
     ...locations.herbs.map(h=>({id:h.id,shape:"none",anchor:"center",position:{x:h.x,y:h.y},offset:{x:0,y:0},reason:"Collectibles are non-blocking; pickup uses a separate proximity radius.",referenceStatus:"unverified"})),
     ...locations.enemies.map(e=>({id:e.id,shape:"none",anchor:"center",position:{x:e.x,y:e.y},offset:{x:0,y:0},reason:"Enemies are non-blocking; combat uses separate attack/proximity ranges.",referenceStatus:"unverified"}))
   ];
+
+  const persistedConfig = readPersistedConfig();
+  const width = persistedConfig?.width ?? defaultWidth;
+  const height = persistedConfig?.height ?? defaultHeight;
+  const tileSize = persistedConfig?.tileSize ?? defaultTileSize;
+  const map = cloneData(persistedConfig?.map ?? defaultMap);
+  const rocks = cloneData(persistedConfig?.rocks ?? defaultRocks);
+  const trees = cloneData(persistedConfig?.trees ?? defaultTrees);
+  const locations = cloneData(persistedConfig?.locations ?? defaultLocations);
+  const collisionPolicies = cloneData(persistedConfig?.collisionPolicies ?? defaultCollisionPolicies);
 
   const colliders = collisionPolicies.filter(p=>p.shape!=="none").map(p=>{
     const x=p.position.x+p.offset.x,y=p.position.y+p.offset.y;
@@ -284,18 +334,36 @@
   function validateMap() {
     const errors=[];
     const widthInTiles=map[0]?.length||0;
+    const heightInTiles=map.length;
     if(!widthInTiles)errors.push("map is empty");
+    if(widthInTiles*tileSize!==width||heightInTiles*tileSize!==height)errors.push("map dimensions do not match world width/height");
     map.forEach((row,index)=>{
       if(row.length!==widthInTiles)errors.push("map row "+index+" has inconsistent width");
       if(/[^TGWP]/.test(row))errors.push("map row "+index+" contains an unknown tile");
       if(row[0]!=="T"||row[row.length-1]!=="T")errors.push("map row "+index+" is missing a side boundary");
     });
     if(map[0]?.includes("G")||map[0]?.includes("P")||map[0]?.includes("W"))errors.push("north boundary must be solid");
-    if(map[map.length-1]?.includes("G")||map[map.length-1]?.includes("P")||map[map.length-1]?.includes("W"))errors.push("south boundary must be solid");
+    if(map[heightInTiles-1]?.includes("G")||map[heightInTiles-1]?.includes("P")||map[heightInTiles-1]?.includes("W"))errors.push("south boundary must be solid");
     if(isBlocked(locations.spawn.x,locations.spawn.y,10))errors.push("player spawn is blocked");
+    errors.push(...validateCollisionPolicies());
     errors.push(...validateAssetCollisionData());
     return errors;
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,findPath,validateMap,validateCollisionPolicies});
+  function snapshotConfig(source) {
+    return {
+      schema_version: WORLD_CONFIG_SCHEMA,
+      width: source.width, height: source.height, tileSize: source.tileSize,
+      map: cloneData(source.map), rocks: cloneData(source.rocks), trees: cloneData(source.trees),
+      locations: cloneData(source.locations), collisionPolicies: cloneData(source.collisionPolicies)
+    };
+  }
+  function exportConfig() {
+    return snapshotConfig({width,height,tileSize,map,rocks,trees,locations,collisionPolicies});
+  }
+  function defaultConfig() {
+    return snapshotConfig({width:defaultWidth,height:defaultHeight,tileSize:defaultTileSize,map:defaultMap,rocks:defaultRocks,trees:defaultTrees,locations:defaultLocations,collisionPolicies:defaultCollisionPolicies});
+  }
+
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,findPath,validateMap,validateCollisionPolicies,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
 });
