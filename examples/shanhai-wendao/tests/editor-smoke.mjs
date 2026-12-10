@@ -95,6 +95,11 @@ try{
   await page.locator("#offsetX").fill("2");
   await page.getByRole("button",{name:"应用碰撞设置"}).click();
   await page.getByRole("button",{name:/玄清道人/}).click();
+  assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/npc-xuanqing-8way\\.svg$/,"NPC selection must preview its independent sprite sheet");
+  assert.match(await page.locator("#assetPreviewMeta").textContent(),/八方向/);
+  await page.getByRole("button",{name:/雾尾灵狐/}).click();
+  assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/monster-mist-fox-8way\\.svg$/,"monster selection must switch the asset preview");
+  await page.getByRole("button",{name:/玄清道人/}).click();
   await page.locator("#objectX").fill("310");
   await page.locator("#objectY").fill("386");
   await page.getByRole("button",{name:"应用对象位置"}).click();
