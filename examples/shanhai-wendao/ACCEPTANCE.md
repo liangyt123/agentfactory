@@ -188,3 +188,10 @@ This is the first growth-system slice, not a complete cultivation system. Techni
 - Recovery pills are stored as consumables. Using one removes exactly one item only when HP or MP is missing; full resources do not consume the item.
 - Save v5 persists inventory and equipment. Valid v4/v3/v2 saves migrate old herb/pill counters into the new item model and receive the default starter gear.
 - Unit and browser tests cover stack bounds, equip replacement, derived stats, consumable use and save migration. Do not claim browser acceptance until the local Chromium suite is actually run.
+
+
+## Live movement/pathfinding collision contract — 2026-12-10
+
+- `findPath` and `canTraverse` accept the same optional collision context as `moveCircle`.
+- Runtime browser navigation supplies the current enemy-object map to the planner on every route calculation, so editor-authored enemy collider shapes follow their live positions.
+- Regression coverage constructs an open test map, moves a rectangle-collider enemy away from its authored origin, proves static-only planning disagrees with runtime movement, then verifies every waypoint from live-aware planning is traversable by the runtime resolver.

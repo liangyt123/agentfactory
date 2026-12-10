@@ -55,3 +55,11 @@ The inventory module's isolated Node suite was executed in the temporary runtime
 - Game-only: Qinglan Valley story, named NPCs, quests, item balance, enemy behavior and chapter content.
 - Candidate reusable capabilities: scene/content schema, multi-objective quest state, inventory/equipment data model, asset manifest and validators, deterministic build pipeline, browser input/visual evidence, test diagnosis, bounded repair and iteration ledger.
 - Do not build a generic framework abstraction until a second real use case demonstrates the shared contract.
+
+
+## Movement/pathfinding consistency — 2026-12-10
+
+- Found a real mismatch: player movement passed the live enemy-object map to `moveCircle`, while `findPath` and `canTraverse` used authored/static object positions.
+- Updated the world API to accept an optional live collision context and threaded it through start validation, path seeds, every path edge and swept movement checks.
+- Updated the real Playwright navigation helper to rebuild the live enemy-object map from read-only game snapshots on every path calculation.
+- Added a regression fixture with a moving rectangle-collider enemy. It proves a static-only route is not executable at the live position, then checks every live-aware route edge against the exact runtime movement resolver.

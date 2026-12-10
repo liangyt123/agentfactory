@@ -68,7 +68,8 @@ async function walkWithControlledClock(page,targetOrReader,range,timeout){
     const target=typeof targetOrReader==="function"?targetOrReader(state):targetOrReader;
     const position=state.player;
     if(distance(position,target)<=range)return state;
-    const path=world.findPath(position,target,range,world.playerRadius);
+    const liveObjects=new Map(state.enemies.map(enemy=>[enemy.id,enemy]));
+    const path=world.findPath(position,target,range,world.playerRadius,12,{objects:liveObjects});
     assert.ok(path&&path.length>0,"no collision-safe map path to "+JSON.stringify(target));
     lastPath=path.slice(0,6);history.push({x:position.x,y:position.y});if(history.length>12)history.shift();
     const waypoint=path[Math.min(failedDirections.size?1:2,path.length-1)];

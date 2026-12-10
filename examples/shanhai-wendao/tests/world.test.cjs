@@ -181,3 +181,68 @@ test("runtime rectangle uses the live enemy origin while scene geometry keeps th
   assert.equal(runtime.isBlocked(235,352,1,options),false);
   assert.equal(runtime.isBlocked(235,322,1),true);
 });
+
+
+test("pathfinding uses the same live moving-object colliders as runtime movement",()=>{
+  const config=world.defaultConfig();
+  const columns=config.width/config.tileSize,rows=config.height/config.tileSize;
+  config.map=Array.from({length:rows},(_,row)=>row===0||row===rows-1
+    ?"T".repeat(columns)
+    :"T"+"G".repeat(columns-2)+"T");
+  config.rocks=[];
+  config.trees=[];
+  config.locations.spawn={x:120,y:288};
+  config.locations.shrine={x:850,y:500};
+  config.locations.chest={x:800,y:500};
+  config.locations.spring={x:750,y:500};
+  config.locations.npc={x:700,y:500};
+  config.locations.herbs=[
+    {id:"herb-1",x:650,y:500,interactionRadius:24},
+    {id:"herb-2",x:620,y:500,interactionRadius:24},
+    {id:"herb-3",x:590,y:500,interactionRadius:24}
+  ];
+  config.locations.enemies=[
+    {id:"mist-fox",x:480,y:450,interactionRadius:88},
+    {id:"stone-wolf",x:560,y:450,interactionRadius:88}
+  ];
+  const positions=new Map([
+    ["shrine",config.locations.shrine],["chest",config.locations.chest],
+    ["spring",config.locations.spring],["npc",config.locations.npc],
+    ...config.locations.herbs.map(item=>[item.id,item]),
+    ...config.locations.enemies.map(item=>[item.id,item])
+  ]);
+  config.collisionPolicies=config.collisionPolicies.filter(policy=>positions.has(policy.id)).map(policy=>({
+    ...policy,shape:"none",anchor:"center",position:{x:positions.get(policy.id).x,y:positions.get(policy.id).y},
+    anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:"Open-world pathfinding fixture."
+  }));
+  const fox=config.collisionPolicies.find(policy=>policy.id==="mist-fox");
+  Object.assign(fox,{shape:"rect",anchorPoint:{x:-20,y:-108},width:40,height:216});
+  const {readFileSync}=require("node:fs"),{runInNewContext}=require("node:vm");
+  const sandbox={localStorage:{getItem:()=>JSON.stringify(config)}};
+  runInNewContext(readFileSync(require.resolve("../world.js"),"utf8"),sandbox);
+  const runtime=sandbox.ShGameWorld;
+  assert.deepEqual(runtime.validateMap(),[]);
+  const start=config.locations.spawn,target={x:840,y:288};
+  const movingFox={id:"mist-fox",x:480,y:288,alive:true};
+  const collision={objects:new Map([["mist-fox",movingFox]])};
+
+  const stalePath=runtime.findPath(start,target,10,runtime.playerRadius);
+  assert.ok(stalePath&&stalePath.length>0,"static-only path should expose the regression fixture");
+  assert.ok(stalePath.slice(1).some((point,index)=>
+    !runtime.canTraverse(stalePath[index],point,runtime.playerRadius,1.5,collision)),
+    "static-only planning must be shown to disagree with the live runtime collider");
+
+  const livePath=runtime.findPath(start,target,10,runtime.playerRadius,12,collision);
+  assert.ok(livePath&&livePath.length>0,"the live collider should be routable around");
+  assert.ok(livePath.some(point=>point.y<168||point.y>408),
+    "the route must detour around the currently moved rectangle, not its authored origin");
+  for(let i=1;i<livePath.length;i++){
+    assert.equal(runtime.canTraverse(livePath[i-1],livePath[i],runtime.playerRadius,1.5,collision),true,
+      "every planned edge must be executable with the exact live object positions");
+    const moved=runtime.moveCircle(livePath[i-1].x,livePath[i-1].y,
+      livePath[i].x-livePath[i-1].x,livePath[i].y-livePath[i-1].y,
+      runtime.playerRadius,collision);
+    assert.ok(Math.hypot(moved.x-livePath[i].x,moved.y-livePath[i].y)<=1.5,
+      "runtime movement must reach each live-collision waypoint");
+  }
+});

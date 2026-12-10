@@ -337,20 +337,20 @@
 
   // A path edge is valid only if the exact runtime movement resolver can
   // traverse it. Point clearance alone is insufficient around corners.
-  function canTraverse(from, to, radius = playerRadius, tolerance = 1.5) {
+  function canTraverse(from, to, radius = playerRadius, tolerance = 1.5, collision) {
     if (!from || !to ||
       ![from.x,from.y,to.x,to.y,radius,tolerance].every(Number.isFinite) ||
       radius < 0 || tolerance < 0 ||
-      isBlocked(from.x,from.y,radius) || isBlocked(to.x,to.y,radius)) return false;
-    const moved = moveCircle(from.x,from.y,to.x-from.x,to.y-from.y,radius);
+      isBlocked(from.x,from.y,radius,collision) || isBlocked(to.x,to.y,radius,collision)) return false;
+    const moved = moveCircle(from.x,from.y,to.x-from.x,to.y-from.y,radius,collision);
     return Math.hypot(moved.x-to.x,moved.y-to.y) <= tolerance;
   }
 
-  function findPath(start, target, targetRadius = 0, radius = playerRadius, step = 12) {
+  function findPath(start, target, targetRadius = 0, radius = playerRadius, step = 12, collision) {
     if (!start || !target ||
       ![start.x,start.y,target.x,target.y,targetRadius,radius,step].every(Number.isFinite) ||
       targetRadius < 0 || radius < 0 || step <= 0 ||
-      isBlocked(start.x,start.y,radius)) return null;
+      isBlocked(start.x,start.y,radius,collision)) return null;
 
     const cols = Math.floor((width-2*radius)/step)+1;
     const rows = Math.floor((height-2*radius)/step)+1;
@@ -372,7 +372,7 @@
       if(col<0||row<0||col>=cols||row>=rows)continue;
       const index=row*cols+col,p=point(index);
       if(Math.hypot(p.x-start.x,p.y-start.y)>step*2.2)continue;
-      if(canTraverse(start,p,radius))seeds.push({index,distance:Math.hypot(p.x-start.x,p.y-start.y)});
+      if(canTraverse(start,p,radius,1.5,collision))seeds.push({index,distance:Math.hypot(p.x-start.x,p.y-start.y)});
     }
     seeds.sort((a,b)=>a.distance-b.distance);
     for(const seed of seeds){
@@ -395,7 +395,7 @@
         const np=point(next);
         // This checks the entire edge with the same swept, axis-sliding
         // movement implementation used by keyboard-controlled entities.
-        if(!canTraverse(p,np,radius))continue;
+        if(!canTraverse(p,np,radius,1.5,collision))continue;
         parent[next]=current;
         queue[tail++]=next;
       }
