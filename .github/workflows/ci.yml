@@ -16,15 +16,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Temporary gofmt export for review
-        run: |
-          mkdir -p /tmp/agentfactory-gofmt
-          gofmt -w gameproject.go gameproject_test.go
-          cp gameproject.go gameproject_test.go /tmp/agentfactory-gofmt/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: agentfactory-gofmt-review
-          path: /tmp/agentfactory-gofmt/
       - name: Formatting
         run: |
           unformatted="$(gofmt -l .)"
