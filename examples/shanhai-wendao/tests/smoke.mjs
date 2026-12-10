@@ -30,12 +30,22 @@ async function tapToward(page,from,to){
   if(!keys.length)return;
   for(const key of keys)await page.keyboard.down(key);
   const travel=Math.hypot(dx,dy);
-  const tapDuration=Math.max(12,Math.min(42,travel/420*1000*.7));
-  await page.waitForTimeout(tapDuration);
+  const tapDuration=Math.round(Math.max(17,Math.min(66,travel/168*1000*.6)));
+  await page.clock.runFor(tapDuration);
   for(const key of keys)await page.keyboard.up(key);
 }
 
 async function walkTo(page,targetOrReader,range=20,timeout=30000){
+  // Advance simulation for each real key tap without charging browser/trace latency.
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
+  try {
+    return await walkWithControlledClock(page,targetOrReader,range,timeout);
+  } finally {
+    await page.clock.resume();
+  }
+}
+
+async function walkWithControlledClock(page,targetOrReader,range,timeout){
   const deadline=Date.now()+timeout;
   let stuck=0,last=null,lastPath=[],history=[];
   while(Date.now()<deadline){
@@ -75,6 +85,7 @@ try{
   await context.tracing.start({screenshots:true,snapshots:true,sources:true});
   traceStarted=true;
   page=await context.newPage();
+  await page.clock.install();
   page.on("pageerror",error=>errors.push(error.message));
   page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
   await page.goto("http://127.0.0.1:"+port+"/?test=1");
