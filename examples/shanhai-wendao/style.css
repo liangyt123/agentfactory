@@ -53,3 +53,11 @@
 .alchemy-recipe small{line-height:1.5}
 .alchemy-status{margin:7px 0 0;color:#91a397;font-size:9px;line-height:1.5}
 #craftRecoveryPill:disabled{opacity:.42;cursor:not-allowed}
+
+.technique-hint{margin:0 0 8px;color:#8fa296;font-size:9px;line-height:1.6}
+.technique-list{display:grid;gap:6px}
+.technique-entry{display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid #cbb98922;border-radius:4px;background:#14272b}
+.technique-info{display:grid;gap:3px;min-width:0;flex:1}
+.technique-info strong{font-size:10px;color:#e0d1a9}
+.technique-info small{font-size:9px;line-height:1.4;color:#83988d}
+.technique-entry button:disabled{opacity:.48;cursor:default}
