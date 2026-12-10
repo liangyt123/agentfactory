@@ -10,17 +10,17 @@ test("enemy begins a visible wind-up instead of dealing immediate contact damage
 });
 
 test("enemy attack resolves only after the wind-up expires while the player remains in range", () => {
-  const first = advanceEnemyAttack(enemy({ windup: .2 }), true, .1);
+  const first = advanceEnemyAttack(enemy({ windup: .2, attackType: "strike" }), true, .1);
   assert.equal(first.windup, .1);
   assert.equal(first.hit, false);
-  const impact = advanceEnemyAttack(enemy({ windup: .1 }), true, .1);
+  const impact = advanceEnemyAttack(enemy({ windup: .1, attackType: "strike" }), true, .1);
   assert.equal(impact.windup, 0);
   assert.equal(impact.hit, true);
   assert.equal(impact.cooldown, ENEMY_ATTACK_COOLDOWN_SECONDS);
 });
 
 test("leaving attack range during the wind-up produces a miss", () => {
-  const miss = advanceEnemyAttack(enemy({ windup: .1 }), false, .12);
+  const miss = advanceEnemyAttack(enemy({ windup: .1, attackType: "strike" }), false, .12);
   assert.equal(miss.hit, false);
   assert.equal(miss.windup, 0);
   assert.equal(miss.cooldown, ENEMY_ATTACK_COOLDOWN_SECONDS);
