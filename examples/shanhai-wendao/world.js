@@ -11,7 +11,7 @@
   function usableConfig(c) {
     if (!c || c.schema_version !== WORLD_CONFIG_SCHEMA ||
       !Number.isInteger(c.width) || !Number.isInteger(c.height) ||
-      !Number.isInteger(c.tileSize) || c.tileSize < 8 ||
+      !Number.isInteger(c.tileSize) || c.tileSize < 8 || c.tileSize > 128 ||
       c.width < 320 || c.height < 240 || c.width > 4096 || c.height > 4096 || c.width % c.tileSize || c.height % c.tileSize ||
       !Array.isArray(c.map) || c.map.length !== c.height / c.tileSize ||
       !c.map.every(row => typeof row === "string" && row.length === c.width / c.tileSize && !/[^TGWP]/.test(row)) ||
@@ -22,8 +22,8 @@
     const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
     if (![c.locations.spawn,c.locations.npc,c.locations.chest,c.locations.spring,
       ...c.locations.herbs,...c.locations.enemies].every(point)) return false;
-    if (!c.rocks.every(o => o && typeof o.id === "string" && point(o) && Number.isFinite(o.r) && o.r > 0)) return false;
-    if (!c.trees.every(o => Array.isArray(o) && o.length >= 3 && o.every(Number.isFinite) && o[2] > 0)) return false;
+    if (!c.rocks.every(o => o && typeof o.id === "string" && point(o) && o.x >= 0 && o.y >= 0 && o.x <= c.width && o.y <= c.height && Number.isFinite(o.r) && o.r > 0)) return false;
+    if (!c.trees.every(o => Array.isArray(o) && o.length >= 3 && o.every(Number.isFinite) && o[0] >= 0 && o[1] >= 0 && o[0] <= c.width && o[1] <= c.height && o[2] > 0)) return false;
     const ids = new Set();
     if (!/^T+$/.test(c.map[0]) || !/^T+$/.test(c.map[c.map.length-1]) ||
       c.map.some(row => row[0] !== "T" || row[row.length-1] !== "T")) return false;
@@ -32,11 +32,12 @@
     for (const p of c.collisionPolicies) {
       if (!p || typeof p.id !== "string" || ids.has(p.id) ||
         !["circle","rect","none"].includes(p.shape) || !p.position || !p.offset ||
-        !point(p.position) || !point(p.offset) || typeof p.anchor !== "string" || !p.anchor ||
+        !point(p.position) || !point(p.offset) || p.position.x < 0 || p.position.y < 0 || p.position.x > c.width || p.position.y > c.height || typeof p.anchor !== "string" || !p.anchor || p.anchor.length > 64 ||
         !["unverified","verified_by_frames","verified_by_runtime"].includes(p.referenceStatus)) return false;
       ids.add(p.id);
       if (p.shape === "circle" && (!Number.isFinite(p.radius) || p.radius <= 0)) return false;
-      if (p.shape === "rect" && (!Number.isFinite(p.width) || !Number.isFinite(p.height) || p.width <= 0 || p.height <= 0)) return false;
+      if (p.shape === "rect" && (!Number.isFinite(p.width) || !Number.isFinite(p.height) || p.width <= 0 || p.height <= 0 || p.position.x+p.offset.x < 0 || p.position.y+p.offset.y < 0 || p.position.x+p.offset.x+p.width > c.width || p.position.y+p.offset.y+p.height > c.height)) return false;
+      if (p.shape === "circle" && (p.position.x+p.offset.x-p.radius < 0 || p.position.y+p.offset.y-p.radius < 0 || p.position.x+p.offset.x+p.radius > c.width || p.position.y+p.offset.y+p.radius > c.height)) return false;
       if (p.shape === "none" && (typeof p.reason !== "string" || !p.reason.trim())) return false;
     }
     const expected = [
