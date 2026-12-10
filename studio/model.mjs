@@ -91,7 +91,13 @@ export function validateProject(p) {
     for(const n of d.nodes||[]) for(const o of n.options||[]) if(!o.text?.trim()||(o.next&&!nodes.has(o.next))) errors.push("对话 "+d.id+" 存在无效选项");
   }
   const entities=new Map((p.entities||[]).map(e=>[e.id,e]));
+  const inRange=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
   for(const e of p.entities||[]) {
+    const a=e.display_anchor, s=e.shadow;
+    if(a!=null&&(!inRange(a.x,0,1)||!inRange(a.y,0,1))) errors.push("显示锚点无效："+e.id);
+    if(s!=null&&(typeof s.enabled!=="boolean"||!inRange(s.offset?.x,-4096,4096)||!inRange(s.offset?.y,-4096,4096)||
+      !inRange(s.scale?.x,Number.MIN_VALUE,4)||!inRange(s.scale?.y,Number.MIN_VALUE,4)||
+      !inRange(s.opacity,0,1)||!inRange(s.blur,0,64))) errors.push("阴影参数无效："+e.id);
     if(!sceneIDs.has(e.scene_id)||!assetIDs.has(e.asset_id)||!finite(e.x)||!finite(e.y)) errors.push("实体 "+e.id+" 场景、素材或坐标无效");
     if(!["player","npc","enemy","prop","pickup"].includes(e.kind)) errors.push("实体 "+e.id+" 类型无效");
     if(e.dialogue_id&&!dialogueIDs.has(e.dialogue_id)) errors.push("实体 "+e.id+" 对话引用不存在");

@@ -56,3 +56,14 @@ test("validator rejects unsafe asset paths, broken references and quest cycles",
   cycle.quests[0].prerequisites=["second-trial"];
   assert.ok(validateProject(cycle).some(e=>e.includes("任务前置条件存在环")));
 });
+
+test("entity appearance overrides are optional and independent of asset collision",()=>{
+  const p=completeProject(), entity=p.entities[1];
+  entity.display_anchor={x:.25,y:.5};
+  entity.shadow={enabled:false,offset:{x:40,y:16},scale:{x:.75,y:.2},opacity:.5,blur:4};
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))),[]);
+  assert.deepEqual(p.assets[1].collision.anchor,{x:.5,y:.9});
+  entity.display_anchor.x=2; entity.shadow.scale.x=0;
+  assert.ok(validateProject(p).some(error=>error.includes("显示锚点无效")));
+  assert.ok(validateProject(p).some(error=>error.includes("阴影参数无效")));
+});

@@ -115,15 +115,27 @@ type GameSkill struct {
 	Cooldown float64 `json:"cooldown"`
 	Range    float64 `json:"range"`
 }
+
+// GameShadow describes a per-entity visual override in asset display units.
+type GameShadow struct {
+	Enabled *bool      `json:"enabled"`
+	Offset  *GamePoint `json:"offset"`
+	Scale   *GamePoint `json:"scale"`
+	Opacity *float64   `json:"opacity"`
+	Blur    *float64   `json:"blur"`
+}
+
 type GameEntity struct {
-	ID         string  `json:"id"`
-	SceneID    string  `json:"scene_id"`
-	Kind       string  `json:"kind"`
-	AssetID    string  `json:"asset_id"`
-	X          float64 `json:"x"`
-	Y          float64 `json:"y"`
-	DialogueID string  `json:"dialogue_id,omitempty"`
-	QuestID    string  `json:"quest_id,omitempty"`
+	DisplayAnchor *GamePoint  `json:"display_anchor,omitempty"`
+	Shadow        *GameShadow `json:"shadow,omitempty"`
+	ID            string      `json:"id"`
+	SceneID       string      `json:"scene_id"`
+	Kind          string      `json:"kind"`
+	AssetID       string      `json:"asset_id"`
+	X             float64     `json:"x"`
+	Y             float64     `json:"y"`
+	DialogueID    string      `json:"dialogue_id,omitempty"`
+	QuestID       string      `json:"quest_id,omitempty"`
 }
 type GameAssertion struct {
 	Path    string   `json:"path"`
@@ -357,6 +369,12 @@ func ValidateGameProject(p GameProject) error {
 	}
 	entities := map[string]GameEntity{}
 	for _, e := range p.Entities {
+		if a := e.DisplayAnchor; a != nil && (!finite(a.X) || !finite(a.Y) || a.X < 0 || a.X > 1 || a.Y < 0 || a.Y > 1) {
+			return fmt.Errorf("entity %s: display anchor must be normalized", e.ID)
+		}
+		if s := e.Shadow; s != nil && !validGameShadow(s) {
+			return fmt.Errorf("entity %s: invalid shadow override", e.ID)
+		}
 		if err := addID(boolMap(entities), e.ID, "entity"); err != nil {
 			return err
 		}
@@ -515,4 +533,11 @@ func validateQuestDAG(quests []GameQuest) error {
 		}
 	}
 	return nil
+}
+
+func validGameShadow(s *GameShadow) bool {
+	return s.Enabled != nil && s.Offset != nil && s.Scale != nil && s.Opacity != nil && s.Blur != nil &&
+		finite(s.Offset.X) && finite(s.Offset.Y) && math.Abs(s.Offset.X) <= 4096 && math.Abs(s.Offset.Y) <= 4096 &&
+		finite(s.Scale.X) && finite(s.Scale.Y) && s.Scale.X > 0 && s.Scale.X <= 4 && s.Scale.Y > 0 && s.Scale.Y <= 4 &&
+		finite(*s.Opacity) && *s.Opacity >= 0 && *s.Opacity <= 1 && finite(*s.Blur) && *s.Blur >= 0 && *s.Blur <= 64
 }

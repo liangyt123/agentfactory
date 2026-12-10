@@ -123,3 +123,32 @@ func TestGameProjectRequiresExplicitAcceptanceScenario(t *testing.T) {
 		t.Fatal("project without executable acceptance scenarios accepted")
 	}
 }
+
+func TestGameProjectEntityAppearance(t *testing.T) {
+	p := validGameProjectFixture()
+	entity := &p.Entities[1]
+	entity.DisplayAnchor = &GamePoint{X: .25, Y: .5}
+	enabled := false
+	entity.Shadow = &GameShadow{Enabled: &enabled, Offset: &GamePoint{X: 40, Y: 16}, Scale: &GamePoint{X: .75, Y: .2}, Opacity: floatPointer(.5), Blur: floatPointer(4)}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeGameProject(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decoded.Entities[1]
+	if *got.DisplayAnchor != *entity.DisplayAnchor || *got.Shadow.Enabled || *got.Shadow.Offset != *entity.Shadow.Offset {
+		t.Fatalf("appearance failed to round-trip: %+v", got)
+	}
+	entity.DisplayAnchor.X = 2
+	if err := ValidateGameProject(p); err == nil || !strings.Contains(err.Error(), "display anchor") {
+		t.Fatalf("invalid anchor: %v", err)
+	}
+	entity.DisplayAnchor.X = .25
+	entity.Shadow.Scale.X = 0
+	if err := ValidateGameProject(p); err == nil || !strings.Contains(err.Error(), "shadow override") {
+		t.Fatalf("invalid shadow: %v", err)
+	}
+}

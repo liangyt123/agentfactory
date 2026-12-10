@@ -45,3 +45,9 @@ There is no universal collision default. Every asset carries its own profile. Th
 The browser validator gives immediate feedback while editing. AgentFactory's Go `DecodeGameProject` / `ValidateGameProject` is the authoritative structural validator and rejects unknown JSON fields, unsafe asset paths, missing cross-references, malformed map dimensions, quest cycles, and acceptance scenarios without actions/assertions.
 
 Passing this schema is not game acceptance. Generated games must still build, launch, run their acceptance scenarios in a real browser, preserve failure screenshots/traces, and pass independent visual and gameplay review. A schema-valid project is never described as a playable or tutorial-faithful game by itself.
+
+### Entity appearance
+
+An entity may override its sprite pivot with `display_anchor` (normalized X and Y) and its ground shadow with `shadow` (`enabled`, `offset`, `scale`, `opacity`, `blur`). Offset and blur use unscaled display pixels, scale uses fractions of displayed sprite width and height, and opacity ranges from 0 to 1. Omitted overrides inherit the runtime asset defaults. The asset's `collision.anchor` and `collision.offset` still determine collision independently.
+
+For a game-specific scene export, map these fields by entity ID to the runtime's existing object records. The game owns the applied scene configuration and its progress saves. The Studio stores its source project document.
