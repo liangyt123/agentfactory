@@ -3,6 +3,7 @@ import { REALM_STAGES, awardExperience, createProgressionState, experienceRequir
 import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuestState, recordQuestObjective } from "./quest-model.mjs";
 import { ITEM_CATALOG, addItems, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, listInventoryItems, unequipItem, useConsumable } from "./inventory.mjs";
 import { advanceEnemyAttack, enemyAttackProfile, resolvePlayerDamage } from "./combat-model.mjs";
+import { canCraft, craftItem } from "./crafting.mjs";
 const sceneAssets = await loadSceneAssets();
 (() => {
 "use strict";
@@ -425,6 +426,19 @@ document.querySelectorAll("[data-inventory-filter]").forEach(button=>button.addE
  inventoryFilter=button.dataset.inventoryFilter;renderInventory();
 }));
 $("inventorySort").addEventListener("change",event=>{inventorySort=event.target.value;renderInventory();});
+function renderAlchemy(){
+ const button=$("craftRecoveryPill"),status=$("alchemyStatus");
+ if(!button||!status)return;
+ const available=canCraft(inventory,"recovery-pill");
+ button.disabled=!available;
+ status.textContent=available?"材料齐备，可以炼制一份回气散。":"材料不足或丹药堆叠已满：需要灵息草 2 株、玄铁矿 1 块，并留有丹药容量。";
+}
+$("craftRecoveryPill").addEventListener("click",()=>{
+ if(mode!=="exploration"){toast("请在正常修行时炼丹");return;}
+ const result=craftItem(inventory,"recovery-pill");
+ if(!result){renderAlchemy();toast("材料不足或丹药堆叠已满，炼制失败");return;}
+ inventory=result.state;updateHUD();toast("炼制成功 · 回气散 +1");
+});
 function updateHUD(){
  const xp=realmProgress(cultivation),followup=quest.completed,sideActive=sideQuest.accepted&&!sideQuest.completed;
  const bossReady=sideQuest.completed&&!guardianQuest.accepted,bossActive=guardianQuest.accepted&&!guardianQuest.completed;
@@ -461,7 +475,7 @@ function updateHUD(){
   const progress=sideActive?(sideQuest.objectives.meditation?1:0):sideQuest.completed?1:followup?(springQuest.completed?1:springQuest.accepted?(Number(springQuest.objectives.shrine)+Number(springQuest.objectives.spring))/2:0):(quest.completed?1:quest.accepted?Math.min(herbCount(),3)/3*.65+Math.min(quest.kills,1)*.35:0);
   $("questFill").style.width=(progress*100)+"%";
  }
- renderInventory();
+ renderInventory();renderAlchemy();
 }
 function polygon(points,fill,stroke=null,width=1){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}}
 function drawGround(){const startCol=Math.max(0,Math.floor(camera.x/TILE)),endCol=Math.min(map[0]?.length||0,Math.ceil((camera.x+W)/TILE)),startRow=Math.max(0,Math.floor(camera.y/TILE)),endRow=Math.min(map.length,Math.ceil((camera.y+H)/TILE));for(let y=startRow;y<endRow;y++)for(let x=startCol;x<endCol;x++){const t=map[y][x],px=x*TILE,py=y*TILE;if(t==="G"){ctx.fillStyle=(x*13+y*7)%5===0?"#496b4d":"#3f6248";ctx.fillRect(px,py,TILE,TILE);ctx.fillStyle="#75916a22";ctx.fillRect(px+(x*17+y*11)%35,py+(x*7+y*19)%34,3,2);}else if(t==="P"){ctx.fillStyle="#887c61";ctx.fillRect(px,py,TILE,TILE);ctx.fillStyle="#b5a27b22";ctx.fillRect(px+5,py+8,15,2);ctx.fillRect(px+27,py+31,12,2);}else if(t==="W"){ctx.fillStyle="#315e64";ctx.fillRect(px,py,TILE,TILE);ctx.strokeStyle="#8ab6aa33";ctx.beginPath();ctx.moveTo(px+5,py+16+(x%3)*5);ctx.quadraticCurveTo(px+23,py+8,px+42,py+17+(y%2)*5);ctx.stroke();}else{ctx.fillStyle="#1d3434";ctx.fillRect(px,py,TILE,TILE);}}ctx.strokeStyle="#d5c58a20";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(365,600);ctx.bezierCurveTo(385,490,420,440,470,385);ctx.bezierCurveTo(520,325,520,290,500,240);ctx.stroke();ctx.beginPath();ctx.moveTo(470,385);ctx.bezierCurveTo(560,370,600,350,665,335);ctx.stroke();}
