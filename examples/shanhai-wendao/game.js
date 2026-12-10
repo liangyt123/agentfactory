@@ -15,6 +15,12 @@ const enemyProfiles=[
 const enemies=world.locations.enemies.map((location,index)=>({...location,...enemyProfiles[index],alive:true,cooldown:0,hit:0}));
 const liveCollision={objects:new Map(enemies.map(enemy=>[enemy.id,enemy]))};
 const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,pills:1,herbCount:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0};
+const collisionOverlay=$("collisionOverlayBtn");
+collisionOverlay.addEventListener("click",()=>{
+ const visible=collisionOverlay.getAttribute("aria-pressed")==="true";
+ collisionOverlay.setAttribute("aria-pressed",String(!visible));
+});
+collisionOverlay.disabled=false;
 const quest={accepted:false,completed:false,kills:0};
 let started=false,mode="title",dialogAction=null,last=0,toastTimer=0,particles=[],floating=[],gameTime=0;
 const SWORD_ATTACK_SECONDS=.28, SWORD_READY_SECONDS=.65;
@@ -215,6 +221,19 @@ function drawBeast(e){
 }
 function drawEffects(){particles.forEach(p=>{const a=Math.max(.05,p.life);ctx.globalAlpha=Math.min(1,a*4);if((p.kind==="slash"&&slashVfx.complete&&slashVfx.naturalWidth)||( (p.kind==="fire"||p.kind==="burst")&&fireVfx.complete&&fireVfx.naturalWidth)){const sprite=p.kind==="slash"?slashVfx:fireVfx;const angles={"right":0,"down-right":Math.PI/4,"down":Math.PI/2,"down-left":Math.PI*3/4,"left":Math.PI,"up-left":-Math.PI*3/4,"up":-Math.PI/2,"up-right":-Math.PI/4};const size=58+(1-Math.min(1,a)) * 34;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(angles[p.facing||player.facing]||0);ctx.drawImage(sprite,-size/2,-size/2,size,size);ctx.restore();}else if(p.kind==="aura"){ctx.strokeStyle="#b5d8c0";ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,30+(1-a)*35,0,Math.PI*2);ctx.stroke();}else if(p.kind==="fire"||p.kind==="burst"){ctx.fillStyle=p.kind==="fire"?"#f5a45e":"#e5d39a";ctx.beginPath();ctx.arc(p.x,p.y,10+(1-a)*25,0,Math.PI*2);ctx.fill();}else{ctx.strokeStyle="#f1dfb2";ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,12+(1-a)*12,-1,1.1);ctx.stroke();}ctx.globalAlpha=1;});floating.forEach(f=>{ctx.globalAlpha=Math.min(1,f.life*1.5);ctx.fillStyle="#f0dfb5";ctx.font="bold 12px serif";ctx.textAlign="center";ctx.fillText(f.text,f.x,f.y-(1-f.life)*20);ctx.globalAlpha=1;});}
 function updateCamera(){camera.x=Math.max(0,Math.min(WORLD_WIDTH-W,player.x-W/2));camera.y=Math.max(0,Math.min(WORLD_HEIGHT-H,player.y-H/2));}
+function drawCollisionOverlay(){
+ ctx.save();
+ ctx.lineWidth=2;
+ ctx.strokeStyle="#a9dbcf";
+ ctx.fillStyle="#a9dbcf26";
+ for(const shape of world.activeObjectColliders(liveCollision.objects)){
+  ctx.beginPath();
+  if(shape.type==="circle")ctx.arc(shape.x,shape.y,shape.r,0,Math.PI*2);
+  else ctx.rect(shape.x,shape.y,shape.width,shape.height);
+  ctx.fill();ctx.stroke();
+ }
+ ctx.restore();
+}
 function render(){
  ctx.clearRect(0,0,W,H);updateCamera();ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();ctx.translate(-camera.x,-camera.y);drawGround();
  // Painter-order all world props and actors by their ground-contact Y.
@@ -233,6 +252,7 @@ function render(){
  depth.sort((a,b)=>a.y-b.y);
  depth.forEach(item=>item.draw());
  drawEffects();
+ if(collisionOverlay.getAttribute("aria-pressed")==="true")drawCollisionOverlay();
  const near=dist(player,npc)<npc.interactionRadius||dist(player,chest)<chest.interactionRadius||dist(player,spring)<spring.interactionRadius;
  if(mode==="exploration"&&near){ctx.fillStyle="#10221ee8";ctx.fillRect(player.x-27,player.y+25,54,19);ctx.strokeStyle="#cbb77e";ctx.strokeRect(player.x-27,player.y+25,54,19);ctx.fillStyle="#ead7a5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("E 交互",player.x,player.y+38);}
  ctx.restore();

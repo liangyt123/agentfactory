@@ -267,13 +267,22 @@
 
   const collidersById = new Map(colliders.map(collider=>[collider.id,collider]));
 
-  function colliderBlocksCircle(source, x, y, radius, object) {
-    if(object?.alive===false)return false;
+  function colliderAt(source, object) {
+    if(object?.alive===false)return null;
     const origin=object&&movingOrigins.get(source.id);
-    const cx=source.x+(origin?object.x-origin.x:0);
-    const cy=source.y+(origin?object.y-origin.y:0);
-    if(source.type==="rect")return circleIntersectsRect(x,y,radius,{...source,x:cx,y:cy});
-    const dx=x-cx,dy=y-cy,sum=radius+source.r;
+    if(!origin)return source;
+    return {...source,x:source.x+object.x-origin.x,y:source.y+object.y-origin.y};
+  }
+
+  function activeObjectColliders(objects) {
+    return colliders.map(source=>colliderAt(source,objects?.get(source.id))).filter(Boolean);
+  }
+
+  function colliderBlocksCircle(source, x, y, radius, object) {
+    const collider=colliderAt(source,object);
+    if(!collider)return false;
+    if(collider.type==="rect")return circleIntersectsRect(x,y,radius,collider);
+    const dx=x-collider.x,dy=y-collider.y,sum=radius+collider.r;
     return dx*dx+dy*dy<sum*sum-1e-7;
   }
 
@@ -430,5 +439,5 @@
     return snapshotConfig({width:defaultWidth,height:defaultHeight,tileSize:defaultTileSize,map:defaultMap,rocks:defaultRocks,trees:defaultTrees,locations:defaultLocations,collisionPolicies:defaultCollisionPolicies});
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,objectBlocksCircle,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,objectBlocksCircle,activeObjectColliders,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
 });

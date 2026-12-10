@@ -22,6 +22,19 @@ await context.addInitScript(()=>{
   const proto=CanvasRenderingContext2D.prototype;
   const calls=window.appearanceCalls={};
   const draw=proto.drawImage, ellipse=proto.ellipse, rect=proto.strokeRect;
+  const {clearRect,arc,rect:traceRect}=proto;
+  window.collisionOutlines=[];
+  proto.clearRect=function(...args){
+    if(this.canvas.id==="game")window.collisionOutlines=[];
+    return clearRect.apply(this,args);
+  };
+  const remember=(ctx,type,geometry)=>{
+    if(ctx.canvas.id!=="game"||ctx.strokeStyle!=="#a9dbcf")return;
+    const {e,f}=ctx.getTransform();
+    window.collisionOutlines.push({type,geometry,translation:[e,f]});
+  };
+  proto.arc=function(...args){remember(this,"circle",args.slice(0,3));return arc.apply(this,args);};
+  proto.rect=function(...args){remember(this,"rect",args);return traceRect.apply(this,args);};
   proto.drawImage=function(image,...args){
     if(image.src?.endsWith("/npc-xuanqing-8way.svg"))calls.npc=args.slice(-4);
     return draw.call(this,image,...args);
@@ -231,6 +244,10 @@ try{
   await page.goto("http://127.0.0.1:"+port+"/index.html?test=1",{waitUntil:"networkidle"});
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
   await page.getByRole("button",{name:/开始修行/}).click();
+  const overlay=page.getByRole("button",{name:"对象碰撞"});
+  assert.equal(await overlay.getAttribute("aria-pressed"),"false");
+  assert.deepEqual(await page.evaluate(()=>window.collisionOutlines),[]);
+  await overlay.click();
   await page.clock.runFor(900);
   const snapshot=()=>page.evaluate(()=>window.__GAME_TEST__.snapshot());
   const fox=state=>state.enemies.find(enemy=>enemy.id==="mist-fox");
@@ -242,6 +259,14 @@ try{
     return [world.isBlocked(235,320,1,{objects}),world.isBlocked(enemy.x,enemy.y+5,1,{objects})];
   },fox(live));
   assert.deepEqual(footprints,[false,true],"the spawn footprint clears and collision follows the anchor plus offset");
+  const outlines=()=>page.evaluate(()=>window.collisionOutlines);
+  const initialOutlines=await outlines();
+  const same=(value,expected)=>Math.abs(value-expected)<1e-4;
+  const foxOutline=initialOutlines.find(shape=>shape.type==="circle"&&shape.geometry[2]===18&&same(shape.geometry[0],fox(live).x));
+  assert.ok(foxOutline&&same(foxOutline.geometry[1],fox(live).y+5),"the circle uses the live enemy origin plus anchor and offset");
+  assert.ok(same(foxOutline.translation[0],-live.camera.x)&&same(foxOutline.translation[1],-live.camera.y),"the overlay scrolls with the camera");
+  assert.ok(initialOutlines.some(shape=>shape.type==="rect"&&String(shape.geometry)==="340,386,24,20"),"the NPC rectangle uses the saved policy");
+  await page.screenshot({path:path.join(root,"artifacts","object-collision-overlay.png")});
   await page.keyboard.down("w");
   await page.clock.runFor(350);
   await page.keyboard.up("w");
@@ -259,6 +284,7 @@ try{
   await page.keyboard.press("j");
   await page.clock.runFor(32);
   assert.equal(fox(await snapshot()).alive,false);
+  assert.equal((await outlines()).some(shape=>shape.type==="circle"&&shape.geometry[2]===18&&same(shape.geometry[0],fox(live).x)),false,"the defeated enemy outline disappears");
   await page.keyboard.down("w");
   await page.clock.runFor(270);
   await page.keyboard.up("w");
@@ -288,8 +314,12 @@ try{
   },{state:recovered,spawn});
   assert.deepEqual(clearance.slice(0,2),[true,false],"live collision must reject the nominal spawn and allow the fallback");
   assert.ok(clearance[2]>0&&clearance[2]<=96,"fallback remains within two tiles of the edited spawn");
+  await overlay.click();
+  await page.clock.runFor(32);
+  assert.equal(await overlay.getAttribute("aria-pressed"),"false");
+  assert.deepEqual(await outlines(),[],"turning off the overlay removes every outline");
   assert.deepEqual(errors,[],"editor and game must not throw browser runtime errors");
-  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, independent display and collision anchors, live per-object shadow, moving enemy collision and removal on defeat, authored spawn and blocked-spawn fallback, navigation.\n");
+  process.stdout.write("PASS: editor map painting, local draft, applied config, runtime reload, independent display and collision anchors, live per-object shadow, moving enemy collision, camera-aligned collision overlay, removal on defeat, authored spawn and blocked-spawn fallback, navigation.\n");
 }finally{
   await context.close();await browser.close();await new Promise(resolve=>server.close(resolve));
 }
