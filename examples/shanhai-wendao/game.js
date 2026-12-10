@@ -1,6 +1,6 @@
 import { loadSceneAssets } from "./scene-assets.mjs";
 import { REALM_STAGES, awardExperience, createProgressionState, experienceRequired, isProgressionState, realmProgress, realmStats } from "./progression.mjs";
-import { acceptQuest, canCompleteQuest, completeQuest, createQuestState, isQuestState, recordQuestObjective } from "./quest-model.mjs";
+import { canCompleteQuest, createQuestState, isQuestState, transitionQuest } from "./quest-model.mjs";
 import { ITEM_CATALOG, addItems, countItem, createLegacyInventory, createStartingInventory, equipmentStats, equipItem, isInventoryState, listInventoryItems, unequipItem, useConsumable } from "./inventory.mjs";
 import { advanceEnemyAttack, enemyAttackProfile, resolvePlayerDamage } from "./combat-model.mjs";
 import { canCraft, craftItem } from "./crafting.mjs";
@@ -18,6 +18,7 @@ const map=world.map,obstacles=world.rocks,trees=world.trees;
 const npc={...world.locations.npc,name:"玄清道人"},spring={...world.locations.spring},chest={...world.locations.chest,opened:false};
 const herbs=world.locations.herbs.map(h=>({...h,taken:false}));
 const blockedPickupNotices=new Set();
+function applyQuestEvent(target,event,objectiveIds){const result=transitionQuest(target,event,objectiveIds);if(result.accepted)Object.assign(target,result.state);return result;}
 const enemyProfiles={
  "mist-fox":{name:"雾尾灵狐",kind:"fox",hp:70,maxHp:70,speed:38,baseSpeed:38,windupDuration:.72,baseWindupDuration:.72},
  "stone-wolf":{name:"山魈",kind:"wolf",hp:90,maxHp:90,speed:31,baseSpeed:31,windupDuration:.9,baseWindupDuration:.9},
@@ -221,31 +222,31 @@ function interact(){
   }else if(!quest.completed){
    openDialog("玄清道人","历练尚未完成。灵息草 "+herbCount()+"/3，驱逐妖兽 "+quest.kills+"/1。记得善用灵泉吐纳。");
   }else if(!springQuest.accepted){
-   openDialog("玄清道人","山神祠的古阵近日异动，灵泉也因此灵息不稳。去山神祠查看阵纹，再到灵泉吐纳，确认谷中灵脉是否恢复。",()=>{Object.assign(springQuest,acceptQuest(springQuest,SPRING_QUEST_OBJECTIVES));updateHUD();toast("接取历练：灵泉异象");});
+   openDialog("玄清道人","山神祠的古阵近日异动，灵泉也因此灵息不稳。去山神祠查看阵纹，再到灵泉吐纳，确认谷中灵脉是否恢复。",()=>{applyQuestEvent(springQuest,{type:"ACCEPT"},SPRING_QUEST_OBJECTIVES);updateHUD();toast("接取历练：灵泉异象");});
   }else if(canCompleteQuest(springQuest,SPRING_QUEST_OBJECTIVES)){
-   openDialog("玄清道人","阵纹已复，灵泉重归清明。你已能独自辨识灵脉变化，这柄玄铁剑与灵石便作此次历练的奖赏。",()=>{if(!grantItems([{id:"iron-sword"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，玄铁剑暂无法收下"}))return;Object.assign(springQuest,completeQuest(springQuest,SPRING_QUEST_OBJECTIVES));player.stones+=50;const advancement=grantExperience(160,npc);updateHUD();toast("灵泉异象已平息 · 玄铁剑、灵石 +50"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +160"));});
+   openDialog("玄清道人","阵纹已复，灵泉重归清明。你已能独自辨识灵脉变化，这柄玄铁剑与灵石便作此次历练的奖赏。",()=>{if(!grantItems([{id:"iron-sword"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，玄铁剑暂无法收下"}))return;applyQuestEvent(springQuest,{type:"COMPLETE"},SPRING_QUEST_OBJECTIVES);player.stones+=50;const advancement=grantExperience(160,npc);updateHUD();toast("灵泉异象已平息 · 玄铁剑、灵石 +50"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +160"));});
   }else if(springQuest.completed&&!sideQuest.accepted){
    openDialog("玄清道人","灵泉虽已恢复，余韵仍可淬炼经脉。再到灵泉吐纳一次，我便传你一件凝气法衣。",()=>{
-    Object.assign(sideQuest,acceptQuest(sideQuest,SIDE_QUEST_OBJECTIVES));updateHUD();toast("接取支线：灵泉余韵");
+    applyQuestEvent(sideQuest,{type:"ACCEPT"},SIDE_QUEST_OBJECTIVES);updateHUD();toast("接取支线：灵泉余韵");
    });
   }else if(canCompleteQuest(sideQuest,SIDE_QUEST_OBJECTIVES)){
    openDialog("玄清道人","灵泉余韵已纳入经脉，这件凝气法衣赠你护身。修行之路，贵在循序渐进。",()=>{
     if(!grantItems([{id:"spirit-robe"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，凝气法衣暂无法收下"}))return;
-    Object.assign(sideQuest,completeQuest(sideQuest,SIDE_QUEST_OBJECTIVES));player.stones+=20;
+    applyQuestEvent(sideQuest,{type:"COMPLETE"},SIDE_QUEST_OBJECTIVES);player.stones+=20;
     const advancement=grantExperience(60,npc);updateHUD();
     toast("支线完成 · 凝气法衣、灵石 +20"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +60"));
    });
   }else if(canCompleteQuest(guardianQuest,GUARDIAN_QUEST_OBJECTIVES)){
    openDialog("玄清道人","东境妖王已伏，青岚谷灵脉终于安定。这枚镇脉玉符赠你，愿你以此守住道心。",()=>{
     if(!grantItems([{id:"guardian-talisman"}],{x:npc.x,y:npc.y,failureMessage:"行囊已满，镇脉玉符暂无法收下"}))return;
-    Object.assign(guardianQuest,completeQuest(guardianQuest,GUARDIAN_QUEST_OBJECTIVES));
+    applyQuestEvent(guardianQuest,{type:"COMPLETE"},GUARDIAN_QUEST_OBJECTIVES);
     player.stones+=80;player.qi=Math.min(100,player.qi+30);
     const advancement=grantExperience(220,npc);updateHUD();
     toast("最终试炼完成 · 镇脉玉符、灵石 +80"+(advancement.breakthroughs.length?" · 突破至 "+REALM_STAGES[cultivation.realm]:" · 修为 +220"));
    });
   }else if(sideQuest.completed&&!guardianQuest.accepted){
    openDialog("玄清道人","灵泉余韵已稳固，但东境林地的古封印正在松动。封印之下镇着一头镇脉妖王，三种灵息攻击不可硬接。若你已备好丹药与法器，可前往东境迎战。",()=>{
-    Object.assign(guardianQuest,acceptQuest(guardianQuest,GUARDIAN_QUEST_OBJECTIVES));
+    applyQuestEvent(guardianQuest,{type:"ACCEPT"},GUARDIAN_QUEST_OBJECTIVES);
     guardian.dormant=false;updateHUD();toast("接取最终试炼：镇脉妖王");
    });
   }else if(guardianQuest.accepted&&!guardianQuest.completed){
@@ -267,7 +268,7 @@ function interact(){
    return;
   }
   if(springQuest.accepted&&!springQuest.completed){
-   Object.assign(springQuest,recordQuestObjective(springQuest,"shrine",SPRING_QUEST_OBJECTIVES));
+   applyQuestEvent(springQuest,{type:"RECORD_OBJECTIVE",objectiveId:"shrine"},SPRING_QUEST_OBJECTIVES);
    updateHUD();toast("山神祠阵纹已记录");
   }else toast("古祠阵纹沉寂，暂时没有新的线索");
   return;
@@ -276,7 +277,7 @@ function interact(){
  if(dist(player,spring)<spring.interactionRadius){meditate();return;}
  toast("附近没有可交互的事物");
 }
-function meditate(){if(mode!=="exploration")return;if(dist(player,spring)>=spring.interactionRadius){toast("靠近灵泉后再吐纳");return;}player.qi=Math.min(100,player.qi+12);player.mp=Math.min(player.maxMp,player.mp+12);player.hp=Math.min(player.maxHp,player.hp+4);if(springQuest.accepted&&!springQuest.completed)Object.assign(springQuest,recordQuestObjective(springQuest,"spring",SPRING_QUEST_OBJECTIVES));if(sideQuest.accepted&&!sideQuest.completed)Object.assign(sideQuest,recordQuestObjective(sideQuest,"meditation",SIDE_QUEST_OBJECTIVES));particles.push({x:spring.x,y:spring.y-16,life:1.1,kind:"aura"});updateHUD();toast("灵泉吐纳 · 灵气与灵力恢复");}
+function meditate(){if(mode!=="exploration")return;if(dist(player,spring)>=spring.interactionRadius){toast("靠近灵泉后再吐纳");return;}player.qi=Math.min(100,player.qi+12);player.mp=Math.min(player.maxMp,player.mp+12);player.hp=Math.min(player.maxHp,player.hp+4);if(springQuest.accepted&&!springQuest.completed)applyQuestEvent(springQuest,{type:"RECORD_OBJECTIVE",objectiveId:"spring"},SPRING_QUEST_OBJECTIVES);if(sideQuest.accepted&&!sideQuest.completed)applyQuestEvent(sideQuest,{type:"RECORD_OBJECTIVE",objectiveId:"meditation"},SIDE_QUEST_OBJECTIVES);particles.push({x:spring.x,y:spring.y-16,life:1.1,kind:"aura"});updateHUD();toast("灵泉吐纳 · 灵气与灵力恢复");}
 function attemptBreakthrough(){
  if(mode!=="exploration")return;
  if(!springQuest.completed){toast("先完成灵泉异象历练，再开启突破仪式");return;}
@@ -322,7 +323,7 @@ function damageEnemy(enemy,amount,kind){
  if(enemy.hp===0&&enemy.alive){
   enemy.alive=false;enemy.moving=false;
   if(enemy.kind==="guardian"){
-   Object.assign(guardianQuest,recordQuestObjective(guardianQuest,"guardian-defeated",GUARDIAN_QUEST_OBJECTIVES));
+   applyQuestEvent(guardianQuest,{type:"RECORD_OBJECTIVE",objectiveId:"guardian-defeated"},GUARDIAN_QUEST_OBJECTIVES);
    player.stones+=30;
    const advancement=grantExperience(120,enemy);
    floating.push({x:enemy.x,y:enemy.y-42,text:"+30 灵石",life:1.2});
