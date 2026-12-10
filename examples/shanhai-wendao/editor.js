@@ -17,7 +17,7 @@ const canvas=$("worldCanvas"),ctx=canvas.getContext("2d");
 const colors={G:"#496b4d",P:"#897d62",W:"#376f79",T:"#253d32"};
 const tileLabels={G:"草地",P:"石径",W:"水域",T:"边界 / 密林"};
 const policyLabel=id=>{
-  const labels={shrine:"山神祠",chest:"旧木匣",spring:"灵泉",npc:"玄清道人","herb-1":"灵息草 · 一","herb-2":"灵息草 · 二","herb-3":"灵息草 · 三","mist-fox":"雾尾灵狐","stone-wolf":"山魈"};
+  const labels={shrine:"山神祠",chest:"旧木匣",spring:"灵泉",npc:"玄清道人","herb-1":"灵息草 · 一","herb-2":"灵息草 · 二","herb-3":"灵息草 · 三","mist-fox":"雾尾灵狐","stone-wolf":"山魈","qingluan-warden":"镇脉妖王"};
   if(id.startsWith("rock-"))return "苔石 · "+id;
   if(id.startsWith("tree-trunk-"))return "古松 · "+id;
   return labels[id]||id;
@@ -131,8 +131,8 @@ function assetFor(id){
  if(id.startsWith("tree-trunk-"))return "ancient-pine";
  if(config.rocks.some(item=>item.id===id))return "moss-rock";
  if(config.locations.herbs.some(item=>item.id===id))return "spirit-herb";
- const enemy = config.locations.enemies.findIndex(item=>item.id===id);
- if(enemy>=0)return ["mist-fox","stone-wolf"][enemy];
+ const enemy = config.locations.enemies.find(item=>item.id===id);
+ if(enemy)return enemy.id==="mist-fox"?"mist-fox":"stone-wolf";
  return ({shrine:"mountain-shrine",chest:"old-wood-chest",spring:"spirit-spring",npc:"npc"})[id];
 }
 function renderAssetPreview(id){
@@ -143,7 +143,8 @@ function renderAssetPreview(id){
   "stone-wolf":{name:"山魈",src:"./assets/sprites/monster-stone-wolf-8way.svg",meta:"八方向 · 待机 / 追击 · 独立锚点与阴影"}
  };
  const item=assetId&&sceneAssets.objects.get(assetId);
- const asset=item&&!item.sheet?{name:({ "ancient-pine":"古松","moss-rock":"苔石","mountain-shrine":"山神祠","spirit-spring":"灵泉","old-wood-chest":"旧木匣","spirit-herb":"灵息草"})[assetId],src:"./assets/"+item.image,meta:"Manifest 驱动 · "+item.scale.x+"×"+item.scale.y+" · 锚点 "+item.anchor.x+","+item.anchor.y}:sprites[assetId];
+ let asset=item&&!item.sheet?{name:({ "ancient-pine":"古松","moss-rock":"苔石","mountain-shrine":"山神祠","spirit-spring":"灵泉","old-wood-chest":"旧木匣","spirit-herb":"灵息草"})[assetId],src:"./assets/"+item.image,meta:"Manifest 驱动 · "+item.scale.x+"×"+item.scale.y+" · 锚点 "+item.anchor.x+","+item.anchor.y}:sprites[assetId];
+ if(id==="qingluan-warden"&&asset)asset={...asset,name:"镇脉妖王",meta:"首领形态 · 三段式攻击预警 · 二阶段狂暴"};
  const img=$("assetPreviewImage"),meta=$("assetPreviewMeta");
  if(!asset){img.hidden=true;img.removeAttribute("src");meta.textContent="该对象没有关联的素材定义。";return;}
  img.hidden=false;img.src=asset.src;img.alt=asset.name+" 素材预览";meta.textContent=asset.name+" · "+asset.meta;

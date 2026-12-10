@@ -133,6 +133,9 @@ try{
   assert.match(await page.locator("#assetPreviewMeta").textContent(),/八方向/);
   await page.getByRole("button",{name:/雾尾灵狐/}).click();
   assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/monster-mist-fox-8way\.svg$/,"monster selection must switch the asset preview");
+  await page.getByRole("button",{name:/镇脉妖王/}).click();
+  assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/monster-stone-wolf-8way\.svg$/,"the guardian must reuse the validated stone-wolf sprite sheet");
+  assert.match(await page.locator("#assetPreviewMeta").textContent(),/首领形态/);
   await page.getByRole("button",{name:/山神祠/}).click();
   assert.match(await page.locator("#assetPreviewImage").getAttribute("src"),/mountain-shrine\.svg$/,"shrine selection must preview its independent object art");
   await page.getByRole("button",{name:/灵泉/}).click();
