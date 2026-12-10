@@ -36,7 +36,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
 });
 
 test("required browser assets and test layers exist",()=>{
-  for(const file of ["index.html","style.css","world.js","game.js","combat-model.mjs","progression.mjs","quest-model.mjs","inventory.mjs","crafting.mjs","techniques.mjs","meditation.mjs","tests/meditation.test.mjs","tests/techniques.test.mjs","tests/crafting.test.mjs","tests/combat-model.test.mjs","tests/progression.test.mjs","tests/quest-model.test.mjs","tests/inventory.test.mjs","README.md","tutorial-evidence.md","ACCEPTANCE.md","ASSET-COLLISION.md","assets/seal.svg","assets/collision-manifest.json","assets/collision-data.js","scripts/build-colliders.mjs","tests/collider-generator.test.mjs","tests/world.test.cjs","tests/smoke.mjs","editor.html","editor.css","editor.js","editor-model.mjs","editor-model.test.mjs","editor-module.mjs","tests/editor-module.test.mjs","tests/editor-smoke.mjs"]){
+  for(const file of ["index.html","style.css","world.js","game.js","combat-model.mjs","progression.mjs","quest-model.mjs","inventory.mjs","crafting.mjs","techniques.mjs","meditation.mjs","breakthrough.mjs","tests/breakthrough.test.mjs","tests/meditation.test.mjs","tests/techniques.test.mjs","tests/crafting.test.mjs","tests/combat-model.test.mjs","tests/progression.test.mjs","tests/quest-model.test.mjs","tests/inventory.test.mjs","README.md","tutorial-evidence.md","ACCEPTANCE.md","ASSET-COLLISION.md","assets/seal.svg","assets/collision-manifest.json","assets/collision-data.js","scripts/build-colliders.mjs","tests/collider-generator.test.mjs","tests/world.test.cjs","tests/smoke.mjs","editor.html","editor.css","editor.js","editor-model.mjs","editor-model.test.mjs","editor-module.mjs","tests/editor-module.test.mjs","tests/editor-smoke.mjs"]){
     assert.ok(fs.existsSync(path.join(root,file)),file+" must exist");
   }
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
@@ -55,7 +55,8 @@ test("required browser assets and test layers exist",()=>{
   assert.ok(game.includes("qingluan-warden")&&game.includes("spirit-flare")&&game.includes("guardianQuest"),"the final guardian must be a real quest-gated multi-pattern encounter");
   assert.ok(game.includes("TECHNIQUE_CATALOG")&&game.includes("learnTechnique")&&game.includes("activeTechnique"),"realm-gated techniques must be connected to the live game");
   assert.ok(game.includes("practiceMeditation")&&game.includes("advanceMeditationCooldown"),"active cultivation practice must use the tested meditation model");
-  assert.ok(game.includes("shanhai-wendao-save-v9"),"the technique, meditation and guardian state must use the version 9 save schema");
+  assert.ok(game.includes("performBreakthrough")&&game.includes("breakthroughBtn"),"realm changes must require the explicit shrine breakthrough ritual");
+  assert.ok(game.includes("shanhai-wendao-save-v10"),"the technique, meditation, pending breakthrough and guardian state must use the version 10 save schema");
   const editorModule=fs.readFileSync(path.join(root,"editor-module.mjs"),"utf8");
   assert.ok(editorModule.includes('case "world.resize"'),"map resizing must be available through the AgentFactory editor command contract");
   assert.ok(html.indexOf("world.js")<html.indexOf("game.js"),"world rules must load before the game runtime");
