@@ -14,6 +14,7 @@ test("game spec declares a single-player exploration mode and explicit quality g
   assert.ok(spec.systems.includes("equipment-derived attack, defense and resource ceilings"));
   assert.ok(spec.systems.includes("experience rewards and cultivation realm breakthroughs"));
   assert.ok(spec.systems.includes("realm-gated active and passive cultivation techniques with spirit-stone learning costs"));
+  assert.ok(spec.systems.includes("explicit realm breakthrough ritual at the mountain shrine, separate from experience accumulation"));
   assert.ok(spec.systems.includes("consumable recovery pills"));
   assert.ok(spec.systems.includes("sealed multi-phase final boss encounter with three telegraphed attack patterns and recovery windows"));
   assert.deepEqual(spec.quality_gates.map(g=>g.id),[
@@ -56,6 +57,7 @@ test("required browser assets and test layers exist",()=>{
   assert.ok(game.includes("TECHNIQUE_CATALOG")&&game.includes("learnTechnique")&&game.includes("activeTechnique"),"realm-gated techniques must be connected to the live game");
   assert.ok(game.includes("practiceMeditation")&&game.includes("advanceMeditationCooldown"),"active cultivation practice must use the tested meditation model");
   assert.ok(game.includes("performBreakthrough")&&game.includes("breakthroughBtn"),"realm changes must require the explicit shrine breakthrough ritual");
+  assert.ok(game.includes("breakthroughReady:cultivation.realm<REALM_STAGES.length-1"),"save snapshots must expose pending breakthrough readiness");
   assert.ok(game.includes("shanhai-wendao-save-v10"),"the technique, meditation, pending breakthrough and guardian state must use the version 10 save schema");
   const editorModule=fs.readFileSync(path.join(root,"editor-module.mjs"),"utf8");
   assert.ok(editorModule.includes('case "world.resize"'),"map resizing must be available through the AgentFactory editor command contract");
