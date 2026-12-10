@@ -64,7 +64,7 @@ The browser smoke test must use real keyboard/touch input. Its failure artifact 
 
 ## Next migration
 
-1. Move quest NPC interaction from boolean branch ordering to named quest events and guarded transitions.
-2. Model editor selection/drag/paint/preview/save as an editor-flow machine, with undo/redo history separate from world data.
-3. Add deterministic event-sequence tests (duplicate, invalid order, interrupted save/load) for each domain.
+1. Finish converting the first legacy scalar quest (kill counter plus accepted/completed flags) into the same objective lifecycle without changing rewards or save semantics.
+2. Add editor undo/redo as a document command history separate from pointer/save interaction state.
+3. Add deterministic interrupted-write and draft-recovery browser tests, including storage quota failures.
 4. Only then add more content to White Cloud Peak through AgentFactory's production pipeline.
