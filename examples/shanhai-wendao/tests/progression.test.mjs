@@ -34,9 +34,13 @@ test("realm breakthroughs derive character resource ceilings", () => {
 test("the final stage caps progression without leaving an invalid overflow state", () => {
   const last = REALM_STAGES.length - 1;
   const result = awardExperience({ realm: last - 1, xp: experienceRequired(last - 1) - 1 }, 100000);
-  assert.deepEqual(result.state, { realm: last, xp: 0 });
-  assert.equal(realmProgress(result.state).fraction, 1);
-  assert.equal(isProgressionState(result.state), true);
+  assert.equal(result.state.realm,last-1,"experience must not skip the final breakthrough ritual");
+  assert.equal(result.breakthroughReady,true);
+  const final = breakthroughProgression(result.state);
+  assert.deepEqual(final.state,{realm:last,xp:0});
+  assert.equal(realmProgress(final.state).fraction,1);
+  assert.equal(isProgressionState(final.state),true);
+  assert.deepEqual(awardExperience(final.state,1000).state,final.state,"the final realm caps further experience");
 });
 test("invalid states and unsafe rewards are rejected", () => {
   assert.equal(isProgressionState({ realm: 0, xp: 100 }), true);
