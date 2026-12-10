@@ -131,12 +131,12 @@ function render(){
  // Visual height must not decide depth: tree canopies remain above the
  // character only while the trunk's foot is behind the character.
  const depth=[];
- obstacles.forEach(o=>depth.push({y:o.y+o.r*.83,draw:()=>drawRock(o)}));
- trees.forEach(t=>depth.push({y:t[1]+13*t[2],draw:()=>drawTree(t[0],t[1],t[2])}));
- depth.push({y:world.locations.shrine.y+42,draw:drawShrine});
- depth.push({y:spring.y+17,draw:drawSpring});
- depth.push({y:chest.y+13,draw:drawChest});
- herbs.forEach(h=>depth.push({y:h.y+8,draw:()=>drawHerb(h)}));
+ obstacles.forEach(o=>depth.push({y:sceneAssets.depthY("moss-rock",o.y,o.r*2.45/112),draw:()=>drawRock(o)}));
+ trees.forEach(t=>depth.push({y:sceneAssets.depthY("ancient-pine",t[1],t[2]),draw:()=>drawTree(t[0],t[1],t[2])}));
+ depth.push({y:sceneAssets.depthY("mountain-shrine",world.locations.shrine.y),draw:drawShrine});
+ depth.push({y:sceneAssets.depthY("spirit-spring",spring.y),draw:drawSpring});
+ depth.push({y:sceneAssets.depthY("old-wood-chest",chest.y),draw:drawChest});
+ herbs.forEach(h=>depth.push({y:sceneAssets.depthY("spirit-herb",h.y),draw:()=>drawHerb(h)}));
  depth.push({y:npc.y+10,draw:()=>drawPerson(npc.x,npc.y,"npc",gameTime,facingFromDelta(player.x-npc.x,player.y-npc.y))});
  enemies.forEach(e=>depth.push({y:e.y+11,draw:()=>drawBeast(e)}));
  if(!(player.invulnerable>0&&Math.floor(gameTime*18)%2===0))depth.push({y:player.y+11,draw:()=>drawPerson(player.x,player.y,"player",player.walk,player.facing)});
