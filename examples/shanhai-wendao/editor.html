@@ -58,13 +58,13 @@
       <div id="selectedObjectBody" class="hint">在左侧对象列表或画布中选择对象，以调校它自己的碰撞形状。</div>
       <form id="collisionForm" class="collision-form hidden">
         <label>碰撞模式<select id="collisionShape"><option value="circle">圆形</option><option value="rect">矩形</option><option value="none">无碰撞</option></select></label>
-        <label>锚点 / 枢轴<input id="collisionAnchor" maxlength="64" required></label>
+        <label>锚点标识（说明）<input id="collisionAnchor" maxlength="64" required></label><p class="hint">锚点标识用于记录对象的语义位置；真正改变运行时碰撞位置的是下面的 X / Y 偏移。</p>
         <div class="field-grid"><label>偏移 X<input id="offsetX" type="number" step="0.5"></label><label>偏移 Y<input id="offsetY" type="number" step="0.5"></label></div>
         <div id="circleFields"><label>半径<input id="collisionRadius" type="number" min="0.5" step="0.5"></label></div>
         <div id="rectFields" class="field-grid hidden"><label>宽度<input id="collisionWidth" type="number" min="0.5" step="0.5"></label><label>高度<input id="collisionHeight" type="number" min="0.5" step="0.5"></label></div>
         <div id="noneFields"><label>无碰撞原因<textarea id="collisionReason" rows="3"></textarea></label></div>
         <div class="read-only-position"><span>游戏对象位置</span><strong id="objectPosition">—</strong><small>为保持画面与碰撞一致，此版本不单独移动对象。</small></div>
-        <label>参考验证状态<select id="referenceStatus"><option value="unverified">未验证（当前）</option><option value="verified_by_frames">已由视频帧验证</option><option value="verified_by_runtime">已由运行时验证</option></select></label>
+        <div class="read-only-position"><span>参考验证状态</span><strong id="referenceStatusLabel">未验证</strong><small>当前没有原始视频帧；未经证据审查，不会把调校值标记为已复刻。</small></div>
         <button type="submit" class="apply-button">应用碰撞设置</button>
       </form>
     </section>
