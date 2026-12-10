@@ -72,7 +72,8 @@ function renderObjectList(){
   }
 }
 function drawMap(){
-  canvas.width=config.width;canvas.height=config.height;
+  if(canvas.width!==config.width)canvas.width=config.width;
+  if(canvas.height!==config.height)canvas.height=config.height;
   ctx.clearRect(0,0,canvas.width,canvas.height);
   config.map.forEach((row,y)=>Array.from(row).forEach((tile,x)=>{
     ctx.fillStyle=colors[tile]||"#8a3d3d";ctx.fillRect(x*config.tileSize,y*config.tileSize,config.tileSize,config.tileSize);
