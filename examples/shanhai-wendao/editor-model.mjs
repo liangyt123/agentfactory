@@ -9,11 +9,11 @@ export const TILE_TYPES = [
 const finite = Number.isFinite;
 const clone = value => JSON.parse(JSON.stringify(value));
 const expectedPolicyIDs = c => [
-  ...(c.rocks||[]).map(x=>x.id),
-  ...(c.trees||[]).map((_,i)=>"tree-trunk-"+i),
+  ...(Array.isArray(c.rocks)?c.rocks:[]).map(x=>x.id),
+  ...(Array.isArray(c.trees)?c.trees:[]).map((_,i)=>"tree-trunk-"+i),
   "shrine","chest","spring","npc",
-  ...(c.locations?.herbs||[]).map(x=>x.id),
-  ...(c.locations?.enemies||[]).map(x=>x.id)
+  ...(Array.isArray(c.locations?.herbs)?c.locations.herbs:[]).map(x=>x.id),
+  ...(Array.isArray(c.locations?.enemies)?c.locations.enemies:[]).map(x=>x.id)
 ];
 function circleRect(x,y,r,rect){
   const px=Math.max(rect.x,Math.min(x,rect.x+rect.width));
@@ -76,8 +76,8 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
     else if(row[0]!=="T"||row[row.length-1]!=="T")errors.push("第 "+(i+1)+" 行缺少左右边界");
   });
   if(Array.isArray(c.map)&&c.map.length){
-    if(c.map[0].length===cols&&!/^T+$/.test(c.map[0]))errors.push("地图顶部必须保持封闭边界");
-    if(c.map.at(-1).length===cols&&!/^T+$/.test(c.map.at(-1)))errors.push("地图底部必须保持封闭边界");
+    if(typeof c.map[0]==="string"&&c.map[0].length===cols&&!/^T+$/.test(c.map[0]))errors.push("地图顶部必须保持封闭边界");
+    if(typeof c.map.at(-1)==="string"&&c.map.at(-1).length===cols&&!/^T+$/.test(c.map.at(-1)))errors.push("地图底部必须保持封闭边界");
   }
   const locations=c.locations||{};
   for(const key of ["spawn","npc","chest","spring"]){
@@ -104,16 +104,18 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
   }
   for(const id of expected)if(!ids.has(id))errors.push(id+" 缺少独立碰撞策略");
   for(const id of ids)if(!expected.includes(id))errors.push(id+" 的碰撞策略没有对应游戏对象");
+  const rocks=Array.isArray(c.rocks)?c.rocks:[],trees=Array.isArray(c.trees)?c.trees:[];
+  const herbs=Array.isArray(locations.herbs)?locations.herbs:[],enemies=Array.isArray(locations.enemies)?locations.enemies:[];
   const positions=new Map([
-    ...(c.rocks||[]).map(o=>[o.id,{x:o.x,y:o.y}]),
-    ...(c.trees||[]).map((o,i)=>["tree-trunk-"+i,{x:o[0],y:o[1]}]),
-    ["chest",locations.chest],["spring",locations.spring],["npc",locations.npc],
-    ...((locations.herbs||[]).map(o=>[o.id,{x:o.x,y:o.y}])),
-    ...((locations.enemies||[]).map(o=>[o.id,{x:o.x,y:o.y}]))
+    ...rocks.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}]),
+    ...trees.filter(o=>Array.isArray(o)&&o.length>=2&&finite(o[0])&&finite(o[1])).map((o,i)=>["tree-trunk-"+i,{x:o[0],y:o[1]}]),
+    ...[["chest",locations.chest],["spring",locations.spring],["npc",locations.npc]].filter(([,o])=>o&&finite(o.x)&&finite(o.y)),
+    ...herbs.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}]),
+    ...enemies.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}])
   ]);
   for(const p of policies){
     const source=positions.get(p.id);
-    if(source&&(Math.abs(source.x-p.position.x)>1e-6||Math.abs(source.y-p.position.y)>1e-6))errors.push(p.id+" 的碰撞位置与可见对象位置不一致");
+    if(source&&p.position&&(Math.abs(source.x-p.position.x)>1e-6||Math.abs(source.y-p.position.y)>1e-6))errors.push(p.id+" 的碰撞位置与可见对象位置不一致");
   }
   if(!errors.length&&checkReachability){
     if(pointBlocked(c,locations.spawn.x,locations.spawn.y,10))errors.push("玩家出生点被地图或碰撞体阻挡");
