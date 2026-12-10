@@ -40,7 +40,7 @@ jobs:
       - name: Rebuild checked-in collision data
         run: |
           npm run assets:colliders
-          git diff --exit-code -- examples/shanhai-wendao/assets/collision-data.js examples/shanhai-wendao/assets/collision-debug
+          git -C ../.. diff --exit-code -- examples/shanhai-wendao/assets/collision-data.js examples/shanhai-wendao/assets/collision-debug
       - name: Validate game specification and required assets
         run: npm run test:spec
 
