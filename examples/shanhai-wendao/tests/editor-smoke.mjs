@@ -84,7 +84,9 @@ try{
   await page.locator("#collisionShape").selectOption("rect");
   await page.locator("#collisionWidth").fill("24");
   await page.locator("#collisionHeight").fill("20");
-  await page.locator("#offsetX").fill("30");
+  await page.locator("#anchorPointX").fill("20");
+  await page.locator("#anchorPointY").fill("0");
+  await page.locator("#offsetX").fill("10");
   await page.locator("#offsetY").fill("0");
   await page.getByRole("button",{name:"应用碰撞设置"}).click();
   await page.getByRole("button",{name:"保存并应用"}).click();
@@ -98,7 +100,9 @@ try{
   assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="rock-west-1").offset.x),2,"runtime collider must use the saved per-object offset");
   assert.equal(await page.evaluate(()=>window.ShGameWorld.locations.npc.x),310,"game runtime must use the edited NPC position");
   assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").position.x),310,"game runtime must keep the NPC collider aligned");
-  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").anchorPoint.x),20,"runtime must use the edited local anchor");\n  assert.equal(await page.evaluate(()=>window.ShGameWorld.isBlocked(325,396,1)),false,"anchor point must shift the rectangle away from the object origin");\n  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").shape),"rect",
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").anchorPoint.x),20,"runtime must use the edited local anchor");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.isBlocked(325,396,1)),false,"anchor point must shift the rectangle away from the object origin");
+  assert.equal(await page.evaluate(()=>window.ShGameWorld.collisionPolicies.find(p=>p.id==="npc").shape),"rect",
     "game runtime must consume the edited collider shape");
   assert.equal(await page.evaluate(()=>window.ShGameWorld.isBlocked(310,396,1)),false,
     "the old NPC footprint must become walkable after the collider is offset");
