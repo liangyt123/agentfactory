@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -114,7 +115,7 @@ func ValidateGameProject(p GameProject) error {
 	for _,a:=range p.Assets {
 		if err:=addID(assets,a.ID,"asset"); err!=nil{return err}
 		if !safeAssetPath(a.Path)||a.Width<=0||a.Height<=0||len(a.SHA256)!=64 { return fmt.Errorf("asset %s requires a safe path, dimensions and SHA-256",a.ID) }
-		if _,err:=fmt.Sscanf(a.SHA256,"%x",&make([]byte,32)); err!=nil { return fmt.Errorf("asset %s has invalid SHA-256",a.ID) }
+		if raw,err:=hex.DecodeString(a.SHA256); err!=nil || len(raw)!=32 { return fmt.Errorf("asset %s has invalid SHA-256",a.ID) }
 		if err:=validateCollision(a.Collision); err!=nil{return fmt.Errorf("asset %s: %w",a.ID,err)}
 	}
 	scenes:=map[string]GameScene{}
