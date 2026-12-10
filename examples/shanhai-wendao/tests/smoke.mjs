@@ -103,16 +103,28 @@ try{
   assert.equal(await page.evaluate(()=>document.activeElement?.id),"game","game canvas must receive keyboard focus");
   const diagonalStart=(await snapshot(page)).player;
   await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(350);
+  const cardinalEnd=(await snapshot(page)).player;
+  await page.keyboard.up("ArrowRight");
+  const cardinalDistance=cardinalEnd.x-diagonalStart.x;
+  assert.ok(cardinalDistance>30&&cardinalDistance<80,"cardinal keyboard movement must advance at the configured speed");
+  await page.keyboard.down("ArrowLeft");
+  await page.waitForTimeout(350);
+  await page.keyboard.up("ArrowLeft");
+  const returned=await snapshot(page);
+  assert.ok(Math.abs(returned.player.x-diagonalStart.x)<12,"opposite cardinal input must return near the original position");
+  await page.keyboard.down("ArrowRight");
   await page.keyboard.down("ArrowDown");
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(350);
   const diagonalDuring=await snapshot(page);
   await page.keyboard.up("ArrowRight");await page.keyboard.up("ArrowDown");
   assert.deepEqual(diagonalDuring.input,{right:true,down:true},"both real keyboard inputs must reach the game");
   const diagonalEnd=diagonalDuring.player;
   assert.equal(diagonalEnd.facing,"down-right","diagonal input must select its own eight-way facing");
-  assert.ok(diagonalEnd.x>diagonalStart.x&&diagonalEnd.y>diagonalStart.y,"diagonal input must move on both world axes");
-  const diagonalDistance=Math.hypot(diagonalEnd.x-diagonalStart.x,diagonalEnd.y-diagonalStart.y);
-  assert.ok(diagonalDistance>20&&diagonalDistance<55,"diagonal movement must remain normalized rather than faster than cardinal movement");
+  assert.ok(diagonalEnd.x>returned.player.x&&diagonalEnd.y>returned.player.y,"diagonal input must move on both world axes");
+  const diagonalDistance=Math.hypot(diagonalEnd.x-returned.player.x,diagonalEnd.y-returned.player.y);
+  assert.ok(diagonalDistance>cardinalDistance*.72&&diagonalDistance<cardinalDistance*1.28,
+    "diagonal travel distance must match cardinal travel distance over equal wall-clock intervals");
 
   const beforeSnapshotMutation=await snapshot(page);
   await page.evaluate(()=>{
