@@ -29,7 +29,7 @@ try{
 
   await page.getByRole("button",{name:/P · 石径/}).click();
   await page.locator("#worldCanvas").click({position:{x:5*48+24,y:5*48+24}});
-  const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1-draft")));
+  const draft=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2-draft")));
   assert.equal(draft.map[5][5],"P","map paint must update the persisted editor draft");
   await page.reload({waitUntil:"networkidle"});
   assert.equal(await page.locator("#saveState").textContent(),"已恢复未应用草稿","editor must recover an interrupted local draft");
@@ -38,7 +38,7 @@ try{
   await page.getByRole("button",{name:"应用地图尺寸"}).click();
   assert.equal(await page.locator("#validationCount").textContent(),"通过 · 可应用");
   await page.getByRole("button",{name:"保存并应用"}).click();
-  const applied=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1")));
+  const applied=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2")));
   assert.equal(applied.map[5][5],"P","save must publish the edited map for the runtime");
   assert.equal(applied.width,1008,"editor must persist resized world dimensions");
   assert.equal(applied.height,624,"editor must persist resized world dimensions");
@@ -59,7 +59,7 @@ try{
   await page.locator("#objectY").fill("386");
   await page.getByRole("button",{name:"应用对象位置"}).click();
   await page.getByRole("button",{name:"保存并应用"}).click();
-  const savedWorld=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v1")));
+  const savedWorld=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-world-config-v2")));
   const collision=savedWorld.collisionPolicies.find(p=>p.id==="rock-west-1");
   assert.equal(collision.offset.x,2,"collision offset must persist per object");
   assert.equal(savedWorld.locations.npc.x,310,"object placement must update the game entity");
