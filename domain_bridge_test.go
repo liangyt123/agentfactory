@@ -48,7 +48,7 @@ func TestLearningDomainSnapshotLinksEvidenceKnowledgeAndUnknowns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	domainRef, err := persistLearningDomain(ctx, store, inv, inventoryRef, []artifact.Ref{receiptRef})
+	domainRef, err := persistLearningDomain(ctx, store, inv, inventoryRef, []artifact.Ref{receiptRef}, "fixture-model")
 	if err != nil {
 		t.Fatal(err)
 	}

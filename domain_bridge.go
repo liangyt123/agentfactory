@@ -56,7 +56,7 @@ func loadDomainSnapshot(ctx context.Context, store artifact.Store, ref artifact.
 	return snapshot, nil
 }
 
-func persistLearningDomain(ctx context.Context, store artifact.Store, inv Inventory, inventoryRef artifact.Ref, roots []artifact.Ref) (artifact.Ref, error) {
+func persistLearningDomain(ctx context.Context, store artifact.Store, inv Inventory, inventoryRef artifact.Ref, roots []artifact.Ref, modelName string) (artifact.Ref, error) {
 	if ctx == nil || store == nil || inventoryRef.Validate() != nil || len(inv.Objects) == 0 || len(roots) == 0 {
 		return artifact.Ref{}, errors.New("domain snapshot requires an inventory, receipts and artifact store")
 	}
@@ -155,6 +155,7 @@ func persistLearningDomain(ctx context.Context, store artifact.Store, inv Invent
 			receipts = []artifact.Ref{receipt}
 		}
 		gap, err := unknownpkg.NewGap(unknownpkg.Gap{
+			ScopeID: inventoryRef.SHA256,
 			Kind: kind, Question: strings.TrimSpace(question),
 			SourceObjectIDs: uniqueStringsCopy(objectIDs), EvidenceIDs: linkedEvidence,
 			FactIDs: uniqueStringsCopy(factIDs), Receipts: receipts, Reason: reason,
@@ -245,7 +246,7 @@ func persistLearningDomain(ctx context.Context, store artifact.Store, inv Invent
 						Kind: evidencepkg.KindInference, Subject: "candidate_claim", Claim: claim.Statement,
 						Source: evidencepkg.Source{
 							Kind: evidencepkg.SourceModel, URI: "agentfactory://learning-reconciliation",
-							SHA256: ref.SHA256, Version: "reconciliation/v1",
+							SHA256: ref.SHA256, Version: modelName,
 							Location: evidencepkg.Location{Locator: ref.SHA256},
 						},
 						ParentEvidenceIDs: parents,

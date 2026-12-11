@@ -26,7 +26,64 @@ const (
 var (
 	gapIDPattern      = regexp.MustCompile(`^unk-[a-f0-9]{64}$`)
 	evidenceIDPattern = regexp.MustCompile(`^ev-[a-f0-9]{64}$`)
-	factIDPattern     = regexp.MustCompile(`^kf-[a-f0-9]{64}$`)
+	factIDPattern     = regexp.MustCompile(`^kf-[a-f0-9]{64}// Package unknown tracks research gaps as explicit, auditable state machines.
+// A gap cannot be marked resolved without linked evidence and a recorded review.
+package unknown
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+const (
+	SchemaVersion = "agentfactory.unknown/v1"
+	maxGapBytes   = 1 << 20
+	maxLinks      = 256
+)
+
+var (
+	gapIDPattern      = regexp.MustCompile(`^unk-[a-f0-9]{64}$`)
+	evidenceIDPattern = regexp.MustCompile(`^ev-[a-f0-9]{64}$`)
+)
+	scopeIDPattern    = regexp.MustCompile(`^[a-f0-9]{64}// Package unknown tracks research gaps as explicit, auditable state machines.
+// A gap cannot be marked resolved without linked evidence and a recorded review.
+package unknown
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+const (
+	SchemaVersion = "agentfactory.unknown/v1"
+	maxGapBytes   = 1 << 20
+	maxLinks      = 256
+)
+
+var (
+	gapIDPattern      = regexp.MustCompile(`^unk-[a-f0-9]{64}$`)
+	evidenceIDPattern = regexp.MustCompile(`^ev-[a-f0-9]{64}$`)
+)
 )
 
 type Status string
@@ -60,6 +117,7 @@ type Event struct {
 type Gap struct {
 	SchemaVersion   string         `json:"schema_version"`
 	ID              string         `json:"unknown_id"`
+	ScopeID         string         `json:"scope_id,omitempty"`
 	Kind            string         `json:"kind"`
 	Question        string         `json:"question"`
 	Status          Status         `json:"status"`
@@ -76,12 +134,13 @@ type Gap struct {
 
 type gapIdentity struct {
 	SchemaVersion string `json:"schema_version"`
+	ScopeID       string `json:"scope_id,omitempty"`
 	Kind          string `json:"kind"`
 	Question      string `json:"question"`
 }
 
-func gapID(kind, question string) string {
-	raw, _ := json.Marshal(gapIdentity{SchemaVersion: SchemaVersion, Kind: kind, Question: question})
+func gapID(scopeID, kind, question string) string {
+	raw, _ := json.Marshal(gapIdentity{SchemaVersion: SchemaVersion, ScopeID: scopeID, Kind: kind, Question: question})
 	sum := sha256.Sum256(raw)
 	return "unk-" + hex.EncodeToString(sum[:])
 }
@@ -103,7 +162,7 @@ func NewGap(gap Gap) (Gap, error) {
 	} else {
 		gap.UpdatedAt = gap.UpdatedAt.UTC()
 	}
-	gap.ID = gapID(gap.Kind, gap.Question)
+	gap.ID = gapID(gap.ScopeID, gap.Kind, gap.Question)
 	if err := gap.Validate(); err != nil {
 		return Gap{}, err
 	}
@@ -165,7 +224,7 @@ func validResolution(r Resolution) error {
 }
 
 func (g Gap) Validate() error {
-	if g.SchemaVersion != SchemaVersion || !gapIDPattern.MatchString(g.ID) || g.ID != gapID(g.Kind, g.Question) ||
+	if g.SchemaVersion != SchemaVersion || !gapIDPattern.MatchString(g.ID) || g.ID != gapID(g.ScopeID, g.Kind, g.Question) || (g.ScopeID != "" && !scopeIDPattern.MatchString(g.ScopeID)) ||
 		strings.TrimSpace(g.Kind) == "" || len(g.Kind) > 64 || strings.TrimSpace(g.Question) == "" ||
 		len(g.Question) > 2048 || len(g.Reason) > 1024 || g.CreatedAt.IsZero() || g.UpdatedAt.Before(g.CreatedAt) {
 		return errors.New("unknown: invalid gap identity, question or timestamps")

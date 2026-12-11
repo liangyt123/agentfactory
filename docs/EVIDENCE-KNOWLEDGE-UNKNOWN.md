@@ -64,7 +64,9 @@ claim that the verifier itself is infallible.
 
 Package: `unknown`
 
-Unknowns are durable research gaps, not strings in a prompt. Their lifecycle is:
+Unknowns are durable research gaps, not strings in a prompt. Their identity is
+scoped to the source inventory hash as well as the question, so identical
+questions from different clips/projects do not collide. Their lifecycle is:
 
 `open -> researching -> partially_resolved -> resolved`
 
@@ -81,7 +83,8 @@ The tutorial-learning DAG now writes a `domain_snapshot` artifact containing:
 
 - one Evidence record per immutable source inventory object;
 - Knowledge facts derived from reconciliation claims, linked to those Evidence
-  IDs and the original reconciliation receipts;
+  IDs and the original reconciliation receipts. Model-inferred claims also
+  create explicit `inference` Evidence records linked to their source parents;
 - Unknown records derived from explicit reconciliation gaps, unresolved
   coverage and unresolved receipts.
 

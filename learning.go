@@ -395,7 +395,7 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reco
 		}
 		report.Reconciliations = append(report.Reconciliations, ref)
 	}
-	domainRef, err := persistLearningDomain(ctx, store, inv, report.Inventory, report.Reconciliations)
+	domainRef, err := persistLearningDomain(ctx, store, inv, report.Inventory, report.Reconciliations, modelName)
 	if err != nil {
 		return report, err
 	}
