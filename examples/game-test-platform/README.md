@@ -6,15 +6,15 @@ From the repository root, install the game's dependencies and Chromium, then run
 
 ```sh
 cd examples/shanhai-wendao
-npm install --no-audit --no-fund
+npm install --no-audit --no-fund --no-package-lock
 npx playwright install chromium
 cd ../..
-go run ./examples/game-test-platform -output /tmp/game-test-run
+go run ./examples/game-test-platform -prepare -output /tmp/game-test-run
 ```
 
-Choose a new output path for each run. If using an existing compatible Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable. `-game` selects the game directory, which must contain the same test adapter and test files. Each check has a bounded execution time. The command returns nonzero when a check fails, has no result, or visual review is pending; inspect both logs and the JSON report. `visual-review.md` provides criteria for a human or vision-capable agent to examine the images.
+The initial command prepares code review and does not yet execute the game checks. Complete the MCP review and resume the run as described below. Choose a new output path for each run. If using an existing compatible Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable. `-game` selects the game directory, which must contain the same test adapter and test files. Each check has a bounded execution time. The execution command returns nonzero when a check fails, has no result, or visual review is pending; inspect both logs and the JSON report. `visual-review.md` provides criteria for a human or vision-capable agent to examine the images.
 
-The model check runs selected existing Node tests. The interface adapter opens desktop and mobile title, character, spirit-root and initial HUD screens. It checks viewport overflow and browser exceptions and captures screenshots. Screenshots require visual review, including clipping, overlap, missing art and visual quality. A successful automated result does not establish that the screenshots are visually correct. The example has no approved visual baselines, image-difference assertions, inventory screenshots, independent visual model, distributed workers or durable recovery.
+The model check runs only the main-flow state, quest, story, combat and world Node tests. The interface adapter opens desktop and mobile title, character, spirit-root and initial HUD screens. It checks viewport overflow and browser exceptions and captures screenshots. Screenshots require visual review, including clipping, overlap, missing art and visual quality. A successful automated result does not establish that the screenshots are visually correct. The example has no approved visual baselines, image-difference assertions, inventory screenshots, independent visual model, distributed workers or durable recovery.
 
 A vision-capable agent can inspect the generated images in the current session and attach its review to the same run:
 
@@ -48,4 +48,35 @@ For a new run, start the MCP server with `-previous-review /path/to/visual-revie
 
 ## CI evidence capture
 
-The game quality workflow runs this example after the existing game gates. It uses `-capture-only` so the capture job succeeds only when its automated checks pass. The JSON report still says `overall: incomplete` and `visual_review: pending`. The uploaded artifact must be reviewed through the MCP workflow before visual quality can be assessed. The CI job does not automatically call a vision agent or mark visual review as passed.
+On the game branch, the game quality workflow runs the scoped scripted preflight and then this main-flow example. It uses `-capture-only` so the capture job succeeds only when its automated checks pass. The JSON report still says `overall: incomplete`, `visual_review: pending`, and `code_review: pending`. The uploaded artifact must be reviewed through the MCP workflow before visual quality can be assessed. The CI job does not automatically call a vision agent or mark visual review as passed.
+
+
+## Code review before execution
+
+For a committed revision, prepare the review first from the repository root:
+
+```sh
+go run ./examples/game-test-platform -prepare -code-base HEAD^ -output /tmp/game-review-run
+go run ./examples/game-test-platform -mcp -output /tmp/game-review-run
+```
+
+The MCP client calls `get_code_diff` to read the captured commit diff, exact base and head and SHA-256. The reviewer inspects the changes and relevant surrounding code, tests, failure handling and affected user flows. The client calls `submit_code_review` with `reviewer`, `diff_sha256`, `verdict` (`pass`, `fail`, `uncertain`), `summary` and `findings`. Each finding has `file`, `line`, `severity`, `problem`, `evidence` and `impact`. A failed review requires at least one finding. After a passing review, run:
+
+```sh
+go run ./examples/game-test-platform -resume -output /tmp/game-review-run
+```
+
+Resume requires the same HEAD, no tracked changes and a passing review. It then runs the StepHarbor checks and leaves the visual review pending. The snapshot covers committed differences within `shanhai-main-flow-v1` only, as listed in `mainFlowPaths` in `code_review.go`; `dirty_tracked` identifies a checkout with tracked modifications, and `untracked_sources` records untracked files in the selected main-flow paths. Generated `node_modules` and `artifacts` directories are excluded. Uncommitted changes or untracked sources require a new committed revision before resuming. Diff size is limited to 4 MiB and code review requires a real reviewer. No model is invoked automatically. A passing code review is an assessment, and absence of findings cannot establish the absence of bugs.
+
+The existing GitHub Actions capture job uses `-capture-only` and does not wait for an agent. It records both reviews as pending while exercising the automated tests. It is therefore an evidence capture stage and does not enforce the code-review-before-test sequence. To use that sequence, prepare, review, then resume as shown above.
+
+## Scripted checks and review cost
+
+`-prepare` runs Go formatting and `go vet` only for the test platform package, and syntax checks only for the tracked main-flow game files and their test adapter. A failure stops before browser tests and saves `static.log`. When the committed diff is empty and tracked files are clean, the code review status becomes `not_required` for that empty change; this does not assess the whole codebase. Otherwise the captured diff requires an agent or human review. The browser and model-rule checks are scripts and never invoke a model. Screenshot review reuses explicitly passed, byte-identical evidence under the same review policy.
+
+In GitHub Actions, the first game job performs these scripted checks and uploads the code diff with `code_review: pending`. The main-flow automated checks start after that scripted job passes. CI does not yet connect an agent to review that diff, so the agent review is not currently a blocking CI gate. The local prepare/review/resume path enforces the agent or human code review before the game checks.
+
+
+## Scope
+
+The default scope is `shanhai-main-flow-v1`: game startup, player movement, quest/story, combat and their direct dependencies and test-platform adapter. It does not run the editor, asset processing, other game modules, or repository-wide Go tests. Static checks, the code diff and model tests use that scope. Tests for other modules should be run only when that module is selected. On this game branch, repository-wide Go and StepHarbor consumer workflows are skipped to avoid implicit full runs. The game workflow runs broader existing gates only when manually dispatched with `scope=full`; other branches retain their existing workflows.

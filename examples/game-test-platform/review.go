@@ -101,11 +101,7 @@ func attachReview(dir, reviewPath string) error {
 	if err != nil {
 		return err
 	}
-	var report struct {
-		Checks       []result `json:"checks"`
-		VisualReview string   `json:"visual_review"`
-		Overall      string   `json:"overall"`
-	}
+	var report runReport
 	if err = json.Unmarshal(raw, &report); err != nil {
 		return err
 	}
@@ -118,9 +114,23 @@ func attachReview(dir, reviewPath string) error {
 		}
 	}
 	report.VisualReview = "reviewed"
-	report.Overall = "passed"
 	if failed {
+		report.VisualReview = "failed"
+	}
+	report.Overall = "passed"
+	if failed || report.CodeReview == "fail" {
 		report.Overall = "failed"
+	} else if report.CodeReview == "pending" || report.CodeReview == "uncertain" {
+		report.Overall = "incomplete"
+	}
+	if report.CodeReview != "" && report.Overall == "passed" {
+		meta, _, contextErr := loadCodeContext(dir)
+		if contextErr != nil {
+			return contextErr
+		}
+		if meta.DirtyTracked || meta.UntrackedSources {
+			report.Overall = "incomplete"
+		}
 	}
 	data, err := json.MarshalIndent(review, "", "  ")
 	if err != nil {

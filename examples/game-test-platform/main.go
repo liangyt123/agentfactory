@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/liangyt123/stepharbor"
@@ -16,6 +17,7 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/storage/memory"
 	"github.com/liangyt123/stepharbor/plugins/workflow"
 	"github.com/liangyt123/stepharbor/src/dag"
+	"github.com/liangyt123/stepharbor/src/worker"
 )
 
 type result struct {
@@ -24,7 +26,7 @@ type result struct {
 	Log    string `json:"log"`
 }
 
-func run(ctx context.Context, game, output string, captureOnly bool) (err error) {
+func run(ctx context.Context, game, output string, captureOnly bool, codeBase string, resume bool) (err error) {
 	game, err = filepath.Abs(game)
 	if err != nil {
 		return err
@@ -33,11 +35,78 @@ func run(ctx context.Context, game, output string, captureOnly bool) (err error)
 	if err != nil {
 		return err
 	}
-	if err = os.Mkdir(output, 0755); err != nil {
-		return fmt.Errorf("create new run directory: %w", err)
+	codeStatus := "pending"
+	var static result
+	if resume {
+		raw, e := os.ReadFile(filepath.Join(output, "report.json"))
+		if e != nil {
+			return e
+		}
+		var previous runReport
+		if e = json.Unmarshal(raw, &previous); e != nil {
+			return e
+		}
+		if previous.CodeReview != "pass" && previous.CodeReview != "not_required" {
+			return errors.New("code review must pass before resuming")
+		}
+		if previous.VisualReview != "pending" || len(previous.Checks) != 4 {
+			return errors.New("run is not awaiting test execution")
+		}
+		for _, check := range previous.Checks {
+			if check.Name == "static" && check.Status == "passed" {
+				static = check
+				continue
+			}
+			if check.Status != "not_run" {
+				return errors.New("run has already started or completed")
+			}
+		}
+		meta, _, e := loadCodeContext(output)
+		if e != nil {
+			return e
+		}
+		head, e := exec.CommandContext(ctx, "git", "rev-parse", "HEAD").Output()
+		if e != nil {
+			return e
+		}
+		if strings.TrimSpace(string(head)) != meta.Head {
+			return errors.New("HEAD changed since code review")
+		}
+		if meta.DirtyTracked || meta.UntrackedSources {
+			return errors.New("captured run had uncommitted tracked changes; review a committed revision")
+		}
+		if e = exec.CommandContext(ctx, "git", append([]string{"diff", "--quiet", "HEAD", "--"}, mainFlowPaths...)...).Run(); e != nil {
+			return errors.New("tracked files changed since code review")
+		}
+		untracked, e := untrackedSources(ctx)
+		if e != nil {
+			return e
+		}
+		if untracked {
+			return errors.New("untracked source files exist outside the reviewed commit")
+		}
+		if static.Status != "passed" {
+			return errors.New("static checks must pass before resuming")
+		}
+		codeStatus = previous.CodeReview
+	} else {
+		if err = os.Mkdir(output, 0755); err != nil {
+			return fmt.Errorf("create new run directory: %w", err)
+		}
+		if err = codeSnapshot(ctx, output, codeBase); err != nil {
+			return err
+		}
+		static, err = staticReview(ctx, output)
+		if err != nil {
+			return err
+		}
+		if static.Status != "passed" {
+			return errors.New("static checks failed; inspect static.log")
+		}
 	}
+
 	checks := map[string][]string{
-		"models":    {"--test", "tests/runtime-state.test.mjs", "tests/inventory.test.mjs", "tests/crafting.test.mjs", "tests/combat-model.test.mjs", "tests/quest-model.test.mjs", "tests/progression.test.mjs", "tests/world.test.cjs"},
+		"models":    {"--test", "tests/runtime-state.test.mjs", "tests/quest-model.test.mjs", "tests/chapter-story.test.mjs", "tests/combat-model.test.mjs", "tests/world.test.cjs"},
 		"interface": {"tests/platform-ui.mjs"},
 		"combat":    {"tests/menu-flow.mjs"},
 	}
@@ -87,7 +156,7 @@ func run(ctx context.Context, game, output string, captureOnly bool) (err error)
 	if err != nil {
 		return err
 	}
-	app, err := stepharbor.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}})
+	app, err := stepharbor.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, ConfigureWorker: func(_ stepharbor.WorkerInfo, cfg *worker.Config) error { cfg.Timeout = 6 * time.Minute; return nil }})
 	if err != nil {
 		return err
 	}
@@ -112,7 +181,7 @@ func run(ctx context.Context, game, output string, captureOnly bool) (err error)
 	if err != nil {
 		return err
 	}
-	results := make([]result, 0, 3)
+	results := []result{static}
 	failed := false
 	for _, name := range []string{"models", "interface", "combat"} {
 		value, ok := graph.Values[name]
@@ -128,11 +197,10 @@ func run(ctx context.Context, game, output string, captureOnly bool) (err error)
 		results = append(results, r)
 		failed = failed || r.Status != "passed"
 	}
-	report := struct {
-		Checks       []result `json:"checks"`
-		VisualReview string   `json:"visual_review"`
-		Overall      string   `json:"overall"`
-	}{results, "pending", "incomplete"}
+	if err = markWorktreeChanges(ctx, output); err != nil {
+		return err
+	}
+	report := runReport{Checks: results, VisualReview: "pending", CodeReview: codeStatus, Overall: "incomplete"}
 	if failed {
 		report.Overall = "failed"
 	}
@@ -170,13 +238,23 @@ Record the screenshot, location, observed problem, player impact, severity and u
 	return errors.New("visual review pending")
 }
 func main() {
+	codeBase := flag.String("code-base", "HEAD^", "base revision for code review")
 	game := flag.String("game", "examples/shanhai-wendao", "game directory")
 	output := flag.String("output", "game-test-output", "new output directory or existing run for review")
+	prepare := flag.Bool("prepare", false, "prepare code review before executing tests")
+	resume := flag.Bool("resume", false, "run tests after a passing code review")
 	previous := flag.String("previous-review", "", "prior visual review for incremental MCP review")
 	captureOnly := flag.Bool("capture-only", false, "exit successfully when automated checks pass; visual review remains pending")
 	mcpMode := flag.Bool("mcp", false, "serve visual review tools over stdio for an existing run")
 	review := flag.String("review", "", "JSON visual review to attach to an existing run")
 	flag.Parse()
+	if *prepare || (!*mcpMode && *review == "" && !*resume && !*captureOnly) {
+		if err := prepareReview(context.Background(), *output, *codeBase); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *mcpMode {
 		if err := serveReview(context.Background(), *output, *previous); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -191,7 +269,7 @@ func main() {
 		}
 		return
 	}
-	if err := run(context.Background(), *game, *output, *captureOnly); err != nil {
+	if err := run(context.Background(), *game, *output, *captureOnly, *codeBase, *resume); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

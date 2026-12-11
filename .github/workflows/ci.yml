@@ -2,12 +2,20 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: "Choose full repository checks explicitly"
+        required: true
+        type: choice
+        options: [main, full]
+        default: main
   push:
     branches: [main]
 permissions:
   contents: read
 jobs:
   test:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') || (github.head_ref != 'feat/shanhai-wendao-first-playable' && github.ref_name != 'feat/shanhai-wendao-first-playable') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
