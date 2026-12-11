@@ -201,19 +201,23 @@ type researchNodeResult struct {
 // persisted as artifacts and the DAG stores only their small references.
 func executeResearch(ctx context.Context, store artifact.Store, plan researchPlan, endpoint, tool, parameter string, budget int, query researchQuery) (researchReport, error) {
 	out := researchReport{Endpoint: endpoint, Tool: tool, Parameter: parameter, Status: "external_unverified", Results: []researchResult{}}
-	if budget < 1 || budget > maxResearchCalls || query == nil {
-		return out, fmt.Errorf("research budget must be 1..%d", maxResearchCalls)
-	}
 	planRef, err := saveJSON(ctx, store, plan)
 	if err != nil {
 		return out, err
 	}
 	out.Plan = planRef
-	selected := plan.Items[:min(budget, len(plan.Items))]
-	if len(selected) == 0 {
-		out.Pending = len(plan.Items)
+	if len(plan.Items) == 0 {
+		if len(plan.LocalUnknowns) > 0 || len(plan.LocalReview) > 0 {
+			out.Status = "local_review_required"
+		} else {
+			out.Status = "no_researchable_gaps"
+		}
 		return out, nil
 	}
+	if budget < 1 || budget > maxResearchCalls || query == nil {
+		return out, fmt.Errorf("research budget must be 1..%d", maxResearchCalls)
+	}
+	selected := plan.Items[:min(budget, len(plan.Items))]
 
 	registry := workflow.NewRegistry()
 	inputSchema := json.RawMessage([]byte("{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"}},\"required\":[\"question\"],\"additionalProperties\":false}"))
@@ -314,6 +318,9 @@ func executeResearch(ctx context.Context, store artifact.Store, plan researchPla
 		})
 	}
 	out.Pending = len(plan.Items) - len(out.Results)
+	if len(plan.LocalUnknowns) > 0 || len(plan.LocalReview) > 0 {
+		out.Status = "external_unverified_with_local_review"
+	}
 	return out, nil
 }
 

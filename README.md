@@ -211,8 +211,10 @@ duplicate gap questions of the same kind, retaining every referenced original
 object and receipt. Unresolved receipts remain in local_review_required even
 if they contain no explicit question. Modality-specific gaps such as audio
 transcription and unsampled video tails are preserved in `local_unknowns`; they
-are not sent to an unrelated external search tool. The original learning report
-is never modified.
+are not sent to an unrelated external search tool. Running `-research` when
+only local Unknowns remain writes a `local_review_required` report without
+opening an MCP session; mixed runs are marked `external_unverified_with_local_review`.
+The original learning report is never modified.
 
 To execute, configure a trusted, separately permission-restricted MCP server:
 AF_MCP_ENDPOINT is the exact HTTPS Streamable HTTP endpoint (HTTP is allowed

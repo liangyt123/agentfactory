@@ -151,8 +151,19 @@ func (o *researchOptions) run(artifactDir string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(plan)
 	}
-	if o.budget < 1 || o.budget > maxResearchCalls || len(plan.Items) == 0 {
-		return fmt.Errorf("research needs nonempty questions and -research-max-calls 1..%d", maxResearchCalls)
+	if len(plan.Items) == 0 {
+		report, err := executeResearch(ctx, store, plan, "", "", "", 0, nil)
+		if err != nil {
+			return err
+		}
+		out, err := saveJSON(ctx, store, report)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(out)
+	}
+	if o.budget < 1 || o.budget > maxResearchCalls {
+		return fmt.Errorf("research needs -research-max-calls 1..%d", maxResearchCalls)
 	}
 	cfg := mcpResearchConfig{Endpoint: os.Getenv("AF_MCP_ENDPOINT"), Token: os.Getenv("AF_MCP_TOKEN"), Tool: os.Getenv("AF_MCP_TOOL"), Parameter: os.Getenv("AF_MCP_QUERY_PARAMETER")}
 	if cfg.Parameter == "" {

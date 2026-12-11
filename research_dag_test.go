@@ -11,6 +11,33 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
+func TestExecuteResearchKeepsLocalUnknownsWithoutExternalMCP(t *testing.T) {
+	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localRef := artifact.Ref{SHA256: digest([]byte("local-video-gap")), Size: 1, MediaType: "application/json"}
+	plan := researchPlan{
+		Items: []researchItem{},
+		LocalReview: []artifact.Ref{localRef},
+		LocalUnknowns: []artifact.Ref{localRef},
+	}
+	report, err := executeResearch(context.Background(), store, plan, "", "", "", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Status != "local_review_required" || report.Pending != 0 || len(report.Results) != 0 || report.Plan.Validate() != nil {
+		t.Fatalf("local-only research should complete without opening an MCP session: %+v", report)
+	}
+	storedPlan, err := artifact.ReadJSON[researchPlan](context.Background(), store, report.Plan, maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(storedPlan.LocalUnknowns) != 1 || storedPlan.LocalUnknowns[0] != localRef {
+		t.Fatalf("local Unknown references were lost from the saved plan: %+v", storedPlan)
+	}
+}
+
 func TestExecuteResearchUsesBoundedStepHarborDAG(t *testing.T) {
 	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
 	if err != nil {
