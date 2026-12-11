@@ -133,3 +133,153 @@
 @media (max-width: 540px) {
   .minimap-card, .calendar-card { grid-column: span 1; }
 }
+
+/* Reference-first world HUD: map fills the play area and all exploration UI floats over it. */
+.battle-overlay{background:linear-gradient(180deg,#1b252438 0%,#26312b08 45%,#12181865 100%)}
+.battle-duel{grid-column:1/-1;grid-row:2;display:flex;align-items:end;justify-content:space-around;min-height:0;pointer-events:none}.battle-duel img{height:min(48vh,430px);max-width:34vw;object-fit:contain;object-position:center;filter:drop-shadow(0 12px 16px #201a17a8)}.battle-overlay .battle-enemy-portrait{width:min(31vw,330px);height:min(38vh,350px);background-size:400% 400%;background-repeat:no-repeat;filter:drop-shadow(0 12px 16px #201a17a8)}
+.battle-overlay{position:fixed;z-index:30;inset:0}
+.battle-overlay{position:fixed;z-index:30;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr auto auto;gap:14px;padding:clamp(16px,4vw,52px);color:#f0e4ca;background:linear-gradient(180deg,#1b2524a8 0%,#26312b22 45%,#121818c9 100%),url("./assets/qinglan-valley-opening.jpg") center/cover no-repeat}.battle-overlay.hidden{display:none}.battle-top{grid-column:1/-1;text-align:center;align-self:start;text-shadow:0 2px 5px #17201d}.battle-top small{letter-spacing:.24em;color:#f2d990}.battle-top h2{margin:6px 0;font-size:clamp(21px,3vw,34px)}.battle-top p{margin:0;color:#e4d4ad;font-size:12px}.battle-enemy-portrait{grid-column:2;grid-row:2;align-self:end;justify-self:center;width:min(27vw,210px);height:min(29vw,220px);background-position:center;background-size:cover;filter:drop-shadow(0 12px 16px #201a17a8)}.battle-status{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 14px;padding:12px 16px;background:#241e1ad9;border:1px solid #d1b878;border-radius:6px}.battle-status>div:nth-child(1),.battle-status>div:nth-child(3){display:flex;gap:10px;align-items:baseline}.battle-status b{color:#f5dfaa}.battle-status span{font-size:11px;color:#b7ad98}.battle-status>div:nth-child(2),.battle-status>div:nth-child(4){width:160px;height:9px;background:#151514;border-radius:8px;overflow:hidden}.battle-status i{display:block;width:100%;height:100%;background:linear-gradient(90deg,#bd3428,#e47748)}.battle-status .player i{background:linear-gradient(90deg,#3a7791,#5db8b2)}.battle-actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.battle-actions button{position:relative;min-height:54px;padding:8px 8px 7px;text-align:left;border:1px solid #bda266;border-radius:5px;background:#2a2924eF;color:#f0dfb6;font-size:13px}.battle-actions button:hover{background:#444137;border-color:#ecd18b}.battle-actions kbd{float:right;color:#e5c677}.battle-actions small{display:block;margin-top:4px;font-size:9px;color:#b7ad98}.battle-message{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;color:#f0dfb6;font-size:11px}.battle-message span{color:#c4b89e}.battle-status strong{color:#91d5ca}@media(max-width:650px){.battle-overlay{gap:9px;padding:12px}.battle-actions{grid-template-columns:repeat(2,1fr)}.battle-actions button{min-height:48px}.battle-status{padding:8px;gap:5px}.battle-status>div:nth-child(2),.battle-status>div:nth-child(4){width:75px}.battle-enemy-portrait{width:34vw;height:36vw}}
+html, body { width:100%; height:100%; min-height:100%; overflow:hidden; }
+body { padding:0; background:#111a16; }
+.reference-hud { position:relative; width:100vw; max-width:none; height:100dvh; margin:0; overflow:hidden; }
+.reference-hud > .game-hud { position:absolute; z-index:12; top:12px; left:14px; right:auto; width:auto; max-width:none; margin:0; align-items:flex-start; justify-content:flex-start; flex-wrap:nowrap; gap:clamp(12px,2.5vw,38px); pointer-events:none; }
+.reference-hud > .game-hud > * { pointer-events:auto; }
+.reference-hud .hud-character { width:clamp(285px,25vw,370px); padding:7px 12px 7px 8px; border:0; border-radius:58px 8px 8px 58px; background:linear-gradient(90deg,#101411ed,#151913db 82%,#15191300); box-shadow:0 4px 12px #15160d66; }
+.reference-hud .hud-avatar { width:74px; height:74px; flex-basis:74px; border:3px solid #171813; outline:1px solid #c8b477; border-radius:50%; background-size:280px 280px; box-shadow:0 2px 9px #000a; }
+.reference-hud .hud-name { gap:8px; font-size:15px; text-shadow:0 1px 3px #000; }
+.reference-hud .hud-name span { color:#d8c99d; font-size:11px; }
+.reference-hud .hud-meter { grid-template-columns:2.7em minmax(0,1fr); margin-top:5px; font-size:10px; text-shadow:0 1px 3px #000; }
+.reference-hud .hud-meter .meter-track { height:15px; border:1px solid #6e6450; border-radius:12px; background:#171512; }
+.reference-hud .hud-meter .meter-track i { border-radius:12px; }
+.reference-hud .hp-fill { background:linear-gradient(90deg,#9d1812,#df3e21); }
+.reference-hud .xp-fill { background:linear-gradient(90deg,#bd8a19,#f1c331); }
+.reference-hud .hud-nav { gap:clamp(5px,1.1vw,17px); align-items:flex-start; }
+.reference-hud .hud-entry { display:flex; flex-direction:column; align-items:center; gap:0; min-width:68px; padding:0 3px 4px; border:0; color:#f0e8d2; background:transparent; text-shadow:0 2px 4px #080906,0 0 8px #000; font-family:"Songti SC","Noto Serif SC",serif; font-weight:700; font-size:13px; }
+.reference-hud .hud-entry .hud-icon { display:block; width:66px; height:66px; margin-bottom:0; overflow:visible; border:1px solid #a28a55; border-radius:50%; background:radial-gradient(circle at 38% 30%,#5a5945,#252a25 59%,#111615 78%); box-shadow:0 3px 9px #000b,inset 0 0 0 3px #1d211d,inset 0 0 14px #d6c17b33; }
+.reference-hud .hud-entry .hud-icon use { filter:drop-shadow(0 3px 2px #0009); }
+.reference-hud .hud-entry:nth-child(2) .hud-icon { background:radial-gradient(circle at 38% 30%,#685740,#302b25 58%,#111615 78%); }
+.reference-hud .hud-entry:nth-child(3) .hud-icon { background:radial-gradient(circle at 38% 30%,#48645c,#252d2a 58%,#111615 78%); }
+.reference-hud .hud-entry:nth-child(4) .hud-icon { background:radial-gradient(circle at 38% 30%,#755439,#382a22 58%,#111615 78%); }
+.reference-hud .hud-entry:hover .hud-icon,.reference-hud .hud-entry:focus-visible .hud-icon { border-color:#f0d58c; filter:brightness(1.14); }
+.reference-hud .game-layout { position:absolute; inset:0; display:block; max-width:none; margin:0; }
+.reference-hud .stage-column { width:100%; height:100%; }
+.reference-hud .stage-frame { position:absolute; inset:0; border:0; border-radius:0; box-shadow:none; background:#a9b887; }
+.reference-hud #game { width:100%; height:100%; object-fit:fill; image-rendering:auto; }
+.reference-hud .side-panel { position:absolute; z-index:10; top:12px; right:12px; width:clamp(220px,16vw,292px); display:flex; flex-direction:column; gap:8px; }
+.reference-hud .side-panel .panel-card { padding:11px 13px; border:1px solid #9f815b; border-radius:8px; background:linear-gradient(145deg,#171814dc,#201e18db); box-shadow:0 3px 11px #0008; backdrop-filter:blur(3px); }
+.reference-hud .minimap-card { padding:7px!important; background:#111!important; }
+.reference-hud .minimap-card .panel-heading { margin:0 0 5px; padding:1px 5px 5px; border:0; color:#ddd0aa; font-size:10px; }
+.reference-hud .minimap-card canvas { width:100%; aspect-ratio:5/3; border:0; border-radius:7px; background:#a9b887; }
+.reference-hud .calendar-card { padding:10px 12px!important; }
+.reference-hud .calendar-card > div { font-size:11px; }
+.reference-hud .calendar-card > div:first-child { font-weight:700; }
+.reference-hud .calendar-card span { color:#e4ddc8; }
+.reference-hud .calendar-card strong { color:#eee8d8; }
+.reference-hud .calendar-card > div:last-child strong { color:#a8d29c; }
+.reference-hud .quest-card .panel-heading { color:#f1cb4e; }
+.reference-hud .quest-card h3 { display:block; margin:0; color:#f1e8c9; font-size:12px; }
+.reference-hud .quest-card>p:not(.quest-hint),.reference-hud .quest-objective,.reference-hud .quest-progress { display:none; }
+.reference-hud .quest-card .quest-hint { margin-top:7px!important; min-height:52px; display:grid; place-items:center; text-align:center; color:#d2cbb8!important; }
+.reference-hud .journal-link { border:0; padding:0; color:#d5c18b; background:transparent; font-size:9px; cursor:pointer; }
+.reference-hud .quest-journal { position:fixed; inset:50% auto auto 50%; transform:translate(-50%,-50%); width:min(760px,calc(100vw - 30px)); max-height:min(78vh,720px); padding:22px; overflow:auto; border:1px solid #a98d5d; border-radius:9px; color:#e8ddbd; background:linear-gradient(145deg,#201d18f5,#171812f7); box-shadow:0 20px 90px #000b; }
+.reference-hud .quest-journal::backdrop { background:#080b0acc; backdrop-filter:blur(3px); }
+.reference-hud .quest-journal header { display:flex; justify-content:space-between; align-items:center; padding-bottom:13px; border-bottom:1px solid #c8ab6844; }
+.reference-hud .quest-journal header small { color:#bca878; font-size:10px; }
+.reference-hud .quest-journal h2 { margin:4px 0 0; color:#edcd69; font-family:"Songti SC",serif; font-size:24px; }
+.reference-hud .chapter-story-list { display:grid; gap:9px; padding-top:14px; }
+.reference-hud .story-entry { display:grid; grid-template-columns:48px minmax(0,1fr) auto; gap:12px; align-items:center; padding:11px; border:1px solid #bca36a44; border-radius:6px; background:#a28a3c0a; }
+.reference-hud .story-face { width:48px; height:58px; border:1px solid #bba36d; border-radius:5px; background-image:url("./assets/valley-residents.png"); background-size:300% 100%; background-position:0% center; }
+.reference-hud .story-entry h3 { margin:0 0 3px; color:#ecd18b; font-size:13px; }
+.reference-hud .story-entry p { margin:0; color:#c4bdad; font-size:10px; line-height:1.7; }
+.reference-hud .story-state { color:#9cdbab; font-size:10px; white-space:nowrap; }
+.reference-hud .story-state.pending { color:#d5aa70; }
+.reference-hud .portrait-avatar { flex-basis:70px!important; width:70px; height:82px!important; border-radius:5px!important; background-size:300% 100%!important; background-repeat:no-repeat; }
+.reference-hud .side-panel .panel-card:not(.minimap-card):not(.calendar-card):not(.quest-card),.reference-hud .footer { display:none; }
+.reference-hud .stage-caption { bottom:5px; left:14px; right:14px; color:#fff4d9; font-size:10px; }
+.reference-hud .control-strip { position:absolute; z-index:11; left:12px; bottom:9px; max-width:calc(100% - 24px); padding:0; gap:12px; color:#f1ebd5; text-shadow:0 2px 3px #000; }
+.reference-hud .control-strip kbd { background:#171b18d9; }
+.reference-hud .dialogue { bottom:24px; }
+.at-title .game-hud,.at-title .side-panel,.at-title .control-strip,.at-title .touch-controls { visibility:hidden; }
+.reference-hud .start-overlay { z-index:20; justify-items:center; align-items:center; padding:28px; text-align:center; background:linear-gradient(180deg,#0b172500 33%,#10171438 58%,#09120fe8 100%),url("./assets/shanhai-title-screen.png") center/cover no-repeat; }
+.reference-hud .start-card { width:min(100%,900px); margin:0 auto; }
+.reference-hud .start-seal { display:none; }
+.reference-hud .start-subtitle { color:#f0d99f; text-shadow:0 2px 8px #000b; }
+.reference-hud .start-card h1 { margin:4px 0 16px; color:#fff0cf; font-size:clamp(42px,7vw,88px); letter-spacing:.17em; text-shadow:0 4px 8px #090d0bbf,0 0 30px #dcb66f77; }
+.reference-hud .start-copy { margin:0 auto 22px; max-width:28em; color:#f5ecd7; text-shadow:0 2px 7px #000c; }
+.reference-hud .main-menu-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:14px; }
+.reference-hud .main-menu-actions button,.reference-hud .menu-buttons button { min-width:150px; }
+.reference-hud .menu-secondary { padding:11px 24px; border:1px solid #d6bd806e; border-radius:4px; background:#101615bf; color:#f0dfb6; font-weight:700; }
+.reference-hud .menu-secondary:hover:not(:disabled) { background:#293832e8; border-color:#ead294; }
+.reference-hud button:disabled { opacity:.44; cursor:not-allowed; }
+.reference-hud #saveHint { display:block; margin-top:16px; color:#ddcfac; text-shadow:0 1px 5px #000; font-size:11px; }
+.reference-hud .menu-screen.hidden { display:none; }
+.reference-hud .menu-screen h2 { margin:5px 0 20px; color:#fff0cf; font-size:30px; text-shadow:0 2px 7px #000; }
+.reference-hud .character-choices { display:flex; align-items:center; justify-content:center; gap:14px; margin:10px auto 18px; }
+.reference-hud .character-choice { width:clamp(130px,18vw,210px); min-height:250px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:6px; padding:12px; border:1px solid #bba56e66; border-radius:9px; color:#eee5ce; background:linear-gradient(180deg,#090d10b8,#10151adf); box-shadow:0 9px 24px #0008; }
+.reference-hud .character-choice.selected { transform:translateY(-10px) scale(1.04); border:2px solid #e1c047; box-shadow:0 0 22px #e4c14c55,0 12px 28px #000b; }
+.reference-hud .portrait { width:100%; height:185px; display:block; background-repeat:no-repeat; background-position:center bottom; background-size:auto 118%; mask-image:linear-gradient(#000 88%,transparent); }
+.reference-hud .portrait { background-image:url("./assets/character-lineup.png"); background-size:300% 100%; }
+.reference-hud .portrait-one { background-position:0% bottom; }
+.reference-hud .portrait-two { background-position:50% bottom; }
+.reference-hud .portrait-three { background-position:100% bottom; }
+.reference-hud .character-choice b { color:#f6dc9e; font-size:15px; }
+.reference-hud .character-choice small { color:#bcb7a4; font-size:10px; }
+.reference-hud .menu-buttons { display:flex; justify-content:center; gap:12px; }
+.reference-hud .root-choices { width:min(100%,680px); margin:28px auto; display:flex; justify-content:center; flex-wrap:wrap; gap:12px; }
+.reference-hud .root-choice { width:clamp(82px,10vw,124px); height:clamp(82px,10vw,124px); display:grid; place-items:center; gap:3px; border:3px solid #a4946b; border-radius:50%; color:#fff3d9; background:radial-gradient(circle at 35% 28%,#655a49,#13191a 70%); box-shadow:inset 0 0 0 4px #101516,0 4px 14px #0009; font-size:27px; }
+.reference-hud .root-choice b { font-size:11px; }
+.reference-hud .root-choice[data-root="fire"] { --root:#e45d40; }
+.reference-hud .root-choice[data-root="water"] { --root:#61b7db; }
+.reference-hud .root-choice[data-root="wood"] { --root:#6eba73; }
+.reference-hud .root-choice[data-root="earth"] { --root:#c4935c; }
+.reference-hud .root-choice[data-root="metal"] { --root:#e5c956; }
+.reference-hud .root-choice.active { border-color:var(--root); background:radial-gradient(circle,#26363b,#111718); box-shadow:0 0 25px color-mix(in srgb,var(--root),transparent 35%),inset 0 0 16px color-mix(in srgb,var(--root),transparent 72%); transform:scale(1.12); }
+@media(max-width:760px) {
+ .reference-hud > .game-hud { top:7px; left:7px; right:7px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px; align-items:center; }
+ .reference-hud .hud-character { width:min(100%,260px); min-width:0; gap:7px; padding:4px 7px 4px 4px; }
+ .reference-hud .hud-avatar { width:52px; height:52px; flex-basis:52px; background-size:210px 210px; }
+ .reference-hud .hud-name { font-size:12px; }
+ .reference-hud .hud-name span { font-size:9px; }
+ .reference-hud .hud-meter { margin-top:3px; font-size:8px; }
+ .reference-hud .hud-meter .meter-track { height:12px; }
+ .reference-hud .hud-meter b { font-size:8px; line-height:11px; }
+ .reference-hud .hud-nav { grid-column:1/-1; display:flex; justify-content:center; width:100%; gap:clamp(2px,1.4vw,8px); }
+ .reference-hud .hud-entry { min-width:0; width:clamp(43px,14vw,61px); font-size:9px; }
+ .reference-hud .hud-entry .hud-icon { width:clamp(42px,12vw,53px); height:clamp(42px,12vw,53px); }
+ .reference-hud .side-panel { top:auto; right:auto; left:6px; bottom:104px; width:min(46vw,190px); gap:5px; }
+ .reference-hud .side-panel .panel-card { padding:6px 8px; }
+ .reference-hud .minimap-card .panel-heading { display:none; }
+ .reference-hud .calendar-card > div { font-size:8px; }
+ .reference-hud .quest-card .panel-heading { margin:0 0 3px; padding:0 0 3px; font-size:10px; }
+ .reference-hud .quest-card h3 { font-size:9px; }
+ .reference-hud .quest-card .quest-hint { min-height:18px; margin-top:2px!important; font-size:8px!important; }
+ .reference-hud .control-strip { display:none; }
+ .reference-hud .stage-caption { bottom:4px; font-size:8px; }
+ .reference-hud .dialogue { left:3%; right:3%; bottom:8px; padding:10px 12px; }
+ .reference-hud .start-overlay { padding:16px; background-position:50% center; }
+ .reference-hud .start-card h1 { font-size:42px; }
+ .reference-hud .main-menu-actions { gap:7px; }
+ .reference-hud .main-menu-actions button,.reference-hud .menu-buttons button { min-width:0; padding:9px 14px; font-size:11px; }
+ .reference-hud .character-choices { gap:6px; }
+ .reference-hud .character-choice { width:31vw; min-height:180px; padding:7px 4px; }
+ .reference-hud .portrait { height:125px; }
+ .reference-hud .story-entry { grid-template-columns:40px minmax(0,1fr); gap:8px; }
+ .reference-hud .story-face { width:40px; height:50px; grid-row:span 2; }
+ .reference-hud .story-state { grid-column:2; }
+ .reference-hud .quest-journal { padding:14px; }
+ .reference-hud .menu-screen h2 { margin:4px 0 10px; font-size:22px; }
+ .reference-hud .root-choices { gap:8px; margin:16px auto; }
+ .reference-hud .root-choice { width:74px; height:74px; font-size:20px; }
+ .reference-hud .root-choice b { font-size:9px; }
+ .reference-hud .touch-controls { position:fixed; z-index:13; left:50%; bottom:4px; width:min(calc(100% - 12px),430px); transform:translateX(-50%); padding:3px; border:1px solid #c6ad7059; border-radius:10px; background:#101712dd; backdrop-filter:blur(5px); }
+ .reference-hud .touch-dpad { grid-template-columns:repeat(3,35px); grid-template-rows:repeat(2,29px); gap:2px; }
+ .reference-hud .touch-controls button { min-width:35px; min-height:29px; font-size:12px; }
+ .reference-hud .touch-actions { grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; }
+ .reference-hud .touch-actions button { font-size:8px; padding:2px 1px; }
+}
+/* Battle portraits use the same painterly character art as the chapter assets. */
+.battle-overlay{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto auto auto;background:linear-gradient(180deg,#17211c24 0%,#1e271b10 52%,#10151086 100%),url("./assets/qinglan-valley-opening.jpg") center/cover no-repeat}
+.battle-overlay .battle-duel{grid-column:1;grid-row:2;display:flex;align-items:end;justify-content:space-evenly;min-height:0;padding:0 5vw;pointer-events:none}
+.battle-overlay .battle-duel img{height:min(62vh,610px);max-width:min(37vw,440px);width:auto;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 12px 16px #201a17a8)}
+.battle-overlay .battle-enemy-portrait{grid-column:auto;grid-row:auto;align-self:end;justify-self:auto;width:min(37vw,430px);height:min(59vh,560px);background-size:contain;background-position:center bottom;background-repeat:no-repeat;filter:drop-shadow(0 12px 16px #201a17a8)}
+@media(max-width:650px){.battle-overlay .battle-duel{padding:0}.battle-overlay .battle-duel img{height:min(43vh,390px);max-width:46vw}.battle-overlay .battle-enemy-portrait{width:42vw;height:min(40vh,350px)}}

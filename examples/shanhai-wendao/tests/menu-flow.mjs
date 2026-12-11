@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {chromium} from "playwright";
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
+const artifacts=path.join(root,"artifacts");
+fs.mkdirSync(artifacts,{recursive:true});
+const mime={".html":"text/html",".js":"text/javascript",".mjs":"text/javascript",".css":"text/css",".png":"image/png",".jpg":"image/jpeg",".webp":"image/webp",".svg":"image/svg+xml",".json":"application/json"};
+const server=http.createServer((request,response)=>{
+  const pathname=decodeURIComponent(new URL(request.url,"http://localhost").pathname);
+  const file=path.resolve(root,pathname==="/"?"index.html":"."+pathname);
+  if(!file.startsWith(root+path.sep)&&file!==root){response.writeHead(403);response.end("forbidden");return;}
+  fs.readFile(file,(error,content)=>{
+    if(error){response.writeHead(404);response.end("not found");return;}
+    response.writeHead(200,{"content-type":mime[path.extname(file)]||"application/octet-stream"});response.end(content);
+  });
+});
+const port=await new Promise(resolve=>server.listen(0,"127.0.0.1",()=>resolve(server.address().port)));
+const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}:{})});
+const page=await browser.newPage({viewport:{width:1440,height:810}});
+const errors=[];
+page.on("pageerror",error=>errors.push(error.message));
+page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
+try{
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.getByRole("button",{name:"开始游戏"}).waitFor({state:"visible"});
+  assert.equal(await page.getByRole("button",{name:"继续存档"}).isDisabled(),true,"Continue is locked before a first save");
+  await page.screenshot({path:path.join(artifacts,"menu-main.png")});
+  await page.locator("#titleSettingsBtn").click();
+  await page.locator("#settingsPanel").getByRole("button",{name:"显示碰撞轮廓"}).waitFor({state:"visible"});
+  await page.locator("#settingsPanel").getByRole("button",{name:"关闭设置"}).click();
+
+  await page.getByRole("button",{name:"开始游戏"}).click();
+  await page.locator('[data-hero="qingyi"]').click();
+  for(const selector of [".portrait-one",".portrait-two",".portrait-three"]){
+    const image=await page.locator(selector).evaluate(element=>getComputedStyle(element).backgroundImage);
+    assert.match(image,/character-lineup\.png/,"each playable character choice must render its portrait art");
+  }
+  await page.screenshot({path:path.join(artifacts,"menu-characters.png")});
+  await page.getByRole("button",{name:/下一步：灵根/}).click();
+  await page.locator('[data-root="water"]').click();
+  await page.screenshot({path:path.join(artifacts,"menu-spirit-root.png")});
+  await page.getByRole("button",{name:/踏入青岚谷/}).click();
+  await page.locator("#heroName").waitFor({state:"visible"});
+  assert.equal(await page.locator("#heroName").textContent(),"青衣行者");
+  await page.waitForTimeout(180);
+  await page.screenshot({path:path.join(artifacts,"hud-first-entry.png")});
+
+  await page.keyboard.down("ArrowUp");await page.waitForTimeout(650);await page.keyboard.up("ArrowUp");
+  await page.keyboard.down("ArrowRight");await page.waitForTimeout(1600);await page.keyboard.up("ArrowRight");
+  await page.keyboard.down("ArrowDown");await page.waitForTimeout(200);await page.keyboard.up("ArrowDown");
+  await page.keyboard.press("e");
+  await page.getByRole("dialog").waitFor({state:"visible"});
+  assert.equal(await page.locator("#dialogueName").textContent(),"柳青");
+  assert.notEqual(await page.locator("#dialogueAvatar").evaluate(element=>getComputedStyle(element).backgroundImage),"none","resident dialogue must show its illustrated portrait");
+  await page.screenshot({path:path.join(artifacts,"story-herbalist-dialogue.png")});
+  await page.getByRole("button",{name:/继续/}).last().click();
+  await page.keyboard.down("ArrowRight");await page.waitForTimeout(900);await page.keyboard.up("ArrowRight");
+  await page.locator("#battleOverlay").waitFor({state:"visible"});
+  await page.screenshot({path:path.join(artifacts,"battle-encounter.png")});
+  assert((await page.locator("#battleHeroImage").getAttribute("src")).includes("assets/battle/qingyi.png"));
+  assert((await page.locator("#battleEnemyPortrait").evaluate(el=>el.style.backgroundImage)).includes("assets/battle/mist-fox.png"));
+  const enemyHpBefore=Number((await page.locator("#battleEnemyHp").textContent()).split(" / ")[0]);
+  await page.keyboard.press("k");await page.waitForTimeout(100);
+  const enemyHpAfter=Number((await page.locator("#battleEnemyHp").textContent()).split(" / ")[0]);
+  assert.ok(enemyHpAfter<enemyHpBefore,"normal spell input should damage the encountered enemy");
+  await page.screenshot({path:path.join(artifacts,"battle-spell-hit.png")});
+  await page.locator("#battleOverlay").getByRole("button",{name:/暂避锋芒/}).click();
+  await page.locator("#battleOverlay").waitFor({state:"hidden"});
+  await page.getByRole("button",{name:/任务日志/}).click();
+  await page.getByText("药香里的异脉 · 柳青").waitFor({state:"visible"});
+  await page.locator("#questJournal").getByRole("button",{name:"关闭任务日志"}).click();
+
+  await page.keyboard.down("ArrowLeft");await page.waitForTimeout(900);await page.keyboard.up("ArrowLeft");
+  await page.keyboard.down("ArrowUp");await page.waitForTimeout(550);await page.keyboard.up("ArrowUp");
+  await page.waitForTimeout(120);
+  await page.screenshot({path:path.join(artifacts,"hud-fog-revealed.png")});
+  await page.getByRole("button",{name:"存档",exact:true}).click();
+  await page.getByRole("button",{name:"保存修为"}).click();
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v12")));
+  assert.equal(saved.version,12);
+  assert.equal(saved.heroId,"qingyi");
+  assert.equal(saved.spiritualRoot,"water");
+  assert.equal(saved.chapterStory.herbalist.accepted,true,"the played NPC side story survives save");
+  assert.ok(saved.explored.length>30,"movement reveals more of the previously dark map");
+  assert.ok(saved.player.x>0&&saved.player.y>0,"normal keyboard movement and save retain the player's world position");
+
+  await page.reload();
+  await page.waitForFunction(()=>{const button=document.querySelector("#continueBtn");return button&&!button.disabled;});
+  assert.equal(await page.getByRole("button",{name:"继续存档"}).isDisabled(),false);
+  await page.getByRole("button",{name:"继续存档"}).click();
+  await page.locator("#heroName").waitFor({state:"visible"});
+  assert.equal(await page.locator("#heroName").textContent(),"青衣行者");
+  await page.getByRole("button",{name:"存档",exact:true}).click();
+  await page.getByRole("button",{name:"保存修为"}).click();
+  const resumed=await page.evaluate(()=>JSON.parse(localStorage.getItem("shanhai-wendao-save-v12")));
+  assert.equal(resumed.player.x,saved.player.x,"continuing a save restores the last saved x position");
+  assert.equal(resumed.player.y,saved.player.y,"continuing a save restores the last saved y position");
+  assert.deepEqual(resumed.explored,saved.explored,"continuing a save restores the explored map");
+  assert.equal(resumed.chapterStory.herbalist.accepted,true,"continuing restores resident-story progress");
+
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.locator(".touch-controls").isVisible(),true,"mobile play exposes touch controls");
+  const dimensions=await page.evaluate(()=>({width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight,innerWidth,innerHeight,canvas:[document.querySelector("#game").width,document.querySelector("#game").height]}));
+  assert.ok(dimensions.width<=dimensions.innerWidth,"mobile viewport has no horizontal overflow");
+  assert.ok(dimensions.height<=dimensions.innerHeight,"full-screen mobile viewport has no document overflow");
+  await page.screenshot({path:path.join(artifacts,"hud-mobile.png")});
+  assert.deepEqual(errors,[],"normal UI flow must not emit browser errors");
+  console.log("PASS: real UI menu/character/root selection, keyboard exploration, fog discovery, save/resume and mobile layout.");
+}catch(error){
+  await page.screenshot({path:path.join(artifacts,"menu-flow-failure.png"),fullPage:true}).catch(()=>{});
+  throw error;
+}finally{
+  await browser.close();await new Promise(resolve=>server.close(resolve));
+}

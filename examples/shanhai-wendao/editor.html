@@ -79,9 +79,10 @@
         <p id="appearanceError" class="hint" role="status" hidden></p>
       </fieldset>
       <form id="collisionForm" class="collision-form hidden">
-        <label>碰撞模式<select id="collisionShape"><option value="circle">圆形</option><option value="rect">矩形</option><option value="none">无碰撞</option></select></label>
-        <label>锚点标识（说明）<input id="collisionAnchor" maxlength="64" required></label><p class="hint">锚点标识用于记录对象的语义位置；运行时使用下方的局部坐标和偏移。</p>
-        <div class="field-grid"><label>锚点局部 X<input id="anchorPointX" type="number" step="any"></label><label>锚点局部 Y<input id="anchorPointY" type="number" step="any"></label></div><p class="hint">锚点局部坐标相对于对象原点；圆形以锚点作为圆心，矩形以锚点作为左上角。偏移是在锚点基础上的额外微调。</p><div class="field-grid"><label>偏移 X<input id="offsetX" type="number" step="any"></label><label>偏移 Y<input id="offsetY" type="number" step="any"></label></div>
+        <label>碰撞模式<select id="collisionShape"><option value="mask">图片透明轮廓</option><option value="circle">圆形</option><option value="rect">矩形</option><option value="none">无碰撞</option></select></label>
+        <label>锚点标识（说明）<input id="collisionAnchor" maxlength="64" required></label><p class="hint">图片轮廓按素材透明像素计算，编辑预览与游戏运行时使用同一轮廓。锚点局部坐标和偏移可用于贴合素材。</p>
+        <div class="field-grid"><label>锚点局部 X<input id="anchorPointX" type="number" step="any"></label><label>锚点局部 Y<input id="anchorPointY" type="number" step="any"></label></div><p class="hint">锚点局部坐标相对于对象原点；圆形以锚点作为圆心，矩形以锚点作为左上角，图片轮廓以锚点作为素材落脚点。偏移是在锚点基础上的额外微调。</p><div class="field-grid"><label>偏移 X<input id="offsetX" type="number" step="any"></label><label>偏移 Y<input id="offsetY" type="number" step="any"></label></div>
+        <p id="maskFields" class="hint hidden">碰撞覆盖对象可见素材的非透明像素；编辑器中的彩色轮廓即运行时碰撞边界。</p>
         <div id="circleFields"><label>半径<input id="collisionRadius" type="number" min="0.5" step="any"></label></div>
         <div id="rectFields" class="field-grid hidden"><label>宽度<input id="collisionWidth" type="number" min="0.5" step="any"></label><label>高度<input id="collisionHeight" type="number" min="0.5" step="any"></label></div>
         <div id="noneFields"><label>无碰撞原因<textarea id="collisionReason" rows="3"></textarea></label></div>

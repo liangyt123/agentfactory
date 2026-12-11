@@ -8,7 +8,7 @@ The runtime source of truth is an **exact packed pixel mask**. Contours are also
 
 ## Current status
 
-The current game scene draws world objects procedurally in Canvas 2D. There are no imported world-object PNGs in this branch yet; the decorative SVG seal is not a world object. Therefore `assets/collision-manifest.json` intentionally has empty `assets` and `instances` arrays. Do not invent sprite images, collision parameters or world placements to make the manifest look complete.
+The game and scene editor use the same `assets/sprite-sheet-manifest.json` image registry and world configuration. World objects include the three cutout watercolor tree variants, moss rock, shrine, chest (with a separate open image), and spring. `scripts/rasterize-collision-sources.mjs` draws each exact visible PNG to its authored game display scale to produce collision source images. `scripts/build-colliders.mjs` creates exact packed alpha masks and inspection contours. Tree masks use a per-tree trunk-only frame so transparent spaces and the overhanging canopy remain walkable. Each tree instance maps to the exact species used by runtime and editor. Rocks, shrine, chest and spring use their full irregular image silhouette. Herbs, NPCs and monsters are explicitly non-blocking with separate interaction or attack ranges.
 
 ## Commands
 
@@ -26,7 +26,7 @@ The generator writes:
 - `assets/collision-data.js`: deterministic browser runtime masks.
 - `assets/collision-debug/<asset-id>.collision.png`: source image with outer contour (red) and hole contour (cyan).
 
-CI rebuilds the generated data and fails if the checked-in output is stale.
+CI rebuilds the generated data and fails if the checked-in output is stale. When art or display scale changes, rerun the rasterizer and collider generator before testing.
 
 ## Per-asset manifest
 

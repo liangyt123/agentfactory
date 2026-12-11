@@ -418,7 +418,7 @@
   "objects": [
     {
       "id": "ancient-pine",
-      "image": "objects/ancient-pine.svg",
+      "image": "objects/mountain-pine.png",
       "anchor": {
         "x": 80,
         "y": 163
@@ -441,11 +441,11 @@
         "blur": 0
       },
       "collision_source": "tree-trunk-*",
-      "attribution": "Original AgentFactory-created environment art."
+      "attribution": "Original watercolor tree illustration created for this project."
     },
     {
       "id": "moss-rock",
-      "image": "objects/moss-rock.svg",
+      "image": "objects/moss-rock.png",
       "anchor": {
         "x": 56,
         "y": 76
@@ -472,7 +472,7 @@
     },
     {
       "id": "mountain-shrine",
-      "image": "objects/mountain-shrine.svg",
+      "image": "objects/mountain-shrine.png",
       "anchor": {
         "x": 100,
         "y": 118
@@ -499,7 +499,7 @@
     },
     {
       "id": "spirit-spring",
-      "image": "objects/spirit-spring.svg",
+      "image": "objects/spirit-spring.png",
       "anchor": {
         "x": 80,
         "y": 56
@@ -526,8 +526,8 @@
     },
     {
       "id": "old-wood-chest",
-      "image": "objects/old-wood-chest.svg",
-      "opened_image": "objects/old-wood-chest-open.svg",
+      "image": "objects/old-wood-chest.png",
+      "opened_image": "objects/old-wood-chest-open.png",
       "anchor": {
         "x": 48,
         "y": 72
@@ -578,6 +578,60 @@
       },
       "collision_source": "herb-*",
       "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "golden-ginkgo",
+      "image": "objects/golden-ginkgo.png",
+      "anchor": {
+        "x": 80,
+        "y": 163
+      },
+      "scale": {
+        "x": 146,
+        "y": 176
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": -7,
+          "y": -3.5
+        },
+        "scale": {
+          "x": 0.5375,
+          "y": 0.125
+        },
+        "opacity": 0.32,
+        "blur": 0
+      },
+      "collision_source": "tree-trunk-*",
+      "attribution": "Original watercolor tree illustration created for this project."
+    },
+    {
+      "id": "blue-cedar",
+      "image": "objects/blue-cedar.png",
+      "anchor": {
+        "x": 80,
+        "y": 163
+      },
+      "scale": {
+        "x": 146,
+        "y": 176
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": -7,
+          "y": -3.5
+        },
+        "scale": {
+          "x": 0.5375,
+          "y": 0.125
+        },
+        "opacity": 0.32,
+        "blur": 0
+      },
+      "collision_source": "tree-trunk-*",
+      "attribution": "Original watercolor tree illustration created for this project."
     }
   ]
 }

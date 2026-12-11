@@ -13,7 +13,8 @@ export const EDITOR_FLOW_TRANSITIONS = Object.freeze({
 
 export const GAME_FLOW_TRANSITIONS = Object.freeze({
   title: Object.freeze({ START: "exploration" }),
-  exploration: Object.freeze({ OPEN_DIALOG: "dialogue", PAUSE: "paused", DEFEAT: "dead", COMPLETE: "completed" }),
+  exploration: Object.freeze({ OPEN_DIALOG: "dialogue", START_COMBAT: "combat", PAUSE: "paused", DEFEAT: "dead", COMPLETE: "completed" }),
+  combat: Object.freeze({ WIN: "exploration", FLEE: "exploration", DEFEAT: "exploration" }),
   dialogue: Object.freeze({ CLOSE_DIALOG: "exploration" }),
   paused: Object.freeze({ RESUME: "exploration" }),
   dead: Object.freeze({ RESPAWN: "exploration" }),

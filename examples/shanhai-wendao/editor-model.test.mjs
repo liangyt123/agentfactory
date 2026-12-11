@@ -34,12 +34,22 @@ test("per-object collision profiles support circle, rectangle and explicit no-co
   assert.equal(config.collisionPolicies.find(x=>x.id==="herb-1").reason,"采集物不阻挡角色，交互使用独立距离");
 });
 
+test("resident dialogue markers share editable scene positions and explicit no-block policies",()=>{
+  const config=defaults(),resident=config.locations.residents.find(item=>item.id==="resident-liuqing");
+  assert.ok(resident,"the scene includes the herbalist resident");
+  const moved=moveObject(config,resident.id,540,330);
+  assert.deepEqual({x:resident.x,y:resident.y},{x:540,y:330});
+  assert.deepEqual(moved.position,{x:540,y:330});
+  assert.equal(config.collisionPolicies.find(item=>item.id===resident.id).shape,"none");
+  assert.deepEqual(validateWorldConfig(config),[]);
+});
+
 test("validation catches open boundaries, unknown tiles and malformed collision values",()=>{
   const open=defaults();open.map[0]="T"+"G".repeat(open.map[0].length-2)+"T";
   assert.ok(validateWorldConfig(open).some(x=>x.includes("顶部")));
   const unknown=defaults();unknown.map[5]=unknown.map[5].slice(0,4)+"X"+unknown.map[5].slice(5);
   assert.ok(validateWorldConfig(unknown).some(x=>x.includes("未知图块")));
-  const bad=defaults();bad.collisionPolicies.find(x=>x.id==="tree-trunk-2").radius=0;
+  const bad=defaults();bad.collisionPolicies.find(x=>x.id==="npc").radius=0;
   assert.ok(validateWorldConfig(bad).some(x=>x.includes("半径")));
 });
 

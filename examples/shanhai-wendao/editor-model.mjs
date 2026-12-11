@@ -1,3 +1,4 @@
+import "./assets/collision-data.js";
 import "./world.js";
 
 export const WORLD_CONFIG_KEY = "shanhai-wendao-world-config-v3";
@@ -15,7 +16,8 @@ const expectedPolicyIDs = c => [
   ...(Array.isArray(c.trees)?c.trees:[]).map((_,i)=>"tree-trunk-"+i),
   "shrine","chest","spring","npc",
   ...(Array.isArray(c.locations?.herbs)?c.locations.herbs:[]).map(x=>x.id),
-  ...(Array.isArray(c.locations?.enemies)?c.locations.enemies:[]).map(x=>x.id)
+  ...(Array.isArray(c.locations?.enemies)?c.locations.enemies:[]).map(x=>x.id),
+  ...(Array.isArray(c.locations?.residents)?c.locations.residents:[]).map(x=>x.id)
 ];
 export function validateWorldConfig(c,{checkReachability=true}={}){
   const errors=[];
@@ -38,8 +40,8 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
     const p=locations[key];if(!p||!finite(p.x)||!finite(p.y))errors.push("缺少有效坐标："+key);
     else if(p.x<0||p.y<0||p.x>c.width||p.y>c.height)errors.push(key+" 超出地图范围");
   }
-  for(const key of ["herbs","enemies"])if(!Array.isArray(locations[key]))errors.push("位置集合无效："+key);
-  for(const key of ["herbs","enemies"])for(const p of locations[key]||[])if(!p.id||!finite(p.x)||!finite(p.y)||p.x<0||p.y<0||p.x>c.width||p.y>c.height)errors.push(key+" 存在无效对象坐标");
+  for(const key of ["herbs","enemies","residents"])if(!Array.isArray(locations[key]))errors.push("位置集合无效："+key);
+  for(const key of ["herbs","enemies","residents"])for(const p of locations[key]||[])if(!p.id||!finite(p.x)||!finite(p.y)||p.x<0||p.y<0||p.x>c.width||p.y>c.height)errors.push(key+" 存在无效对象坐标");
   if(!Array.isArray(c.rocks)||!c.rocks.every(o=>o&&o.id&&finite(o.x)&&finite(o.y)&&o.x>=0&&o.y>=0&&o.x<=c.width&&o.y<=c.height&&finite(o.r)&&o.r>0))errors.push("岩石对象数据无效或超出地图");
   if(!Array.isArray(c.trees)||!c.trees.every(o=>Array.isArray(o)&&o.length>=3&&o.every(finite)&&o[0]>=0&&o[1]>=0&&o[0]<=c.width&&o[1]<=c.height&&o[2]>0))errors.push("树木对象数据无效或超出地图");
   const expected=expectedPolicyIDs(c),policies=Array.isArray(c.collisionPolicies)?c.collisionPolicies:[];
@@ -47,26 +49,28 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
   for(const p of policies){
     if(!p||!p.id||ids.has(p.id)){errors.push("碰撞策略 ID 为空或重复："+(p?.id||""));continue;}
     ids.add(p.id);
-    if(!["circle","rect","none"].includes(p.shape))errors.push(p.id+" 的碰撞形状无效");
+    if(!["circle","rect","mask","none"].includes(p.shape))errors.push(p.id+" 的碰撞形状无效");
     if(!world.validDisplayAnchor(p.display_anchor)||!world.validShadow(p.shadow))errors.push(p.id+" 的显示锚点或阴影无效");
     if(!p.position||!p.anchorPoint||!p.offset||!finite(p.position.x)||!finite(p.position.y)||!finite(p.anchorPoint.x)||!finite(p.anchorPoint.y)||!finite(p.offset.x)||!finite(p.offset.y)||p.position.x<0||p.position.y<0||p.position.x>c.width||p.position.y>c.height||typeof p.anchor!=="string"||!p.anchor||p.anchor.length>64)errors.push(p.id+" 的锚点、位置或偏移无效");
     if(p.shape==="circle"&&(!finite(p.radius)||p.radius<=0))errors.push(p.id+" 的圆形半径必须大于 0");
     if(p.shape==="rect"&&(!finite(p.width)||!finite(p.height)||p.width<=0||p.height<=0))errors.push(p.id+" 的矩形宽高必须大于 0");
     if(p.shape==="circle"&&finite(p.radius)&&p.position&&p.anchorPoint&&p.offset&&(p.position.x+p.anchorPoint.x+p.offset.x-p.radius<0||p.position.y+p.anchorPoint.y+p.offset.y-p.radius<0||p.position.x+p.anchorPoint.x+p.offset.x+p.radius>c.width||p.position.y+p.anchorPoint.y+p.offset.y+p.radius>c.height))errors.push(p.id+" 的圆形碰撞体超出地图");
     if(p.shape==="rect"&&finite(p.width)&&finite(p.height)&&p.position&&p.anchorPoint&&p.offset&&(p.position.x+p.anchorPoint.x+p.offset.x<0||p.position.y+p.anchorPoint.y+p.offset.y<0||p.position.x+p.anchorPoint.x+p.offset.x+p.width>c.width||p.position.y+p.anchorPoint.y+p.offset.y+p.height>c.height))errors.push(p.id+" 的矩形碰撞体超出地图");
+    if(p.shape==="mask"&&!world.hasMaskCollider(p.id))errors.push(p.id+" 缺少图片透明轮廓碰撞素材");
     if(p.shape==="none"&&(!p.reason||!p.reason.trim()))errors.push(p.id+" 选择无碰撞时必须填写原因");
     if(!["unverified","verified_by_frames","verified_by_runtime"].includes(p.referenceStatus))errors.push(p.id+" 的参考验证状态无效");
   }
   for(const id of expected)if(!ids.has(id))errors.push(id+" 缺少独立碰撞策略");
   for(const id of ids)if(!expected.includes(id))errors.push(id+" 的碰撞策略没有对应游戏对象");
   const rocks=Array.isArray(c.rocks)?c.rocks:[],trees=Array.isArray(c.trees)?c.trees:[];
-  const herbs=Array.isArray(locations.herbs)?locations.herbs:[],enemies=Array.isArray(locations.enemies)?locations.enemies:[];
+  const herbs=Array.isArray(locations.herbs)?locations.herbs:[],enemies=Array.isArray(locations.enemies)?locations.enemies:[],residents=Array.isArray(locations.residents)?locations.residents:[];
   const positions=new Map([
     ...rocks.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}]),
     ...trees.filter(o=>Array.isArray(o)&&o.length>=2&&finite(o[0])&&finite(o[1])).map((o,i)=>["tree-trunk-"+i,{x:o[0],y:o[1]}]),
     ...[["shrine",locations.shrine],["chest",locations.chest],["spring",locations.spring],["npc",locations.npc]].filter(([,o])=>o&&finite(o.x)&&finite(o.y)),
     ...herbs.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}]),
-    ...enemies.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}])
+    ...enemies.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}]),
+    ...residents.filter(o=>o&&o.id&&finite(o.x)&&finite(o.y)).map(o=>[o.id,{x:o.x,y:o.y}])
   ]);
   for(const p of policies){
     const source=positions.get(p.id);
@@ -84,7 +88,8 @@ export function validateWorldConfig(c,{checkReachability=true}={}){
           ...(locations.herbs||[]).map(x=>[x,x.interactionRadius||24,x.id]),
           [locations.chest,locations.chest.interactionRadius||58,"旧木匣"],
           [locations.spring,locations.spring.interactionRadius||78,"灵泉"],
-          ...(locations.enemies||[]).map(x=>[x,x.interactionRadius||88,x.id])
+          ...(locations.enemies||[]).map(x=>[x,x.interactionRadius||88,x.id]),
+          ...residents.map(x=>[x,x.interactionRadius||58,x.name||x.id])
         ];
         for(const [target,range,label] of targets){
           if(!candidateWorld.findPath(locations.spawn,target,range,candidateWorld.playerRadius))
@@ -107,6 +112,7 @@ export function updateCollision(c,id,patch){
   if(p.shape==="none"){delete p.radius;delete p.width;delete p.height;p.reason=p.reason||"该对象不阻挡玩家移动";}
   if(p.shape==="circle"){delete p.width;delete p.height;p.radius=p.radius||12;delete p.reason;}
   if(p.shape==="rect"){delete p.radius;p.width=p.width||24;p.height=p.height||24;delete p.reason;}
+  if(p.shape==="mask"){delete p.radius;delete p.width;delete p.height;delete p.reason;}
   return p;
 }
 
@@ -115,7 +121,7 @@ export function getObjectPosition(c,id){
   const rock=c.rocks.find(o=>o.id===id);if(rock)return {x:rock.x,y:rock.y};
   const tree=id.match(/^tree-trunk-(\d+)$/);if(tree){const item=c.trees[Number(tree[1])];if(item)return {x:item[0],y:item[1]};}
   for(const key of ["npc","chest","spring"])if(id===key)return {x:c.locations[key].x,y:c.locations[key].y};
-  for(const key of ["herbs","enemies"]){const item=c.locations[key].find(o=>o.id===id);if(item)return {x:item.x,y:item.y};}
+  for(const key of ["herbs","enemies","residents"]){const item=c.locations[key].find(o=>o.id===id);if(item)return {x:item.x,y:item.y};}
   return null;
 }
 export function moveObject(c,id,x,y){
@@ -130,7 +136,7 @@ export function moveObject(c,id,x,y){
       if(tree&&c.trees[Number(tree[1])]){c.trees[Number(tree[1])][0]=x;c.trees[Number(tree[1])][1]=y;}
       else if(["npc","chest","spring"].includes(id)){c.locations[id].x=x;c.locations[id].y=y;}
       else{
-        const item=[...c.locations.herbs,...c.locations.enemies].find(o=>o.id===id);
+        const item=[...c.locations.herbs,...c.locations.enemies,...c.locations.residents].find(o=>o.id===id);
         if(!item)throw new Error("对象位置不支持编辑："+id);
         item.x=x;item.y=y;
       }

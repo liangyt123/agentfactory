@@ -23,6 +23,13 @@ const server=http.createServer((req,res)=>{
 const listen=()=>new Promise(resolve=>server.listen(0,"127.0.0.1",()=>resolve(server.address().port)));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const snapshot=page=>page.evaluate(()=>window.__GAME_TEST__?.snapshot());
+async function beginViaMenus(page){
+  await page.getByRole("button",{name:"开始游戏"}).click();
+  await page.locator('[data-hero="hanli"]').click();
+  await page.getByRole("button",{name:/下一步：灵根/}).click();
+  await page.locator('[data-root="fire"]').click();
+  await page.getByRole("button",{name:/踏入青岚谷/}).click();
+}
 function findClearDiagonalTarget(state){
   const collision={objects:new Map(state.enemies.map(enemy=>[enemy.id,enemy]))};
   const candidates=[];
@@ -187,7 +194,7 @@ try{
   page.on("pageerror",error=>errors.push(error.message));
   page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
   await page.goto("http://127.0.0.1:"+port+"/?test=1");
-  await page.getByRole("button",{name:/开始修行/}).waitFor({state:"visible"});
+  await page.getByRole("button",{name:"开始游戏"}).waitFor({state:"visible"});
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().sceneAssetsReady);
   let state=await snapshot(page);
   assert.equal(state.mode,"title","game must start in title mode");
@@ -203,7 +210,7 @@ try{
   assert.equal(sealedGuardian.dormant,true,"the guardian must remain sealed until the quest chain is completed");
   await page.screenshot({path:path.join(artifacts,"01-title-desktop.png"),fullPage:true});
 
-  await page.getByRole("button",{name:/开始修行/}).click();
+  await beginViaMenus(page);
   await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().mode==="exploration");
   const initialSpawn=await snapshot(page);
   assert.equal(state.enemyTelegraphs.find(enemy=>enemy.id==="stone-wolf")?.pattern,"strike",
@@ -759,7 +766,7 @@ try{
   async function reloadPaused(){
     await page.reload();
     await page.waitForFunction(()=>window.__GAME_TEST__?.snapshot().sceneAssetsReady);
-    await page.getByRole("button",{name:/开始修行/}).click();
+    await beginViaMenus(page);
     await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().mode==="exploration");
     await page.keyboard.press("Escape");
     await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().mode==="paused");

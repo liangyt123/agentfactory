@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+require("../assets/collision-data.js");
 const world = require("../world.js");
 
 test("map is rectangular, uses known tiles, and has closed borders", () => {
@@ -8,38 +9,36 @@ test("map is rectangular, uses known tiles, and has closed borders", () => {
   assert.equal(world.map[0].length * world.tileSize, world.width);
 });
 
-test("circle collision respects water, rocks, trees, shrine, chest, spring and NPC", () => {
+test("image-alpha masks respect visible silhouettes for rocks, trunks, shrine, chest and spring", () => {
   assert.equal(world.isBlocked(550, 180, world.playerRadius), true, "water blocks the player's full radius");
   assert.equal(world.isBlocked(550, 205, world.playerRadius), false, "path immediately south of water remains walkable");
-  assert.equal(world.isBlocked(125, 210, world.playerRadius), true, "rock blocks its full collision radius");
-  assert.equal(world.isBlocked(300, 106, world.playerRadius), true, "tree trunk blocks movement");
-  assert.equal(world.isBlocked(180, 160, world.playerRadius), true, "shrine footprint blocks movement");
-  assert.equal(world.isBlocked(260, 237, world.playerRadius), true, "chest blocks movement");
+  assert.equal(world.isBlocked(125, 210, 0), true, "opaque rock pixels block");
+  assert.equal(world.isBlocked(125, 225, 0), false, "transparent rock pixels remain walkable");
+  assert.equal(world.isBlocked(300, 99, 0), true, "tree trunk pixels block movement");
+  assert.equal(world.isBlocked(300, 110, 0), false, "tree canopy and transparent trunk pixels remain walkable");
+  assert.equal(world.isBlocked(180, 155, 0), true, "shrine image silhouette blocks");
+  assert.equal(world.isBlocked(180, 190, 0), false, "transparent shrine pixels remain walkable");
+  assert.equal(world.isBlocked(260, 222, 0), true, "chest image silhouette blocks");
+  assert.equal(world.isBlocked(260, 235, 0), false, "transparent pixels below chest remain walkable");
   assert.equal(world.isBlocked(795, 171, world.playerRadius), true, "spring basin blocks movement");
   assert.equal(world.isBlocked(300, 391, world.playerRadius), true, "NPC blocks direct overlap");
 });
 
-test("sprite footprints block the base and release unpainted ground or overhangs", () => {
-  assert.equal(world.objectBlocksCircle("rock-west-1",125,197,0),true);
-  assert.equal(world.objectBlocksCircle("rock-west-1",125,225,0),false);
-  assert.equal(world.objectBlocksCircle("tree-trunk-2",300,99,0),true);
-  assert.equal(world.objectBlocksCircle("tree-trunk-2",278,66,0),false);
-  assert.equal(world.objectBlocksCircle("shrine",180,155,0),true);
-  assert.equal(world.objectBlocksCircle("shrine",180,177,0),false);
-  assert.equal(world.objectBlocksCircle("chest",260,222,0),true);
-  assert.equal(world.objectBlocksCircle("chest",260,243,0),false);
+test("generated silhouettes are mapped to every authored static image object", () => {
+  assert.equal(world.activeObjectMasks().length,50);
+  for(const id of ["rock-west-1","tree-trunk-2","shrine","chest","spring"]){
+    assert.ok(world.maskContours(id).length>0,id+" should expose the same contour used for collision preview");
+  }
 });
 
 test("movement slides along obstacles and cannot tunnel through water", () => {
   const water = world.moveCircle(550, 220, 0, -100, world.playerRadius);
   assert.ok(water.y >= 202, "player radius must remain outside the water tile");
   assert.ok(water.y < 220, "player should still move up to the shoreline");
-  const trunk=world.colliders.find(c=>c.id==="tree-trunk-2");
-  const edge=trunk.y+trunk.r+world.playerRadius;
-  const startY=edge+18;
-  assert.equal(world.isBlocked(trunk.x,startY,world.playerRadius),false);
-  const tree=world.moveCircle(trunk.x,startY,0,-80,world.playerRadius);
-  assert.ok(tree.y>=edge-1e-6,"player should stop before the tree trunk");
+  const startY=130;
+  assert.equal(world.isBlocked(300,startY,world.playerRadius),false);
+  const tree=world.moveCircle(300,startY,0,-45,world.playerRadius);
+  assert.ok(tree.y>100,"player should stop before opaque trunk pixels");
   assert.ok(tree.y<startY,"player should approach the tree");
   assert.equal(world.isBlocked(tree.x,tree.y,world.playerRadius),false);
   const slide = world.moveCircle(510, 220, 90, -80, world.playerRadius);
@@ -52,7 +51,7 @@ test("every world object has an explicit per-object collider or no-collision pol
   assert.equal(policies.get("herb-1").shape,"none");
   assert.equal(policies.get("mist-fox").shape,"none");
   assert.equal(policies.get("npc").shape,"circle");
-  assert.equal(policies.get("shrine").shape,"rect");
+  assert.equal(policies.get("shrine").shape,"mask");
   for(const policy of world.collisionPolicies){
     assert.ok(policy.anchor,policy.id+" must declare its anchor");
     assert.ok(policy.anchorPoint&&Number.isFinite(policy.anchorPoint.x)&&Number.isFinite(policy.anchorPoint.y),policy.id+" must declare a local anchor point");
@@ -77,9 +76,8 @@ test("all first-quest locations are reachable through collision-safe paths", () 
   }
 });
 
- test("pathfinding remains available beside a tree collision boundary",()=>{
-  const trunk=world.colliders.find(c=>c.id==="tree-trunk-2");
-  const start={x:trunk.x,y:trunk.y+trunk.r+world.playerRadius+0.5};
+ test("pathfinding remains available beside a tree image-mask boundary",()=>{
+  const start={x:300,y:130};
   assert.equal(world.isBlocked(start.x,start.y,world.playerRadius),false,"test must start outside the actual trunk footprint");
   const pathAroundTree=world.findPath(start,{x:550,y:210},8,world.playerRadius);
   assert.ok(pathAroundTree&&pathAroundTree.length>0,"a valid position next to a tree must still be routable");
@@ -93,6 +91,9 @@ test("invalid coordinates and map boundaries are blocked", () => {
 });
 
 test("generated image alpha masks are authoritative runtime colliders",()=>{
+  const config=world.defaultConfig();
+  const rock=config.rocks.find(item=>item.id==="rock-west-1"),policy=config.collisionPolicies.find(item=>item.id==="rock-west-1");
+  Object.assign(rock,{x:400,y:300});Object.assign(policy,{shape:"mask",position:{x:400,y:300},anchorPoint:{x:0,y:0},offset:{x:0,y:0}});
   const collisionData={
     schema_version:1,
     generator_version:"test",
@@ -102,9 +103,9 @@ test("generated image alpha masks are authoritative runtime colliders",()=>{
         anchor:{x:0,y:0},offset:{x:0,y:0},mask_bits:Buffer.from([1]).toString("base64")
       }
     },
-    instances:[{id:"sprite-at-400-300",asset_id:"sprite-test",x:400,y:300,scale:1}]
+    instances:[{id:"rock-west-1",asset_id:"sprite-test",x:400,y:300,scale:1}]
   };
-  const withSprite=world.createWorld(world.defaultConfig(),collisionData);
+  const withSprite=world.createWorld(config,collisionData);
   assert.deepEqual(withSprite.validateAssetCollisionData(),[]);
   assert.equal(withSprite.isBlocked(400.5,300.5,0.1),true,"opaque source pixel must block");
   assert.equal(withSprite.isBlocked(401.5,300.5,0.1),false,"transparent neighboring pixel must remain walkable");
@@ -198,7 +199,8 @@ test("pathfinding uses the same live moving-object colliders as runtime movement
     ["shrine",config.locations.shrine],["chest",config.locations.chest],
     ["spring",config.locations.spring],["npc",config.locations.npc],
     ...config.locations.herbs.map(item=>[item.id,item]),
-    ...config.locations.enemies.map(item=>[item.id,item])
+    ...config.locations.enemies.map(item=>[item.id,item]),
+    ...config.locations.residents.map(item=>[item.id,item])
   ]);
   config.collisionPolicies=config.collisionPolicies.filter(policy=>positions.has(policy.id)).map(policy=>({
     ...policy,shape:"none",anchor:"center",position:{x:positions.get(policy.id).x,y:positions.get(policy.id).y},

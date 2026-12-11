@@ -5,23 +5,23 @@
 <meta name="description" content="山海问道：青岚谷，原创东方奇幻俯视角修仙 RPG。">
 <title>山海问道：青岚谷</title><link rel="icon" href="./assets/seal.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css">
 </head>
-<body><main class="app">
+<body><main class="app reference-hud">
 <header class="topbar game-hud">
   <section class="hud-character" aria-label="人物信息">
     <div class="hud-avatar" aria-hidden="true"></div>
     <div class="hud-character-info">
-      <div class="hud-name"><strong>林砚</strong><span id="realmText">炼气一层</span></div>
+      <div class="hud-name"><strong id="heroName">韩立</strong><span id="realmText">炼气一层</span></div>
       <div class="hud-meter"><span>气血</span><div class="meter-track"><i id="hpFill" class="hp-fill"></i><b id="hpText">100 / 100</b></div></div>
       <div class="hud-meter"><span>修为</span><div class="meter-track"><i id="xpFill" class="xp-fill"></i><b id="xpText">0 / 100</b></div></div>
     </div>
   </section>
   <nav class="hud-nav" aria-label="修行功能">
-    <button type="button" class="hud-entry" popovertarget="inventoryPanel"><span aria-hidden="true">囊</span>储物袋</button>
-    <button type="button" class="hud-entry" popovertarget="spellPanel"><span aria-hidden="true">符</span>法术</button>
-    <button type="button" class="hud-entry" popovertarget="techniquePanel"><span aria-hidden="true">诀</span>功法</button>
-    <button type="button" class="hud-entry" popovertarget="equipmentPanel"><span aria-hidden="true">器</span>法宝</button>
-    <button type="button" class="hud-entry" popovertarget="savePanel"><span aria-hidden="true">卷</span>存档</button>
-    <button type="button" class="hud-entry" popovertarget="settingsPanel"><span aria-hidden="true">设</span>设置</button>
+    <button type="button" class="hud-entry" popovertarget="inventoryPanel"><svg class="hud-icon" aria-hidden="true"><use href="./assets/icons/hud-icons.svg#pouch"/></svg>储物袋</button>
+    <button type="button" class="hud-entry" popovertarget="spellPanel"><svg class="hud-icon" aria-hidden="true"><use href="./assets/icons/hud-icons.svg#spell"/></svg>法术</button>
+    <button type="button" class="hud-entry" popovertarget="techniquePanel"><svg class="hud-icon" aria-hidden="true"><use href="./assets/icons/hud-icons.svg#technique"/></svg>功法</button>
+    <button type="button" class="hud-entry" popovertarget="equipmentPanel"><svg class="hud-icon" aria-hidden="true"><use href="./assets/icons/hud-icons.svg#artifact"/></svg>法宝</button>
+    <button type="button" class="hud-entry" popovertarget="savePanel"><svg class="hud-icon" aria-hidden="true"><use href="./assets/icons/hud-icons.svg#save"/></svg>存档</button>
+    <button type="button" class="hud-entry" popovertarget="settingsPanel"><svg class="hud-icon" aria-hidden="true"><use href="./assets/icons/hud-icons.svg#settings"/></svg>设置</button>
   </nav>
 </header>
 <section id="savePanel" class="panel-card hud-panel" popover aria-labelledby="saveHeading">
@@ -42,15 +42,15 @@
 <div id="startOverlay" class="start-overlay">
   <div class="start-card">
     <img class="start-seal" src="./assets/seal.svg" width="42" height="42" alt="">
-    <p class="start-subtitle">第一章 · 青岚谷</p>
-    <h1>山海问道</h1>
-    <p class="start-copy">谷中灵脉异动，玄清道人正在山道尽头等你。</p>
-    <button id="startBtn" class="primary-button" disabled>开始修行 <span aria-hidden="true">→</span></button>
+    <section id="mainMenu" class="menu-screen"><p class="start-subtitle">东方修仙 · 开启你的道途</p><h1>山海问道</h1><p class="start-copy">青岚谷灵脉初醒，一段修仙旅程由此开始。</p><div class="main-menu-actions"><button id="newGameBtn" class="primary-button" disabled>开始游戏</button><button id="continueBtn" class="menu-secondary" disabled>继续存档</button><button id="titleSettingsBtn" class="menu-secondary">设置</button></div><small id="saveHint">第一章 · 青岚谷</small></section>
+    <section id="characterSelect" class="menu-screen hidden"><p class="start-subtitle">第一步 · 选择你的形象</p><h2>选择人物</h2><div class="character-choices" role="group" aria-label="选择人物形象"><button type="button" class="character-choice selected" data-hero="hanli"><span class="portrait portrait-one"></span><b>韩立</b><small>谨慎求道</small></button><button type="button" class="character-choice" data-hero="qingyi"><span class="portrait portrait-two"></span><b>青衣行者</b><small>自在逍遥</small></button><button type="button" class="character-choice" data-hero="xuanqing"><span class="portrait portrait-three"></span><b>玄清道人</b><small>守谷传道</small></button></div><div class="menu-buttons"><button id="characterBack" class="menu-secondary">返回</button><button id="characterNext" class="primary-button">下一步：灵根</button></div></section>
+    <section id="rootSelect" class="menu-screen hidden"><p class="start-subtitle">第二步 · 天赋初定</p><h2>择一灵根</h2><p class="start-copy">选择你的本命灵根；它将影响修行与法术倾向。</p><div class="root-choices" role="group" aria-label="选择灵根"><button class="root-choice active" data-root="fire">🔥<b>火灵根</b></button><button class="root-choice" data-root="water">💧<b>水灵根</b></button><button class="root-choice" data-root="wood">🌿<b>木灵根</b></button><button class="root-choice" data-root="earth">⛰<b>土灵根</b></button><button class="root-choice" data-root="metal">⚔<b>金灵根</b></button></div><div class="menu-buttons"><button id="rootBack" class="menu-secondary">返回选人</button><button id="startBtn" class="primary-button" disabled>踏入青岚谷 <span aria-hidden="true">→</span></button></div></section>
   </div>
 </div>
 <div id="pauseOverlay" class="pause-overlay hidden" role="dialog" aria-modal="true"><div class="pause-card"><p class="eyebrow">QINGLAN VALLEY</p><h2>暂歇片刻</h2><p>山风未停，道心暂定。按 ESC 或点击按钮继续修行。</p><button id="resumeBtn" class="primary-button">继续修行 <span>→</span></button></div></div>
+<div id="battleOverlay" class="battle-overlay hidden" aria-live="polite"><div class="battle-top"><small>青岚谷 · 遭遇战</small><h2 id="battleEnemyName">雾尾灵狐</h2><p id="battleEnemyRealm">灵兽 · 迷雾山谷</p></div><div class="battle-duel" aria-hidden="true"><img id="battleHeroImage" src="./assets/battle/hanli.png" alt=""><div id="battleEnemyPortrait" class="battle-enemy-portrait"></div></div><div class="battle-status"><div><b id="battleEnemyHp">70 / 70</b><span>妖兽气血</span></div><div class="battle-bar"><i id="battleEnemyHpFill"></i></div><div><b id="battlePlayerHp">100 / 100</b><span>韩立 · 气血　　灵力 <strong id="battlePlayerMp">45 / 60</strong></span></div><div class="battle-bar player"><i id="battlePlayerHpFill"></i></div></div><div class="battle-actions"><button type="button" data-action="attack">御剑斩 <kbd>J</kbd><small>消耗时间　造成武器伤害</small></button><button type="button" data-action="skill">火符术 <kbd>K</kbd><small>消耗灵力　造成法术伤害</small></button><button type="button" data-action="pill">服用回气散 <kbd>Q</kbd><small>恢复气血与灵力</small></button><button type="button" data-action="flee">暂避锋芒 <kbd>Esc</kbd><small>返回遭遇地点</small></button></div><div class="battle-message"><strong id="battleMessage">留意妖兽的起手预警</strong><span id="battleActionHint">行动和敌人状态沿用山谷中的同一场战斗</span></div></div>
 <div id="dialogue" class="dialogue hidden" role="dialog" aria-modal="true"><div class="dialogue-avatar" id="dialogueAvatar">玄</div><div class="dialogue-content"><div class="dialogue-head"><strong id="dialogueName">玄清道人</strong><span>青岚谷 · 守谷人</span></div><p id="dialogueText"></p><button id="dialogueNext" class="dialogue-next">继续 <span>↵</span></button></div></div>
-<div id="toast" class="toast" aria-live="polite"></div><div class="stage-caption"><span>青岚谷 · 外门试炼地</span><span>春 · 薄雾</span></div>
+<div id="toast" class="toast" aria-live="polite"></div><div class="stage-caption"><span id="zoneCaption">青岚谷 · 外门试炼地</span><span>春 · 薄雾</span></div>
 </div>
 <div class="touch-controls" aria-label="触屏操作">
  <div class="touch-dpad" aria-label="移动方向">
@@ -78,7 +78,7 @@
   <div><span>修仙历</span><strong id="calendarText">1 年 1 月 1 日</strong></div>
   <div><span>寿命</span><strong id="lifespanText">16 / 100 岁</strong></div>
 </section>
-<section class="panel-card quest-card"><div class="panel-heading"><span>当前历练</span><small id="questState">未接取</small></div><h3 id="questTitle">谷中初试</h3><p id="questDescription">与玄清道人交谈，了解青岚谷的异动。</p>
+<section class="panel-card quest-card"><div class="panel-heading"><span>当前历练</span><button id="journalOpen" class="journal-link" type="button" popovertarget="questJournal">L · 任务日志</button><small id="questState">未接取</small></div><h3 id="questTitle">谷中初试</h3><p id="questDescription">与玄清道人交谈，了解青岚谷的异动。</p>
 <div class="quest-objective"><span class="objective-dot"></span><span id="objectiveOneLabel">采集灵息草</span><b id="herbCount">0 / 3</b></div><div class="quest-objective"><span class="objective-dot beast"></span><span id="objectiveTwoLabel">驱逐妖兽</span><b id="killCount">0 / 1</b></div><div class="quest-progress"><i id="questFill"></i></div><p class="quest-hint" id="questHint">靠近守谷人，按 E 交谈。</p></section>
 <section class="panel-card"><div class="panel-heading"><span>修行状态</span></div>
 <div class="meter cultivation-meter"><div class="practice-controls"><small id="practiceStatus" aria-live="polite">灵泉旁按 T 静心修炼</small><button id="cultivateBtn" class="item-action" type="button">静心修炼 · T</button></div><div class="breakthrough-controls"><small id="breakthroughStatus" aria-live="polite">继续积累修为，达到当前境界上限后开启突破仪式。</small><button id="breakthroughBtn" class="item-action" data-action="breakthrough" type="button" disabled>山神祠 · 突破仪式</button></div></div>
@@ -87,6 +87,7 @@
 <div class="currency-row"><span>灵石</span><strong>◆ <b id="stoneText">0</b></strong></div></section>
 <section class="panel-card tip-card"><div class="panel-heading"><span>修行札记</span><small>小提示</small></div><p>灵泉附近按 R 吐纳，可恢复灵力并积攒灵气。灵气充足后，火符术威力更强。</p></section>
 </aside></section>
+<section id="questJournal" class="quest-journal" popover aria-labelledby="journalTitle"><header><div><small>青岚谷 · 人物与支线</small><h2 id="journalTitle">行旅札记</h2></div><button type="button" class="ghost-button" popovertarget="questJournal" popovertargetaction="hide" aria-label="关闭任务日志">关闭</button></header><div id="chapterStoryList" class="chapter-story-list"></div></section>
 <section id="techniquePanel" class="panel-card hud-panel" popover aria-labelledby="techniqueHeading">
   <div class="hud-panel-heading"><h2 id="techniqueHeading">功法</h2><button type="button" class="ghost-button" popovertarget="techniquePanel" popovertargetaction="hide" aria-label="关闭功法">关闭</button></div>
   <div id="techniqueList" class="technique-list" aria-label="功法列表"></div>

@@ -1,6 +1,497 @@
 {
   "schema_version": 1,
-  "description": "Per-image collision authoring. Do not add guessed assets: source sprites and object placements must be supplied with evidence-backed per-asset tuning.",
-  "assets": [],
-  "instances": []
+  "description": "Alpha silhouettes rasterized from the exact rendered watercolor PNG props. Tree colliders use trunk-only frames; herbs, residents, and enemies remain deliberately non-blocking.",
+  "assets": [
+    {
+      "id": "ancient-pine-trunk",
+      "image": "collision-sources/ancient-pine-trunk.png",
+      "mask_source": "alpha",
+      "alpha_threshold": 48,
+      "min_component_area_px": 1,
+      "contour_simplify_px": 1,
+      "anchor": {
+        "x": 31,
+        "y": 83
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "collision_mode": "mask",
+      "frame": {
+        "x": 49,
+        "y": 80,
+        "width": 37,
+        "height": 96
+      }
+    },
+    {
+      "id": "moss-rock",
+      "image": "collision-sources/moss-rock.png",
+      "mask_source": "alpha",
+      "alpha_threshold": 48,
+      "min_component_area_px": 1,
+      "contour_simplify_px": 1,
+      "anchor": {
+        "x": 56,
+        "y": 76
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "collision_mode": "mask"
+    },
+    {
+      "id": "mountain-shrine",
+      "image": "collision-sources/mountain-shrine.png",
+      "mask_source": "alpha",
+      "alpha_threshold": 48,
+      "min_component_area_px": 1,
+      "contour_simplify_px": 1,
+      "anchor": {
+        "x": 100,
+        "y": 118
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "collision_mode": "mask"
+    },
+    {
+      "id": "old-wood-chest",
+      "image": "collision-sources/old-wood-chest.png",
+      "mask_source": "alpha",
+      "alpha_threshold": 48,
+      "min_component_area_px": 1,
+      "contour_simplify_px": 1,
+      "anchor": {
+        "x": 48,
+        "y": 72
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "collision_mode": "mask"
+    },
+    {
+      "id": "spirit-spring",
+      "image": "collision-sources/spirit-spring.png",
+      "mask_source": "alpha",
+      "alpha_threshold": 48,
+      "min_component_area_px": 1,
+      "contour_simplify_px": 1,
+      "anchor": {
+        "x": 80,
+        "y": 56
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "collision_mode": "mask"
+    },
+    {
+      "id": "golden-ginkgo-trunk",
+      "image": "collision-sources/golden-ginkgo-trunk.png",
+      "mask_source": "alpha",
+      "alpha_threshold": 48,
+      "min_component_area_px": 1,
+      "contour_simplify_px": 1,
+      "anchor": {
+        "x": 31,
+        "y": 83
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "collision_mode": "mask",
+      "frame": {
+        "x": 49,
+        "y": 80,
+        "width": 37,
+        "height": 96
+      }
+    },
+    {
+      "id": "blue-cedar-trunk",
+      "image": "collision-sources/blue-cedar-trunk.png",
+      "mask_source": "alpha",
+      "alpha_threshold": 48,
+      "min_component_area_px": 1,
+      "contour_simplify_px": 1,
+      "anchor": {
+        "x": 31,
+        "y": 83
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "collision_mode": "mask",
+      "frame": {
+        "x": 49,
+        "y": 80,
+        "width": 37,
+        "height": 96
+      }
+    }
+  ],
+  "instances": [
+    {
+      "id": "rock-west-1",
+      "asset_id": "moss-rock",
+      "x": 125,
+      "y": 210,
+      "scale": 0.5906250000000001
+    },
+    {
+      "id": "rock-west-2",
+      "asset_id": "moss-rock",
+      "x": 125,
+      "y": 265,
+      "scale": 0.5468750000000001
+    },
+    {
+      "id": "rock-east-1",
+      "asset_id": "moss-rock",
+      "x": 835,
+      "y": 250,
+      "scale": 0.5468750000000001
+    },
+    {
+      "id": "rock-east-2",
+      "asset_id": "moss-rock",
+      "x": 870,
+      "y": 300,
+      "scale": 0.5906250000000001
+    },
+    {
+      "id": "rock-south-west",
+      "asset_id": "moss-rock",
+      "x": 165,
+      "y": 490,
+      "scale": 0.56875
+    },
+    {
+      "id": "rock-south-east",
+      "asset_id": "moss-rock",
+      "x": 820,
+      "y": 510,
+      "scale": 0.6125
+    },
+    {
+      "id": "rock-north-1",
+      "asset_id": "moss-rock",
+      "x": 420,
+      "y": 140,
+      "scale": 0.48125000000000007
+    },
+    {
+      "id": "rock-south-1",
+      "asset_id": "moss-rock",
+      "x": 580,
+      "y": 520,
+      "scale": 0.48125000000000007
+    },
+    {
+      "id": "rock-east-north",
+      "asset_id": "moss-rock",
+      "x": 885,
+      "y": 175,
+      "scale": 0.48125000000000007
+    },
+    {
+      "id": "rock-south-mid",
+      "asset_id": "moss-rock",
+      "x": 380,
+      "y": 515,
+      "scale": 0.39375
+    },
+    {
+      "id": "rock-east-lake",
+      "asset_id": "moss-rock",
+      "x": 1380,
+      "y": 300,
+      "scale": 0.48125000000000007
+    },
+    {
+      "id": "rock-east-grove",
+      "asset_id": "moss-rock",
+      "x": 1250,
+      "y": 520,
+      "scale": 0.525
+    },
+    {
+      "id": "rock-east-south",
+      "asset_id": "moss-rock",
+      "x": 1380,
+      "y": 740,
+      "scale": 0.525
+    },
+    {
+      "id": "rock-south-grove-1",
+      "asset_id": "moss-rock",
+      "x": 930,
+      "y": 750,
+      "scale": 0.4375
+    },
+    {
+      "id": "rock-south-grove-2",
+      "asset_id": "moss-rock",
+      "x": 660,
+      "y": 760,
+      "scale": 0.39375
+    },
+    {
+      "id": "rock-riverbank",
+      "asset_id": "moss-rock",
+      "x": 1180,
+      "y": 760,
+      "scale": 0.48125000000000007
+    },
+    {
+      "id": "tree-trunk-0",
+      "asset_id": "ancient-pine-trunk",
+      "x": 70,
+      "y": 90,
+      "scale": 1.1
+    },
+    {
+      "id": "tree-trunk-1",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 180,
+      "y": 92,
+      "scale": 0.9
+    },
+    {
+      "id": "tree-trunk-2",
+      "asset_id": "blue-cedar-trunk",
+      "x": 300,
+      "y": 100,
+      "scale": 0.8
+    },
+    {
+      "id": "tree-trunk-3",
+      "asset_id": "ancient-pine-trunk",
+      "x": 430,
+      "y": 85,
+      "scale": 0.85
+    },
+    {
+      "id": "tree-trunk-4",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 550,
+      "y": 85,
+      "scale": 0.9
+    },
+    {
+      "id": "tree-trunk-5",
+      "asset_id": "blue-cedar-trunk",
+      "x": 690,
+      "y": 90,
+      "scale": 1.1
+    },
+    {
+      "id": "tree-trunk-6",
+      "asset_id": "ancient-pine-trunk",
+      "x": 875,
+      "y": 95,
+      "scale": 1
+    },
+    {
+      "id": "tree-trunk-7",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 75,
+      "y": 300,
+      "scale": 1
+    },
+    {
+      "id": "tree-trunk-8",
+      "asset_id": "blue-cedar-trunk",
+      "x": 170,
+      "y": 280,
+      "scale": 0.85
+    },
+    {
+      "id": "tree-trunk-9",
+      "asset_id": "ancient-pine-trunk",
+      "x": 120,
+      "y": 430,
+      "scale": 0.9
+    },
+    {
+      "id": "tree-trunk-10",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 225,
+      "y": 520,
+      "scale": 0.8
+    },
+    {
+      "id": "tree-trunk-11",
+      "asset_id": "blue-cedar-trunk",
+      "x": 355,
+      "y": 520,
+      "scale": 0.9
+    },
+    {
+      "id": "tree-trunk-12",
+      "asset_id": "ancient-pine-trunk",
+      "x": 540,
+      "y": 530,
+      "scale": 0.85
+    },
+    {
+      "id": "tree-trunk-13",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 680,
+      "y": 510,
+      "scale": 1
+    },
+    {
+      "id": "tree-trunk-14",
+      "asset_id": "blue-cedar-trunk",
+      "x": 880,
+      "y": 420,
+      "scale": 1
+    },
+    {
+      "id": "tree-trunk-15",
+      "asset_id": "ancient-pine-trunk",
+      "x": 890,
+      "y": 535,
+      "scale": 0.8
+    },
+    {
+      "id": "tree-trunk-16",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 850,
+      "y": 205,
+      "scale": 0.72
+    },
+    {
+      "id": "tree-trunk-17",
+      "asset_id": "blue-cedar-trunk",
+      "x": 620,
+      "y": 190,
+      "scale": 0.7
+    },
+    {
+      "id": "tree-trunk-18",
+      "asset_id": "ancient-pine-trunk",
+      "x": 390,
+      "y": 180,
+      "scale": 0.7
+    },
+    {
+      "id": "tree-trunk-19",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 1010,
+      "y": 110,
+      "scale": 0.9
+    },
+    {
+      "id": "tree-trunk-20",
+      "asset_id": "blue-cedar-trunk",
+      "x": 1160,
+      "y": 270,
+      "scale": 0.85
+    },
+    {
+      "id": "tree-trunk-21",
+      "asset_id": "ancient-pine-trunk",
+      "x": 1380,
+      "y": 150,
+      "scale": 0.9
+    },
+    {
+      "id": "tree-trunk-22",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 1390,
+      "y": 430,
+      "scale": 1
+    },
+    {
+      "id": "tree-trunk-23",
+      "asset_id": "blue-cedar-trunk",
+      "x": 1170,
+      "y": 500,
+      "scale": 1.05
+    },
+    {
+      "id": "tree-trunk-24",
+      "asset_id": "ancient-pine-trunk",
+      "x": 1380,
+      "y": 560,
+      "scale": 0.9
+    },
+    {
+      "id": "tree-trunk-25",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 1000,
+      "y": 780,
+      "scale": 0.9
+    },
+    {
+      "id": "tree-trunk-26",
+      "asset_id": "blue-cedar-trunk",
+      "x": 1180,
+      "y": 780,
+      "scale": 1
+    },
+    {
+      "id": "tree-trunk-27",
+      "asset_id": "ancient-pine-trunk",
+      "x": 1370,
+      "y": 780,
+      "scale": 0.85
+    },
+    {
+      "id": "tree-trunk-28",
+      "asset_id": "golden-ginkgo-trunk",
+      "x": 320,
+      "y": 750,
+      "scale": 0.9
+    },
+    {
+      "id": "tree-trunk-29",
+      "asset_id": "blue-cedar-trunk",
+      "x": 560,
+      "y": 770,
+      "scale": 0.85
+    },
+    {
+      "id": "tree-trunk-30",
+      "asset_id": "ancient-pine-trunk",
+      "x": 820,
+      "y": 760,
+      "scale": 0.9
+    },
+    {
+      "id": "shrine",
+      "asset_id": "mountain-shrine",
+      "x": 180,
+      "y": 150,
+      "scale": 1
+    },
+    {
+      "id": "chest",
+      "asset_id": "old-wood-chest",
+      "x": 260,
+      "y": 235,
+      "interactionRadius": 58,
+      "scale": 1
+    },
+    {
+      "id": "spring",
+      "asset_id": "spirit-spring",
+      "x": 795,
+      "y": 168,
+      "interactionRadius": 78,
+      "scale": 1
+    }
+  ]
 }

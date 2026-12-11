@@ -46,7 +46,11 @@
     "equippable active fire techniques and passive derived combat/resource bonuses",
     "active spring-side cultivation practice that spends qi, grants realm-scaled experience and observes a simulation-time cooldown",
     "explicit realm breakthrough ritual at the mountain shrine, separate from experience accumulation",
-    "material and spirit-stone costs for realm breakthrough with atomic inventory consumption"
+    "material and spirit-stone costs for realm breakthrough with atomic inventory consumption",
+    "three named valley residents with distinct original portrait art and per-person interaction locations",
+    "three linked resident story quests connecting the west herb garden, bamboo-shade bridge and eastern seal road",
+    "persistent side-story acceptance, objectives and completion with a visible journal and one-time rewards",
+    "new dialogue portraits, resident markers, story-specific quest states and named exploration zones"
   ],
   "art_direction": {
     "style": "original stylized top-down Chinese fantasy",
@@ -123,7 +127,11 @@
     "experience accumulation never changes the realm automatically; reaching the threshold marks breakthrough ready and retains all experience",
     "meditation pauses while breakthrough is pending; realm, passive techniques and derived stats advance only after a shrine ritual",
     "breakthrough ritual requires 3 spirit herbs, 1 recovery pill and 30 spirit stones; failed attempts preserve all resources",
-    "version 10 saves preserve pending breakthrough experience and valid v9 or older saves migrate without losing cultivation progress"
+    "version 10 saves preserve pending breakthrough experience and valid v9 or older saves migrate without losing cultivation progress",
+    "柳青, 沈猎户 and 顾行舟 have unique rendered portraits and proximity-driven dialogue",
+    "the resident story arcs unlock in order, require their stated collection, combat and eastern-gate exploration objectives, and never repeat rewards",
+    "resident positions and explicit no-block collision policies round-trip through the scene editor and the game runtime",
+    "version 12 saves preserve resident story progress; version 11 and older saves migrate to a valid untouched story state"
   ],
   "scope_exclusions": [
     "multiplayer",
@@ -143,7 +151,9 @@
       "paused"
     ],
     "transitions": [
-      "title -> exploration",
+      "title menu -> character selection",
+      "character selection -> spiritual-root selection",
+      "spiritual-root selection -> exploration",
       "exploration -> dialogue",
       "dialogue -> exploration",
       "exploration -> paused",

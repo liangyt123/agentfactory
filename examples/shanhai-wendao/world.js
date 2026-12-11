@@ -15,6 +15,7 @@
     finitePoint(s.scale) && s.scale.x > 0 && s.scale.x <= 4 && s.scale.y > 0 && s.scale.y <= 4 &&
     Number.isFinite(s.opacity) && s.opacity >= 0 && s.opacity <= 1 && Number.isFinite(s.blur) && s.blur >= 0 && s.blur <= 64);
   function collisionOrigin(p) {
+    if(p.shape==="mask")return {x:p.position.x+p.offset.x,y:p.position.y+p.offset.y};
     return {x:p.position.x+p.anchorPoint.x+p.offset.x,y:p.position.y+p.anchorPoint.y+p.offset.y};
   }
   function usableConfig(c) {
@@ -26,21 +27,21 @@
       !c.map.every(row => typeof row === "string" && row.length === c.width / c.tileSize && !/[^TGWP]/.test(row)) ||
       !Array.isArray(c.rocks) || !Array.isArray(c.trees) ||
       !c.locations || !c.locations.spawn || !c.locations.shrine || !c.locations.npc || !c.locations.chest || !c.locations.spring ||
-      !Array.isArray(c.locations.herbs) || !Array.isArray(c.locations.enemies) ||
+      !Array.isArray(c.locations.herbs) || !Array.isArray(c.locations.enemies) || !Array.isArray(c.locations.residents) ||
       !Array.isArray(c.collisionPolicies)) return false;
     const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
     if (![c.locations.spawn,c.locations.shrine,c.locations.npc,c.locations.chest,c.locations.spring,
-      ...c.locations.herbs,...c.locations.enemies].every(point)) return false;
+      ...c.locations.herbs,...c.locations.enemies,...c.locations.residents].every(point)) return false;
     if (!c.rocks.every(o => o && typeof o.id === "string" && point(o) && o.x >= 0 && o.y >= 0 && o.x <= c.width && o.y <= c.height && Number.isFinite(o.r) && o.r > 0)) return false;
     if (!c.trees.every(o => Array.isArray(o) && o.length >= 3 && o.every(Number.isFinite) && o[0] >= 0 && o[1] >= 0 && o[0] <= c.width && o[1] <= c.height && o[2] > 0)) return false;
     const ids = new Set();
     if (!/^T+$/.test(c.map[0]) || !/^T+$/.test(c.map[c.map.length-1]) ||
       c.map.some(row => row[0] !== "T" || row[row.length-1] !== "T")) return false;
     if (![c.locations.spawn,c.locations.npc,c.locations.chest,c.locations.spring,
-      ...c.locations.herbs,...c.locations.enemies].every(p => p.x >= 0 && p.y >= 0 && p.x <= c.width && p.y <= c.height)) return false;
+      ...c.locations.herbs,...c.locations.enemies,...c.locations.residents].every(p => p.x >= 0 && p.y >= 0 && p.x <= c.width && p.y <= c.height)) return false;
     for (const p of c.collisionPolicies) {
       if (!p || typeof p.id !== "string" || ids.has(p.id) || !validDisplayAnchor(p.display_anchor) || !validShadow(p.shadow) ||
-        !["circle","rect","none"].includes(p.shape) || !p.position || !p.offset ||
+        !["circle","rect","mask","none"].includes(p.shape) || !p.position || !p.offset ||
         !point(p.position) || !point(p.anchorPoint) || !point(p.offset) || p.position.x < 0 || p.position.y < 0 || p.position.x > c.width || p.position.y > c.height || typeof p.anchor !== "string" || !p.anchor || p.anchor.length > 64 ||
         !["unverified","verified_by_frames","verified_by_runtime"].includes(p.referenceStatus)) return false;
       ids.add(p.id);
@@ -51,13 +52,13 @@
     }
     const expected = [
       ...c.rocks.map(o => o.id), ...c.trees.map((_,i) => "tree-trunk-"+i),
-      "shrine","chest","spring","npc",...c.locations.herbs.map(o => o.id),...c.locations.enemies.map(o => o.id)
+      "shrine","chest","spring","npc",...c.locations.herbs.map(o => o.id),...c.locations.enemies.map(o => o.id),...c.locations.residents.map(o=>o.id)
     ];
     if (expected.length !== ids.size || expected.some(id => !ids.has(id))) return false;
     const positions = new Map([
       ...c.rocks.map(o => [o.id,o]), ...c.trees.map((o,i) => ["tree-trunk-"+i,{x:o[0],y:o[1]}]),
       ["shrine",c.locations.shrine],["chest",c.locations.chest],["spring",c.locations.spring],["npc",c.locations.npc],
-      ...c.locations.herbs.map(o => [o.id,o]), ...c.locations.enemies.map(o => [o.id,o])
+      ...c.locations.herbs.map(o => [o.id,o]), ...c.locations.enemies.map(o => [o.id,o]), ...c.locations.residents.map(o=>[o.id,o])
     ]);
     for (const p of c.collisionPolicies) {
       const source = positions.get(p.id);
@@ -70,6 +71,14 @@
       const raw = root.localStorage?.getItem(WORLD_CONFIG_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
+      if(parsed.locations&&!Array.isArray(parsed.locations.residents))parsed.locations.residents=cloneData(defaultLocations.residents);
+      if(parsed.locations&&Array.isArray(parsed.locations.residents)&&Array.isArray(parsed.collisionPolicies))for(const person of defaultLocations.residents){
+        if(!parsed.locations.residents.some(item=>item.id===person.id))parsed.locations.residents.push({...person});
+        if(!parsed.collisionPolicies.some(item=>item.id===person.id)){
+          const authored=defaultCollisionPolicies.find(item=>item.id===person.id),resident=parsed.locations.residents.find(item=>item.id===person.id);
+          parsed.collisionPolicies.push({...authored,position:{x:resident.x,y:resident.y}});
+        }
+      }
       return usableConfig(parsed) ? parsed : null;
     } catch (_) { return null; }
   }
@@ -103,10 +112,10 @@
     }
     // A river divides the eastern forest. Two stone bridges keep both routes
     // usable, while the old western valley and its pond remain intact.
-    if(row>=3&&row<=16){cells[22]="W";cells[23]="W";}
+    if(row>=1&&row<=16){cells[22]="W";cells[23]="W";}
     if(row>=2&&row<=4){for(let column=25;column<=27;column++)cells[column]="W";}
-    if(row===7||row===8){for(let column=13;column<=27;column++)cells[column]="P";}
-    if(row===13||row===14){for(let column=13;column<=27;column++)cells[column]="P";}
+    if(row===7){for(let column=13;column<=27;column++)cells[column]="P";}
+    if(row===13){for(let column=13;column<=27;column++)cells[column]="P";}
     if(row>=7&&row<=14)cells[27]="P";
     return cells.join("");
   });
@@ -144,6 +153,11 @@
     shrine: { x: 180, y: 150 },
     spawn: { x: 235, y: 390 },
     npc: { x: 300, y: 386, interactionRadius: 76 },
+    residents: [
+      {id:"resident-liuqing",name:"柳青",role:"灵草医师",zone:"西谷药圃",portrait:0,x:505,y:315,interactionRadius:58},
+      {id:"resident-shenlie",name:"沈猎户",role:"巡山猎户",zone:"竹影溪桥",portrait:1,x:925,y:480,interactionRadius:58},
+      {id:"resident-guxingzhou",name:"顾行舟",role:"传信弟子",zone:"东境古道",portrait:2,x:1180,y:620,interactionRadius:58}
+    ],
     chest: { x: 260, y: 235, interactionRadius: 58 },
     spring: { x: 795, y: 168, interactionRadius: 78 },
     herbs: [
@@ -163,19 +177,20 @@
   const defaultCollisionPolicies = [
     // Local footprints measured from the shipped sprites at their display scale.
     // Rocks use the lower body; the pine canopy and shrine roof are overhangs.
-    ...defaultRocks.map(({id,x,y,r}) => ({
-      id,shape:"rect",anchor:"rock-base",position:{x,y},
-      anchorPoint:{x:-.86*r,y:-.77*r},offset:{x:0,y:0},width:1.72*r,height:.76*r,
+    ...defaultRocks.map(({id,x,y}) => ({
+      id,shape:"mask",anchor:"image-alpha-rock",position:{x,y},
+      anchorPoint:{x:56,y:76},offset:{x:0,y:0},
       referenceStatus:"unverified"
     })),
     ...defaultTrees.map(([x,y,s],i) => ({
-      id:"tree-trunk-"+i,shape:"circle",anchor:"trunk-base",position:{x,y},
-      anchorPoint:{x:0,y:-4*s},offset:{x:0,y:0},radius:10*s,referenceStatus:"unverified"
+      id:"tree-trunk-"+i,shape:"mask",anchor:"trunk-silhouette",position:{x,y},
+      anchorPoint:{x:31,y:83},offset:{x:0,y:0},referenceStatus:"unverified"
     })),
-    {id:"shrine",shape:"rect",anchor:"wall-base",position:defaultLocations.shrine,anchorPoint:{x:-46,y:-12},offset:{x:0,y:0},width:92,height:26,referenceStatus:"unverified"},
-    {id:"chest",shape:"rect",anchor:"chest-base",position:defaultLocations.chest,anchorPoint:{x:-33,y:-27},offset:{x:0,y:0},width:66,height:21,referenceStatus:"unverified"},
-    {id:"spring",shape:"circle",anchor:"interaction-point",position:defaultLocations.spring,anchorPoint:{x:0,y:0},offset:{x:0,y:3},radius:25,referenceStatus:"unverified"},
+    {id:"shrine",shape:"mask",anchor:"image-alpha-shrine",position:defaultLocations.shrine,anchorPoint:{x:100,y:118},offset:{x:0,y:0},referenceStatus:"unverified"},
+    {id:"chest",shape:"mask",anchor:"image-alpha-chest",position:defaultLocations.chest,anchorPoint:{x:48,y:72},offset:{x:0,y:0},referenceStatus:"unverified"},
+    {id:"spring",shape:"mask",anchor:"image-alpha-spring",position:defaultLocations.spring,anchorPoint:{x:80,y:56},offset:{x:0,y:0},referenceStatus:"unverified"},
     {id:"npc",shape:"circle",anchor:"foot",position:defaultLocations.npc,anchorPoint:{x:0,y:0},offset:{x:0,y:5},radius:11,referenceStatus:"unverified"},
+    ...defaultLocations.residents.map(person=>({id:person.id,shape:"none",anchor:"portrait-marker",position:{x:person.x,y:person.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:"A dialogue-only resident uses a separate interaction radius and does not block exploration movement.",referenceStatus:"unverified"})),
     ...defaultLocations.herbs.map(h=>({id:h.id,shape:"none",anchor:"center",position:{x:h.x,y:h.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:"Collectibles are non-blocking; pickup uses a separate proximity radius.",referenceStatus:"unverified"})),
     ...defaultLocations.enemies.map(e=>({id:e.id,shape:"none",anchor:"center",position:{x:e.x,y:e.y},anchorPoint:{x:0,y:0},offset:{x:0,y:0},reason:e.id==="qingluan-warden"?"The sealed guardian is non-blocking; its encounter uses explicit attack ranges.":"Enemies are non-blocking; combat uses separate attack/proximity ranges.",referenceStatus:"unverified"}))
   ];
@@ -189,6 +204,22 @@
   const trees = cloneData(persistedConfig?.trees ?? defaultTrees);
   const locations = cloneData(persistedConfig?.locations ?? defaultLocations);
   const collisionPolicies = cloneData(persistedConfig?.collisionPolicies ?? defaultCollisionPolicies);
+  // Upgrade older local scene drafts without replacing authored terrain or placements.
+  if(!Array.isArray(locations.residents))locations.residents=cloneData(defaultLocations.residents);
+  for(const resident of defaultLocations.residents){
+    if(!locations.residents.some(person=>person.id===resident.id))locations.residents.push({...resident});
+    if(!collisionPolicies.some(policy=>policy.id===resident.id)){
+      const policy=defaultCollisionPolicies.find(item=>item.id===resident.id),person=locations.residents.find(item=>item.id===resident.id);
+      collisionPolicies.push({...policy,position:{x:person.x,y:person.y}});
+    }
+  }
+  // Older world/v3 drafts used circles and rectangles for these same image
+  // objects. Upgrade them to the authored alpha masks while retaining offsets.
+  for(const authored of defaultCollisionPolicies){
+    if(authored.shape!=="mask")continue;
+    const policy=collisionPolicies.find(item=>item.id===authored.id);
+    if(policy&&policy.shape!=="mask")Object.assign(policy,{shape:"mask",anchor:authored.anchor,anchorPoint:{...authored.anchorPoint},offset:policy.offset||{...authored.offset}});
+  }
   // Existing browser drafts predate the final encounter. Preserve their
   // authored map and objects while adding the new chapter-owned guardian.
   const guardianId="qingluan-warden";
@@ -203,7 +234,11 @@
     collisionPolicies.push({...authored,position:{x:guardianLocation.x,y:guardianLocation.y}});
   }
 
-  const colliders = collisionPolicies.filter(p=>p.shape!=="none").map(p=>{
+  const maskInstances=(generatedCollisionData.instances||[]).flatMap(instance=>{
+    const policy=collisionPolicies.find(item=>item.id===instance.id);
+    return policy?.shape==="mask"?[{...instance,x:policy.position.x,y:policy.position.y,anchor:policy.anchorPoint,offset:policy.offset}]:[];
+  });
+  const colliders = collisionPolicies.filter(p=>p.shape!=="none"&&p.shape!=="mask").map(p=>{
     const {x,y}=collisionOrigin(p);
     if(p.shape==="circle")return {type:"circle",id:p.id,x,y,r:p.radius};
     return {type:"rect",id:p.id,x,y,width:p.width,height:p.height};
@@ -216,12 +251,13 @@
       ...trees.map((_,i)=>"tree-trunk-"+i),
       "shrine","chest","spring","npc",
       ...locations.herbs.map(h=>h.id),
-      ...locations.enemies.map(e=>e.id)
+      ...locations.enemies.map(e=>e.id),...locations.residents.map(person=>person.id)
     ];
     for(const policy of collisionPolicies){
       if(!policy.id||seen.has(policy.id))errors.push("duplicate or empty collision policy id: "+policy.id);
       seen.add(policy.id);
-      if(!["circle","rect","none"].includes(policy.shape))errors.push(policy.id+" has an unknown collision shape");
+      if(!["circle","rect","mask","none"].includes(policy.shape))errors.push(policy.id+" has an unknown collision shape");
+      if(policy.shape==="mask"&&!maskInstances.some(instance=>instance.id===policy.id))errors.push(policy.id+" has no generated image-alpha collider");
       if(!policy.anchor||!policy.position||!policy.offset||
         ![policy.position.x,policy.position.y,policy.offset.x,policy.offset.y].every(Number.isFinite))
         errors.push(policy.id+" has an invalid anchor or offset");
@@ -261,7 +297,7 @@
     if (!mask || mask.collision_mode !== "mask" || !instance ||
       ![instance.x,instance.y,instance.scale,circleX,circleY,radius].every(Number.isFinite) ||
       instance.scale <= 0 || radius < 0) return false;
-    const anchor = mask.anchor || {x:0,y:0}, offset = mask.offset || {x:0,y:0}, scale = instance.scale;
+    const anchor = instance.anchor || mask.anchor || {x:0,y:0}, offset = instance.offset || mask.offset || {x:0,y:0}, scale = instance.scale;
     const originX = instance.x + offset.x - anchor.x * scale;
     const originY = instance.y + offset.y - anchor.y * scale;
     const minX = Math.max(0,Math.floor((circleX-radius-originX)/scale));
@@ -363,7 +399,7 @@
     for (const source of colliders) {
       if(source.id!==ignoreId&&colliderBlocksCircle(source,x,y,radius,objects?.get(source.id)))return true;
     }
-    for (const instance of generatedCollisionData.instances || []) {
+    for (const instance of maskInstances) {
       const mask=generatedCollisionData.assets?.[instance.asset_id];
       if(mask&&assetMaskIntersectsCircle(mask,instance,x,y,radius))return true;
     }
@@ -500,5 +536,13 @@
     return snapshotConfig({width:defaultWidth,height:defaultHeight,tileSize:defaultTileSize,map:defaultMap,rocks:defaultRocks,trees:defaultTrees,locations:defaultLocations,collisionPolicies:defaultCollisionPolicies});
   }
 
-  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,isSolidTile,objectBlocksCircle,activeObjectColliders,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,createWorld,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
+  function maskContours(id,policyOverride){
+    const base=maskInstances.find(item=>item.id===id);if(!base)return [];
+    const policy=policyOverride||collisionPolicies.find(item=>item.id===id);
+    const instance=policy?{...base,x:policy.position.x,y:policy.position.y,anchor:policy.anchorPoint,offset:policy.offset}:base;
+    const mask=generatedCollisionData.assets?.[instance.asset_id];if(!mask)return [];
+    const scale=instance.scale,ox=instance.x+instance.offset.x-instance.anchor.x*scale,oy=instance.y+instance.offset.y-instance.anchor.y*scale;
+    return (mask.contours||[]).map(contour=>({role:contour.role,points:contour.simplified_points.map(([x,y])=>({x:ox+x*scale,y:oy+y*scale}))}));
+  }
+  return Object.freeze({width,height,tileSize,playerRadius,map,rocks,trees,colliders,collisionPolicies,locations,isBlocked,isSolidTile,objectBlocksCircle,activeObjectColliders,activeObjectMasks:()=>maskInstances,hasMaskCollider:id=>maskInstances.some(instance=>instance.id===id),maskContours,assetMaskIntersectsCircle,validateAssetCollisionData,moveCircle,canTraverse,findPath,validateMap,validateCollisionPolicies,collisionOrigin,validDisplayAnchor,validShadow,exportConfig,defaultConfig,createWorld,worldConfigKey:WORLD_CONFIG_KEY,worldConfigSchema:WORLD_CONFIG_SCHEMA});
 });
