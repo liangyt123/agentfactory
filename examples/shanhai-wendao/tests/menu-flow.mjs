@@ -53,9 +53,9 @@ try{
   // Give the browser timing margin because screenshots/CI can pause animation frames
   // while a key is held; the original tightly timed route intermittently missed range.
   const walkFor=async(key,duration)=>{await page.keyboard.down(key);await page.waitForTimeout(duration);await page.keyboard.up(key);await page.waitForTimeout(120);};
-  await walkFor("ArrowUp",700);
-  await walkFor("ArrowRight",1800);
-  await walkFor("ArrowDown",260);
+  await walkFor("ArrowUp",650);
+  await walkFor("ArrowRight",1550);
+  await walkFor("ArrowDown",180);
   await page.keyboard.press("e");
   await page.locator("#dialogue").waitFor({state:"visible",timeout:5000});
   assert.equal(await page.locator("#dialogueName").textContent(),"柳青");
