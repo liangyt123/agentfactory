@@ -80,11 +80,15 @@ try{
   }
   await page.locator("#battleOverlay").getByRole("button",{name:/暂避锋芒/}).click();
   await page.locator("#battleOverlay").waitFor({state:"hidden"});
+  // Retreat returns the player to the encounter point. Move back along the
+  // approach path before opening the journal so another nearby enemy cannot
+  // immediately start a new encounter while the player remains stationary.
+  await walkFor("ArrowLeft",900);
+  assert.equal(await page.locator("body").getAttribute("data-game-mode"),"exploration","the retreat route must end outside combat");
   await page.getByRole("button",{name:/任务日志/}).click();
   await page.getByText("药香里的异脉 · 柳青").waitFor({state:"visible"});
   await page.locator("#questJournal").getByRole("button",{name:"关闭任务日志"}).click();
 
-  await page.keyboard.down("ArrowLeft");await page.waitForTimeout(900);await page.keyboard.up("ArrowLeft");
   await page.keyboard.down("ArrowUp");await page.waitForTimeout(550);await page.keyboard.up("ArrowUp");
   await page.waitForTimeout(120);
   await page.screenshot({path:path.join(artifacts,"hud-fog-revealed.png")});
