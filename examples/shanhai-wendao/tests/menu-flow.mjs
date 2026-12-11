@@ -62,6 +62,27 @@ try{
   await page.getByRole("button",{name:/继续/}).last().click();
   await page.locator("#dialogue").waitFor({state:"hidden"});
   assert.equal(await page.locator("#questState").textContent(),"进行中","first main quest must be accepted through dialogue");
+  // Enter and leave the connected stream region through normal player input.
+  await page.keyboard.down("ArrowLeft");await page.waitForTimeout(220);await page.keyboard.up("ArrowLeft");
+  await page.keyboard.press("e");
+  await page.locator("#streamRegion").waitFor({state:"visible"});
+  assert.equal(await page.locator("body").getAttribute("data-region"),"stream");
+  await page.screenshot({path:path.join(artifacts,"journey-map-transition.png")});
+  const regionBefore=await page.locator("#streamCanvas").screenshot();
+  await page.keyboard.down("ArrowRight");await page.waitForTimeout(350);await page.keyboard.up("ArrowRight");
+  const regionAfter=await page.locator("#streamCanvas").screenshot();
+  assert.notDeepEqual(regionAfter,regionBefore,"movement changes the connected area view");
+  await page.keyboard.down("ArrowUp");await page.waitForTimeout(500);await page.keyboard.up("ArrowUp");
+  await page.keyboard.down("ArrowRight");await page.waitForTimeout(4200);await page.keyboard.up("ArrowRight");
+  await page.keyboard.down("ArrowUp");await page.waitForTimeout(250);await page.keyboard.up("ArrowUp");
+  await page.keyboard.press("e");
+  assert.match(await page.locator("#streamMessage").textContent(),/碑文/,"normal input must reach and inspect the landmark across the ford");
+  await page.screenshot({path:path.join(artifacts,"journey-map-transition.png")});
+  await page.getByRole("button",{name:"返回青岚谷"}).click();
+  await page.locator("#streamRegion").waitFor({state:"hidden"});
+  assert.equal(await page.locator("body").getAttribute("data-region"),null);
+  fs.writeFileSync(path.join(artifacts,"journey-map-transition.json"),JSON.stringify({from:"青岚谷",to:"听泉溪",entry:"keyboard movement and E",movement:"keyboard crossed ford and inspected stele",return:"return button",scope:"connected area prototype"},null,2)+"\n");
+  await page.keyboard.down("ArrowRight");await page.waitForTimeout(220);await page.keyboard.up("ArrowRight");
 
   // Walk from the starting point to the resident using ordinary directional input.
   // Give the browser timing margin because screenshots/CI can pause animation frames
@@ -92,16 +113,21 @@ try{
     await page.screenshot({path:path.join(artifacts,"experience-battle-after.png")});
     const worldData=world.defaultConfig();
     const terrainCounts={};for(const row of worldData.map)for(const tile of row)terrainCounts[tile]=(terrainCounts[tile]||0)+1;
-    const readme=fs.readFileSync(path.join(root,"README.md"),"utf8");
-    const documentedMissing=readme.includes("第二张独立区域地图、秘境、章节入口");
+    const transitionObserved=fs.existsSync(path.join(artifacts,"journey-map-transition.json"));
     const visibleMovement=Boolean(heroBefore&&heroAfter&&Math.abs(heroAfter.x-heroBefore.x)>4);
     const experience={schema:"shanhai-main-flow-experience/v1",scope:"initial main-flow encounter and default map data",observations:{terrainCounts,playerHpBeforeIdle:hpBefore,playerHpAfterIdle:hpAfter,heroXBefore:heroBefore?.x,heroXAfter:heroAfter?.x},findings:[
-      {id:"map-connectivity",status:documentedMissing?"failed":"uncertain",evidence:documentedMissing?"README.md explicitly lists a second independent area and entrances as unfinished":"No verified second-area traversal in this run",impact:"Exploration has no demonstrated route into another map."},
-      {id:"combat-spatial-feedback",status:visibleMovement?"uncertain":"failed",evidence:visibleMovement?"Portrait moved during the movement probe; spatial action still requires review":"The battle hero did not visibly move after holding left; compare experience-battle-before.png and experience-battle-after.png",impact:"The fixed battle scene does not show positioning or dodging, making real-time combat read as a command screen."},
+      {id:"map-connectivity",status:transitionObserved?"uncertain":"failed",evidence:transitionObserved?"Real input entered and exited 听泉溪; see journey-map-transition.json and screenshot":"No verified second-area traversal in this run",impact:"The connected area is a small prototype; its depth and variety require review."},
+      {id:"combat-spatial-feedback",status:visibleMovement?"uncertain":"failed",evidence:visibleMovement?"Portrait moved during the movement probe; spatial action still requires review":"The battle hero did not visibly move after holding left; compare experience-battle-before.png and experience-battle-after.png",impact:visibleMovement?"Movement is shown through scaled portrait offsets; timing and spatial clarity still need review.":"The fixed battle scene does not show positioning or dodging, making real-time combat read as a command screen."},
       {id:"terrain-experience",status:"uncertain",evidence:"Default tile counts and starting/encounter screenshots only; no full-map traversal",impact:"Tile types alone do not establish distinct biomes or exploration variety."}
     ]};
     experience.status=experience.findings.some(item=>item.status==="failed")?"failed":"incomplete";
     fs.writeFileSync(path.join(artifacts,"experience.json"),JSON.stringify(experience,null,2)+"\n");
+    assert.ok(visibleMovement,"real movement must visibly displace the battle hero");
+    const farHp=await page.locator("#battleEnemyHp").textContent();
+    await page.keyboard.press("j");await page.waitForTimeout(100);
+    assert.equal(await page.locator("#battleEnemyHp").textContent(),farHp,"melee must miss when out of range");
+    await page.keyboard.down("ArrowRight");await page.waitForTimeout(650);await page.keyboard.up("ArrowRight");
+    await page.waitForTimeout(200);
 
     // Review the actual encounter at mobile size and exercise its visible
     // touch action, then return to desktop for the existing keyboard check.
@@ -120,6 +146,11 @@ try{
     const after=Number((await page.locator("#battleEnemyHp").textContent()).split(" / ")[0]);
     assert.ok(after<before,"mobile attack button must damage the enemy");
     await page.screenshot({path:path.join(artifacts,"mobile-battle-attack.png")});
+    const heroMobileBefore=await page.locator("#battleHeroImage").boundingBox();
+    const dpad=await page.getByRole("button",{name:"向左"}).boundingBox();
+    await page.mouse.move(dpad.x+dpad.width/2,dpad.y+dpad.height/2);await page.mouse.down();await page.waitForTimeout(350);await page.mouse.up();
+    const heroMobileAfter=await page.locator("#battleHeroImage").boundingBox();
+    assert.ok(Math.abs(heroMobileAfter.x-heroMobileBefore.x)>4,"mobile battle movement must be visible");
     await page.setViewportSize({width:1440,height:810});
     await page.waitForTimeout(800);
   }
@@ -182,6 +213,25 @@ try{
   assert.ok(dimensions.width<=dimensions.innerWidth,"mobile viewport has no horizontal overflow");
   assert.ok(dimensions.height<=dimensions.innerHeight,"full-screen mobile viewport has no document overflow");
   await page.screenshot({path:path.join(artifacts,"hud-mobile.png")});
+  // Use a fresh touch-enabled mobile session to enter and leave the new area.
+  if(process.env.GAMECHECK_OUTPUT){
+    const mobile=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+    try{
+      await mobile.goto(`http://127.0.0.1:${port}/`);
+      await mobile.getByRole("button",{name:"开始游戏"}).click();
+      await mobile.getByRole("button",{name:/下一步：灵根/}).click();
+      await mobile.getByRole("button",{name:/踏入青岚谷/}).click();
+      await mobile.locator("#heroName").waitFor({state:"visible"});
+      const left=await mobile.getByRole("button",{name:"向左"}).boundingBox();
+      await mobile.mouse.move(left.x+left.width/2,left.y+left.height/2);await mobile.mouse.down();await mobile.waitForTimeout(220);await mobile.mouse.up();
+      await mobile.getByRole("button",{name:"交互",exact:true}).tap();
+      await mobile.locator("#streamRegion").waitFor({state:"visible"});
+      assert.equal(await mobile.locator(".touch-controls").isVisible(),true);
+      await mobile.screenshot({path:path.join(artifacts,"mobile-stream-region.png")});
+      await mobile.getByRole("button",{name:"返回青岚谷"}).tap();
+      await mobile.locator("#streamRegion").waitFor({state:"hidden"});
+    }finally{await mobile.close();}
+  }
   assert.deepEqual(errors,[],"normal UI flow must not emit browser errors");
   console.log("PASS: real UI menu/character/root selection, keyboard exploration, fog discovery, save/resume and mobile layout.");
 }catch(error){

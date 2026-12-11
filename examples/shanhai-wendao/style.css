@@ -366,3 +366,19 @@ body.at-title .stage-caption,body.at-title .dialogue,body.at-title .toast { visi
  .reference-hud .exploration-info-toggle { top:118px; }
  .reference-hud .side-panel[data-open="true"] { top:156px; }
 }
+
+.stream-region {position:fixed;inset:0;z-index:18;background:#283f37;overflow:hidden}
+.stream-region.hidden {display:none}
+.stream-region canvas {width:100%;height:100%;object-fit:contain;background:#243d34;image-rendering:auto}
+.stream-region-header {position:absolute;top:16px;left:16px;right:16px;display:flex;justify-content:space-between;gap:12px;align-items:start;color:#f4e8ca;text-shadow:0 2px 4px #000}
+.stream-region-header strong {font-size:24px;letter-spacing:.15em}.stream-region-header p {font-size:12px;margin:5px 0}.stream-region-header button {padding:9px;border:1px solid #c8ad72;background:#172620eF;color:#f4e5bb;border-radius:4px}
+.stream-region-help {position:absolute;left:16px;bottom:14px;color:#f2e6c8;text-shadow:0 2px 4px #000;font-size:11px}
+@media(max-width:760px){body[data-region="stream"] .touch-controls{z-index:21}body[data-region="stream"] .touch-actions button:not([data-action="interact"]){visibility:hidden}.stream-region-help{bottom:83px}.stream-region-header strong{font-size:18px}.stream-region-header p{font-size:10px}}
+
+@media(max-width:760px){.stream-region canvas{object-fit:cover}}
+
+@media(max-width:760px){
+ body[data-game-mode="combat"] .touch-controls{z-index:31;left:8px;bottom:10px;width:116px;transform:none;justify-content:center}
+ body[data-game-mode="combat"] .touch-actions{display:none}
+ body[data-game-mode="combat"] .battle-actions{margin-left:120px;width:calc(100% - 120px)}
+}

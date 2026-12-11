@@ -42,7 +42,7 @@ func screenNames() []string {
 			names = append(names, device+"-"+screen+".png")
 		}
 	}
-	return append(names, "battle-encounter.png", "battle-spell-hit.png", "battle-spell-followup.png", "battle-spell-recovery.png", "mobile-battle-encounter.png", "mobile-battle-attack.png", "experience-battle-before.png", "experience-battle-after.png", "mobile-small-hud.png", "mobile-portrait-hud.png", "mobile-landscape-hud.png")
+	return append(names, "battle-encounter.png", "battle-spell-hit.png", "battle-spell-followup.png", "battle-spell-recovery.png", "mobile-battle-encounter.png", "mobile-battle-attack.png", "experience-battle-before.png", "experience-battle-after.png", "mobile-small-hud.png", "mobile-portrait-hud.png", "mobile-landscape-hud.png", "mobile-stream-region.png")
 }
 func screenshot(dir, name string) ([]byte, string, error) {
 	allowed := false

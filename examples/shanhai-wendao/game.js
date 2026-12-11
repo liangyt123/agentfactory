@@ -1,3 +1,4 @@
+import { createStreamRegion, moveStreamPlayer, drawStreamRegion } from "./stream-region.mjs";
 import { loadSceneAssets } from "./scene-assets.mjs";
 import { REALM_STAGES, awardExperience, createProgressionState, experienceRequired, isProgressionState, realmProgress, realmStats } from "./progression.mjs";
 import { canCompleteQuest, createQuestState, isQuestState, transitionQuest } from "./quest-model.mjs";
@@ -34,6 +35,8 @@ const enemies=world.locations.enemies.map(location=>{
  return {...location,...profile,dormant:profile.dormant??false,alive:true,cooldown:0,windup:0,recovery:0,attackType:null,nextAttackType:"strike",hit:0,phase:1,moving:false};
 });
 const liveCollision={objects:new Map(enemies.map(enemy=>[enemy.id,enemy]))};
+const regionGate={x:Math.max(48,world.locations.spawn.x-55),y:world.locations.spawn.y};
+let regionActive=false,regionState=createStreamRegion();
 const player={...world.locations.spawn,hp:100,maxHp:100,mp:45,maxMp:60,qi:10,stones:0,facing:"right",attack:0,skill:0,invulnerable:0,walk:0,moving:false,motionState:"idle"};
 let inventory=createStartingInventory(),inventoryFilter="all",inventorySort="default";
 const cultivation=createProgressionState();
@@ -63,7 +66,7 @@ for(const control of [collisionOverlay,settingsCollision]){
 collisionOverlay.disabled=false;
 const quest={accepted:false,completed:false,kills:0};
 let started=false,mode="title",dialogAction=null,last=0,toastTimer=0,particles=[],floating=[],gameTime=0;
-let combatEnemy=null,combatReturnPosition=null,combatResultTimer=0,battleActionTimer=0,encounterGrace=0;
+let combatEnemy=null,combatReturnPosition=null,combatEnemyOrigin=null,combatResultTimer=0,battleActionTimer=0,encounterGrace=0;
 function animateBattle(action,duration=520){const overlay=$("battleOverlay");overlay.dataset.action=action;clearTimeout(battleActionTimer);battleActionTimer=setTimeout(()=>{if(overlay.dataset.action===action)delete overlay.dataset.action;},duration);}
 const SWORD_ATTACK_SECONDS=.28, SWORD_READY_SECONDS=.65;
 let swordReady=0, swordFacing=player.facing;
@@ -91,9 +94,13 @@ function setMode(next){
  if(mode==="combat")updateBattleHud();
  return true;
 }
-function startEncounter(enemy){if(mode!=="exploration"||!enemy?.alive||enemy.dormant)return;combatEnemy=enemy;combatReturnPosition={x:player.x,y:player.y};combatResultTimer=0;player.attack=0;player.skill=0;player.moving=false;Object.keys(keys).forEach(key=>keys[key]=false);enemies.forEach(item=>item.moving=false);setMode("combat");updateBattleHud();}
-function updateBattleHud(){if(!combatEnemy)return;const battle=$("battleOverlay");battle.toggleAttribute("data-telegraph",combatEnemy.windup>0);$("battleEnemyName").textContent=combatEnemy.name;$("battleEnemyHp").textContent=combatEnemy.hp+" / "+combatEnemy.maxHp;$("battleEnemyHpFill").style.width=(100*combatEnemy.hp/combatEnemy.maxHp)+"%";$("battlePlayerHp").textContent=player.hp+" / "+player.maxHp;$("battlePlayerHpFill").style.width=(100*player.hp/player.maxHp)+"%";$("battlePlayerMp").textContent=player.mp+" / "+player.maxMp;$("battleEnemyRealm").textContent=combatEnemy.kind==="guardian"?"东境封印 · "+(combatEnemy.phase===2?"二阶段·狂暴":"镇脉妖王"):combatEnemy.kind==="wolf"?"山魈 · 受邪气侵染":"雾尾灵狐 · 灵兽";$("battleHeroImage").src="./assets/"+(({hanli:"battle/hanli.png",qingyi:"battle/qingyi.png",xuanqing:"battle/xuanqing-restored.png"})[heroId]||"battle/hanli.png");$("battleEnemyPortrait").style.backgroundImage='url("./assets/'+(combatEnemy.kind==="fox"?"battle/mist-fox-restored.png":"battle/mountain-wolf.png")+'")';}function finishEncounter(victory){combatResultTimer=1.5;$("battleMessage").textContent=victory?"胜负已分 · 收剑":"气血不支 · 被传回山谷";$("battleActionHint").textContent=victory?"片刻后返回青岚谷":"修整片刻后继续探索";}
-function returnFromEncounter({retreat=false}={}){if(combatReturnPosition){player.x=combatReturnPosition.x;player.y=combatReturnPosition.y;}const pursued=retreat?combatEnemy:null;if(retreat)encounterGrace=2;combatEnemy=null;combatReturnPosition=null;combatResultTimer=0;if(mode==="combat")setMode("exploration");if(pursued&&pursued.alive){pursued.dormant=true;const timer=setTimeout(()=>{pursued.dormant=false;},4500);timer.unref?.();}updateHUD();}
+function startEncounter(enemy){if(mode!=="exploration"||!enemy?.alive||enemy.dormant)return;combatEnemy=enemy;combatReturnPosition={x:player.x,y:player.y};combatEnemyOrigin={x:enemy.x,y:enemy.y};combatResultTimer=0;player.attack=0;player.skill=0;player.moving=false;Object.keys(keys).forEach(key=>keys[key]=false);enemies.forEach(item=>item.moving=false);setMode("combat");updateBattleHud();}
+function updateBattleHud(){if(!combatEnemy)return;
+ const clamp=(n,max)=>Math.max(-max,Math.min(max,n));
+ if(combatReturnPosition){const x=clamp((player.x-combatReturnPosition.x)*.55,100),y=clamp((player.y-combatReturnPosition.y)*.35,55);$("battleHeroImage").style.translate=x+"px "+y+"px";}
+ if(combatEnemyOrigin){const x=clamp((combatEnemy.x-combatEnemyOrigin.x)*.55,100),y=clamp((combatEnemy.y-combatEnemyOrigin.y)*.35,55);$("battleEnemyPortrait").style.translate=x+"px "+y+"px";}
+ $("battleDistance").textContent="距离 "+Math.round(dist(player,combatEnemy))+" · 移动可闪避";const battle=$("battleOverlay");battle.toggleAttribute("data-telegraph",combatEnemy.windup>0);$("battleEnemyName").textContent=combatEnemy.name;$("battleEnemyHp").textContent=combatEnemy.hp+" / "+combatEnemy.maxHp;$("battleEnemyHpFill").style.width=(100*combatEnemy.hp/combatEnemy.maxHp)+"%";$("battlePlayerHp").textContent=player.hp+" / "+player.maxHp;$("battlePlayerHpFill").style.width=(100*player.hp/player.maxHp)+"%";$("battlePlayerMp").textContent=player.mp+" / "+player.maxMp;$("battleEnemyRealm").textContent=combatEnemy.kind==="guardian"?"东境封印 · "+(combatEnemy.phase===2?"二阶段·狂暴":"镇脉妖王"):combatEnemy.kind==="wolf"?"山魈 · 受邪气侵染":"雾尾灵狐 · 灵兽";$("battleHeroImage").src="./assets/"+(({hanli:"battle/hanli.png",qingyi:"battle/qingyi.png",xuanqing:"battle/xuanqing-restored.png"})[heroId]||"battle/hanli.png");$("battleEnemyPortrait").style.backgroundImage='url("./assets/'+(combatEnemy.kind==="fox"?"battle/mist-fox-restored.png":"battle/mountain-wolf.png")+'")';}function finishEncounter(victory){combatResultTimer=1.5;$("battleMessage").textContent=victory?"胜负已分 · 收剑":"气血不支 · 被传回山谷";$("battleActionHint").textContent=victory?"片刻后返回青岚谷":"修整片刻后继续探索";}
+function returnFromEncounter({retreat=false}={}){const pursued=retreat?combatEnemy:null;if(retreat)encounterGrace=2;combatEnemy=null;combatReturnPosition=null;combatEnemyOrigin=null;$("battleHeroImage").style.translate="";$("battleEnemyPortrait").style.translate="";combatResultTimer=0;if(mode==="combat")setMode("exploration");if(pursued&&pursued.alive){pursued.dormant=true;const timer=setTimeout(()=>{pursued.dormant=false;},4500);timer.unref?.();}updateHUD();}
 function toast(message){const n=$("toast");n.textContent=message;n.classList.add("show");toastTimer=2.1;}
 function grantItems(rewards,{x=player.x,y=player.y,failureMessage="行囊已满，无法收取物品"}={}){
  const next=addItems(inventory,rewards);
@@ -305,8 +312,13 @@ function interactResident(person){
   else talk("东境的信已经送达。等灵泉余韵稳固后，玄清前辈会告诉你如何处理封印下的妖王。");
  }
 }
+function enterStreamRegion(){regionActive=true;regionState=createStreamRegion();Object.keys(keys).forEach(k=>keys[k]=false);$("streamRegion").classList.remove("hidden");document.body.dataset.region="stream";$("streamMessage").textContent="沿石径过溪，可查看听泉古碑。";}
+function leaveStreamRegion(){regionActive=false;Object.keys(keys).forEach(k=>keys[k]=false);$("streamRegion").classList.add("hidden");delete document.body.dataset.region;toast("返回青岚谷");}
+$("streamReturn").addEventListener("click",leaveStreamRegion);
 function interact(){
  if(mode!=="exploration")return;
+ if(regionActive){if(Math.hypot(regionState.x-774,regionState.y-220)<95){regionState.visitedStele=true;$("streamMessage").textContent="碑文：泉声穿石，山路通幽。";}else $("streamMessage").textContent="靠近古碑后按 E 查看。";return;}
+ if(dist(player,regionGate)<36){enterStreamRegion();return;}
  const resident=residents.find(person=>dist(player,person)<person.interactionRadius);
  if(resident){interactResident(resident);return;}
  if(dist(player,npc)<npc.interactionRadius){
@@ -402,14 +414,15 @@ function attack(){
  player.attack=SWORD_ATTACK_SECONDS;
  swordReady=SWORD_ATTACK_SECONDS+SWORD_READY_SECONDS;
  swordFacing=player.facing;
- const target=mode==="combat"?combatEnemy:enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<e.interactionRadius).sort((a,b)=>dist(player,a)-dist(player,b))[0];
- if(target)damageEnemy(target,derivedCombatStats().attack,"sword");
+ const target=mode==="combat"?(combatEnemy&&dist(player,combatEnemy)<combatEnemy.interactionRadius?combatEnemy:null):enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<e.interactionRadius).sort((a,b)=>dist(player,a)-dist(player,b))[0];
+ if(target){if(mode==="combat")$("battleMessage").textContent="御剑命中 · 留意妖兽反击";damageEnemy(target,derivedCombatStats().attack,"sword");}
  else{
+  if(mode==="combat")$("battleMessage").textContent="距离太远 · 靠近后御剑";
   const angle=spriteDirections[swordFacing]*(-Math.PI/4)+Math.PI/2;
   particles.push({x:player.x+Math.cos(angle)*24,y:player.y+Math.sin(angle)*24,life:.22,kind:"slash",facing:swordFacing});
  }
 }
-function castSkill(){if(!["exploration","combat"].includes(mode)||player.skill>0)return;const technique=activeTechnique(techniques,cultivation.realm);if(!technique){toast("当前功法状态无效");return;}if(player.mp<technique.mpCost||player.qi<technique.qiCost){toast("灵力或灵气不足 · 去灵泉吐纳");return;}const target=mode==="combat"?combatEnemy:enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<225).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(!target){toast("附近没有可锁定的妖兽");return;}player.mp-=technique.mpCost;player.qi-=technique.qiCost;player.skill=.75;if(mode==="combat")animateBattle("spell",620);damageEnemy(target,Math.round(derivedCombatStats().firePower*technique.powerMultiplier),"fire");particles.push({x:target.x,y:target.y,life:.65,kind:"burst"});updateHUD();}
+function castSkill(){if(!["exploration","combat"].includes(mode)||player.skill>0)return;const technique=activeTechnique(techniques,cultivation.realm);if(!technique){toast("当前功法状态无效");return;}if(player.mp<technique.mpCost||player.qi<technique.qiCost){toast("灵力或灵气不足 · 去灵泉吐纳");return;}const target=mode==="combat"?(combatEnemy&&dist(player,combatEnemy)<225?combatEnemy:null):enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<225).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(!target){if(mode==="combat")$("battleMessage").textContent="目标太远 · 靠近后施法";else toast("附近没有可锁定的妖兽");return;}if(mode==="combat")$("battleMessage").textContent="术法命中 · 留意妖兽反击";player.mp-=technique.mpCost;player.qi-=technique.qiCost;player.skill=.75;if(mode==="combat")animateBattle("spell",620);damageEnemy(target,Math.round(derivedCombatStats().firePower*technique.powerMultiplier),"fire");particles.push({x:target.x,y:target.y,life:.65,kind:"burst"});updateHUD();}
 function grantExperience(amount,source=player){const result=awardExperience(cultivation,amount);Object.assign(cultivation,result.state);if(result.breakthroughs.length)refreshDerivedStats({restoreGrowth:true});floating.push({x:source.x,y:source.y-42,text:"修为 +"+amount,life:1.1});updateHUD();return result;}
 function damageEnemy(enemy,amount,kind){
  if(!enemy?.alive||enemy.dormant)return;
@@ -462,6 +475,7 @@ function respawnPlayer(){
  updateHUD();
 }
 function update(dt){
+ if(regionActive){const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);regionState=moveStreamPlayer(regionState,dx,dy,dt);const regionCanvas=$("streamCanvas");regionCanvas.style.objectPosition=(Math.max(0,Math.min(1,(regionState.x-120)/660))*100)+"% center";drawStreamRegion(regionCanvas.getContext("2d"),regionState,playerSprite);return;}
  if(mode!=="exploration"&&mode!=="combat")return;
  gameTime+=dt;
  encounterGrace=Math.max(0,encounterGrace-dt);
@@ -1010,6 +1024,7 @@ function render(){
  // Visual height must not decide depth: tree canopies remain above the
  // character only while the trunk's foot is behind the character.
  const depth=[];
+ depth.push({y:regionGate.y,draw:()=>{ctx.save();ctx.strokeStyle="#e3cd8d";ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(regionGate.x,regionGate.y,20,10,0,0,Math.PI*2);ctx.stroke();ctx.fillStyle="#f3dfad";ctx.font="11px serif";ctx.textAlign="center";ctx.fillText("听泉溪 · 入口",regionGate.x,regionGate.y-16);ctx.restore();}});
  obstacles.forEach(o=>{const scale=o.r*2.45/112;depth.push({y:objectDepth("moss-rock",o.id,o.y,scale),draw:()=>drawObject("moss-rock",o.id,o.x,o.y,scale)});});
  trees.forEach(([x,y,scale],i)=>{const id="tree-trunk-"+i,asset=["ancient-pine","golden-ginkgo","blue-cedar"][i%3];depth.push({y:objectDepth(asset,id,y,scale),draw:()=>drawObject(asset,id,x,y,scale)});});
  depth.push({y:objectDepth("mountain-shrine","shrine",world.locations.shrine.y),draw:drawShrine});
@@ -1024,8 +1039,9 @@ function render(){
  depth.forEach(item=>item.draw());
  drawEffects();
  if(collisionOverlay.getAttribute("aria-pressed")==="true")drawCollisionOverlay();
- const nearbyResident=residents.some(person=>dist(player,person)<person.interactionRadius),near=nearbyResident||dist(player,npc)<npc.interactionRadius||dist(player,chest)<chest.interactionRadius||dist(player,spring)<spring.interactionRadius||dist(player,shrine)<shrine.interactionRadius;
+ const nearGate=dist(player,regionGate)<36;const nearbyResident=residents.some(person=>dist(player,person)<person.interactionRadius),near=nearbyResident||dist(player,npc)<npc.interactionRadius||dist(player,chest)<chest.interactionRadius||dist(player,spring)<spring.interactionRadius||dist(player,shrine)<shrine.interactionRadius;
  if(mode==="exploration"&&near){ctx.fillStyle="#10221ee8";ctx.fillRect(player.x-30,player.y+25,60,19);ctx.strokeStyle="#cbb77e";ctx.strokeRect(player.x-30,player.y+25,60,19);ctx.fillStyle="#ead7a5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText(nearbyResident?"E 交谈":"E 交互",player.x,player.y+38);}
+ if(mode==="exploration"&&nearGate){ctx.fillStyle="#10221ee8";ctx.fillRect(player.x-45,player.y+25,90,19);ctx.fillStyle="#ead7a5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("E 前往听泉溪",player.x,player.y+38);}
  const zone=player.x>1080?"东境古道":player.x>820?"竹影溪桥":player.x>430?"西谷药圃":"青岚谷口";$("zoneCaption").textContent="青岚谷 · "+zone;
  ctx.drawImage(fogLayer,0,0);
  ctx.restore();
@@ -1037,6 +1053,7 @@ const menuPanels=document.querySelectorAll(".hud-panel");
 window.addEventListener("keydown",event=>{
  const key=event.key.toLowerCase();
  if(Array.from(menuPanels).some(panel=>panel.matches(":popover-open")))return;
+ if(key==="escape"&&regionActive){leaveStreamRegion();return;}
  if(key==="escape"){
  if(mode==="exploration"){setMode("paused");Object.keys(keys).forEach(name=>keys[name]=false);}
   else if(mode==="paused")setMode("exploration");
@@ -1052,6 +1069,7 @@ window.addEventListener("keydown",event=>{
  if(!["exploration","combat"].includes(mode))return;
  if(["arrowup","arrowdown","arrowleft","arrowright"].includes(key))event.preventDefault();
  const action=keyboardActions[key];
+ if(regionActive&&action&&key!=="e")return;
  if(typeof action==="function")action();
  else keys[key]=true;
 });
@@ -1088,6 +1106,7 @@ if(touchControls){
  touchControls.querySelectorAll("[data-action]").forEach(button=>{
   button.addEventListener("pointerdown",event=>{
    event.preventDefault();
+   if(regionActive&&button.dataset.action!=="interact")return;
    if(mode==="combat"){if(button.dataset.action==="flee")returnFromEncounter({retreat:true});else if(button.dataset.action==="pill")useBattlePill();else actions[button.dataset.action]?.();}else if(mode==="exploration")actions[button.dataset.action]?.();
   });
  });

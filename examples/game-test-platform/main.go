@@ -106,7 +106,7 @@ func run(ctx context.Context, game, output string, captureOnly bool, codeBase st
 	}
 
 	checks := map[string][]string{
-		"models":    {"--test", "tests/runtime-state.test.mjs", "tests/quest-model.test.mjs", "tests/chapter-story.test.mjs", "tests/combat-model.test.mjs", "tests/world.test.cjs"},
+		"models":    {"--test", "tests/runtime-state.test.mjs", "tests/stream-region.test.mjs", "tests/quest-model.test.mjs", "tests/chapter-story.test.mjs", "tests/combat-model.test.mjs", "tests/world.test.cjs"},
 		"interface": {"tests/platform-ui.mjs"},
 		"combat":    {"tests/menu-flow.mjs"},
 	}
