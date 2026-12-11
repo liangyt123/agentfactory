@@ -56,6 +56,26 @@ func TestCLIVideoIngestionRoutesAndRejectsMixedCommands(t *testing.T) {
 	}
 }
 
+func TestCLIVideoReportRequiresLearningExecution(t *testing.T) {
+	if _, err := runCLIForTest(t, "-video-report", "video-ref.json"); err == nil ||
+		!strings.Contains(err.Error(), "command flag is missing") {
+		t.Fatalf("video report was accepted without a learning command: %v", err)
+	}
+	source := filepath.Join(t.TempDir(), "tutorial.md")
+	if err := os.WriteFile(source, []byte("# Movement\nEight directions are supported.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	refPath := filepath.Join(t.TempDir(), "video-ref.json")
+	refJSON := "{\"sha256\":\"" + strings.Repeat("a", 64) + "\",\"size\":1}"
+	if err := os.WriteFile(refPath, []byte(refJSON), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runCLIForTest(t, "-doc", source, "-learn-plan", "-video-report", refPath); err == nil ||
+		!strings.Contains(err.Error(), "planning does not inspect video evidence") {
+		t.Fatalf("planning misleadingly accepted a video report: %v", err)
+	}
+}
+
 func TestCLIRejectsAmbiguousOrIncompleteCommandSelection(t *testing.T) {
 	if _, err := runCLIForTest(t, "-learn-plan", "-research-from", "learning-ref.json"); err == nil ||
 		!strings.Contains(err.Error(), "choose exactly one command") {

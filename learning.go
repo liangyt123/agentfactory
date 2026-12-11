@@ -178,7 +178,7 @@ func compareCandidates(inv Inventory, a, b Candidate) []string {
 	return differences
 }
 
-func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reconciliationGroup, store artifact.Store, modelName string, model learningModel, reconcile reconciliationModel, maxCalls int) (report learningReport, err error) {
+func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reconciliationGroup, store artifact.Store, modelName string, model learningModel, reconcile reconciliationModel, maxCalls int, videoReports ...artifact.Ref) (report learningReport, err error) {
 	if err = validateAnalysisChunks(inv, chunks); err != nil {
 		return report, err
 	}
@@ -395,7 +395,7 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reco
 		}
 		report.Reconciliations = append(report.Reconciliations, ref)
 	}
-	domainRef, err := persistLearningDomain(ctx, store, inv, report.Inventory, report.Reconciliations, modelName)
+	domainRef, err := persistLearningDomain(ctx, store, inv, report.Inventory, report.Reconciliations, modelName, videoReports...)
 	if err != nil {
 		return report, err
 	}

@@ -64,7 +64,11 @@ The first video-ingestion stage uses local FFmpeg tools; install `ffmpeg` and `f
 
 The command hashes the original file, records container/stream metadata and tool versions, verifies that the source did not change during extraction, and writes frame artifacts plus Evidence IDs to the private artifact store. Audio presence creates an open transcription Unknown. Reaching the frame cap creates an open Unknown for the unsampled tail. The original video is not modified or embedded in Evidence Bundles; the report retains only its logical source URI and SHA-256. Override tool locations with `-ffmpeg` and `-ffprobe` when they are not on `PATH`.
 
-This stage does **not** transcribe speech or interpret the visual content of frames. A sampled frame proves only that a frame was decoded at that timestamp; it does not prove movement or the intervening sequence. The video report is not yet merged into the tutorial-learning `domain_snapshot`; cross-modal transcript/frame analysis is the next integration stage. See [the video validation plan](docs/VIDEO-VALIDATION.md).
+This stage does **not** transcribe speech or interpret the visual content of frames. A sampled frame proves only that a frame was decoded at that timestamp; it does not prove movement or the intervening sequence. Attach the resulting report to a text-learning run with `-video-report`:
+
+    go run . -srt tutorial.srt -json tutorial.json -doc companion.md -learn -max-calls 100 -video-report data/video-ref.json -artifacts data/artifacts > data/learning-ref.json
+
+Replace the illustrative call budget with the bound reported by `-learn-plan`. The video metadata, frame Evidence and pending Unknowns are merged into the learning run's `domain_snapshot`; the text model still receives text sources only. Audio-transcription and unsampled-tail Unknowns are retained in `local_unknowns` during research planning and are not sent to an unrelated external MCP search tool. `-learn-plan` deliberately rejects `-video-report` because it does not inspect visual evidence. See [the video validation plan](docs/VIDEO-VALIDATION.md).
 
 ## Framework boundary
 
@@ -73,8 +77,8 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: persistent learning-run recovery, cross-modal video/transcript attachment,
-independent external source authentication, Recipe-to-request generalization,
+Next: persistent learning-run recovery, multimodal visual interpretation and
+transcript/frame temporal alignment, independent external source authentication, Recipe-to-request generalization,
 project execution and independent experimental validation.
 
 ### MCP-connected StepHarbor execution
@@ -168,7 +172,11 @@ Each completed learning run now writes a `domain_snapshot` artifact:
   A gap cannot be resolved by model confidence or an MCP call alone.
 
 The research planner consumes this Unknown ledger, and Recipe compilation
-consumes the candidate Knowledge facts and their source links. The portable
+consumes the candidate Knowledge facts and their source links. Video reports
+can be attached to a text-learning run with `-video-report`; their metadata and
+frame Evidence are included in the same domain snapshot. If subtitles are also
+supplied, the audio-transcription gap becomes `partially_resolved`, never
+`resolved`, until an independent audio-to-transcript alignment check exists. The portable
 Evidence Bundle API exports/imports records and their referenced artifacts
 with digest verification:
 
@@ -185,9 +193,10 @@ does not yet package Knowledge and Unknown ledgers as one cross-store archive.
 See [the domain contracts](docs/EVIDENCE-KNOWLEDGE-UNKNOWN.md).
 
 The next architecture acceptance input will be a short edited video supplied
-separately. Bounded metadata/frame ingestion is implemented; speech recognition,
-visual semantic analysis, cross-modal domain integration and real game-runtime
-verification are not yet claimed as implemented. The acceptance procedure is
+separately. Bounded metadata/frame ingestion and Evidence attachment to a text
+learning snapshot are implemented; speech recognition, visual semantic analysis,
+transcript/frame temporal alignment and real game-runtime verification are not
+yet claimed as implemented. The acceptance procedure is
 defined in [the video validation plan](docs/VIDEO-VALIDATION.md).
 
 ### Optional gap-driven MCP research
@@ -200,8 +209,10 @@ data/ (the directory is ignored by Git). Preview the research plan offline:
 This traverses the root and child reconciliation receipts and merges exact
 duplicate gap questions of the same kind, retaining every referenced original
 object and receipt. Unresolved receipts remain in local_review_required even
-if they contain no explicit question. The original learning report is never
-modified.
+if they contain no explicit question. Modality-specific gaps such as audio
+transcription and unsampled video tails are preserved in `local_unknowns`; they
+are not sent to an unrelated external search tool. The original learning report
+is never modified.
 
 To execute, configure a trusted, separately permission-restricted MCP server:
 AF_MCP_ENDPOINT is the exact HTTPS Streamable HTTP endpoint (HTTP is allowed

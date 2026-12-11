@@ -570,7 +570,7 @@ func (r Report) Validate() error {
 		math.IsNaN(r.Source.FrameRate) || math.IsInf(r.Source.FrameRate, 0) || r.Source.FrameRate < 0 ||
 		len(r.Source.RateText) > 32 || len(r.Source.Format) > 128 ||
 		r.IntervalMS < 250 || r.IntervalMS > 60000 || r.MaxFrames < 1 || r.MaxFrames > maxAllowedFrames ||
-		r.MetadataArtifact.Validate() != nil || r.MetadataEvidence.Validate() != nil ||
+		r.MetadataArtifact.Validate() != nil || r.MetadataArtifact.MediaType != "application/json" || r.MetadataEvidence.Validate() != nil ||
 		r.CreatedAt.IsZero() || len(r.Frames) == 0 || len(r.Frames) > maxAllowedFrames ||
 		strings.TrimSpace(r.ToolVersions.FFmpeg) == "" || len(r.ToolVersions.FFmpeg) > 256 ||
 		strings.TrimSpace(r.ToolVersions.FFprobe) == "" || len(r.ToolVersions.FFprobe) > 256 {
@@ -586,7 +586,7 @@ func (r Report) Validate() error {
 	for index, frame := range r.Frames {
 		expectedTimestamp := int64(index) * r.IntervalMS
 		if frame.TimestampMS != expectedTimestamp || frame.TimestampMS < 0 || frame.TimestampMS >= r.Source.DurationMS ||
-			!validDigest(frame.SHA256) || frame.Artifact.Validate() != nil || frame.Artifact.SHA256 != frame.SHA256 ||
+			!validDigest(frame.SHA256) || frame.Artifact.Validate() != nil || frame.Artifact.MediaType != "image/jpeg" || frame.Artifact.SHA256 != frame.SHA256 ||
 			frame.Artifact.Size <= 0 || frame.Artifact.Size > maxFrameBytes || frame.Evidence.Validate() != nil {
 			return errors.New("videoingest: invalid frame entry")
 		}

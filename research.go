@@ -35,8 +35,9 @@ type researchItem struct {
 
 type researchPlan struct {
 	Learning    artifact.Ref   `json:"learning_report"`
-	Items       []researchItem `json:"items"`
-	LocalReview []artifact.Ref `json:"local_review_required"`
+	Items         []researchItem `json:"items"`
+	LocalReview   []artifact.Ref `json:"local_review_required"`
+	LocalUnknowns []artifact.Ref `json:"local_unknowns"`
 }
 
 type researchResult struct {
@@ -59,7 +60,7 @@ type researchReport struct {
 // duplicate questions of the same kind share one item, without losing origins.
 // This is a local artifact traversal, not a model-selected execution plan.
 func collectResearchPlan(ctx context.Context, store artifact.Store, ref artifact.Ref) (researchPlan, error) {
-	plan := researchPlan{Learning: ref, Items: []researchItem{}, LocalReview: []artifact.Ref{}}
+	plan := researchPlan{Learning: ref, Items: []researchItem{}, LocalReview: []artifact.Ref{}, LocalUnknowns: []artifact.Ref{}}
 	report, err := artifact.ReadJSON[learningReport](ctx, store, ref, maxArtifact)
 	if err != nil {
 		return plan, err
@@ -155,11 +156,20 @@ func collectResearchPlan(ctx context.Context, store artifact.Store, ref artifact
 	return plan, nil
 }
 
+func requiresLocalReview(kind string) bool {
+	switch kind {
+	case "review_required", "coverage_unknown", "local_review", "missing_visual_evidence", "audio_transcription", "visual_sampling_incomplete":
+		return true
+	default:
+		return false
+	}
+}
+
 func validGapKind(kind string) bool {
 	switch kind {
 	case "missing_requirement", "missing_method", "conflict", "missing_asset", "verification", "dependency",
 		"missing_visual_evidence", "blind_review_difference", "local_review", "review_required",
-		"missing_evidence", "coverage_unknown", "other":
+		"missing_evidence", "coverage_unknown", "audio_transcription", "visual_sampling_incomplete", "other":
 		return true
 	default:
 		return false
@@ -308,7 +318,7 @@ func executeResearch(ctx context.Context, store artifact.Store, plan researchPla
 }
 
 func collectDomainResearchPlan(ctx context.Context, store artifact.Store, learningRef artifact.Ref, report learningReport, objects map[string]bool) (researchPlan, error) {
-	plan := researchPlan{Learning: learningRef, Items: []researchItem{}, LocalReview: []artifact.Ref{}}
+	plan := researchPlan{Learning: learningRef, Items: []researchItem{}, LocalReview: []artifact.Ref{}, LocalUnknowns: []artifact.Ref{}}
 	if report.Domain == nil {
 		return plan, errors.New("learning report has no domain snapshot")
 	}
@@ -328,21 +338,22 @@ func collectDomainResearchPlan(ctx context.Context, store artifact.Store, learni
 		if err != nil {
 			return plan, err
 		}
+		if seen[gap.ID] {
+			return plan, errors.New("duplicate unknown identity in domain snapshot")
+		}
+		seen[gap.ID] = true
+		for _, objectID := range gap.SourceObjectIDs {
+			if !objects[objectID] {
+				return plan, errors.New("unknown ledger references source evidence outside the inventory")
+			}
+		}
 		switch gap.Status {
 		case unknownpkg.StatusOpen, unknownpkg.StatusResearching, unknownpkg.StatusPartiallyResolved:
-			if gap.Kind == "review_required" || gap.Kind == "coverage_unknown" || gap.Kind == "local_review" {
+			if requiresLocalReview(gap.Kind) {
 				plan.LocalReview = append(plan.LocalReview, gap.Receipts...)
+				plan.LocalUnknowns = append(plan.LocalUnknowns, ref)
 				continue
 			}
-			for _, objectID := range gap.SourceObjectIDs {
-				if !objects[objectID] {
-					return plan, errors.New("unknown ledger references source evidence outside the inventory")
-				}
-			}
-			if seen[gap.ID] {
-				return plan, errors.New("duplicate unknown identity in domain snapshot")
-			}
-			seen[gap.ID] = true
 			kind := gap.Kind
 			if !validGapKind(kind) {
 				kind = "verification"
@@ -354,6 +365,7 @@ func collectDomainResearchPlan(ctx context.Context, store artifact.Store, learni
 			})
 		case unknownpkg.StatusBlocked:
 			plan.LocalReview = append(plan.LocalReview, gap.Receipts...)
+			plan.LocalUnknowns = append(plan.LocalUnknowns, ref)
 		case unknownpkg.StatusResolved:
 			// Resolved gaps remain in the ledger for audit but do not trigger more research.
 		default:

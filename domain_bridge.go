@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"sort"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	evidencepkg "github.com/liangyt123/agentfactory/evidence"
 	knowledgepkg "github.com/liangyt123/agentfactory/knowledge"
 	unknownpkg "github.com/liangyt123/agentfactory/unknown"
+	"github.com/liangyt123/agentfactory/videoingest"
 )
 
 const domainSnapshotSchema = "agentfactory.domain-snapshot/v1"
@@ -24,6 +26,7 @@ type domainSnapshot struct {
 	SchemaVersion string         `json:"schema_version"`
 	Inventory     artifact.Ref   `json:"inventory"`
 	Evidence      []artifact.Ref `json:"evidence_records"`
+	VideoReports  []artifact.Ref `json:"video_reports,omitempty"`
 	Knowledge     []artifact.Ref `json:"knowledge_facts"`
 	Unknowns      []artifact.Ref `json:"unknown_gaps"`
 	CreatedAt     time.Time      `json:"created_at"`
@@ -33,7 +36,7 @@ func (s domainSnapshot) Validate() error {
 	if s.SchemaVersion != domainSnapshotSchema || s.Inventory.Validate() != nil || s.CreatedAt.IsZero() {
 		return errors.New("invalid domain snapshot header")
 	}
-	for _, refs := range [][]artifact.Ref{s.Evidence, s.Knowledge, s.Unknowns} {
+	for _, refs := range [][]artifact.Ref{s.Evidence, s.VideoReports, s.Knowledge, s.Unknowns} {
 		seen := map[string]bool{}
 		for _, ref := range refs {
 			if ref.Validate() != nil || seen[ref.SHA256] {
@@ -56,7 +59,7 @@ func loadDomainSnapshot(ctx context.Context, store artifact.Store, ref artifact.
 	return snapshot, nil
 }
 
-func persistLearningDomain(ctx context.Context, store artifact.Store, inv Inventory, inventoryRef artifact.Ref, roots []artifact.Ref, modelName string) (artifact.Ref, error) {
+func persistLearningDomain(ctx context.Context, store artifact.Store, inv Inventory, inventoryRef artifact.Ref, roots []artifact.Ref, modelName string, videoReports ...artifact.Ref) (artifact.Ref, error) {
 	if ctx == nil || store == nil || inventoryRef.Validate() != nil || len(inv.Objects) == 0 || len(roots) == 0 {
 		return artifact.Ref{}, errors.New("domain snapshot requires an inventory, receipts and artifact store")
 	}
@@ -181,6 +184,84 @@ func persistLearningDomain(ctx context.Context, store artifact.Store, inv Invent
 		}
 		unknownByID[gap.ID] = gap
 		return nil
+	}
+
+	videoReportRefs := make([]artifact.Ref, 0, len(videoReports))
+	seenVideoReports := map[string]bool{}
+	seenVideoSources := map[string]bool{}
+	for _, reportRef := range videoReports {
+		if reportRef.Validate() != nil || seenVideoReports[reportRef.SHA256] {
+			return artifact.Ref{}, errors.New("domain snapshot contains an invalid or duplicate video report")
+		}
+		seenVideoReports[reportRef.SHA256] = true
+		videoReport, err := artifact.ReadJSON[videoingest.Report](ctx, store, reportRef, maxArtifact)
+		if err != nil {
+			return artifact.Ref{}, err
+		}
+		if err := videoReport.Validate(); err != nil {
+			return artifact.Ref{}, fmt.Errorf("invalid video ingestion report: %w", err)
+		}
+		if seenVideoSources[videoReport.Source.SHA256] {
+			return artifact.Ref{}, errors.New("domain snapshot contains multiple reports for the same video source")
+		}
+		seenVideoSources[videoReport.Source.SHA256] = true
+
+		metadata, err := evidencepkg.Load(ctx, store, videoReport.MetadataEvidence)
+		if err != nil {
+			return artifact.Ref{}, err
+		}
+		if metadata.Kind != evidencepkg.KindDerivation || metadata.Subject != "video_metadata" ||
+			metadata.Source.Kind != evidencepkg.SourceVideo || metadata.Source.URI != videoReport.Source.URI ||
+			metadata.Source.SHA256 != videoReport.Source.SHA256 || metadata.NormalizedArtifact == nil ||
+			*metadata.NormalizedArtifact != videoReport.MetadataArtifact {
+			return artifact.Ref{}, errors.New("video report metadata Evidence does not match its source identity")
+		}
+		if err := verifyDomainArtifact(ctx, store, videoReport.MetadataArtifact, maxArtifact); err != nil {
+			return artifact.Ref{}, err
+		}
+		if !containsArtifact(evidenceRefs, videoReport.MetadataEvidence) {
+			evidenceRefs = append(evidenceRefs, videoReport.MetadataEvidence)
+		}
+		for _, frame := range videoReport.Frames {
+			frameRecord, err := evidencepkg.Load(ctx, store, frame.Evidence)
+			if err != nil {
+				return artifact.Ref{}, err
+			}
+			if frameRecord.Kind != evidencepkg.KindObservation || frameRecord.Subject != "video_frame" ||
+				frameRecord.Source.Kind != evidencepkg.SourceVideoFrame || frameRecord.Source.URI != videoReport.Source.URI ||
+				frameRecord.Source.SHA256 != videoReport.Source.SHA256 ||
+				frameRecord.Source.Location.StartMS != frame.TimestampMS ||
+				frameRecord.Source.Location.EndMS != frame.TimestampMS+1 ||
+				frameRecord.Source.Location.Locator != fmt.Sprintf("%dms", frame.TimestampMS) ||
+				frameRecord.NormalizedArtifact == nil || *frameRecord.NormalizedArtifact != frame.Artifact {
+				return artifact.Ref{}, errors.New("video frame Evidence does not match its source timecode or artifact")
+			}
+			if err := verifyDomainArtifact(ctx, store, frame.Artifact, 4<<20); err != nil {
+				return artifact.Ref{}, err
+			}
+			if !containsArtifact(evidenceRefs, frame.Evidence) {
+				evidenceRefs = append(evidenceRefs, frame.Evidence)
+			}
+		}
+		for _, gapRef := range videoReport.PendingUnknowns {
+			gap, err := unknownpkg.Load(ctx, store, gapRef)
+			if err != nil {
+				return artifact.Ref{}, err
+			}
+			if gap.ScopeID != videoReport.Source.SHA256 || !contains(gap.EvidenceIDs, metadata.ID) ||
+				len(gap.SourceObjectIDs) != 0 {
+				return artifact.Ref{}, errors.New("video Unknown is detached from its source metadata Evidence")
+			}
+			gap, err = reconcileVideoTranscriptGap(gap, inv, evidenceIDs)
+			if err != nil {
+				return artifact.Ref{}, err
+			}
+			if _, exists := unknownByID[gap.ID]; exists {
+				return artifact.Ref{}, errors.New("duplicate Unknown identity while attaching video report")
+			}
+			unknownByID[gap.ID] = gap
+		}
+		videoReportRefs = append(videoReportRefs, reportRef)
 	}
 
 	var visit func(artifact.Ref, int) error
@@ -347,13 +428,85 @@ func persistLearningDomain(ctx context.Context, store artifact.Store, inv Invent
 	}
 	snapshot := domainSnapshot{
 		SchemaVersion: domainSnapshotSchema, Inventory: inventoryRef,
-		Evidence: evidenceRefs, Knowledge: knowledgeRefs, Unknowns: unknownRefs,
+		Evidence: evidenceRefs, VideoReports: videoReportRefs, Knowledge: knowledgeRefs, Unknowns: unknownRefs,
 		CreatedAt: time.Now().UTC(),
 	}
 	if err := snapshot.Validate(); err != nil {
 		return artifact.Ref{}, err
 	}
 	return saveJSON(ctx, store, snapshot)
+}
+
+func reconcileVideoTranscriptGap(gap unknownpkg.Gap, inv Inventory, evidenceIDs map[string]string) (unknownpkg.Gap, error) {
+	if gap.Kind != "audio_transcription" || inv.Sources["srt"] == "" || gap.Status != unknownpkg.StatusOpen {
+		return gap, nil
+	}
+	objectIDs := make([]string, 0, 255)
+	linkedEvidence := make([]string, 0, 255)
+	for _, object := range inv.Objects {
+		if object.Kind != "cue" {
+			continue
+		}
+		evidenceID := evidenceIDs[object.ID]
+		if evidenceID == "" {
+			return unknownpkg.Gap{}, errors.New("subtitle cue is missing its source Evidence record")
+		}
+		if len(objectIDs) == 255 {
+			break
+		}
+		objectIDs = append(objectIDs, object.ID)
+		linkedEvidence = append(linkedEvidence, evidenceID)
+	}
+	if len(linkedEvidence) == 0 {
+		return gap, nil
+	}
+	allEvidence := mergeStrings(gap.EvidenceIDs, linkedEvidence)
+	question := "Verify the supplied timestamped subtitle transcript against the original audio for completeness and time alignment."
+	reason := "A timestamped subtitle and word-level transcript were supplied, but no audio-to-transcript alignment verifier was run."
+	if len(objectIDs) < countKind(inv.Objects, "cue") {
+		reason += fmt.Sprintf(" The Unknown links the first %d of %d subtitle cues; the complete cue inventory remains in the domain snapshot.", len(objectIDs), countKind(inv.Objects, "cue"))
+	}
+	updated, err := unknownpkg.NewGap(unknownpkg.Gap{
+		ScopeID: gap.ScopeID, Kind: gap.Kind, Question: question,
+		SourceObjectIDs: objectIDs, EvidenceIDs: allEvidence,
+		FactIDs: gap.FactIDs, Receipts: gap.Receipts,
+		Reason: reason, CreatedAt: gap.CreatedAt, UpdatedAt: gap.CreatedAt,
+	})
+	if err != nil {
+		return unknownpkg.Gap{}, err
+	}
+	return unknownpkg.Apply(updated, unknownpkg.Event{
+		To: unknownpkg.StatusPartiallyResolved,
+		Reason: "A transcript source is present; independent audio comparison and timing verification remain outstanding.",
+		EvidenceIDs: linkedEvidence,
+		At: time.Now().UTC(),
+	})
+}
+
+func countKind(objects []Object, kind string) int {
+	count := 0
+	for _, object := range objects {
+		if object.Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
+func verifyDomainArtifact(ctx context.Context, store artifact.Store, ref artifact.Ref, limit int64) error {
+	if ref.Validate() != nil || ref.Size <= 0 || ref.Size > limit {
+		return errors.New("domain snapshot references an invalid or oversized video artifact")
+	}
+	reader, err := store.Open(ctx, ref)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	n, err := io.Copy(io.Discard, io.LimitReader(reader, limit+1))
+	if err != nil || n != ref.Size {
+		return errors.New("domain snapshot video artifact failed integrity verification")
+	}
+	return nil
 }
 
 func appendCitation(citations []knowledgepkg.Citation, citation knowledgepkg.Citation) []knowledgepkg.Citation {

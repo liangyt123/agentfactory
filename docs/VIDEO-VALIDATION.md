@@ -1,10 +1,11 @@
 # Short video architecture validation
 
 This document defines the end-to-end acceptance run for the short edited video
-that will be supplied as a real test input. Bounded metadata probing and periodic
-frame extraction are implemented in `videoingest`; speech recognition, visual
-semantic interpretation, cross-modal learning integration and game-runtime
-verification remain separate capabilities.
+that will be supplied as a real test input. Bounded metadata probing, periodic
+frame extraction and attachment of video Evidence to a text-learning domain
+snapshot are implemented. Speech recognition, visual semantic interpretation,
+transcript/frame temporal alignment and game-runtime verification remain
+separate capabilities.
 
 ## Input contract
 
@@ -29,8 +30,13 @@ container metadata, stores bounded JPEG frame samples, and creates immutable
 Evidence records with exact sample timecodes. Audio streams and a truncated
 unsampled tail become open Unknown records. The original media is not embedded
 in the portable Evidence Bundle. This command does not run speech recognition
-or interpret image content, and the video report is not yet attached to the
-learning domain snapshot.
+or interpret image content. Attach its report during a text-learning run with
+`-video-report data/video-ref.json`; the metadata/frame Evidence and pending
+Unknowns then become part of the learning domain snapshot. If subtitle and
+word-level transcript sources are also supplied, the audio-transcription gap
+moves to `partially_resolved` with exact cue Evidence links; it is not resolved
+until audio-to-transcript alignment is independently checked. The text LLM still
+receives text sources only.
 
 ## Evidence extraction
 
@@ -53,14 +59,18 @@ frames. Record coverage and sampling limitations explicitly.
 1. **Ingest** — implemented for local video hashing, ffprobe metadata and
    bounded frame extraction; verify the source digest is unchanged and the
    recorded duration/stream metadata is valid.
-2. **Extract** — timestamped JPEG frame artifacts are implemented. Produce a
-   transcript with a separate speech-to-text stage or a supplied subtitle pair;
-   verify transcript time ranges independently and never infer audio content.
+2. **Extract** — timestamped JPEG frame artifacts and domain-snapshot
+   attachment are implemented. Produce a transcript with a separate
+   speech-to-text stage or a supplied subtitle pair; verify transcript time
+   ranges independently and never infer audio content. Temporal alignment
+   between transcript cues and visual frames is still pending.
 3. **Trace** — every extracted claim links to one or more Evidence IDs and
    exact source locations. Every unsupported claim remains inference or
    Unknown; no claim is silently promoted.
 4. **Research** — StepHarbor executes a bounded research DAG from open Unknowns.
    MCP results are stored as unverified evidence until independently reviewed.
+    Audio-transcription and unsampled-tail gaps stay in `local_unknowns` and are
+    not dispatched as external MCP search queries.
 5. **Create Skill** — Resource2Skill proposes a Skill whose requirements and
    important parameters link back to Knowledge facts and Evidence IDs.
 6. **Optimize Skill** — SkillOpt may propose revisions, but only a separate
