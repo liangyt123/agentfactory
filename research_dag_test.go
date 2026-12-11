@@ -18,8 +18,8 @@ func TestExecuteResearchKeepsLocalUnknownsWithoutExternalMCP(t *testing.T) {
 	}
 	localRef := artifact.Ref{SHA256: digest([]byte("local-video-gap")), Size: 1, MediaType: "application/json"}
 	plan := researchPlan{
-		Items: []researchItem{},
-		LocalReview: []artifact.Ref{localRef},
+		Items:         []researchItem{},
+		LocalReview:   []artifact.Ref{localRef},
 		LocalUnknowns: []artifact.Ref{localRef},
 	}
 	report, err := executeResearch(context.Background(), store, plan, "", "", "", 0, nil)
