@@ -43,11 +43,11 @@ type reviewedGap struct {
 }
 
 type evidenceReviewReport struct {
-	Research      artifact.Ref  `json:"research"`
-	Model         string        `json:"model"`
-	Calls         int           `json:"model_calls"`
-	Status        string        `json:"status"`
-	Items         []reviewedGap `json:"items"`
+	Research      artifact.Ref   `json:"research"`
+	Model         string         `json:"model"`
+	Calls         int            `json:"model_calls"`
+	Status        string         `json:"status"`
+	Items         []reviewedGap  `json:"items"`
 	LocalReview   []artifact.Ref `json:"local_review_required,omitempty"`
 	LocalUnknowns []artifact.Ref `json:"local_unknowns,omitempty"`
 }
