@@ -69,7 +69,8 @@
  </div>
 </div>
 <div class="control-strip"><div><kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd><span>移动</span></div><div><kbd>E</kbd><span>对话 / 交互</span></div><div><kbd>J</kbd><span>御剑斩</span></div><div><kbd>K</kbd><span>火符术</span></div><div><kbd>R</kbd><span>灵泉吐纳</span></div><div><kbd>T</kbd><span>静心修炼</span></div><div><kbd>Q</kbd><span>服用回气散</span></div><button id="collisionOverlayBtn" class="ghost-button collision-toggle" type="button" aria-pressed="false" aria-controls="game" disabled title="青色为对象、金色为玩家、珊瑚色为阻挡地形">碰撞轮廓</button></div></div>
-<aside class="side-panel" aria-label="青岚谷探索信息">
+<button id="explorationInfoToggle" class="exploration-info-toggle" type="button" aria-controls="explorationInfo" aria-expanded="false">地图与任务</button>
+<aside id="explorationInfo" class="side-panel" aria-label="青岚谷探索信息">
 <section class="panel-card minimap-card" aria-labelledby="minimapHeading">
   <div class="panel-heading"><h2 id="minimapHeading">青岚谷</h2><small aria-label="上方为北">北 ↑</small></div>
   <canvas id="minimap" width="280" height="168" role="img" aria-label="青岚谷小地图：青色是你，金色是守谷人，紫色是妖兽"></canvas>

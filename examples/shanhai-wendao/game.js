@@ -1056,6 +1056,13 @@ window.addEventListener("keydown",event=>{
  else keys[key]=true;
 });
 window.addEventListener("keyup",e=>{keys[e.key.toLowerCase()]=false;});
+const explorationInfoToggle=$("explorationInfoToggle"),explorationInfo=$("explorationInfo");
+explorationInfoToggle.addEventListener("click",()=>{
+ const expanded=explorationInfoToggle.getAttribute("aria-expanded")!=="true";
+ explorationInfoToggle.setAttribute("aria-expanded",String(expanded));
+ explorationInfo.dataset.open=String(expanded);
+ explorationInfoToggle.textContent=expanded?"收起地图与任务":"地图与任务";
+});
 const touchPointerKeys=new Map();
 const touchControls=document.querySelector(".touch-controls");
 if(touchControls){

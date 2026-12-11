@@ -42,7 +42,7 @@ func screenNames() []string {
 			names = append(names, device+"-"+screen+".png")
 		}
 	}
-	return append(names, "battle-encounter.png", "battle-spell-hit.png", "battle-spell-followup.png", "battle-spell-recovery.png", "mobile-battle-encounter.png", "mobile-battle-attack.png", "experience-battle-before.png", "experience-battle-after.png")
+	return append(names, "battle-encounter.png", "battle-spell-hit.png", "battle-spell-followup.png", "battle-spell-recovery.png", "mobile-battle-encounter.png", "mobile-battle-attack.png", "experience-battle-before.png", "experience-battle-after.png", "mobile-small-hud.png", "mobile-portrait-hud.png", "mobile-landscape-hud.png")
 }
 func screenshot(dir, name string) ([]byte, string, error) {
 	allowed := false
@@ -167,6 +167,20 @@ func newReviewServer(dir string, previous ...string) *mcp.Server {
 		return nil, reviewResult{report.Overall, "Review saved; inspect report.json and visual-review.json."}, nil
 	})
 
+	mcp.AddTool(server, &mcp.Tool{Name: "get_viewport_coverage", Description: "Return the sampled mobile HUD bounding-box coverage estimates and viewport limits. This is not pixel-level occlusion or an aesthetic review."}, func(ctx context.Context, req *mcp.CallToolRequest, in emptyInput) (*mcp.CallToolResult, map[string]any, error) {
+		raw, err := os.ReadFile(filepath.Join(dir, "viewport-coverage.json"))
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(raw) > 1<<20 {
+			return nil, nil, errors.New("viewport coverage report too large")
+		}
+		var report map[string]any
+		if err := json.Unmarshal(raw, &report); err != nil {
+			return nil, nil, err
+		}
+		return nil, report, nil
+	})
 	mcp.AddTool(server, &mcp.Tool{Name: "get_gameplay_assessment", Description: "Return the scoped gameplay observations and unresolved product findings from the real main-flow run. Treat uncertain findings as unresolved; absence of evidence is not a pass."}, func(ctx context.Context, req *mcp.CallToolRequest, in emptyInput) (*mcp.CallToolResult, map[string]any, error) {
 		raw, err := os.ReadFile(filepath.Join(dir, "experience.json"))
 		if err != nil {

@@ -6,7 +6,7 @@
 .control-strip .collision-toggle[aria-pressed="true"]{border-color:#a9dbcf;background:#23443f}
 
 .touch-controls{display:none}
-@media(max-width:620px){
+@media(max-width:760px){
  .touch-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0 12px;touch-action:none;user-select:none}
  .touch-controls button{min-width:44px;min-height:44px;border:1px solid #bda36b88;border-radius:7px;background:linear-gradient(145deg,#243b3b,#14272d);color:#ead8a6;font:700 15px "Noto Serif SC","Songti SC",serif;box-shadow:0 3px 8px #0005;touch-action:none;user-select:none;-webkit-user-select:none}
  .touch-controls button:active{background:#40534a;border-color:#e2c98e;transform:translateY(1px)}
@@ -341,4 +341,28 @@ body.at-title .stage-caption,body.at-title .dialogue,body.at-title .toast { visi
  .battle-overlay .battle-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .battle-overlay .battle-actions button { min-width:0; }
  .battle-overlay .battle-message { flex-wrap:wrap; }
+}
+
+/* Keep the playfield clear on compact screens; information remains accessible. */
+.exploration-info-toggle { display:none; }
+@media(max-width:760px) {
+ .reference-hud .exploration-info-toggle { display:block; position:absolute; z-index:14; top:132px; right:8px; padding:7px 9px; border:1px solid #b99e60; border-radius:5px; background:#14221deF; color:#f0dfb6; font-size:11px; }
+ .at-title .exploration-info-toggle { visibility:hidden; }
+ .reference-hud .side-panel:not([data-open="true"]) { display:none; }
+ .reference-hud .side-panel[data-open="true"] { top:170px; bottom:auto; left:auto; right:8px; width:min(52vw,200px); max-height:calc(100dvh - 260px); overflow-y:auto; }
+}
+
+@media(max-width:760px) and (max-height:450px) {
+ .reference-hud .hud-avatar { width:34px; height:34px; flex-basis:34px; }
+ .reference-hud .hud-entry .hud-icon { width:32px; height:32px; }
+ .reference-hud .hud-entry { width:48px; font-size:8px; }
+ .reference-hud .exploration-info-toggle { top:96px; }
+ .reference-hud .side-panel[data-open="true"] { top:132px; max-height:calc(100dvh - 220px); }
+}
+@media(max-width:360px) {
+ .reference-hud .hud-avatar { width:44px; height:44px; flex-basis:44px; }
+ .reference-hud .hud-entry .hud-icon { width:36px; height:36px; }
+ .reference-hud .hud-entry { width:42px; }
+ .reference-hud .exploration-info-toggle { top:118px; }
+ .reference-hud .side-panel[data-open="true"] { top:156px; }
 }
