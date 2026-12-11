@@ -1,0 +1,84 @@
+# Short video architecture validation
+
+This document defines the end-to-end acceptance run for the short edited video
+that will be supplied as a real test input. It is a test plan, not a claim that
+video decoding or frame extraction is already implemented.
+
+## Input contract
+
+When the clip is supplied, preserve the original bytes privately and record:
+
+- SHA-256, byte size, duration, frame rate, dimensions and audio presence;
+- an immutable source identifier, without exposing a local absolute path;
+- transcript/subtitle segments with start/end timecodes, if speech is present;
+- selected frame samples with exact timecodes and frame hashes;
+- extraction tool/model versions and known limitations.
+
+Do not overwrite or re-encode the original clip as the source of truth. Derived
+transcripts, frames, thumbnails and summaries are separate artifacts.
+
+## Evidence extraction
+
+Create separate Evidence records for different modalities:
+
+- subtitle/transcript excerpts: `source_excerpt`, with source hash and time range;
+- sampled visual frames: `observation`, with frame artifact and exact timecode;
+- deterministic measurements: `derivation`, with input evidence IDs and method;
+- model interpretations: `inference`, linked to the frames/transcript that
+  prompted them;
+- unresolved visual or behavioral questions: Unknown records.
+
+A transcript can establish what the instructor said. A frame can establish
+what was visible at that sampled time. Neither alone proves the complete game
+runtime behavior, hidden editor state, or an unobserved sequence between
+frames. Record coverage and sampling limitations explicitly.
+
+## End-to-end acceptance
+
+1. **Ingest** — hash the clip and derived files; verify that re-reading them
+   produces the same digest and duration metadata.
+2. **Extract** — produce transcript and timestamped frame artifacts without
+   modifying the original.
+3. **Trace** — every extracted claim links to one or more Evidence IDs and
+   exact source locations. Every unsupported claim remains inference or
+   Unknown; no claim is silently promoted.
+4. **Research** — StepHarbor executes a bounded research DAG from open Unknowns.
+   MCP results are stored as unverified evidence until independently reviewed.
+5. **Create Skill** — Resource2Skill proposes a Skill whose requirements and
+   important parameters link back to Knowledge facts and Evidence IDs.
+6. **Optimize Skill** — SkillOpt may propose revisions, but only a separate
+   held-out evaluation can establish an improvement. Keep baseline and
+   candidate versions immutable; report task success, regressions, cost and
+   unresolved cases.
+7. **Produce** — AgentFactory uses the accepted Skill to create a game project.
+   Keep the project schema, asset hashes, collision configuration and source
+   provenance.
+8. **Verify** — run real browser/gameplay scenarios using visible input and
+   observable state. Verify save/reload behavior, movement, collision,
+   animation and any behavior claimed from the clip. Do not use test-only
+   teleportation or hidden state mutation to manufacture success.
+9. **Bundle** — export the relevant Evidence Bundle, import it into a fresh
+   artifact store and confirm all record IDs, artifact digests and lineage
+   references remain valid.
+10. **Report** — publish a result matrix separating source-supported facts,
+    runtime-verified behavior, model inferences, failures and remaining
+    Unknowns.
+
+## Pass criteria
+
+- 100% of promoted Knowledge facts have valid Evidence links and an eligible
+  independent verification receipt.
+- 100% of Skill requirements that depend on the clip retain source timecodes
+  or frame references.
+- Every unresolved or contradictory claim remains visible as an Unknown.
+- No SkillOpt candidate is accepted solely because the optimizing model says
+  it is better; held-out tests must show the improvement and disclose
+  regressions.
+- The generated game passes real runtime acceptance; schema validity alone
+  is insufficient.
+- Evidence Bundle export/import preserves digests and IDs.
+
+The first clip should be short enough to inspect manually and should contain at
+least one visible operation, one stated parameter or rule, and one behavior
+that can be checked in the generated game. If it does not contain all three,
+record the missing modality as an explicit limitation rather than inventing it.

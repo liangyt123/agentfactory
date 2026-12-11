@@ -12,3 +12,12 @@ Run gofmt and appropriate tests before committing. Review and contribute reusabl
 ## Game production
 
 For game-project authoring, source-evidence preservation, per-asset collision configuration, and gameplay acceptance, follow `.agents/skills/agentfactory-game-production/SKILL.md`. The editor is an AgentFactory design choice where source editor footage is unavailable; never present it as tutorial-derived behavior.
+
+## Evidence and knowledge
+
+- Store source excerpts, observations, derivations, inferences and unknowns as distinct immutable Evidence records.
+- A Knowledge fact remains candidate-only until an independent verifier records a scoped durable receipt. Model agreement and MCP transport success are not verification.
+- Research gaps use the Unknown lifecycle. Never mark a gap resolved without linked evidence and a recorded review; experimental resolution requires a durable test receipt.
+- Preserve source hashes, timecodes/frame locations, exact quotations, coverage and limitations. Do not infer missing visual details from subtitles.
+- Evidence bundles must be digest-checked on export/import. Original media remains private and is not implicitly embedded in bundles.
+- For the planned short-video acceptance run, follow docs/VIDEO-VALIDATION.md. Keep transcript claims, frame observations and real runtime test results separate.

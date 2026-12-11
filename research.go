@@ -15,6 +15,8 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/storage/memory"
 	"github.com/liangyt123/stepharbor/plugins/workflow"
 	"github.com/liangyt123/stepharbor/src/dag"
+
+	unknownpkg "github.com/liangyt123/agentfactory/unknown"
 )
 
 const (
@@ -77,6 +79,9 @@ func collectResearchPlan(ctx context.Context, store artifact.Store, ref artifact
 	}
 	if len(objects) == 0 {
 		return plan, errors.New("empty research inventory")
+	}
+	if report.Domain != nil {
+		return collectDomainResearchPlan(ctx, store, ref, report, objects)
 	}
 	visited := map[artifact.Ref]bool{}
 	indices := map[string]int{}
@@ -151,7 +156,9 @@ func collectResearchPlan(ctx context.Context, store artifact.Store, ref artifact
 
 func validGapKind(kind string) bool {
 	switch kind {
-	case "missing_requirement", "missing_method", "conflict", "missing_asset", "verification", "dependency":
+	case "missing_requirement", "missing_method", "conflict", "missing_asset", "verification", "dependency",
+		"missing_visual_evidence", "blind_review_difference", "local_review", "review_required",
+		"missing_evidence", "coverage_unknown", "other":
 		return true
 	default:
 		return false
@@ -294,4 +301,61 @@ func executeResearch(ctx context.Context, store artifact.Store, plan researchPla
 	}
 	out.Pending = len(plan.Items) - len(out.Results)
 	return out, nil
+}
+
+
+func collectDomainResearchPlan(ctx context.Context, store artifact.Store, learningRef artifact.Ref, report learningReport, objects map[string]bool) (researchPlan, error) {
+	plan := researchPlan{Learning: learningRef, Items: []researchItem{}, LocalReview: []artifact.Ref{}}
+	if report.Domain == nil {
+		return plan, errors.New("learning report has no domain snapshot")
+	}
+	snapshot, err := loadDomainSnapshot(ctx, store, *report.Domain)
+	if err != nil {
+		return plan, err
+	}
+	if snapshot.Inventory != report.Inventory {
+		return plan, errors.New("domain snapshot belongs to a different source inventory")
+	}
+	seen := map[string]bool{}
+	for _, ref := range snapshot.Unknowns {
+		if err := ctx.Err(); err != nil {
+			return plan, err
+		}
+		gap, err := unknownpkg.Load(ctx, store, ref)
+		if err != nil {
+			return plan, err
+		}
+		switch gap.Status {
+		case unknownpkg.StatusOpen, unknownpkg.StatusResearching, unknownpkg.StatusPartiallyResolved:
+			if gap.Kind == "review_required" || gap.Kind == "coverage_unknown" || gap.Kind == "local_review" {
+				plan.LocalReview = append(plan.LocalReview, gap.Receipts...)
+				continue
+			}
+			for _, objectID := range gap.SourceObjectIDs {
+				if !objects[objectID] {
+					return plan, errors.New("unknown ledger references source evidence outside the inventory")
+				}
+			}
+			if seen[gap.ID] {
+				return plan, errors.New("duplicate unknown identity in domain snapshot")
+			}
+			seen[gap.ID] = true
+			kind := gap.Kind
+			if !validGapKind(kind) {
+				kind = "verification"
+			}
+			plan.Items = append(plan.Items, researchItem{
+				ID: gap.ID,
+				Gap: knowledgeGap{Kind: kind, Question: gap.Question, Objects: append([]string(nil), gap.SourceObjectIDs...)},
+				Receipts: append([]artifact.Ref(nil), gap.Receipts...),
+			})
+		case unknownpkg.StatusBlocked:
+			plan.LocalReview = append(plan.LocalReview, gap.Receipts...)
+		case unknownpkg.StatusResolved:
+			// Resolved gaps remain in the ledger for audit but do not trigger more research.
+		default:
+			return plan, errors.New("unknown ledger contains an unsupported lifecycle state")
+		}
+	}
+	return plan, nil
 }

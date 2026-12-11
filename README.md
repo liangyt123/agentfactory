@@ -63,9 +63,9 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: persistent learning-run recovery, independent external source
-authentication, Recipe-to-request generalization, project execution and
-independent experimental validation.
+Next: persistent learning-run recovery, direct video/frame ingestion,
+independent external source authentication, Recipe-to-request generalization,
+project execution and independent experimental validation.
 
 ### MCP-connected StepHarbor execution
 
@@ -141,6 +141,40 @@ artifacts but do not produce a success report. Native memory execution cannot
 resume across a process restart. The optional MCP research stage below collects unverified external results;
 it does not certify or automatically merge knowledge.
 The offline fixture model tests execution, not AI understanding.
+
+### Evidence, Knowledge and Unknown domain snapshot
+
+Each completed learning run now writes a `domain_snapshot` artifact:
+
+- **Evidence** records preserve source hashes, logical source identity, exact
+  locations, normalized source objects and limitations.
+- **Knowledge** facts reference Evidence IDs and exact quotes. They remain
+  `candidate_only` or `unresolved`; promotion requires a separate runtime,
+  automated-test, human or differential verification receipt.
+- **Unknown** records track research gaps through explicit lifecycle events.
+  A gap cannot be resolved by model confidence or an MCP call alone.
+
+The research planner consumes this Unknown ledger, and Recipe compilation
+consumes the candidate Knowledge facts and their source links. The portable
+Evidence Bundle API exports/imports records and their referenced artifacts
+with digest verification:
+
+~~~go
+bundle, err := evidence.ExportBundle(ctx, store, recordRefs)
+if err != nil { return err }
+restoredRefs, err := evidence.ImportBundle(ctx, anotherStore, bundle)
+~~~
+
+The bundle includes referenced raw/normalized artifacts and requires parent
+Evidence records for derived records, but does not silently embed a large
+original video or binary; the source URI and SHA-256 remain in the record. It
+does not yet package Knowledge and Unknown ledgers as one cross-store archive.
+See [the domain contracts](docs/EVIDENCE-KNOWLEDGE-UNKNOWN.md).
+
+The next architecture acceptance input will be a short edited video supplied
+separately. Direct video decoding/frame extraction and real game-runtime
+verification are not yet claimed as implemented. The acceptance procedure is
+defined in [the video validation plan](docs/VIDEO-VALIDATION.md).
 
 ### Optional gap-driven MCP research
 
