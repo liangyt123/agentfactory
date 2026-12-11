@@ -305,47 +305,176 @@ func check(inv Inventory, c Candidate) error {
 	return nil
 }
 func run() error {
-	srt := flag.String("srt", "", "SRT file")
-	tr := flag.String("json", "", "matching timestamp JSON")
-	doc := flag.String("doc", "", "Markdown document")
-	candidate := flag.String("candidate", "", "optional candidate JSON to check")
-	flag.Parse()
-	var data [3][]byte
-	for i, p := range []string{*srt, *tr, *doc} {
-		if p != "" {
-			b, e := readSource(p)
-			if e != nil {
-				return e
+	return runArgs(os.Args[1:])
+}
+
+// runArgs wires the documented commands through one strict, testable CLI
+// dispatcher. The helper flag registrars use flag.CommandLine, so install a
+// fresh FlagSet for each invocation instead of mutating the process-global
+// default set permanently.
+func runArgs(args []string) error {
+	previous := flag.CommandLine
+	fs := flag.NewFlagSet("agentfactory", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	flag.CommandLine = fs
+	defer func() { flag.CommandLine = previous }()
+
+	srt := fs.String("srt", "", "SRT subtitle file")
+	transcript := fs.String("json", "", "matching timestamp JSON")
+	doc := fs.String("doc", "", "Markdown source document")
+	candidate := fs.String("candidate", "", "optional candidate JSON to validate")
+
+	learning := learningFlags()
+	research := researchFlags()
+	reviewResearchFrom := fs.String("review-research-from", "", "research report artifact reference JSON file")
+	reviewMaxCalls := fs.Int("review-max-calls", 0, "maximum external evidence review model calls, 2..200")
+	compileRecipeFrom := fs.String("compile-recipe-from", "", "learning report artifact reference JSON file")
+	recipeReviewFrom := fs.String("recipe-review-from", "", "optional reviewed research artifact reference JSON file")
+	recipePrevious := fs.String("recipe-previous", "", "optional previous Recipe artifact reference JSON file")
+	productionFromRecipe := fs.String("production-from-recipe", "", "accepted Recipe artifact reference JSON file")
+	productionRequest := fs.String("production-request", "", "new product request document")
+	productionPlan := fs.Bool("production-plan", false, "preview production planning without model calls")
+	produce := fs.Bool("produce", false, "authorize one model call to create a candidate production plan")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("unexpected positional arguments")
+	}
+
+	type command struct {
+		name string
+		on   bool
+	}
+	commands := []command{
+		{name: "learning", on: learning.learn || learning.plan},
+		{name: "research", on: research.from != "" || research.execute},
+		{name: "research review", on: *reviewResearchFrom != ""},
+		{name: "Recipe compilation", on: *compileRecipeFrom != ""},
+		{name: "production", on: *productionFromRecipe != "" || *productionPlan || *produce},
+	}
+	selected := ""
+	for _, item := range commands {
+		if !item.on {
+			continue
+		}
+		if selected != "" {
+			return fmt.Errorf("choose exactly one command: %s and %s cannot be combined", selected, item.name)
+		}
+		selected = item.name
+	}
+
+	sourceFlagsUsed := *srt != "" || *transcript != "" || *doc != "" || *candidate != ""
+	switch selected {
+	case "learning":
+		if *candidate != "" {
+			return errors.New("-candidate is only valid for inventory validation")
+		}
+		var data [3][]byte
+		for i, path := range []string{*srt, *transcript, *doc} {
+			if path == "" {
+				continue
 			}
-			data[i] = b
+			raw, err := readSource(path)
+			if err != nil {
+				return err
+			}
+			data[i] = raw
+		}
+		inv, err := inventory(data[0], data[1], data[2])
+		if err != nil {
+			return err
+		}
+		return learning.run(inv, data)
+
+	case "research":
+		if sourceFlagsUsed || *reviewResearchFrom != "" || *compileRecipeFrom != "" ||
+			*recipeReviewFrom != "" || *recipePrevious != "" || *productionFromRecipe != "" ||
+			*productionRequest != "" || *productionPlan || *produce || learning.maxCalls != 0 || *reviewMaxCalls != 0 {
+			return errors.New("research mode accepts only -research-from, -research, -research-max-calls and -artifacts")
+		}
+		return research.run(learning.artifactDir)
+
+	case "research review":
+		if sourceFlagsUsed || research.from != "" || research.execute || research.budget != 0 ||
+			*compileRecipeFrom != "" || *recipeReviewFrom != "" || *recipePrevious != "" ||
+			*productionFromRecipe != "" || *productionRequest != "" || *productionPlan || *produce ||
+			learning.learn || learning.plan || learning.maxCalls != 0 {
+			return errors.New("research review mode accepts -review-research-from, -review-max-calls and -artifacts")
+		}
+		return runResearchReview(*reviewResearchFrom, learning.artifactDir, *reviewMaxCalls)
+
+	case "Recipe compilation":
+		if sourceFlagsUsed || research.from != "" || research.execute || research.budget != 0 ||
+			*reviewResearchFrom != "" || *reviewMaxCalls != 0 ||
+			*productionFromRecipe != "" || *productionRequest != "" || *productionPlan || *produce ||
+			learning.learn || learning.plan || learning.maxCalls != 0 {
+			return errors.New("Recipe compilation accepts -compile-recipe-from, -recipe-review-from, -recipe-previous and -artifacts")
+		}
+		return runRecipeCompile(*compileRecipeFrom, *recipeReviewFrom, *recipePrevious, learning.artifactDir)
+
+	case "production":
+		if sourceFlagsUsed || research.from != "" || research.execute || research.budget != 0 ||
+			*reviewResearchFrom != "" || *reviewMaxCalls != 0 || *compileRecipeFrom != "" ||
+			*recipeReviewFrom != "" || *recipePrevious != "" || learning.learn || learning.plan {
+			return errors.New("production mode accepts -production-from-recipe, -production-request, exactly one of -production-plan or -produce, -max-calls and -artifacts")
+		}
+		if *productionPlan == *produce {
+			return errors.New("choose exactly one of -production-plan or -produce")
+		}
+		if !*produce && learning.maxCalls != 0 {
+			return errors.New("-max-calls is only used with -produce in production mode")
+		}
+		return runProduction(*productionFromRecipe, *productionRequest, learning.artifactDir, *productionPlan, learning.maxCalls)
+
+	case "":
+		if research.budget != 0 || *reviewMaxCalls != 0 || *recipeReviewFrom != "" || *recipePrevious != "" ||
+			*productionRequest != "" || learning.learn || learning.plan || learning.maxCalls != 0 {
+			return errors.New("a command flag is missing its required command selector")
 		}
 	}
-	inv, e := inventory(data[0], data[1], data[2])
-	if e != nil {
-		return e
+
+	var data [3][]byte
+	for i, path := range []string{*srt, *transcript, *doc} {
+		if path == "" {
+			continue
+		}
+		raw, err := readSource(path)
+		if err != nil {
+			return err
+		}
+		data[i] = raw
+	}
+	inv, err := inventory(data[0], data[1], data[2])
+	if err != nil {
+		return err
 	}
 	if *candidate != "" {
-		b, e := readSource(*candidate)
-		if e != nil {
-			return e
+		raw, err := readSource(*candidate)
+		if err != nil {
+			return err
 		}
 		var c Candidate
-		d := json.NewDecoder(strings.NewReader(string(b)))
-		d.DisallowUnknownFields()
-		if e = d.Decode(&c); e != nil {
-			return e
+		decoder := json.NewDecoder(strings.NewReader(string(raw)))
+		decoder.DisallowUnknownFields()
+		if err = decoder.Decode(&c); err != nil {
+			return err
 		}
-		if d.Decode(new(any)) != io.EOF {
+		if err = decoder.Decode(new(any)); err != io.EOF {
 			return errors.New("trailing candidate data")
 		}
-		if e = check(inv, c); e != nil {
-			return e
+		if err = check(inv, c); err != nil {
+			return err
 		}
 		fmt.Fprintln(os.Stderr, "bookkeeping passed; semantic and experimental validation not performed")
 	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(inv)
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(inv)
 }
 func main() {
 	if e := run(); e != nil {
