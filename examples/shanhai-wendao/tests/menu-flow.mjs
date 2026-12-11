@@ -4,8 +4,14 @@ import http from "node:http";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright";
+import {PNG} from "pngjs";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
+// Browsers can display a truncated PNG without raising a page error. Decode
+// the art used by the main flow before taking screenshots.
+for(const asset of ["sprites/player-ink-8way.png","battle/hanli.png","battle/qingyi.png","battle/mountain-wolf.png","battle/xuanqing-restored.png","battle/mist-fox-restored.png"]){
+  assert.doesNotThrow(()=>PNG.sync.read(fs.readFileSync(path.join(root,"assets",asset))),`main-flow art must decode completely: ${asset}`);
+}
 const artifacts=process.env.GAMECHECK_OUTPUT || path.join(root,"artifacts");
 fs.mkdirSync(artifacts,{recursive:true});
 const mime={".html":"text/html",".js":"text/javascript",".mjs":"text/javascript",".css":"text/css",".png":"image/png",".jpg":"image/jpeg",".webp":"image/webp",".svg":"image/svg+xml",".json":"application/json"};
@@ -37,7 +43,7 @@ try{
   await page.locator('[data-hero="qingyi"]').click();
   for(const selector of [".portrait-one",".portrait-two",".portrait-three"]){
     const image=await page.locator(selector).evaluate(element=>getComputedStyle(element).backgroundImage);
-    assert.match(image,/assets\/battle\/(hanli|qingyi|xuanqing)\.png/,"each playable character choice must render its complete illustrated portrait");
+    assert.match(image,/assets\/battle\/(hanli|qingyi|xuanqing-restored)\.png/,"each playable character choice must render its complete illustrated portrait");
   }
   await page.screenshot({path:path.join(artifacts,"menu-characters.png")});
   await page.getByRole("button",{name:/下一步：灵根/}).click();
@@ -66,7 +72,7 @@ try{
   await page.locator("#battleOverlay").waitFor({state:"visible"});
   await page.screenshot({path:path.join(artifacts,"battle-encounter.png")});
   assert((await page.locator("#battleHeroImage").getAttribute("src")).includes("assets/battle/qingyi.png"));
-  assert((await page.locator("#battleEnemyPortrait").evaluate(el=>el.style.backgroundImage)).includes("assets/battle/mist-fox.png"));
+  assert((await page.locator("#battleEnemyPortrait").evaluate(el=>el.style.backgroundImage)).includes("assets/battle/mist-fox-restored.png"));
   const enemyHpBefore=Number((await page.locator("#battleEnemyHp").textContent()).split(" / ")[0]);
   await page.keyboard.press("k");await page.waitForTimeout(100);
   const enemyHpAfter=Number((await page.locator("#battleEnemyHp").textContent()).split(" / ")[0]);
@@ -80,6 +86,8 @@ try{
   }
   await page.locator("#battleOverlay").getByRole("button",{name:/暂避锋芒/}).click();
   await page.locator("#battleOverlay").waitFor({state:"hidden"});
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator("body").getAttribute("data-game-mode"),"exploration","retreat grants time to leave even when other enemies are nearby");
   // Retreat returns the player to the encounter point. Move back along the
   // approach path before opening the journal so another nearby enemy cannot
   // immediately start a new encounter while the player remains stationary.

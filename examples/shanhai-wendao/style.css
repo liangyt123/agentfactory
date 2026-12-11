@@ -321,3 +321,15 @@ body.at-title .stage-caption,body.at-title .dialogue,body.at-title .toast { visi
  .battle-overlay .battle-duel img { height:min(42vh,340px); max-width:43vw; }
  .battle-overlay .battle-enemy-portrait { width:42vw; height:min(40vh,330px); }
 }
+
+/* Use fully decodable artwork until the original chapter assets are restored. */
+.reference-hud .start-overlay { background-image:linear-gradient(180deg,#0b172588 0%,#10171477 48%,#09120fee 100%),url("./assets/qinglan-valley-opening.jpg"); }
+.reference-hud .portrait-three { background-image:url("./assets/battle/xuanqing-restored.png")!important; }
+.reference-hud .story-face,.reference-hud .portrait-avatar { background-size:cover!important; background-position:center top; }
+.reference-hud .root-choice span { display:grid; place-items:center; width:1.5em; height:1.5em; border:1px solid currentColor; border-radius:50%; color:var(--root); font-family:serif; font-size:28px; }
+
+@media(max-width:760px) {
+ .reference-hud .side-panel { width:min(33vw,145px); }
+ .reference-hud .quest-card .panel-heading { gap:3px; white-space:nowrap; }
+ .reference-hud .quest-card .panel-heading small { display:none; }
+}

@@ -18,8 +18,8 @@ const $=id=>document.getElementById(id),keys=Object.create(null);
 const map=world.map,obstacles=world.rocks,trees=world.trees;
 const npc={...world.locations.npc,name:"玄清道人"},spring={...world.locations.spring},chest={...world.locations.chest,opened:false};
 const residents=world.locations.residents.map(person=>({...person}));
-const residentPortraits=new Image();residentPortraits.src="./assets/valley-residents.png";
-const residentFigures=new Image();residentFigures.src="./assets/valley-residents-full.png";
+const sageFigure=new Image();sageFigure.src="./assets/battle/xuanqing-restored.png";
+const residentFigures=["qingyi","hanli","qingyi"].map(name=>{const image=new Image();image.src="./assets/battle/"+name+".png";return image;});
 const herbs=world.locations.herbs.map(h=>({...h,taken:false}));
 const blockedPickupNotices=new Set();
 function applyQuestEvent(target,event,objectiveIds){const result=transitionQuest(target,event,objectiveIds);if(result.accepted)Object.assign(target,result.state);return result;}
@@ -63,7 +63,7 @@ for(const control of [collisionOverlay,settingsCollision]){
 collisionOverlay.disabled=false;
 const quest={accepted:false,completed:false,kills:0};
 let started=false,mode="title",dialogAction=null,last=0,toastTimer=0,particles=[],floating=[],gameTime=0;
-let combatEnemy=null,combatReturnPosition=null,combatResultTimer=0,battleActionTimer=0;
+let combatEnemy=null,combatReturnPosition=null,combatResultTimer=0,battleActionTimer=0,encounterGrace=0;
 function animateBattle(action,duration=520){const overlay=$("battleOverlay");overlay.dataset.action=action;clearTimeout(battleActionTimer);battleActionTimer=setTimeout(()=>{if(overlay.dataset.action===action)delete overlay.dataset.action;},duration);}
 const SWORD_ATTACK_SECONDS=.28, SWORD_READY_SECONDS=.65;
 let swordReady=0, swordFacing=player.facing;
@@ -92,8 +92,8 @@ function setMode(next){
  return true;
 }
 function startEncounter(enemy){if(mode!=="exploration"||!enemy?.alive||enemy.dormant)return;combatEnemy=enemy;combatReturnPosition={x:player.x,y:player.y};combatResultTimer=0;player.attack=0;player.skill=0;player.moving=false;Object.keys(keys).forEach(key=>keys[key]=false);enemies.forEach(item=>item.moving=false);setMode("combat");updateBattleHud();}
-function updateBattleHud(){if(!combatEnemy)return;const battle=$("battleOverlay");battle.toggleAttribute("data-telegraph",combatEnemy.windup>0);$("battleEnemyName").textContent=combatEnemy.name;$("battleEnemyHp").textContent=combatEnemy.hp+" / "+combatEnemy.maxHp;$("battleEnemyHpFill").style.width=(100*combatEnemy.hp/combatEnemy.maxHp)+"%";$("battlePlayerHp").textContent=player.hp+" / "+player.maxHp;$("battlePlayerHpFill").style.width=(100*player.hp/player.maxHp)+"%";$("battlePlayerMp").textContent=player.mp+" / "+player.maxMp;$("battleEnemyRealm").textContent=combatEnemy.kind==="guardian"?"东境封印 · "+(combatEnemy.phase===2?"二阶段·狂暴":"镇脉妖王"):combatEnemy.kind==="wolf"?"山魈 · 受邪气侵染":"雾尾灵狐 · 灵兽";$("battleHeroImage").src="./assets/battle/"+(({hanli:"hanli",qingyi:"qingyi",xuanqing:"xuanqing"})[heroId]||"hanli")+".png";$("battleEnemyPortrait").style.backgroundImage='url("./assets/battle/'+(combatEnemy.kind==="fox"?"mist-fox":combatEnemy.kind==="wolf"?"mountain-wolf":"sealed-guardian")+'.png")';}function finishEncounter(victory){combatResultTimer=1.5;$("battleMessage").textContent=victory?"胜负已分 · 收剑":"气血不支 · 被传回山谷";$("battleActionHint").textContent=victory?"片刻后返回青岚谷":"修整片刻后继续探索";}
-function returnFromEncounter({retreat=false}={}){if(combatReturnPosition){player.x=combatReturnPosition.x;player.y=combatReturnPosition.y;}const pursued=retreat?combatEnemy:null;combatEnemy=null;combatReturnPosition=null;combatResultTimer=0;if(mode==="combat")setMode("exploration");if(pursued&&pursued.alive){pursued.dormant=true;const timer=setTimeout(()=>{pursued.dormant=false;},4500);timer.unref?.();}updateHUD();}
+function updateBattleHud(){if(!combatEnemy)return;const battle=$("battleOverlay");battle.toggleAttribute("data-telegraph",combatEnemy.windup>0);$("battleEnemyName").textContent=combatEnemy.name;$("battleEnemyHp").textContent=combatEnemy.hp+" / "+combatEnemy.maxHp;$("battleEnemyHpFill").style.width=(100*combatEnemy.hp/combatEnemy.maxHp)+"%";$("battlePlayerHp").textContent=player.hp+" / "+player.maxHp;$("battlePlayerHpFill").style.width=(100*player.hp/player.maxHp)+"%";$("battlePlayerMp").textContent=player.mp+" / "+player.maxMp;$("battleEnemyRealm").textContent=combatEnemy.kind==="guardian"?"东境封印 · "+(combatEnemy.phase===2?"二阶段·狂暴":"镇脉妖王"):combatEnemy.kind==="wolf"?"山魈 · 受邪气侵染":"雾尾灵狐 · 灵兽";$("battleHeroImage").src="./assets/"+(({hanli:"battle/hanli.png",qingyi:"battle/qingyi.png",xuanqing:"battle/xuanqing-restored.png"})[heroId]||"battle/hanli.png");$("battleEnemyPortrait").style.backgroundImage='url("./assets/'+(combatEnemy.kind==="fox"?"battle/mist-fox-restored.png":"battle/mountain-wolf.png")+'")';}function finishEncounter(victory){combatResultTimer=1.5;$("battleMessage").textContent=victory?"胜负已分 · 收剑":"气血不支 · 被传回山谷";$("battleActionHint").textContent=victory?"片刻后返回青岚谷":"修整片刻后继续探索";}
+function returnFromEncounter({retreat=false}={}){if(combatReturnPosition){player.x=combatReturnPosition.x;player.y=combatReturnPosition.y;}const pursued=retreat?combatEnemy:null;if(retreat)encounterGrace=2;combatEnemy=null;combatReturnPosition=null;combatResultTimer=0;if(mode==="combat")setMode("exploration");if(pursued&&pursued.alive){pursued.dormant=true;const timer=setTimeout(()=>{pursued.dormant=false;},4500);timer.unref?.();}updateHUD();}
 function toast(message){const n=$("toast");n.textContent=message;n.classList.add("show");toastTimer=2.1;}
 function grantItems(rewards,{x=player.x,y=player.y,failureMessage="行囊已满，无法收取物品"}={}){
  const next=addItems(inventory,rewards);
@@ -106,7 +106,7 @@ function grantItems(rewards,{x=player.x,y=player.y,failureMessage="行囊已满�
  updateHUD();
  return true;
 }
-function openDialog(name,text,action=null,avatar="玄",portrait=null){$("dialogueName").textContent=name;$("dialogueText").textContent=text;const face=$("dialogueAvatar");face.textContent=portrait===null?avatar:"";face.classList.toggle("portrait-avatar",portrait!==null);face.style.backgroundPosition=portrait===null?"center":""+(portrait*50)+"% center";if(portrait===null)face.style.backgroundImage="";else face.style.backgroundImage='url("./assets/valley-residents.png")';$("dialogue").classList.remove("hidden");setMode("dialogue");dialogAction=action;Object.keys(keys).forEach(k=>keys[k]=false);}
+function openDialog(name,text,action=null,avatar="玄",portrait=null){$("dialogueName").textContent=name;$("dialogueText").textContent=text;const face=$("dialogueAvatar");face.textContent=portrait===null?avatar:"";face.classList.toggle("portrait-avatar",portrait!==null);face.style.backgroundPosition="center top";if(portrait===null)face.style.backgroundImage="";else face.style.backgroundImage='url("./assets/battle/'+(["qingyi","hanli","qingyi"][portrait]||"hanli")+'.png")';$("dialogue").classList.remove("hidden");setMode("dialogue");dialogAction=action;Object.keys(keys).forEach(k=>keys[k]=false);}
 function renderStoryJournal(){
  const root=$("chapterStoryList");if(!root)return;root.replaceChildren();
  for(const arc of VALLEY_STORY_ARCS){
@@ -114,7 +114,7 @@ function renderStoryJournal(){
   const unlocked=arc.id==="herbalist"||(arc.id==="hunter"?chapterStory.herbalist.complete:chapterStory.hunter.complete);
   const status=progress.complete?"已完成":!unlocked?"未解锁":!progress.accepted?"待交谈":ready?"目标已达成 · 返回交付":"进行中";
   const description=arc.id==="herbalist"?progress.complete?"青岚谷水脉的灵气已经变苦。柳青收下新采来的灵息草，开始追查药圃下的旧阵。":"接下柳青的委托，再采集两株灵息草，回药圃交给她。":arc.id==="hunter"?progress.complete?"沈猎户认出桥下的爪痕来自东境封印，留下的巡山图指向溪谷以东。":"先完成药圃调查，再与沈猎户追查竹影溪桥附近的山魈。":progress.complete?"顾行舟送出的急信已平安送达；东境灵脉异动的真相也已浮出水面。":"先听完沈猎户的线索，再接下顾行舟的传信，亲自前往东境古道查看封印。";
-  const row=document.createElement("article");row.className="story-entry";const face=document.createElement("div");face.className="story-face";face.style.backgroundPosition=(arc.portrait*50)+"% center";const body=document.createElement("div");const title=document.createElement("h3");title.textContent=arc.title+" · "+arc.name;const copy=document.createElement("p");copy.textContent=description;body.append(title,copy);const state=document.createElement("span");state.className="story-state"+(progress.complete?"":" pending");state.textContent=status;row.append(face,body,state);root.append(row);
+  const row=document.createElement("article");row.className="story-entry";const face=document.createElement("div");face.className="story-face";face.style.backgroundImage='url("./assets/battle/'+(["qingyi","hanli","qingyi"][arc.portrait]||"hanli")+'.png")';face.style.backgroundPosition="center top";const body=document.createElement("div");const title=document.createElement("h3");title.textContent=arc.title+" · "+arc.name;const copy=document.createElement("p");copy.textContent=description;body.append(title,copy);const state=document.createElement("span");state.className="story-state"+(progress.complete?"":" pending");state.textContent=status;row.append(face,body,state);root.append(row);
  }
 }
 function closeDialog(){$("dialogue").classList.add("hidden");setMode("exploration");const action=dialogAction;dialogAction=null;if(action)action();}
@@ -464,6 +464,7 @@ function respawnPlayer(){
 function update(dt){
  if(mode!=="exploration"&&mode!=="combat")return;
  gameTime+=dt;
+ encounterGrace=Math.max(0,encounterGrace-dt);
  calendarSeconds+=dt;
  updateCalendar();
  meditation=advanceMeditationCooldown(meditation,dt);
@@ -473,7 +474,7 @@ function update(dt){
  if(mode==="combat"&&combatResultTimer>0){combatResultTimer-=dt;if(combatResultTimer<=0)returnFromEncounter();}
  const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
  movePlayer(dx,dy,dt);
- if(mode==="exploration"&&!combatEnemy){const encounter=enemies.filter(enemy=>enemy.alive&&!enemy.dormant&&dist(player,enemy)<Math.min(84,enemy.interactionRadius)).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(encounter)startEncounter(encounter);}
+ if(mode==="exploration"&&!combatEnemy&&encounterGrace<=0){const encounter=enemies.filter(enemy=>enemy.alive&&!enemy.dormant&&dist(player,enemy)<Math.min(84,enemy.interactionRadius)).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(encounter)startEncounter(encounter);}
  if(chapterStory.courier.accepted&&!chapterStory.courier.visitedGate&&dist(player,guardian)<150){chapterStory.courier.visitedGate=true;toast("抵达东境古道 · 封印裂隙已记入行旅札记");renderStoryJournal();}
  enemies.forEach(enemy=>{
   if(!enemy.alive||enemy.dormant)return;
@@ -723,10 +724,11 @@ const terrainLayer=document.createElement("canvas");
 terrainLayer.width=world.width;
 terrainLayer.height=world.height;
 const terrainContext=terrainLayer.getContext("2d");
-const grassTexture=new Image();grassTexture.src="./assets/ground/grass-watercolor.png";
 function paintTerrain(){
- terrainContext.fillStyle=terrainContext.createPattern(grassTexture,"repeat")||"#a3ad7b";
- terrainContext.fillRect(0,0,world.width,world.height);
+ for(let y=0;y<Math.ceil(world.height/TILE);y++)for(let x=0;x<Math.ceil(world.width/TILE);x++){
+  const variant=((Math.imul(x,73856093)^Math.imul(y,19349663))>>>0)%terrainTiles.G.length;
+  terrainContext.drawImage(terrainTiles.G[variant],x*TILE,y*TILE);
+ }
  const terrainAt=(x,y)=>map[y]?.[x]||"T";
  for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){
   const kind=terrainAt(x,y);if(kind==="G")continue;
@@ -767,7 +769,7 @@ function paintTerrain(){
  terrainContext.fillStyle="#c5b18d";for(const point of pathCenters){terrainContext.beginPath();terrainContext.arc(point.x,point.y,10.5,0,Math.PI*2);terrainContext.fill();}
  terrainContext.restore();
 }
-if(grassTexture.complete&&grassTexture.naturalWidth)paintTerrain();else grassTexture.addEventListener("load",paintTerrain,{once:true});
+paintTerrain();
 function drawGround(){ctx.drawImage(terrainLayer,0,0);}
 const FOG_CELL=48,FOG_COLUMNS=Math.ceil(WORLD_WIDTH/FOG_CELL),FOG_ROWS=Math.ceil(WORLD_HEIGHT/FOG_CELL),exploredCells=new Set();
 const fogLayer=document.createElement("canvas");fogLayer.width=WORLD_WIDTH;fogLayer.height=WORLD_HEIGHT;const fogContext=fogLayer.getContext("2d");fogContext.fillStyle="#05070bdc";fogContext.fillRect(0,0,WORLD_WIDTH,WORLD_HEIGHT);fogContext.globalCompositeOperation="destination-out";
@@ -813,7 +815,7 @@ function drawHerb(h){if(h.taken)return;drawObject("spirit-herb",h.id,h.x,h.y);ct
 function drawChest(){drawObject("old-wood-chest","chest",chest.x,chest.y,1,chest.opened?"opened":"default");if(!chest.opened){ctx.fillStyle="#d9c28b";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText("旧木匣",chest.x,chest.y+26);}}
 const playerSprite=new Image();playerSprite.src="./assets/sprites/player-ink-8way.png";
 const mapBeastArt={fox:new Image(),wolf:new Image(),guardian:new Image()};
-mapBeastArt.fox.src="./assets/battle/mist-fox.png";mapBeastArt.wolf.src="./assets/battle/mountain-wolf.png";mapBeastArt.guardian.src="./assets/battle/sealed-guardian.png";
+mapBeastArt.fox.src="./assets/battle/mist-fox-restored.png";mapBeastArt.wolf.src="./assets/battle/mountain-wolf.png";mapBeastArt.guardian.src="./assets/battle/mountain-wolf.png";
 const slashVfx=new Image();slashVfx.src="./assets/vfx/sword-crescent.svg";
 const fireVfx=new Image();fireVfx.src="./assets/vfx/fire-talisman-burst.svg";
 function facingFromDelta(dx,dy){if(Math.abs(dx)<0.001&&Math.abs(dy)<0.001)return "down";const sector=Math.round(Math.atan2(dy,dx)/(Math.PI/4));return ["right","down-right","down","down-left","left","up-left","up","up-right"][((sector%8)+8)%8];}
@@ -838,7 +840,7 @@ function drawPerson(x,y,type,frame=0,facing="down"){
  const isPlayer=type==="player";
  if(type==="npc"){
   ctx.save();ctx.globalAlpha=.27;ctx.fillStyle="#17241e";ctx.beginPath();ctx.ellipse(x,y+7,19,6,0,0,Math.PI*2);ctx.fill();ctx.restore();
-  if(residentFigures.complete&&residentFigures.naturalWidth)ctx.drawImage(residentFigures,1024,0,512,1024,x-38,y-106,76,108);
+  if(sageFigure.complete&&sageFigure.naturalWidth)ctx.drawImage(sageFigure,x-38,y-106,76,108);
   ctx.fillStyle="#f0e4c5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("玄清道人",x,y-111);return;
  }
  if(isPlayer){if(!playerSprite.complete||!playerSprite.naturalWidth)return;
@@ -884,7 +886,7 @@ function drawPerson(x,y,type,frame=0,facing="down"){
 function drawResident(person){
  const x=person.x,y=person.y,arc=VALLEY_STORY_ARCS.find(item=>item.residentId===person.id);
  ctx.save();ctx.fillStyle="#14211c77";ctx.beginPath();ctx.ellipse(x,y+3,17,6,0,0,Math.PI*2);ctx.fill();
- if(residentFigures.complete&&residentFigures.naturalWidth)ctx.drawImage(residentFigures,arc.portrait*residentFigures.naturalWidth/3,0,residentFigures.naturalWidth/3,residentFigures.naturalHeight,x-32,y-102,64,105);
+ const figure=residentFigures[arc.portrait];if(figure.complete&&figure.naturalWidth)ctx.drawImage(figure,x-32,y-102,64,105);
  ctx.fillStyle="#eadbb2";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText(person.name,x,y-108);
  const progress=chapterStory[arc.id],ready=arc.id==="herbalist"?progress.accepted&&!progress.complete&&herbCount()-progress.startingHerbs>=2:arc.id==="hunter"?progress.accepted&&!progress.complete&&progress.wolfDefeated:progress.accepted&&!progress.complete&&progress.visitedGate;
  const locked=arc.id==="hunter"?!chapterStory.herbalist.complete:arc.id==="courier"?!chapterStory.hunter.complete:false;
