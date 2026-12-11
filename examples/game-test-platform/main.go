@@ -49,7 +49,7 @@ func run(ctx context.Context, game, output string, captureOnly bool, codeBase st
 		if previous.CodeReview != "pass" && previous.CodeReview != "not_required" {
 			return errors.New("code review must pass before resuming")
 		}
-		if previous.VisualReview != "pending" || len(previous.Checks) != 5 {
+		if previous.VisualReview != "pending" || len(previous.Checks) != 6 {
 			return errors.New("run is not awaiting test execution")
 		}
 		for _, check := range previous.Checks {
@@ -156,12 +156,56 @@ func run(ctx context.Context, game, output string, captureOnly bool, codeBase st
 	if err != nil {
 		return err
 	}
+	// Assessment nodes depend on captured main-flow evidence and never rerun it.
+	err = registry.Register(workflow.Capability{Name: "game.assess", Version: "1", Description: "Assess scoped gameplay and journey evidence", InputSchema: json.RawMessage(`{"type":"object","required":["name"]}`),
+		Validate: func(raw json.RawMessage) error {
+			var v struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(raw, &v) != nil || (v.Name != "experience" && v.Name != "journey") {
+				return errors.New("unknown assessment")
+			}
+			return nil
+		},
+		Execute: func(ctx context.Context, raw json.RawMessage, parents []dag.Parent[workflow.Result]) (json.RawMessage, error) {
+			var in struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			checks := map[string]string{}
+			for _, parent := range parents {
+				var value result
+				if json.Unmarshal(parent.Value.Output, &value) == nil {
+					checks[value.Name] = value.Status
+				}
+			}
+			if in.Name == "experience" {
+				return json.Marshal(readExperience(output))
+			}
+			report, err := journeyArtifact(output, checks)
+			if err != nil {
+				return nil, err
+			}
+			status := "incomplete"
+			for _, stage := range report.Stages {
+				if stage.Status == "failed" {
+					status = "failed"
+					break
+				}
+			}
+			return json.Marshal(result{Name: "journey", Status: status, Log: filepath.Join(output, "journey.json")})
+		}})
+	if err != nil {
+		return err
+	}
 	app, err := stepharbor.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, ConfigureWorker: func(_ stepharbor.WorkerInfo, cfg *worker.Config) error { cfg.Timeout = 6 * time.Minute; return nil }})
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, app.Close()) }()
-	binding, err := workflow.BindDAG(app, record.RecordOptions{}, "game-test", "1", dag.Limits{MaxNodes: 3, MaxParallel: 1}, registry)
+	binding, err := workflow.BindDAG(app, record.RecordOptions{}, "game-test", "1", dag.Limits{MaxNodes: 5, MaxParallel: 1}, registry)
 	if err != nil {
 		return err
 	}
@@ -169,6 +213,13 @@ func run(ctx context.Context, game, output string, captureOnly bool, codeBase st
 	for _, name := range []string{"models", "interface", "combat"} {
 		input, _ := json.Marshal(map[string]string{"name": name})
 		definition.Nodes = append(definition.Nodes, workflow.Node{ID: name, Capability: "game.check", CapabilityVersion: "1", Input: input})
+	}
+	for _, spec := range []struct {
+		name string
+		deps []string
+	}{{"experience", []string{"combat"}}, {"journey", []string{"interface", "combat", "experience"}}} {
+		input, _ := json.Marshal(map[string]string{"name": spec.name})
+		definition.Nodes = append(definition.Nodes, workflow.Node{ID: spec.name, Capability: "game.assess", CapabilityVersion: "1", Input: input, DependsOn: spec.deps})
 	}
 	compiled, err := binding.Compile(definition)
 	if err != nil {
@@ -182,12 +233,12 @@ func run(ctx context.Context, game, output string, captureOnly bool, codeBase st
 		return err
 	}
 	results := []result{static}
-	failed := false
-	for _, name := range []string{"models", "interface", "combat"} {
+	failed, pending := false, false
+	for _, name := range []string{"models", "interface", "combat", "experience", "journey"} {
 		value, ok := graph.Values[name]
 		if !ok {
 			results = append(results, result{Name: name, Status: "incomplete", Log: filepath.Join(output, name+".log")})
-			failed = true
+			pending = true
 			continue
 		}
 		var r result
@@ -195,31 +246,8 @@ func run(ctx context.Context, game, output string, captureOnly bool, codeBase st
 			return err
 		}
 		results = append(results, r)
-		failed = failed || r.Status != "passed"
-	}
-	// The experience assessment is produced from the actual main-flow playthrough.
-	// Missing or malformed evidence cannot promote the product gate to green.
-	experience := result{Name: "experience", Status: "incomplete", Log: filepath.Join(output, "experience.json")}
-	if raw, readErr := os.ReadFile(experience.Log); readErr == nil && len(raw) <= 1<<20 {
-		var evidence struct {
-			Schema   string `json:"schema"`
-			Status   string `json:"status"`
-			Findings []struct {
-				Status string `json:"status"`
-			} `json:"findings"`
-		}
-		if json.Unmarshal(raw, &evidence) == nil && evidence.Schema == "shanhai-main-flow-experience/v1" && len(evidence.Findings) > 0 {
-			for _, finding := range evidence.Findings {
-				if finding.Status == "failed" {
-					experience.Status = "failed"
-					break
-				}
-			}
-		}
-	}
-	results = append(results, experience)
-	if experience.Status == "failed" {
-		failed = true
+		failed = failed || r.Status == "failed"
+		pending = pending || (r.Status != "passed" && r.Status != "failed")
 	}
 	if err = markWorktreeChanges(ctx, output); err != nil {
 		return err
@@ -256,13 +284,13 @@ Record the screenshot, location, observed problem, player impact, severity and u
 	if failed {
 		return errors.New("one or more checks failed")
 	}
-	if experience.Status != "passed" {
-		return errors.New("gameplay experience assessment is incomplete")
+	if pending {
+		return errors.New("one or more checks or journey reviews are incomplete")
 	}
 	if captureOnly {
 		return nil
 	}
-	return errors.New("visual review pending")
+	return errors.New("journey and visual review pending")
 }
 func main() {
 	codeBase := flag.String("code-base", "HEAD^", "base revision for code review")
@@ -271,6 +299,7 @@ func main() {
 	prepare := flag.Bool("prepare", false, "prepare code review before executing tests")
 	resume := flag.Bool("resume", false, "run tests after a passing code review")
 	previous := flag.String("previous-review", "", "prior visual review for incremental MCP review")
+	previousJourney := flag.String("previous-journey-review", "", "prior journey review for identical-evidence reuse")
 	captureOnly := flag.Bool("capture-only", false, "exit successfully when automated checks pass; visual review remains pending")
 	mcpMode := flag.Bool("mcp", false, "serve visual review tools over stdio for an existing run")
 	review := flag.String("review", "", "JSON visual review to attach to an existing run")
@@ -283,7 +312,7 @@ func main() {
 		return
 	}
 	if *mcpMode {
-		if err := serveReview(context.Background(), *output, *previous); err != nil {
+		if err := serveReview(context.Background(), *output, *previous, *previousJourney); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

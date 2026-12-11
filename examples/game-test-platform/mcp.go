@@ -82,6 +82,10 @@ func newReviewServer(dir string, previous ...string) *mcp.Server {
 	if len(previous) > 0 {
 		prior = previous[0]
 	}
+	priorJourney := ""
+	if len(previous) > 1 {
+		priorJourney = previous[1]
+	}
 	var reviewMu sync.Mutex
 	server := mcp.NewServer(&mcp.Implementation{Name: "agentfactory-game-review", Version: "1.0.0"}, nil)
 	mcp.AddTool(server, &mcp.Tool{Name: "list_screens", Description: "List screenshots and hashes for this run and the visual-review instructions."}, func(ctx context.Context, req *mcp.CallToolRequest, in emptyInput) (*mcp.CallToolResult, screenList, error) {
@@ -167,6 +171,58 @@ func newReviewServer(dir string, previous ...string) *mcp.Server {
 		return nil, reviewResult{report.Overall, "Review saved; inspect report.json and visual-review.json."}, nil
 	})
 
+	mcp.AddTool(server, &mcp.Tool{Name: "get_journey", Description: "List required main-flow stages, evidence hashes, failed and missing coverage, and journey SHA-256. Missing evidence is not a pass."}, func(ctx context.Context, req *mcp.CallToolRequest, in emptyInput) (*mcp.CallToolResult, any, error) {
+		journey, hash, err := loadJourney(dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, map[string]any{"journey": journey, "journey_sha256": hash}, nil
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "get_journey_evidence", Description: "Read a specific evidence file listed in the main-flow journey; the file hash must still match the captured journey."}, func(ctx context.Context, req *mcp.CallToolRequest, in imageInput) (*mcp.CallToolResult, any, error) {
+		journey, _, err := loadJourney(dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		expected := ""
+		for _, stage := range journey.Stages {
+			for _, ev := range stage.Evidence {
+				if ev.File == in.Screenshot {
+					expected = ev.SHA256
+				}
+			}
+		}
+		if expected == "" {
+			return nil, nil, errors.New("evidence not listed in journey")
+		}
+		current, err := journeyFile(dir, in.Screenshot)
+		if err != nil || current.SHA256 != expected {
+			return nil, nil, errors.New("journey evidence changed")
+		}
+		data, err := os.ReadFile(filepath.Join(dir, in.Screenshot))
+		if err != nil {
+			return nil, nil, err
+		}
+		info := &mcp.TextContent{Text: in.Screenshot + " sha256=" + expected}
+		if strings.HasSuffix(in.Screenshot, ".png") {
+			if !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
+				return nil, nil, errors.New("invalid PNG evidence")
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{info, &mcp.ImageContent{Data: data, MIMEType: "image/png"}}}, nil, nil
+		}
+		if len(data) > 1<<20 {
+			return nil, nil, errors.New("text evidence too large")
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{info, &mcp.TextContent{Text: string(data)}}}, nil, nil
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "submit_journey_review", Description: "Submit one or more journey stages with verdict, observation, player impact, recommendation and exact listed evidence hashes; unreviewed stages remain uncertain. Missing evidence and scripted failures cannot be overridden."}, func(ctx context.Context, req *mcp.CallToolRequest, in journeyReview) (*mcp.CallToolResult, reviewResult, error) {
+		reviewMu.Lock()
+		defer reviewMu.Unlock()
+		overall, err := submitJourneyReview(dir, in, priorJourney)
+		if err != nil {
+			return nil, reviewResult{}, err
+		}
+		return nil, reviewResult{overall, "Journey review saved; inspect journey-review.json and report.json."}, nil
+	})
 	mcp.AddTool(server, &mcp.Tool{Name: "get_viewport_coverage", Description: "Return the sampled mobile HUD bounding-box coverage estimates and viewport limits. This is not pixel-level occlusion or an aesthetic review."}, func(ctx context.Context, req *mcp.CallToolRequest, in emptyInput) (*mcp.CallToolResult, map[string]any, error) {
 		raw, err := os.ReadFile(filepath.Join(dir, "viewport-coverage.json"))
 		if err != nil {
@@ -220,7 +276,7 @@ func newReviewServer(dir string, previous ...string) *mcp.Server {
 	})
 	return server
 }
-func serveReview(ctx context.Context, dir, previous string) error {
+func serveReview(ctx context.Context, dir, previous, priorJourney string) error {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -228,7 +284,7 @@ func serveReview(ctx context.Context, dir, previous string) error {
 	if _, err = os.Stat(filepath.Join(abs, "report.json")); err != nil {
 		return fmt.Errorf("run report: %w", err)
 	}
-	return newReviewServer(abs, previous).Run(ctx, &mcp.StdioTransport{})
+	return newReviewServer(abs, previous, priorJourney).Run(ctx, &mcp.StdioTransport{})
 }
 
 // Reuse only explicit passes under the same review policy and byte-identical evidence.

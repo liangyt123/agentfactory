@@ -218,6 +218,7 @@ func submitCodeReview(dir string, review codeReview) (string, error) {
 	if report.VisualReview == "reviewed" {
 		report.VisualReview = validatedVisualStatus(dir)
 	}
+	revalidateJourney(dir, &report)
 	report.Overall = overallStatus(report, meta.DirtyTracked || meta.UntrackedSources)
 	data, err := json.MarshalIndent(review, "", "  ")
 	if err != nil {
@@ -251,7 +252,7 @@ func prepareReview(ctx context.Context, output, base string) error {
 	if len(diff) == 0 && !meta.DirtyTracked && !meta.UntrackedSources {
 		codeStatus = "not_required"
 	}
-	report := runReport{Checks: []result{static, {Name: "models", Status: "not_run"}, {Name: "interface", Status: "not_run"}, {Name: "combat", Status: "not_run"}, {Name: "experience", Status: "not_run"}}, VisualReview: "pending", CodeReview: codeStatus, Overall: "incomplete"}
+	report := runReport{Checks: []result{static, {Name: "models", Status: "not_run"}, {Name: "interface", Status: "not_run"}, {Name: "combat", Status: "not_run"}, {Name: "experience", Status: "not_run"}, {Name: "journey", Status: "not_run"}}, VisualReview: "pending", CodeReview: codeStatus, Overall: "incomplete"}
 	if static.Status != "passed" {
 		report.Overall = "failed"
 	}
@@ -342,7 +343,7 @@ func overallStatus(report runReport, dirty bool) string {
 			return "failed"
 		}
 	}
-	required := map[string]bool{"static": false, "models": false, "interface": false, "combat": false, "experience": false}
+	required := map[string]bool{"static": false, "models": false, "interface": false, "combat": false, "experience": false, "journey": false}
 	for _, check := range report.Checks {
 		seen, known := required[check.Name]
 		if !known || seen {

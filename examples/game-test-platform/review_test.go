@@ -69,7 +69,7 @@ func TestUncertainVisualReviewStaysIncomplete(t *testing.T) {
 	dir := t.TempDir()
 	png := []byte("\x89PNG\r\n\x1a\nexample")
 	sum := sha256.Sum256(png)
-	report := runReport{Checks: []result{{Name: "static", Status: "passed"}, {Name: "models", Status: "passed"}, {Name: "interface", Status: "passed"}, {Name: "combat", Status: "passed"}, {Name: "experience", Status: "passed"}}, VisualReview: "pending", CodeReview: "", Overall: "incomplete"}
+	report := runReport{Checks: []result{{Name: "static", Status: "passed"}, {Name: "models", Status: "passed"}, {Name: "interface", Status: "passed"}, {Name: "combat", Status: "passed"}, {Name: "experience", Status: "passed"}, {Name: "journey", Status: "passed"}}, VisualReview: "pending", CodeReview: "", Overall: "incomplete"}
 	raw, _ := json.Marshal(report)
 	if err := os.WriteFile(filepath.Join(dir, "report.json"), raw, 0600); err != nil {
 		t.Fatal(err)

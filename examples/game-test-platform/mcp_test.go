@@ -174,3 +174,39 @@ func TestMCPIncrementalReviewKeepsPassedUnchangedScreens(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPJourneyExposesBoundEvidence(t *testing.T) {
+	dir := t.TempDir()
+	data := []byte("\x89PNG\r\n\x1a\nexample")
+	if err := os.WriteFile(filepath.Join(dir, "desktop-title.png"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := journeyArtifact(dir, map[string]string{"interface": "passed"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ct, st := mcp.NewInMemoryTransports()
+	ss, err := newReviewServer(dir).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "journey-test", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	for _, p := range []mcp.CallToolParams{{Name: "get_journey", Arguments: map[string]any{}}, {Name: "get_journey_evidence", Arguments: map[string]any{"screenshot": "desktop-title.png"}}} {
+		result, err := cs.CallTool(ctx, &p)
+		if err != nil || result.IsError {
+			t.Fatalf("%s: %v %+v", p.Name, err, result)
+		}
+	}
+	if err = os.WriteFile(filepath.Join(dir, "desktop-title.png"), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_journey_evidence", Arguments: map[string]any{"screenshot": "desktop-title.png"}})
+	if err != nil || !result.IsError {
+		t.Fatalf("changed evidence accepted: %v %+v", err, result)
+	}
+}

@@ -131,6 +131,7 @@ func attachReview(dir, reviewPath string) error {
 		}
 		dirty = meta.DirtyTracked || meta.UntrackedSources
 	}
+	revalidateJourney(dir, &report)
 	report.Overall = overallStatus(report, dirty)
 	data, err := json.MarshalIndent(review, "", "  ")
 	if err != nil {

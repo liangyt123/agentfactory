@@ -58,6 +58,7 @@ try{
   await page.keyboard.press("e");
   await page.locator("#dialogue").waitFor({state:"visible"});
   assert.equal(await page.locator("#dialogueName").textContent(),"玄清道人");
+  await page.screenshot({path:path.join(artifacts,"journey-main-quest.png")});
   await page.getByRole("button",{name:/继续/}).last().click();
   await page.locator("#dialogue").waitFor({state:"hidden"});
   assert.equal(await page.locator("#questState").textContent(),"进行中","first main quest must be accepted through dialogue");
