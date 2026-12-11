@@ -49,11 +49,15 @@ try{
   await page.waitForTimeout(180);
   await page.screenshot({path:path.join(artifacts,"hud-first-entry.png")});
 
-  await page.keyboard.down("ArrowUp");await page.waitForTimeout(650);await page.keyboard.up("ArrowUp");
-  await page.keyboard.down("ArrowRight");await page.waitForTimeout(1600);await page.keyboard.up("ArrowRight");
-  await page.keyboard.down("ArrowDown");await page.waitForTimeout(200);await page.keyboard.up("ArrowDown");
+  // Walk from the starting point to the resident using ordinary directional input.
+  // Give the browser timing margin because screenshots/CI can pause animation frames
+  // while a key is held; the original tightly timed route intermittently missed range.
+  const walkFor=async(key,duration)=>{await page.keyboard.down(key);await page.waitForTimeout(duration);await page.keyboard.up(key);await page.waitForTimeout(120);};
+  await walkFor("ArrowUp",700);
+  await walkFor("ArrowRight",1800);
+  await walkFor("ArrowDown",260);
   await page.keyboard.press("e");
-  await page.getByRole("dialog").waitFor({state:"visible"});
+  await page.locator("#dialogue").waitFor({state:"visible",timeout:5000});
   assert.equal(await page.locator("#dialogueName").textContent(),"柳青");
   assert.notEqual(await page.locator("#dialogueAvatar").evaluate(element=>getComputedStyle(element).backgroundImage),"none","resident dialogue must show its illustrated portrait");
   await page.screenshot({path:path.join(artifacts,"story-herbalist-dialogue.png")});
