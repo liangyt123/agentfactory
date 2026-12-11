@@ -19,9 +19,9 @@ import (
 )
 
 type fixtureToolchain struct {
-	info      MediaInfo
-	mutate    bool
-	versions  ToolVersions
+	info     MediaInfo
+	mutate   bool
+	versions ToolVersions
 }
 
 func (f fixtureToolchain) Probe(context.Context, string) (MediaInfo, error) {

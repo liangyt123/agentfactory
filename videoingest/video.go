@@ -40,13 +40,13 @@ const (
 )
 
 type MediaInfo struct {
-	Duration time.Duration
-	Width    int
-	Height   int
+	Duration  time.Duration
+	Width     int
+	Height    int
 	FrameRate float64
-	RateText string
-	Format   string
-	HasAudio bool
+	RateText  string
+	Format    string
+	HasAudio  bool
 }
 
 // Toolchain is injectable so the evidence contract can be tested without
@@ -200,12 +200,12 @@ func (f FFmpegToolchain) Probe(ctx context.Context, path string) (MediaInfo, err
 	}
 	var decoded struct {
 		Streams []struct {
-			CodecType  string `json:"codec_type"`
-			Width      int    `json:"width"`
-			Height     int    `json:"height"`
+			CodecType    string `json:"codec_type"`
+			Width        int    `json:"width"`
+			Height       int    `json:"height"`
 			AvgFrameRate string `json:"avg_frame_rate"`
-			FrameRate   string `json:"r_frame_rate"`
-			Duration    string `json:"duration"`
+			FrameRate    string `json:"r_frame_rate"`
+			Duration     string `json:"duration"`
 		} `json:"streams"`
 		Format struct {
 			FormatName string `json:"format_name"`
@@ -216,12 +216,12 @@ func (f FFmpegToolchain) Probe(ctx context.Context, path string) (MediaInfo, err
 		return MediaInfo{}, errors.New("videoingest: ffprobe returned invalid JSON")
 	}
 	var video *struct {
-		CodecType  string `json:"codec_type"`
-		Width      int    `json:"width"`
-		Height     int    `json:"height"`
+		CodecType    string `json:"codec_type"`
+		Width        int    `json:"width"`
+		Height       int    `json:"height"`
 		AvgFrameRate string `json:"avg_frame_rate"`
-		FrameRate   string `json:"r_frame_rate"`
-		Duration    string `json:"duration"`
+		FrameRate    string `json:"r_frame_rate"`
+		Duration     string `json:"duration"`
 	}
 	audio := false
 	for i := range decoded.Streams {
@@ -249,7 +249,7 @@ func (f FFmpegToolchain) Probe(ctx context.Context, path string) (MediaInfo, err
 	}
 	return MediaInfo{
 		Duration: time.Duration(seconds * float64(time.Second)),
-		Width: video.Width, Height: video.Height,
+		Width:    video.Width, Height: video.Height,
 		FrameRate: parseRate(rateText), RateText: rateText,
 		Format: decoded.Format.FormatName, HasAudio: audio,
 	}, nil
@@ -408,7 +408,7 @@ func Ingest(ctx context.Context, path string, store artifact.Store, cfg Config) 
 		},
 		IntervalMS: cfg.IntervalMS, MaxFrames: cfg.MaxFrames,
 		ToolVersions: ToolVersions{FFmpeg: ffmpegVersion, FFprobe: ffprobeVersion},
-		Frames: []Frame{},
+		Frames:       []Frame{},
 		Limitations: []string{
 			"Frames are periodic samples, not a continuous recording; motion and unsampled operations are not established by a single frame.",
 			"Container metadata and successful decoding do not establish the semantic meaning of the video or the behavior of the depicted game.",
@@ -440,9 +440,9 @@ func Ingest(ctx context.Context, path string, store artifact.Store, cfg Config) 
 			Location: evidencepkg.Location{Locator: "container and stream metadata"},
 		},
 		NormalizedArtifact: &metadataRef,
-		Coverage: []string{"container format, duration, first video stream dimensions and frame rate, audio presence"},
-		Limitations: []string{"metadata extraction does not establish visual content or runtime behavior"},
-		CreatedAt: created,
+		Coverage:           []string{"container format, duration, first video stream dimensions and frame rate, audio presence"},
+		Limitations:        []string{"metadata extraction does not establish visual content or runtime behavior"},
+		CreatedAt:          created,
 	})
 	if err != nil {
 		return Report{}, err
@@ -488,9 +488,9 @@ func Ingest(ctx context.Context, path string, store artifact.Store, cfg Config) 
 				Location: evidencepkg.Location{Locator: locator, StartMS: timestampMS, EndMS: timestampMS + 1},
 			},
 			NormalizedArtifact: &frameRef,
-			Coverage: []string{fmt.Sprintf("one decoded visual sample at %dms", timestampMS)},
-			Limitations: []string{"one sampled frame does not establish motion, hidden state or behavior between samples"},
-			CreatedAt: created,
+			Coverage:           []string{fmt.Sprintf("one decoded visual sample at %dms", timestampMS)},
+			Limitations:        []string{"one sampled frame does not establish motion, hidden state or behavior between samples"},
+			CreatedAt:          created,
 		})
 		if err != nil {
 			return Report{}, err
@@ -510,9 +510,9 @@ func Ingest(ctx context.Context, path string, store artifact.Store, cfg Config) 
 	savePendingGap := func(kind, question, reason string) error {
 		gap, err := unknownpkg.NewGap(unknownpkg.Gap{
 			ScopeID: sourceHash, Kind: kind, Question: question,
-			Status: unknownpkg.StatusOpen,
+			Status:      unknownpkg.StatusOpen,
 			EvidenceIDs: []string{metadataEvidence.ID},
-			Reason: reason, CreatedAt: created, UpdatedAt: created,
+			Reason:      reason, CreatedAt: created, UpdatedAt: created,
 		})
 		if err != nil {
 			return err
