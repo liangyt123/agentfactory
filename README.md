@@ -70,14 +70,17 @@ project execution and independent experimental validation.
 ### MCP-connected StepHarbor execution
 
 AgentFactory includes a reusable MCP client for stdio and Streamable HTTP,
-plus an optional service that registers explicitly allowlisted read-only MCP
-tools as typed StepHarbor capabilities through `workflow.BindDAG` and
-`service.RegisterGraph`. Use the StepHarbor MCP bridge for interactive
-workflow discovery, validation, submission and progress inspection. See the
+plus an optional service that registers explicitly allowlisted tools as typed
+StepHarbor capabilities through `workflow.BindDAG` and
+`service.RegisterGraph`. Non-read-only tools require explicit approval,
+`idempotentHint`, and a non-destructive effect annotation; open-world access
+requires a separate approval. Destructive and non-idempotent tools remain
+rejected. Use the StepHarbor MCP bridge for interactive workflow discovery,
+validation, submission and progress inspection. See the
 [full integration guide](docs/MCP-INTEGRATION.md) and
 [example service configuration](examples/agentfactory-mcp.config.example.json).
-The first adapter intentionally rejects side-effecting tools until a durable
-approval and idempotency contract exists.
+REA can connect as a stdio provider, but its session lifecycle and Evidence
+Bundle import/export are the next specialized integration layer.
 
 ### Candidate learning
 

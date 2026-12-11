@@ -18,13 +18,13 @@ import (
 func testSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
-		"properties": map[string]any{
-			"query": map[string]any{"type": "string"},
-		},
+		"properties": map[string]any{"query": map[string]any{"type": "string"}},
 		"required": []string{"query"},
 		"additionalProperties": false,
 	}
 }
+
+func boolPointer(value bool) *bool { return &value }
 
 func TestMCPClientHTTPAndWorkflowRegistration(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
@@ -39,10 +39,25 @@ func TestMCPClientHTTPAndWorkflowRegistration(t *testing.T) {
 	}
 	server.AddTool(&mcp.Tool{
 		Name: "lookup", Description: "Read-only lookup", InputSchema: testSchema(),
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPointer(false)},
 	}, handler)
 	server.AddTool(&mcp.Tool{
-		Name: "mutate", Description: "Mutating tool", InputSchema: testSchema(),
+		Name: "mutate", Description: "Unannotated tool", InputSchema: testSchema(),
+	}, handler)
+	server.AddTool(&mcp.Tool{
+		Name: "session_write", Description: "Additive idempotent session evidence",
+		InputSchema: testSchema(),
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint: false, DestructiveHint: boolPointer(false),
+			IdempotentHint: true, OpenWorldHint: boolPointer(false),
+		},
+	}, handler)
+	server.AddTool(&mcp.Tool{
+		Name: "open_world", Description: "Read-only external search",
+		InputSchema: testSchema(),
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint: true, OpenWorldHint: boolPointer(true),
+		},
 	}, handler)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
@@ -70,8 +85,10 @@ func TestMCPClientHTTPAndWorkflowRegistration(t *testing.T) {
 	defer client.Close()
 
 	tools := client.Tools()
-	if len(tools) != 2 || tools[0].Name != "lookup" || !tools[0].ReadOnly {
-		t.Fatalf("unexpected discovered tools: %+v", tools)
+	if len(tools) != 4 || tools[0].Name != "lookup" || !tools[0].ReadOnly ||
+		tools[0].OpenWorld || tools[1].Name != "mutate" || !tools[1].Destructive ||
+		tools[3].Name != "session_write" || !tools[3].Idempotent || tools[3].Destructive {
+		t.Fatalf("unexpected discovered tool effects: %+v", tools)
 	}
 	result, err := client.Call(ctx, "lookup", json.RawMessage(`{"query":"step harbor"}`))
 	if err != nil || !json.Valid(result) || calls.Load() != 1 {
@@ -84,13 +101,33 @@ func TestMCPClientHTTPAndWorkflowRegistration(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := registry.Descriptors(); len(got) != 1 || got[0].Name != "external.lookup" || got[0].Version == "" {
-		t.Fatalf("workflow capability was not registered: %+v", got)
-	}
 	if err := client.RegisterWorkflowCapability(registry, WorkflowBinding{
 		Capability: "external.mutate", Tool: "mutate",
 	}); err == nil {
-		t.Fatal("mutating tool was registered as a retryable workflow capability")
+		t.Fatal("unannotated destructive tool was registered")
+	}
+	if err := client.RegisterWorkflowCapability(registry, WorkflowBinding{
+		Capability: "external.session", Tool: "session_write",
+	}); err == nil {
+		t.Fatal("non-read-only tool was registered without operator approval")
+	}
+	if err := client.RegisterWorkflowCapability(registry, WorkflowBinding{
+		Capability: "external.session", Tool: "session_write", AllowIdempotentEffects: true,
+	}); err != nil {
+		t.Fatalf("approved idempotent effect was rejected: %v", err)
+	}
+	if err := client.RegisterWorkflowCapability(registry, WorkflowBinding{
+		Capability: "external.open_world", Tool: "open_world",
+	}); err == nil {
+		t.Fatal("open-world tool was registered without operator approval")
+	}
+	if err := client.RegisterWorkflowCapability(registry, WorkflowBinding{
+		Capability: "external.open_world", Tool: "open_world", AllowOpenWorld: true,
+	}); err != nil {
+		t.Fatalf("explicitly approved read-only open-world tool was rejected: %v", err)
+	}
+	if got := registry.Descriptors(); len(got) != 3 {
+		t.Fatalf("unexpected registered workflow capabilities: %+v", got)
 	}
 }
 
@@ -131,7 +168,7 @@ func init() {
 	server := mcp.NewServer(&mcp.Implementation{Name: "stdio-fixture", Version: "1"}, nil)
 	server.AddTool(&mcp.Tool{
 		Name: "lookup", InputSchema: testSchema(),
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPointer(false)},
 	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var args map[string]string
 		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {

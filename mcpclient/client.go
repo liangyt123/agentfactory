@@ -72,15 +72,19 @@ type Tool struct {
 	InputSchema json.RawMessage
 	ReadOnly    bool
 	Destructive bool
+	Idempotent  bool
+	OpenWorld   bool
 }
 
 // WorkflowBinding pins one discovered MCP tool to one StepHarbor capability.
 // The capability version is derived from the operator revision and the exact
 // discovered input schema.
 type WorkflowBinding struct {
-	Capability  string
-	Tool        string
-	Description string
+	Capability           string
+	Tool                 string
+	Description          string
+	AllowIdempotentEffects bool
+	AllowOpenWorld       bool
 }
 
 type Client struct {
@@ -304,10 +308,14 @@ func (c *Client) discover(ctx context.Context) error {
 			}
 			tool := Tool{
 				Name: item.Name, Description: item.Description, InputSchema: bytes.Clone(schema),
+				Destructive: true, OpenWorld: true,
 			}
 			if item.Annotations != nil {
 				tool.ReadOnly = item.Annotations.ReadOnlyHint
-				tool.Destructive = item.Annotations.DestructiveHint != nil && *item.Annotations.DestructiveHint
+				tool.Idempotent = item.Annotations.IdempotentHint
+				tool.Destructive = (item.Annotations.DestructiveHint != nil && *item.Annotations.DestructiveHint) ||
+					(item.Annotations.DestructiveHint == nil && !tool.ReadOnly)
+				tool.OpenWorld = item.Annotations.OpenWorldHint == nil || *item.Annotations.OpenWorldHint
 			}
 			c.tools[tool.Name] = tool
 		}
@@ -395,21 +403,36 @@ func (c *Client) RegisterWorkflowCapability(registry *workflow.Registry, binding
 	if !ok {
 		return errors.New("mcpclient: configured workflow tool was not discovered")
 	}
-	if !tool.ReadOnly || tool.Destructive {
-		return errors.New("mcpclient: only tools advertising readOnlyHint and not destructive may be registered")
+	if tool.Destructive {
+		return errors.New("mcpclient: destructive MCP tools cannot be registered as workflow capabilities")
+	}
+	if !tool.ReadOnly && (!binding.AllowIdempotentEffects || !tool.Idempotent) {
+		return errors.New("mcpclient: non-read-only tools require explicit approval and idempotentHint")
+	}
+	if tool.OpenWorld && !binding.AllowOpenWorld {
+		return errors.New("mcpclient: open-world tools require explicit operator approval")
 	}
 	description := strings.TrimSpace(binding.Description)
 	if description == "" {
 		description = strings.TrimSpace(tool.Description)
 	}
 	if description == "" {
-		description = "Read-only MCP tool " + tool.Name + " from " + c.cfg.Name
+		description = "Operator-approved MCP tool " + tool.Name + " from " + c.cfg.Name
 	}
 	fingerprintInput, _ := json.Marshal(struct {
-		ServerIdentity string
-		Tool            string
-		Schema          json.RawMessage
-	}{c.identity, tool.Name, tool.InputSchema})
+		ServerIdentity       string
+		Tool                 string
+		Schema               json.RawMessage
+		ReadOnly             bool
+		Destructive          bool
+		Idempotent           bool
+		OpenWorld            bool
+		AllowIdempotentEffects bool
+		AllowOpenWorld       bool
+	}{
+		c.identity, tool.Name, tool.InputSchema, tool.ReadOnly, tool.Destructive,
+		tool.Idempotent, tool.OpenWorld, binding.AllowIdempotentEffects, binding.AllowOpenWorld,
+	})
 	fingerprint := sha256.Sum256(fingerprintInput)
 	version := "mcp-" + hex.EncodeToString(fingerprint[:8])
 

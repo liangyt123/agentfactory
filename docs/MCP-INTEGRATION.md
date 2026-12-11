@@ -52,17 +52,100 @@ environment variables are inherited. Do not place secrets in this JSON file.
 
 Every server needs an operator-managed **revision**. Changing server behavior,
 configuration, dependencies or permissions requires changing that revision.
-The capability version also incorporates the selected tool's input schema.
-The adapter rejects tools that do not advertise **readOnlyHint** or advertise a
-destructive hint. MCP annotations are advisory, not a sandbox or proof of
-safety: independently review the server, tool implementation and its actual
-permissions before allowing it.
+The capability version incorporates the selected tool's input schema,
+effect annotations and operator policy. The adapter applies conservative MCP
+annotation defaults: an unannotated non-read-only tool is treated as
+destructive, and an omitted `openWorldHint` is treated as open-world.
 
-The initial adapter deliberately exposes read-only tools only. Training,
-publishing, file-writing, code execution and other side-effecting tools are
-not admitted as generic workflow capabilities. Supporting those safely needs
-an explicit approval and durable external-effect/idempotency contract; do not
-override the read-only check to make such a tool work.
+The workflow policy permits:
+
+- read-only tools that are explicitly closed-world;
+- non-read-only tools only when the operator sets
+  `allow_idempotent_effects: true`, the tool advertises
+  `idempotentHint: true`, and `destructiveHint` is explicitly false;
+- open-world tools only when the operator separately sets
+  `allow_open_world: true`.
+
+Destructive tools are always rejected. Non-idempotent state mutations are
+always rejected because StepHarbor may retry a failed node. These flags are
+operator approvals, not a sandbox. Review the server implementation,
+permissions and tool-specific effect catalog before enabling them.
+
+### REA-specific notes
+
+REA's Evidence-producing tools can mutate the REA investigation session while
+remaining idempotent and non-destructive. That is different from modifying the
+target application. After reviewing REA's canonical tool-effect record, an
+approved REA capability may use `allow_idempotent_effects: true`. Tools that
+launch pinned native helpers may also be open-world; enable
+`allow_open_world: true` only for those individually reviewed tools. Never
+enable either flag for tools whose effects include destructive target changes,
+foreign-code execution, device mutation, or non-idempotent writes.
+
+For each REA investigation, use one session per target and serialize calls
+against that session. Inspect `binary_session` and the available tool/effect
+catalog before analysis, follow the relevant Guided Workflow, and export an
+Evidence Bundle before closing or resetting the REA session. Evidence IDs are
+session-scoped: persist the exported bundle and verify its digests; do not
+persist only the IDs.
+
+Until the REA provider has an explicit per-session lock, configure
+`max_parallel: 1` for an AgentFactory service that shares one REA process.
+Do not run two independent targets against the same REA session.
+
+For a local REA installation, the stdio entry uses the absolute
+Node executable and REA's installed `scripts/rea.mjs` entry point:
+
+~~~json
+{
+  "name": "rea",
+  "revision": "REPLACE_WITH_REA_RELEASE_AND_COMMIT",
+  "transport": "stdio",
+  "command": "/absolute/path/to/node",
+  "args": ["/absolute/path/to/rea/scripts/rea.mjs", "mcp"],
+  "env": ["PATH", "HOME", "REA_MCP_TOOL_FAMILIES", "REA_MCP_MAX_RESPONSE_BYTES"]
+}
+~~~
+
+Add only the environment variables required by the selected REA providers;
+on Windows, include the appropriate user-profile variable. Do not inherit the
+entire parent environment by default. For a selected Evidence-producing tool,
+the tool mapping may set `allow_idempotent_effects: true`; set
+`allow_open_world: true` only when the reviewed REA effect record explains
+why the tool needs a pinned helper process or network access. The exact tool
+name must come from the connected server's catalog, not from this example.
+
+A typical REA session should begin by inspecting `binary_session`, then use
+`guided_workflows` and the relevant family tools. Before closing or resetting
+the session, call `export_evidence_bundle` to a controlled location. The
+There are important effect distinctions in REA's catalog:
+
+- `analyze_function` and other Evidence-producing tools can be
+  non-read-only but idempotent session writes; these may be allowlisted with
+  `allow_idempotent_effects: true` after reviewing their exact effect record.
+- `binary_session` may launch a pinned provider probe and is open-world; it
+  needs both approvals if registered.
+- `open_binary` can replace an active provider and discard ephemeral edits.
+  Its destructive effect means the generic adapter rejects it. A dedicated
+  provider must open only an operator-approved target in a fresh session.
+- `export_evidence_bundle` can overwrite an existing file and is also
+  destructive by contract. A dedicated provider must use a confined,
+  previously absent destination and verify the resulting bundle.
+- `record_unknown` and `update_unknown` are non-idempotent revision writes;
+  they are not generic retryable DAG capabilities. AgentFactory's own Unknown
+  ledger uses immutable state transitions; REA Unknowns should be imported
+  through a reviewed read path with revision checks.
+
+The MCP annotations do not replace REA's detailed `ToolEffects` record. The
+specialized provider must inspect both before enabling a tool; never infer
+safety from the tool name or description.
+
+
+The current generic adapter can connect to REA over stdio and register
+operator-approved tools, but it does not yet automate REA session lifecycle,
+Guided Workflow execution or Evidence Bundle export/import. That requires the
+next REA-specific provider layer. Keep REA independent; do not copy its
+reverse-engineering engine into StepHarbor.
 
 ## 2. Start AgentFactory's StepHarbor service
 
@@ -77,7 +160,7 @@ go run ./cmd/agentfactory-service -config data/agentfactory-mcp.json
 The example JSON is a template, not a ready-to-run server definition. Replace
 its executable path, server revision and tool name with values from the actual
 MCP server. The service fails closed if a server cannot connect, a configured
-tool is not discovered, or a tool does not satisfy the read-only policy.
+tool is not discovered, or a tool does not satisfy the configured effect policy.
 
 At startup AgentFactory:
 

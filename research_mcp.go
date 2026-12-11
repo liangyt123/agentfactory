@@ -56,8 +56,8 @@ func (c mcpResearchConfig) validate() (*url.URL, error) {
 // The annotation is advisory, not a sandbox. The operator must independently
 // trust and permission-restrict the configured server and selected tool.
 func validateResearchTool(tool mcpclient.Tool, parameter string) error {
-	if !tool.ReadOnly || tool.Destructive {
-		return errors.New("configured MCP tool must advertise readOnlyHint and not be destructive")
+	if !tool.ReadOnly || tool.Destructive || tool.OpenWorld {
+		return errors.New("research MCP tool must be read-only, non-destructive and closed-world")
 	}
 	var schema struct {
 		Type       string                     `json:"type"`

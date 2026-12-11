@@ -45,7 +45,7 @@ func TestAgentFactoryStepHarborMCPServiceEndToEnd(t *testing.T) {
 	}
 	mcpServer.AddTool(&mcp.Tool{
 		Name: "lookup", Description: "Look up a test value", InputSchema: schema,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPointer(false)},
 	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var args map[string]string
 		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
@@ -152,3 +152,6 @@ func TestAgentFactoryStepHarborMCPServiceEndToEnd(t *testing.T) {
 		t.Fatalf("MCP result did not reach StepHarbor DAG output: %s %v", raw, err)
 	}
 }
+
+
+func boolPointer(value bool) *bool { return &value }
