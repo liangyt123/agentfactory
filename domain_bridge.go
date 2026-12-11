@@ -250,8 +250,8 @@ func persistLearningDomain(ctx context.Context, store artifact.Store, inv Invent
 							Location: evidencepkg.Location{Locator: ref.SHA256},
 						},
 						ParentEvidenceIDs: parents,
-						Coverage:    []string{"model proposed this claim from the linked source evidence"},
-						Limitations: []string{"not independently verified; remains a candidate inference"},
+						Coverage:          []string{"model proposed this claim from the linked source evidence"},
+						Limitations:       []string{"not independently verified; remains a candidate inference"},
 					})
 					if err != nil {
 						return err
