@@ -6,7 +6,7 @@ import {fileURLToPath} from "node:url";
 import {chromium} from "playwright";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
-const artifacts=path.join(root,"artifacts");
+const artifacts=process.env.GAMECHECK_OUTPUT || path.join(root,"artifacts");
 fs.mkdirSync(artifacts,{recursive:true});
 const mime={".html":"text/html",".js":"text/javascript",".mjs":"text/javascript",".css":"text/css",".png":"image/png",".jpg":"image/jpeg",".webp":"image/webp",".svg":"image/svg+xml",".json":"application/json"};
 const server=http.createServer((request,response)=>{
@@ -68,6 +68,12 @@ try{
   const enemyHpAfter=Number((await page.locator("#battleEnemyHp").textContent()).split(" / ")[0]);
   assert.ok(enemyHpAfter<enemyHpBefore,"normal spell input should damage the encountered enemy");
   await page.screenshot({path:path.join(artifacts,"battle-spell-hit.png")});
+  if(process.env.GAMECHECK_OUTPUT){
+    await page.waitForTimeout(120);
+    await page.screenshot({path:path.join(artifacts,"battle-spell-followup.png")});
+    await page.waitForTimeout(180);
+    await page.screenshot({path:path.join(artifacts,"battle-spell-recovery.png")});
+  }
   await page.locator("#battleOverlay").getByRole("button",{name:/暂避锋芒/}).click();
   await page.locator("#battleOverlay").waitFor({state:"hidden"});
   await page.getByRole("button",{name:/任务日志/}).click();

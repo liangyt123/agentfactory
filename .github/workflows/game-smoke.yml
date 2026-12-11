@@ -6,11 +6,17 @@ on:
     paths:
       - "examples/shanhai-wendao/**"
       - "examples/game-editor/**"
+      - "examples/game-test-platform/**"
+      - "go.mod"
+      - "go.sum"
       - ".github/workflows/game-smoke.yml"
   pull_request:
     paths:
       - "examples/shanhai-wendao/**"
       - "examples/game-editor/**"
+      - "examples/game-test-platform/**"
+      - "go.mod"
+      - "go.sum"
       - ".github/workflows/game-smoke.yml"
 permissions:
   contents: read
@@ -158,4 +164,34 @@ jobs:
           path: |
             examples/shanhai-wendao/artifacts/**
             examples/shanhai-wendao/shanhai-wendao.zip
+          if-no-files-found: warn
+
+  visual-evidence:
+    name: "06 · StepHarbor evidence capture (visual review pending)"
+    runs-on: ubuntu-24.04
+    needs: [spec-contract, world-geometry, domain-models, editor-browser, browser-playthrough]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install game dependencies
+        working-directory: examples/shanhai-wendao
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium
+        working-directory: examples/shanhai-wendao
+        run: npx playwright install --with-deps chromium
+      - name: Run StepHarbor checks and capture visual evidence
+        run: go run ./examples/game-test-platform -capture-only -output "$RUNNER_TEMP/game-test-evidence"
+      - name: Upload review evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shanhai-wendao-visual-review-pending
+          path: ${{ runner.temp }}/game-test-evidence/**
           if-no-files-found: warn
