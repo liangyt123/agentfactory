@@ -223,7 +223,7 @@ function loadGame(){
  inventory=nextInventory;
  calendarSeconds=d.calendarSeconds??0;
  heroId=d.heroId??"hanli";spiritualRoot=d.spiritualRoot??"fire";
- if(d.version>=11){exploredCells.clear();fogContext.globalCompositeOperation="source-over";fogContext.fillStyle="#05070bdc";fogContext.fillRect(0,0,WORLD_WIDTH,WORLD_HEIGHT);fogContext.globalCompositeOperation="destination-out";for(const index of d.explored){exploredCells.add(index);const x=index%FOG_COLUMNS,y=Math.floor(index/FOG_COLUMNS);fogContext.beginPath();fogContext.arc(x*FOG_CELL+FOG_CELL/2,y*FOG_CELL+FOG_CELL/2,FOG_CELL*.74,0,Math.PI*2);fogContext.fill();}}
+ if(d.version>=11){exploredCells.clear();fogContext.globalCompositeOperation="source-over";fogContext.fillStyle="#05070bdc";fogContext.fillRect(0,0,WORLD_WIDTH,WORLD_HEIGHT);fogContext.globalCompositeOperation="destination-out";fogContext.filter="blur(7px)";for(const index of d.explored){exploredCells.add(index);const x=index%FOG_COLUMNS,y=Math.floor(index/FOG_COLUMNS);fogContext.beginPath();fogContext.arc(x*FOG_CELL+FOG_CELL/2,y*FOG_CELL+FOG_CELL/2,FOG_CELL*.88,0,Math.PI*2);fogContext.fill();}fogContext.filter="none";}
  updateCalendar();
  Object.assign(cultivation,d.version>=3?d.cultivation:createProgressionState());
  techniques=d.version>=8?{learned:[...d.techniques.learned],active:d.techniques.active}:createTechniqueState();
@@ -637,7 +637,9 @@ function updateHUD(){
  const bossReady=sideQuest.completed&&!guardianQuest.accepted,bossActive=guardianQuest.accepted&&!guardianQuest.completed;
  const bossTurnIn=canCompleteQuest(guardianQuest,GUARDIAN_QUEST_OBJECTIVES),bossDone=guardianQuest.completed;
  const stats=derivedCombatStats();
+ const heroKey=({hanli:"hanli",qingyi:"qingyi",xuanqing:"xuanqing"})[heroId]||"hanli";
  $("heroName").textContent=({hanli:"韩立",qingyi:"青衣行者",xuanqing:"玄清道人"})[heroId]||"韩立";
+ $("heroAvatar").style.backgroundImage='url("./assets/battle/'+heroKey+'.png")';
  $("realmText").textContent=REALM_STAGES[cultivation.realm];
  $("xpText").textContent=xp.required?cultivation.xp+" / "+xp.required:"已臻圆满";
  $("xpFill").style.width=(xp.fraction*100)+"%";
@@ -757,7 +759,7 @@ if(grassTexture.complete&&grassTexture.naturalWidth)paintTerrain();else grassTex
 function drawGround(){ctx.drawImage(terrainLayer,0,0);}
 const FOG_CELL=48,FOG_COLUMNS=Math.ceil(WORLD_WIDTH/FOG_CELL),FOG_ROWS=Math.ceil(WORLD_HEIGHT/FOG_CELL),exploredCells=new Set();
 const fogLayer=document.createElement("canvas");fogLayer.width=WORLD_WIDTH;fogLayer.height=WORLD_HEIGHT;const fogContext=fogLayer.getContext("2d");fogContext.fillStyle="#05070bdc";fogContext.fillRect(0,0,WORLD_WIDTH,WORLD_HEIGHT);fogContext.globalCompositeOperation="destination-out";
-function revealExploration(){const gx=Math.floor(player.x/FOG_CELL),gy=Math.floor(player.y/FOG_CELL),range=Math.ceil(168/FOG_CELL);for(let y=Math.max(0,gy-range);y<=Math.min(FOG_ROWS-1,gy+range);y++)for(let x=Math.max(0,gx-range);x<=Math.min(FOG_COLUMNS-1,gx+range);x++){const cx=x*FOG_CELL+FOG_CELL/2,cy=y*FOG_CELL+FOG_CELL/2;if(Math.hypot(cx-player.x,cy-player.y)>168)continue;const index=y*FOG_COLUMNS+x;if(exploredCells.has(index))continue;exploredCells.add(index);fogContext.beginPath();fogContext.arc(cx,cy,FOG_CELL*.74,0,Math.PI*2);fogContext.fill();}}
+function revealExploration(){const gx=Math.floor(player.x/FOG_CELL),gy=Math.floor(player.y/FOG_CELL),range=Math.ceil(168/FOG_CELL);fogContext.filter="blur(7px)";for(let y=Math.max(0,gy-range);y<=Math.min(FOG_ROWS-1,gy+range);y++)for(let x=Math.max(0,gx-range);x<=Math.min(FOG_COLUMNS-1,gx+range);x++){const cx=x*FOG_CELL+FOG_CELL/2,cy=y*FOG_CELL+FOG_CELL/2;if(Math.hypot(cx-player.x,cy-player.y)>168)continue;const index=y*FOG_COLUMNS+x;if(exploredCells.has(index))continue;exploredCells.add(index);fogContext.beginPath();fogContext.arc(cx,cy,FOG_CELL*.88,0,Math.PI*2);fogContext.fill();}fogContext.filter="none";}
 revealExploration();
 const minimap=$("minimap");
 const mapContext=minimap.getContext("2d");
