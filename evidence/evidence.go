@@ -57,66 +57,7 @@ const (
 )
 
 var (
-	digestPattern   = regexp.MustCompile(`^[a-f0-9]{64}// Package evidence defines immutable, provenance-carrying evidence records.
-// It stores records and transferable bundles through StepHarbor's artifact store.
-package evidence
-
-import (
-	"bytes"
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/url"
-	"regexp"
-	"sort"
-	"strings"
-	"time"
-
-	"github.com/liangyt123/stepharbor/plugins/artifact"
-)
-
-const (
-	SchemaVersion    = "agentfactory.evidence/v1"
-	maxRecordBytes   = 1 << 20
-	maxBundleBytes   = 16 << 20
-	maxBlobBytes     = 8 << 20
-	maxBundleRecords = 512
-)
-
-type Kind string
-
-const (
-	KindSourceExcerpt Kind = "source_excerpt"
-	KindObservation   Kind = "observation"
-	KindDerivation    Kind = "derivation"
-	KindInference     Kind = "inference"
-	KindUnknown       Kind = "unknown"
-)
-
-type SourceKind string
-
-const (
-	SourceVideo      SourceKind = "video"
-	SourceVideoFrame SourceKind = "video_frame"
-	SourceSubtitle   SourceKind = "subtitle"
-	SourceTranscript SourceKind = "transcript"
-	SourceDocument   SourceKind = "document"
-	SourceSourceCode SourceKind = "source_code"
-	SourceBinary     SourceKind = "binary"
-	SourceRuntime    SourceKind = "runtime"
-	SourceBrowser    SourceKind = "browser"
-	SourceTestResult SourceKind = "test_result"
-	SourceMCP        SourceKind = "mcp"
-	SourceModel      SourceKind = "model_output"
-	SourceOther      SourceKind = "other"
-)
-
-var (
-)
+	digestPattern   = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	recordIDPattern = regexp.MustCompile(`^ev-[a-f0-9]{64}$`)
 )
 
