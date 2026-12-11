@@ -1,3 +1,4 @@
+import { movementFrame } from "./movement-animation.mjs";
 import { createStreamRegion, moveStreamPlayer, drawStreamRegion } from "./stream-region.mjs";
 import { loadSceneAssets } from "./scene-assets.mjs";
 import { REALM_STAGES, awardExperience, createProgressionState, experienceRequired, isProgressionState, realmProgress, realmStats } from "./progression.mjs";
@@ -11,6 +12,10 @@ import { canAttemptBreakthrough, performBreakthrough } from "./breakthrough.mjs"
 import { GAME_FLOW_TRANSITIONS, transitionState, normalizeMovementInput, resolvePlayerMotionState, shouldChaseEnemy, deriveQuestLifecycle, deriveEnemyLifecycle, deriveCultivationLifecycle } from "./runtime-state.mjs";
 import { VALLEY_STORY_ARCS, createChapterStoryProgress, isChapterStoryProgress } from "./chapter-story.mjs";
 const sceneAssets = await loadSceneAssets();
+// Keep the opening frame stable: either decode the painterly ground before
+// starting or retain the procedural fallback if the image is unavailable.
+const valleyGround = new Image();valleyGround.src="./assets/ground/stream-clearing.png";
+try { await valleyGround.decode(); } catch (_) { /* procedural fallback */ }
 (() => {
 "use strict";
 const world=window.ShGameWorld;if(!world)throw new Error("ShGameWorld must load before game.js");const canvas=document.getElementById("game"),WORLD_WIDTH=world.width,WORLD_HEIGHT=world.height;let W=Math.min(WORLD_WIDTH,960),H=Math.min(WORLD_HEIGHT,576);canvas.width=W;canvas.height=H;const ctx=canvas.getContext("2d"),TILE=world.tileSize;const camera={x:0,y:0};
@@ -273,7 +278,7 @@ function movePlayer(dx,dy,dt){
  player.x=next.x;player.y=next.y;
  player.moving=Math.hypot(next.x-previousX,next.y-previousY)>1e-4;
  player.motionState=resolvePlayerMotionState({alive:player.hp>0,attacking:player.attack>0,casting:player.skill>0,displaced:player.moving});
- if(player.moving)player.walk+=dt*10;
+ if(player.moving)player.walk+=dt;
 }
 function collectNearby(){
  if(!quest.accepted||quest.completed){blockedPickupNotices.clear();return;}
@@ -475,7 +480,7 @@ function respawnPlayer(){
  updateHUD();
 }
 function update(dt){
- if(regionActive){const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);regionState=moveStreamPlayer(regionState,dx,dy,dt);const regionCanvas=$("streamCanvas");regionCanvas.style.objectPosition=(Math.max(0,Math.min(1,(regionState.x-120)/660))*100)+"% center";drawStreamRegion(regionCanvas.getContext("2d"),regionState,playerSprite);return;}
+ if(regionActive){const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);regionState=moveStreamPlayer(regionState,dx,dy,dt);const regionCanvas=$("streamCanvas");regionCanvas.dataset.playerX=String(Math.round(regionState.x));regionCanvas.dataset.playerY=String(Math.round(regionState.y));regionCanvas.dataset.playerFrame=String(movementFrame(regionState.facing,regionState.moving,regionState.walk));regionCanvas.dataset.playerMoving=String(regionState.moving);regionCanvas.style.objectPosition=(Math.max(0,Math.min(1,(regionState.x-120)/660))*100)+"% center";drawStreamRegion(regionCanvas.getContext("2d"),regionState,playerSprite);return;}
  if(mode!=="exploration"&&mode!=="combat")return;
  gameTime+=dt;
  encounterGrace=Math.max(0,encounterGrace-dt);
@@ -754,6 +759,7 @@ function paintTerrain(){
   terrainContext.strokeStyle="#e0cda34d";terrainContext.lineWidth=8;terrainContext.stroke();
   terrainContext.restore();
  }
+ if(valleyGround.complete&&valleyGround.naturalWidth){terrainContext.save();terrainContext.globalAlpha=.58;terrainContext.drawImage(valleyGround,0,0,world.width,world.height);terrainContext.restore();}
  const terrainAt=(x,y)=>map[y]?.[x]||"T";
  for(let i=0;i<100;i++){
   const angle=i*2.39996, distance=42+((i*79)%205);
@@ -878,8 +884,11 @@ function drawPerson(x,y,type,frame=0,facing="down"){
  if(isPlayer){if(!playerSprite.complete||!playerSprite.naturalWidth)return;
   const swinging=player.attack>0, armed=swordReady>0;
   const direction=spriteDirections[swinging?swordFacing:facing]??0;
-  const frameIndex=direction*2+(armed||!player.moving?0:Math.floor(frame*8)%2);
+  const frameIndex=movementFrame(swinging?swordFacing:facing,!armed&&player.moving,frame);
+  canvas.dataset.playerFrame=String(frameIndex);canvas.dataset.playerMoving=String(player.moving);
   const frameSize=192,sx=(frameIndex%4)*frameSize,sy=Math.floor(frameIndex/4)*frameSize;
+  const stepBob=player.moving?Math.abs(Math.sin(frame*5*Math.PI))*2:0;
+  const spriteWidth=(facing==="left"||facing==="right")?68:58;
   ctx.save();
   ctx.globalAlpha=playerSpriteShadow.opacity;
   ctx.filter="blur("+playerSpriteShadow.blur+"px)";
@@ -895,12 +904,12 @@ function drawPerson(x,y,type,frame=0,facing="down"){
    const reach=swinging?Math.sin(progress*Math.PI):0;
    ctx.translate(x+Math.cos(bearing)*7*reach,y+11);
    ctx.transform(1,0,-Math.cos(bearing)*(.13+.12*reach),.93,0,0);
-   ctx.filter=heroId==="qingyi"?"hue-rotate(28deg) saturate(.82)":heroId==="xuanqing"?"sepia(.3) brightness(.94)":"none";ctx.drawImage(playerSprite,sx,sy,frameSize,frameSize,-29,-70,58,70);
+   ctx.filter=heroId==="qingyi"?"hue-rotate(28deg) saturate(.82)":heroId==="xuanqing"?"sepia(.3) brightness(.94)":"none";ctx.drawImage(playerSprite,sx,sy,frameSize,frameSize,-spriteWidth/2,-70-stepBob,spriteWidth,70);
    ctx.restore();
    ctx.save();
    ctx.translate(x+Math.cos(bearing)*(8+7*reach),y-18+Math.sin(bearing)*6);
    drawSword(bearing+swordAngle(progress));
-  }else {ctx.filter=heroId==="qingyi"?"hue-rotate(28deg) saturate(.82)":heroId==="xuanqing"?"sepia(.3) brightness(.94)":"none";ctx.drawImage(playerSprite,sx,sy,frameSize,frameSize,x-29,y-58,58,70);}
+  }else {ctx.filter=heroId==="qingyi"?"hue-rotate(28deg) saturate(.82)":heroId==="xuanqing"?"sepia(.3) brightness(.94)":"none";ctx.drawImage(playerSprite,sx,sy,frameSize,frameSize,x-spriteWidth/2,y-58-stepBob,spriteWidth,70);}
   ctx.restore();
   ctx.fillStyle="#d5e4cb";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText(({hanli:"韩立",qingyi:"青衣行者",xuanqing:"玄清道人"})[heroId]||"韩立",x,y-53);
   return;

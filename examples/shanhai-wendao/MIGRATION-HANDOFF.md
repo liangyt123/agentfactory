@@ -27,3 +27,11 @@
 本轮执行：`node --test tests/stream-region.test.mjs` 通过；`go test -race ./examples/game-test-platform` 通过；`GAMECHECK_OUTPUT=/tmp/game-repair-flow4 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium node tests/menu-flow.mjs` 通过，覆盖真实键盘进入、跨溪查看古碑、返回、战斗中远近距离及模拟移动端输入。主流程平台采集 `/tmp/game-repair-platform` 的静态、模型、界面和战斗脚本通过；体验、旅程及整体为 incomplete，视觉和代码评审 pending。该采集早于最后一次战斗文字反馈修改，不是后者的最终验收。以上 `/tmp` 文件是当前环境的临时证据，并非长期保存的归档。
 
 最终的战斗提示调整后，主流程 `GAMECHECK_OUTPUT=/tmp/game-repair-final PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium node tests/menu-flow.mjs` 再次通过，保留该运行的区域与战斗截图和 `experience.json`。真实平台采集在该提示调整之前执行，最终版本未重复运行整个主流程平台编排；不要把两者混成同一次运行。
+
+## 地图与走路视觉跟进
+
+用户进一步指出地图不好看、走路姿势不自然。核查发现谷内 `player.walk` 每秒增长 10，再乘 8 选帧，导致两帧快速交替；听泉溪之前始终绘制站立帧。现改为共享方向与按秒计时的两帧选择，并仅在实际位移时推进，停止和碰撞阻挡不继续走帧；听泉溪也使用角色朝向与走路帧。浏览器主流程会通过真实方向输入检查两个场景的帧变化并保存两张区域步态截图。
+
+地图方面新增生成的地面和古碑画面，青岚谷使用半透明地面层，听泉溪使用相同风格的底图并保留实际溪流、渡口、路径的游戏坐标；已改善占位色块，但底图的装饰不自动成为碰撞体，不能把画面上所有岩石误当作真实障碍。两帧素材和简单身体起伏只是过渡方案，无法证明自然的连续跑步动画；仍需多方向、多相位的统一角色素材与视频/实机审阅。新增帧截图也不能代表完整动画或场景内容质量。
+
+本次验证：`node --test examples/shanhai-wendao/tests/stream-region.test.mjs` 通过，测试平台模块 `go test -race ./examples/game-test-platform` 通过；真实浏览器主流程 `/tmp/game-map-walk-final-verified` 通过，含两个区域真实按键走帧、过溪及模拟移动端。截图是瞬时证据，不等同于连续动作或真机验收。

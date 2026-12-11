@@ -10,7 +10,7 @@ import world from "../world.js";
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 // Browsers can display a truncated PNG without raising a page error. Decode
 // the art used by the main flow before taking screenshots.
-for(const asset of ["sprites/player-ink-8way.png","battle/hanli.png","battle/qingyi.png","battle/mountain-wolf.png","battle/xuanqing-restored.png","battle/mist-fox-restored.png"]){
+for(const asset of ["sprites/player-ink-8way.png","ground/stream-clearing.png","objects/stream-stele.png","battle/hanli.png","battle/qingyi.png","battle/mountain-wolf.png","battle/xuanqing-restored.png","battle/mist-fox-restored.png"]){
   assert.doesNotThrow(()=>PNG.sync.read(fs.readFileSync(path.join(root,"assets",asset))),`main-flow art must decode completely: ${asset}`);
 }
 const artifacts=process.env.GAMECHECK_OUTPUT || path.join(root,"artifacts");
@@ -63,18 +63,35 @@ try{
   await page.locator("#dialogue").waitFor({state:"hidden"});
   assert.equal(await page.locator("#questState").textContent(),"进行中","first main quest must be accepted through dialogue");
   // Enter and leave the connected stream region through normal player input.
-  await page.keyboard.down("ArrowLeft");await page.waitForTimeout(220);await page.keyboard.up("ArrowLeft");
+  await page.keyboard.down("ArrowLeft");
+  await page.waitForFunction(()=>document.querySelector("#game").dataset.playerMoving==="true",null,{timeout:5000});
+  const valleyFrame=await page.locator("#game").getAttribute("data-player-frame");
+  await page.waitForFunction(frame=>document.querySelector("#game").dataset.playerMoving==="true"&&document.querySelector("#game").dataset.playerFrame!==frame,valleyFrame,{timeout:5000});
+  await page.keyboard.up("ArrowLeft");
   await page.keyboard.press("e");
   await page.locator("#streamRegion").waitFor({state:"visible"});
   assert.equal(await page.locator("body").getAttribute("data-region"),"stream");
   await page.screenshot({path:path.join(artifacts,"journey-map-transition.png")});
+  await page.evaluate(async()=>{const img=new Image();img.src="./assets/ground/stream-clearing.png";await img.decode();});
   const regionBefore=await page.locator("#streamCanvas").screenshot();
-  await page.keyboard.down("ArrowRight");await page.waitForTimeout(350);await page.keyboard.up("ArrowRight");
+  await page.keyboard.down("ArrowRight");
+  await page.waitForFunction(()=>document.querySelector("#streamCanvas").dataset.playerMoving==="true",null,{timeout:5000});
+  const streamFrame=await page.locator("#streamCanvas").getAttribute("data-player-frame");
+  if(process.env.GAMECHECK_OUTPUT)await page.screenshot({path:path.join(artifacts,"region-walk-1.png")});
+  await page.waitForFunction(frame=>document.querySelector("#streamCanvas").dataset.playerMoving==="true"&&document.querySelector("#streamCanvas").dataset.playerFrame!==frame,streamFrame,{timeout:5000});
+  if(process.env.GAMECHECK_OUTPUT)await page.screenshot({path:path.join(artifacts,"region-walk-2.png")});
+  await page.keyboard.up("ArrowRight");
   const regionAfter=await page.locator("#streamCanvas").screenshot();
   assert.notDeepEqual(regionAfter,regionBefore,"movement changes the connected area view");
-  await page.keyboard.down("ArrowUp");await page.waitForTimeout(500);await page.keyboard.up("ArrowUp");
-  await page.keyboard.down("ArrowRight");await page.waitForTimeout(4200);await page.keyboard.up("ArrowRight");
-  await page.keyboard.down("ArrowUp");await page.waitForTimeout(250);await page.keyboard.up("ArrowUp");
+  await page.keyboard.down("ArrowUp");
+  await page.waitForFunction(()=>Number(document.querySelector("#streamCanvas").dataset.playerY)<=330,null,{timeout:8000});
+  await page.keyboard.up("ArrowUp");
+  await page.keyboard.down("ArrowRight");
+  await page.waitForFunction(()=>Number(document.querySelector("#streamCanvas").dataset.playerX)>=735,null,{timeout:10000});
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.down("ArrowUp");
+  await page.waitForFunction(()=>Number(document.querySelector("#streamCanvas").dataset.playerY)<=285,null,{timeout:8000});
+  await page.keyboard.up("ArrowUp");
   await page.keyboard.press("e");
   assert.match(await page.locator("#streamMessage").textContent(),/碑文/,"normal input must reach and inspect the landmark across the ford");
   await page.screenshot({path:path.join(artifacts,"journey-map-transition.png")});
@@ -226,6 +243,7 @@ try{
       await mobile.mouse.move(left.x+left.width/2,left.y+left.height/2);await mobile.mouse.down();await mobile.waitForTimeout(220);await mobile.mouse.up();
       await mobile.getByRole("button",{name:"交互",exact:true}).tap();
       await mobile.locator("#streamRegion").waitFor({state:"visible"});
+      await mobile.evaluate(async()=>{await Promise.all(["./assets/ground/stream-clearing.png","./assets/objects/stream-stele.png"].map(src=>{const image=new Image();image.src=src;return image.decode();}));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));});
       assert.equal(await mobile.locator(".touch-controls").isVisible(),true);
       await mobile.screenshot({path:path.join(artifacts,"mobile-stream-region.png")});
       await mobile.getByRole("button",{name:"返回青岚谷"}).tap();

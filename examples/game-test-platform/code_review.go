@@ -54,7 +54,7 @@ var mainFlowPaths = []string{
 	"go.mod", "go.sum", ".github/workflows/game-smoke.yml", ".github/workflows/ci.yml", ".github/workflows/stepharbor-consumer.yml", "examples/game-test-platform",
 	"examples/shanhai-wendao/README.md", "examples/shanhai-wendao/index.html", "examples/shanhai-wendao/style.css", "examples/shanhai-wendao/assets",
 	"examples/shanhai-wendao/game.js", "examples/shanhai-wendao/world.js", "examples/shanhai-wendao/scene-assets.mjs",
-	"examples/shanhai-wendao/stream-region.mjs", "examples/shanhai-wendao/runtime-state.mjs", "examples/shanhai-wendao/quest-model.mjs", "examples/shanhai-wendao/chapter-story.mjs",
+	"examples/shanhai-wendao/stream-region.mjs", "examples/shanhai-wendao/movement-animation.mjs", "examples/shanhai-wendao/runtime-state.mjs", "examples/shanhai-wendao/quest-model.mjs", "examples/shanhai-wendao/chapter-story.mjs",
 	"examples/shanhai-wendao/combat-model.mjs", "examples/shanhai-wendao/inventory.mjs", "examples/shanhai-wendao/progression.mjs",
 	"examples/shanhai-wendao/crafting.mjs", "examples/shanhai-wendao/techniques.mjs", "examples/shanhai-wendao/meditation.mjs", "examples/shanhai-wendao/breakthrough.mjs",
 	"examples/shanhai-wendao/tests/stream-region.test.mjs", "examples/shanhai-wendao/tests/runtime-state.test.mjs", "examples/shanhai-wendao/tests/quest-model.test.mjs", "examples/shanhai-wendao/tests/chapter-story.test.mjs",

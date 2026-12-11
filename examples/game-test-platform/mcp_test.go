@@ -128,8 +128,8 @@ func TestMCPIncrementalReviewKeepsPassedUnchangedScreens(t *testing.T) {
 	prior.Screens[0].Verdict = "fail"
 	// Reviews made before mobile combat was added should still reuse matching
 	// approved evidence, while newly required screens need fresh reviews.
-	newScreens := append([]visualScreen(nil), prior.Screens[len(prior.Screens)-4:]...)
-	prior.Screens = prior.Screens[:len(prior.Screens)-4]
+	newScreens := append([]visualScreen(nil), prior.Screens[len(prior.Screens)-6:]...)
+	prior.Screens = prior.Screens[:len(prior.Screens)-6]
 	b, _ := json.Marshal(prior)
 	path := filepath.Join(dir, "prior.json")
 	if err := os.WriteFile(path, b, 0600); err != nil {
@@ -169,7 +169,7 @@ func TestMCPIncrementalReviewKeepsPassedUnchangedScreens(t *testing.T) {
 		t.Fatalf("lost screens: %d", len(review.Screens))
 	}
 	for _, item := range review.Screens {
-		if item.Screenshot != prior.Screens[0].Screenshot && item.Screenshot != "mobile-small-hud.png" && item.Screenshot != "mobile-portrait-hud.png" && item.Screenshot != "mobile-landscape-hud.png" && item.Screenshot != "mobile-stream-region.png" && item.ReviewedBy != "old" {
+		if item.Screenshot != prior.Screens[0].Screenshot && item.Screenshot != "mobile-small-hud.png" && item.Screenshot != "mobile-portrait-hud.png" && item.Screenshot != "mobile-landscape-hud.png" && item.Screenshot != "mobile-stream-region.png" && item.Screenshot != "region-walk-1.png" && item.Screenshot != "region-walk-2.png" && item.ReviewedBy != "old" {
 			t.Fatalf("lost prior reviewer: %+v", item)
 		}
 	}
