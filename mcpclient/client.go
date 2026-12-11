@@ -389,9 +389,10 @@ func (c *Client) Call(ctx context.Context, name string, arguments json.RawMessag
 	return raw, nil
 }
 
-// RegisterWorkflowCapability registers one explicitly selected, read-only MCP
-// tool. The endpoint and tool name are closed over by the handler; workflow
-// data cannot select another server, tool or command.
+// RegisterWorkflowCapability registers one explicitly selected MCP tool after
+// enforcing its advertised effects and the operator's per-tool approvals. The
+// endpoint and tool name are closed over by the handler; workflow data cannot
+// select another server, tool or command.
 func (c *Client) RegisterWorkflowCapability(registry *workflow.Registry, binding WorkflowBinding) error {
 	if c == nil || registry == nil || !toolNamePattern.MatchString(binding.Tool) {
 		return errors.New("mcpclient: invalid workflow capability binding")

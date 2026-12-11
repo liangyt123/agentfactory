@@ -236,8 +236,9 @@ run ID. Explicit cancellation does not undo external effects.
 ## 5. Boundaries and current limitations
 
 - The generic adapter supports MCP stdio and Streamable HTTP.
-- Only explicitly allowlisted, read-only-hinted, non-destructive tools are
-  registered. A hint is not a security guarantee.
+- Only explicitly allowlisted, non-destructive tools are registered. Non-read-only
+  tools must be idempotent and explicitly approved; open-world tools need a
+  separate approval. MCP hints are not a security guarantee.
 - Top-level required fields, basic types and additional-property restrictions
   are checked before enqueue. The remote MCP server remains authoritative for
   full JSON Schema validation.
