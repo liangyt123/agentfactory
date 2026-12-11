@@ -24,6 +24,7 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/storage/sqlite"
 	"github.com/liangyt123/stepharbor/plugins/workflow"
 	"github.com/liangyt123/stepharbor/src/dag"
+	"github.com/liangyt123/stepharbor/src/scheduler"
 	operatorservice "github.com/liangyt123/stepharbor/src/service"
 	"github.com/liangyt123/stepharbor/src/service/wire"
 )
@@ -295,7 +296,8 @@ func buildRuntime(ctx context.Context, cfg config, token string, lookup func(str
 		storage = sqlite.Storage(cfg.Storage.Path)
 	}
 	app, err := stepharbor.Open(ctx, stepharbor.Config{
-		Storage: storage, RecordCodec: record.RecordOptions{},
+		Storage: storage, RecordCodec: record.RecordOptions{}, Workers: cfg.MaxParallel,
+		Resources: scheduler.ResourceConfig{LiveSlots: cfg.MaxParallel, ComputeOnly: true},
 	})
 	if err != nil {
 		return fail(err)

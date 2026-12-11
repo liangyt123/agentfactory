@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ func TestConfigValidationRequiresLoopbackAndPinnedAllowlist(t *testing.T) {
 
 func TestAgentFactoryStepHarborMCPServiceEndToEnd(t *testing.T) {
 	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	var active, maximum atomic.Int64
 	schema := map[string]any{
 		"type":                 "object",
 		"properties":           map[string]any{"query": map[string]any{"type": "string"}},
@@ -46,7 +48,20 @@ func TestAgentFactoryStepHarborMCPServiceEndToEnd(t *testing.T) {
 	mcpServer.AddTool(&mcp.Tool{
 		Name: "lookup", Description: "Look up a test value", InputSchema: schema,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPointer(false)},
-	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		current := active.Add(1)
+		for {
+			previous := maximum.Load()
+			if current <= previous || maximum.CompareAndSwap(previous, current) {
+				break
+			}
+		}
+		defer active.Add(-1)
+		select {
+		case <-time.After(150 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 		var args map[string]string
 		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
 			return &mcp.CallToolResult{IsError: true}, nil
@@ -113,9 +128,17 @@ func TestAgentFactoryStepHarborMCPServiceEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	secondInvocation, err := json.Marshal(workflow.Invocation{
+		WorkflowID: "test-workflow", WorkflowVersion: "1", WorkflowDigest: strings.Repeat("a", 64),
+		Capability: capability.Name, CapabilityVersion: capability.Version,
+		Input: json.RawMessage(`{"query":"agentfactory-2"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	submitted := rt.registry.Call(ctx, wire.Request{
 		Operation: "submit", Capability: "agentfactory-workflow", RunID: "mcp-run-1",
-		Nodes: []wire.Node{{ID: "lookup", Input: invocation}},
+		Nodes: []wire.Node{{ID: "lookup-1", Input: invocation}, {ID: "lookup-2", Input: secondInvocation}},
 	})
 	if submitted.Error != nil {
 		t.Fatal(submitted.Error)
@@ -140,6 +163,9 @@ func TestAgentFactoryStepHarborMCPServiceEndToEnd(t *testing.T) {
 			t.Fatal("StepHarbor DAG did not complete")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	if maximum.Load() < 2 {
+		t.Fatalf("configured max_parallel=2 did not run two MCP nodes concurrently: max=%d", maximum.Load())
 	}
 	result := rt.registry.Call(ctx, wire.Request{
 		Operation: "result", Capability: "agentfactory-workflow", RunID: "mcp-run-1",
