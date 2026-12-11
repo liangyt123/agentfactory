@@ -26,7 +26,7 @@ const server=http.createServer((request,response)=>{
 });
 const port=await new Promise(resolve=>server.listen(0,"127.0.0.1",()=>resolve(server.address().port)));
 const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}:{})});
-const page=await browser.newPage({viewport:{width:1440,height:810}});
+const page=await browser.newPage({viewport:{width:1440,height:810},hasTouch:true});
 const errors=[];
 page.on("pageerror",error=>errors.push(error.message));
 page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
@@ -71,6 +71,27 @@ try{
   await page.keyboard.down("ArrowRight");await page.waitForTimeout(900);await page.keyboard.up("ArrowRight");
   await page.locator("#battleOverlay").waitFor({state:"visible"});
   await page.screenshot({path:path.join(artifacts,"battle-encounter.png")});
+  if(process.env.GAMECHECK_OUTPUT){
+    // Review the actual encounter at mobile size and exercise its visible
+    // touch action, then return to desktop for the existing keyboard check.
+    await page.setViewportSize({width:390,height:844});
+    const mobileBattle=page.locator("#battleOverlay");
+    await mobileBattle.getByRole("button",{name:/御剑斩/}).waitFor({state:"visible"});
+    for(const button of await mobileBattle.locator(".battle-actions button").all()){
+      const box=await button.boundingBox();
+      assert.ok(box && box.x>=0 && box.y>=0 && box.x+box.width<=390 && box.y+box.height<=844,"mobile battle controls stay in view");
+    }
+    await page.screenshot({path:path.join(artifacts,"mobile-battle-encounter.png")});
+    const before=Number((await page.locator("#battleEnemyHp").textContent()).split(" / ")[0]);
+    const attackBox=await mobileBattle.getByRole("button",{name:/御剑斩/}).boundingBox();
+    await page.touchscreen.tap(attackBox.x+attackBox.width/2,attackBox.y+attackBox.height/2);
+    await page.waitForTimeout(100);
+    const after=Number((await page.locator("#battleEnemyHp").textContent()).split(" / ")[0]);
+    assert.ok(after<before,"mobile attack button must damage the enemy");
+    await page.screenshot({path:path.join(artifacts,"mobile-battle-attack.png")});
+    await page.setViewportSize({width:1440,height:810});
+    await page.waitForTimeout(800);
+  }
   assert((await page.locator("#battleHeroImage").getAttribute("src")).includes("assets/battle/qingyi.png"));
   assert((await page.locator("#battleEnemyPortrait").evaluate(el=>el.style.backgroundImage)).includes("assets/battle/mist-fox-restored.png"));
   const enemyHpBefore=Number((await page.locator("#battleEnemyHp").textContent()).split(" / ")[0]);

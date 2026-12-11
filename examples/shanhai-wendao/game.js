@@ -729,7 +729,25 @@ function paintTerrain(){
   const variant=((Math.imul(x,73856093)^Math.imul(y,19349663))>>>0)%terrainTiles.G.length;
   terrainContext.drawImage(terrainTiles.G[variant],x*TILE,y*TILE);
  }
+ // A non-blocking trail and small ground details give the opening clearing a
+ // focal point without changing the authored collision map.
+ const start=world.locations.spawn,guide=world.locations.npc;
+ if(Math.hypot(start.x-guide.x,start.y-guide.y)<160){
+  terrainContext.save();terrainContext.lineCap="round";terrainContext.lineJoin="round";
+  terrainContext.strokeStyle="#c7b58b99";terrainContext.lineWidth=20;
+  terrainContext.beginPath();terrainContext.moveTo(start.x-50,start.y+32);
+  terrainContext.quadraticCurveTo(start.x,start.y+15,guide.x,guide.y+12);terrainContext.stroke();
+  terrainContext.strokeStyle="#e0cda34d";terrainContext.lineWidth=8;terrainContext.stroke();
+  terrainContext.restore();
+ }
  const terrainAt=(x,y)=>map[y]?.[x]||"T";
+ for(let i=0;i<100;i++){
+  const angle=i*2.39996, distance=42+((i*79)%205);
+  const x=start.x+Math.cos(angle)*distance,y=start.y+Math.sin(angle)*distance*.72;
+  if(terrainAt(Math.floor(x/TILE),Math.floor(y/TILE))!=="G")continue;
+  terrainContext.fillStyle=i%5===0?"#eadcb0a6":i%3===0?"#6f85565c":"#c2d19a80";
+  terrainContext.beginPath();terrainContext.ellipse(x,y,i%5===0?2.5:3.5,i%5===0?1.8:1,angle,0,Math.PI*2);terrainContext.fill();
+ }
  for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){
   const kind=terrainAt(x,y);if(kind==="G")continue;
   const left=x*TILE,top=y*TILE,midX=left+TILE/2,midY=top+TILE/2;
@@ -773,7 +791,7 @@ paintTerrain();
 function drawGround(){ctx.drawImage(terrainLayer,0,0);}
 const FOG_CELL=48,FOG_COLUMNS=Math.ceil(WORLD_WIDTH/FOG_CELL),FOG_ROWS=Math.ceil(WORLD_HEIGHT/FOG_CELL),exploredCells=new Set();
 const fogLayer=document.createElement("canvas");fogLayer.width=WORLD_WIDTH;fogLayer.height=WORLD_HEIGHT;const fogContext=fogLayer.getContext("2d");fogContext.fillStyle="#05070bdc";fogContext.fillRect(0,0,WORLD_WIDTH,WORLD_HEIGHT);fogContext.globalCompositeOperation="destination-out";
-function revealExploration(){const gx=Math.floor(player.x/FOG_CELL),gy=Math.floor(player.y/FOG_CELL),range=Math.ceil(168/FOG_CELL);fogContext.filter="blur(7px)";for(let y=Math.max(0,gy-range);y<=Math.min(FOG_ROWS-1,gy+range);y++)for(let x=Math.max(0,gx-range);x<=Math.min(FOG_COLUMNS-1,gx+range);x++){const cx=x*FOG_CELL+FOG_CELL/2,cy=y*FOG_CELL+FOG_CELL/2;if(Math.hypot(cx-player.x,cy-player.y)>168)continue;const index=y*FOG_COLUMNS+x;if(exploredCells.has(index))continue;exploredCells.add(index);fogContext.beginPath();fogContext.arc(cx,cy,FOG_CELL*.88,0,Math.PI*2);fogContext.fill();}fogContext.filter="none";}
+function revealExploration(){const gx=Math.floor(player.x/FOG_CELL),gy=Math.floor(player.y/FOG_CELL),range=Math.ceil(210/FOG_CELL);fogContext.filter="blur(7px)";for(let y=Math.max(0,gy-range);y<=Math.min(FOG_ROWS-1,gy+range);y++)for(let x=Math.max(0,gx-range);x<=Math.min(FOG_COLUMNS-1,gx+range);x++){const cx=x*FOG_CELL+FOG_CELL/2,cy=y*FOG_CELL+FOG_CELL/2;if(Math.hypot(cx-player.x,cy-player.y)>210)continue;const index=y*FOG_COLUMNS+x;if(exploredCells.has(index))continue;exploredCells.add(index);fogContext.beginPath();fogContext.arc(cx,cy,FOG_CELL*.88,0,Math.PI*2);fogContext.fill();}fogContext.filter="none";}
 revealExploration();
 const minimap=$("minimap");
 const mapContext=minimap.getContext("2d");
@@ -841,7 +859,7 @@ function drawPerson(x,y,type,frame=0,facing="down"){
  if(type==="npc"){
   ctx.save();ctx.globalAlpha=.27;ctx.fillStyle="#17241e";ctx.beginPath();ctx.ellipse(x,y+7,19,6,0,0,Math.PI*2);ctx.fill();ctx.restore();
   if(sageFigure.complete&&sageFigure.naturalWidth)ctx.drawImage(sageFigure,x-38,y-106,76,108);
-  ctx.fillStyle="#f0e4c5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("玄清道人",x,y-111);return;
+  ctx.fillStyle="#f0e4c5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("玄清道人",x,y-111);if(!quest.accepted&&!quest.completed){ctx.fillStyle="#f1d07a";ctx.font="bold 16px serif";ctx.fillText("◆",x,y-126);}return;
  }
  if(isPlayer){if(!playerSprite.complete||!playerSprite.naturalWidth)return;
   const swinging=player.attack>0, armed=swordReady>0;

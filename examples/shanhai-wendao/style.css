@@ -333,3 +333,12 @@ body.at-title .stage-caption,body.at-title .dialogue,body.at-title .toast { visi
  .reference-hud .quest-card .panel-heading { gap:3px; white-space:nowrap; }
  .reference-hud .quest-card .panel-heading small { display:none; }
 }
+
+/* Battle controls must fit narrow touch screens without widening the grid. */
+@media(max-width:650px) {
+ .battle-overlay > * { min-width:0; }
+ .battle-overlay .battle-status { grid-template-columns:minmax(0,1fr) 75px; }
+ .battle-overlay .battle-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .battle-overlay .battle-actions button { min-width:0; }
+ .battle-overlay .battle-message { flex-wrap:wrap; }
+}

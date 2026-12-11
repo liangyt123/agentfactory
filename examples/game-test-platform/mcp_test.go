@@ -126,6 +126,10 @@ func TestMCPIncrementalReviewKeepsPassedUnchangedScreens(t *testing.T) {
 		prior.Screens = append(prior.Screens, visualScreen{Screenshot: name, SHA256: hex.EncodeToString(sum[:]), Verdict: "pass", Observation: "clear"})
 	}
 	prior.Screens[0].Verdict = "fail"
+	// Reviews made before mobile combat was added should still reuse matching
+	// approved evidence, while both newly required screens need fresh reviews.
+	newScreens := append([]visualScreen(nil), prior.Screens[len(prior.Screens)-2:]...)
+	prior.Screens = prior.Screens[:len(prior.Screens)-2]
 	b, _ := json.Marshal(prior)
 	path := filepath.Join(dir, "prior.json")
 	if err := os.WriteFile(path, b, 0600); err != nil {
@@ -143,7 +147,7 @@ func TestMCPIncrementalReviewKeepsPassedUnchangedScreens(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	replacement := visualReview{Reviewer: "new", Screens: []visualScreen{{Screenshot: prior.Screens[0].Screenshot, SHA256: hex.EncodeToString(sum[:]), Verdict: "pass", Observation: "fixed"}}}
+	replacement := visualReview{Reviewer: "new", Screens: append([]visualScreen{{Screenshot: prior.Screens[0].Screenshot, SHA256: hex.EncodeToString(sum[:]), Verdict: "pass", Observation: "fixed"}}, newScreens...)}
 	raw, _ := json.Marshal(replacement)
 	var args map[string]any
 	if err = json.Unmarshal(raw, &args); err != nil {
@@ -165,7 +169,7 @@ func TestMCPIncrementalReviewKeepsPassedUnchangedScreens(t *testing.T) {
 		t.Fatalf("lost screens: %d", len(review.Screens))
 	}
 	for _, item := range review.Screens {
-		if item.Screenshot != prior.Screens[0].Screenshot && item.ReviewedBy != "old" {
+		if item.Screenshot != prior.Screens[0].Screenshot && item.Screenshot != "mobile-battle-encounter.png" && item.Screenshot != "mobile-battle-attack.png" && item.ReviewedBy != "old" {
 			t.Fatalf("lost prior reviewer: %+v", item)
 		}
 	}
