@@ -228,6 +228,36 @@ try{
   // Inventory filters and sort controls must change the visible list without
   // changing saved stacks or equipped items.
   const inventorySnapshot=structuredClone(state.inventory);
+  const hud=page.getByRole("navigation",{name:"修行功能"});
+  const character=page.getByRole("region",{name:"人物信息"});
+  assert.match(await character.textContent(),/林砚.*炼气一层/s);
+  assert.equal(await character.locator("#hpText").textContent(),"100 / 100");
+  assert.equal(await character.locator("#xpText").textContent(),"0 / 100");
+  assert.equal(await page.locator("#minimap").isVisible(),true);
+  assert.equal(await page.locator("#calendarText").textContent(),"1 年 1 月 1 日");
+  assert.equal(await page.locator("#lifespanText").textContent(),"16 / 100 岁");
+  assert.equal(await page.locator("#inventoryPanel").isVisible(),false);
+  for(const [label,selector,content] of [
+    ["法术","#spellPanel",/火符术.*灵力 18 · 灵气 8/s],
+    ["功法","#techniquePanel",/灵盾诀/],
+    ["法宝","#equipmentPanel",/青竹剑/],
+    ["设置","#settingsPanel",/显示碰撞轮廓/]
+  ]){
+    await hud.getByRole("button",{name:label,exact:true}).click();
+    const panel=page.locator(selector);
+    assert.equal(await panel.isVisible(),true);
+    assert.match(await panel.textContent(),content);
+    await panel.getByRole("button",{name:"关闭"+label,exact:true}).click();
+  }
+  const bag=page.locator("#inventoryPanel");
+  const openBag=()=>hud.getByRole("button",{name:"储物袋",exact:true}).click();
+  const closeBag=()=>bag.getByRole("button",{name:"关闭储物袋"}).click();
+  async function equip(id){
+    await openBag();
+    await bag.locator('[data-item-action=equip][data-item-id="'+id+'"]').click();
+    await closeBag();
+  }
+  await openBag();
   const inventoryRows=()=>page.locator("#inventoryItems .inventory-entry");
   assert.equal(await page.locator("#inventoryCount").textContent(),"3 / 3 件");
   await page.locator('[data-inventory-filter="equipment"]').click();
@@ -246,6 +276,8 @@ try{
   await page.locator("#inventorySort").selectOption("default");
   assert.deepEqual(await inventoryRows().evaluateAll(rows=>rows.map(row=>row.dataset.itemId)),["recovery-pill","bamboo-sword","training-robe"]);
   assert.match(await page.locator('#inventoryItems .inventory-entry[data-item-id="bamboo-sword"]').textContent(),/攻击 \+8/,"equipment details must show derived stat bonuses");
+
+  await closeBag();
 
   // The test hook is strictly observational: no teleport, setters or direct
   // state mutation helpers may be exposed to manufacture a passing playthrough.
@@ -546,7 +578,7 @@ try{
   assert.equal(state.cultivation.realm,0,"quest rewards must not bypass the shrine breakthrough ritual");
   assert.ok(state.cultivation.xp>=100&&state.breakthroughReady&&state.player.maxHp===100&&state.player.maxMp===60,"reaching the threshold must preserve the current realm and its resource ceilings");
   assert.equal(state.inventory.items.find(item=>item.id==="jade-pendant")?.count,1,"the first quest must grant the jade pendant as a real item");
-  await page.locator("[data-item-action=equip][data-item-id=jade-pendant]").click();
+  await equip("jade-pendant");
   state=await snapshot(page);
   assert.equal(state.inventory.equipment.accessory,"jade-pendant");
   assert.equal(state.player.maxHp,112,"equipping the pendant must raise maximum HP");
@@ -577,7 +609,7 @@ try{
   assert.equal(state.player.maxHp,112);
   assert.equal(state.player.maxMp,66);
   assert.equal(state.inventory.items.find(item=>item.id==="iron-sword")?.count,1,"the second quest must grant a real iron sword");
-  await page.locator("[data-item-action=equip][data-item-id=iron-sword]").click();
+  await equip("iron-sword");
   state=await snapshot(page);
   assert.equal(state.inventory.equipment.weapon,"iron-sword");
   assert.equal(state.combatStats.attack,54,"equipping the iron sword must increase physical attack");
@@ -618,7 +650,7 @@ try{
   assert.equal(state.player.stones,stonesBeforeSideReward+20,"the optional quest must grant its reward once");
   assert.equal(state.inventory.items.find(item=>item.id==="spirit-robe")?.count,1,"the optional quest must grant the cultivation robe");
   const hpBeforeRobe=state.player.maxHp;
-  await page.locator("[data-item-action=equip][data-item-id=spirit-robe]").click();
+  await equip("spirit-robe");
   state=await snapshot(page);
   assert.equal(state.inventory.equipment.armor,"spirit-robe");
   assert.equal(state.combatStats.defense,4,"the cultivation robe must replace the starter armor with higher defense");
@@ -689,7 +721,7 @@ try{
   assert.equal(state.player.stones,stonesBeforeGuardianReward+80,"final quest turn-in must grant its currency exactly once");
   assert.equal(state.inventory.items.find(item=>item.id==="guardian-talisman")?.count,1,"the final encounter must grant its unique accessory");
   const statsBeforeTalisman=state.combatStats,hpBeforeTalisman=state.player.maxHp,mpBeforeTalisman=state.player.maxMp;
-  await page.locator("[data-item-action=equip][data-item-id=guardian-talisman]").click();
+  await equip("guardian-talisman");
   state=await snapshot(page);
   assert.equal(state.inventory.equipment.accessory,"guardian-talisman");
   assert.equal(state.combatStats.attack,statsBeforeTalisman.attack+8);
@@ -710,15 +742,18 @@ try{
   if(beforeWound.hp===survivorMaxHp){
     // Use the weaker weapon so a wolf's recovery multiplier cannot kill the
     // survivor we need to save. Already wounded enemies need no extra attack.
-    await page.locator('[data-item-action=equip][data-item-id="bamboo-sword"]').click();
+    await equip("bamboo-sword");
     await page.keyboard.press("j");
     const wounded=survivor(await snapshot(page));
     assert.ok(wounded.alive&&wounded.hp<beforeWound.hp,"the save probe must wound the surviving enemy without defeating it");
-    await page.locator('[data-item-action=equip][data-item-id="iron-sword"]').click();
+    await equip("iron-sword");
   }
   await page.keyboard.press("Escape");
+  await hud.getByRole("button",{name:"存档",exact:true}).click();
   await page.getByRole("button",{name:"保存修为"}).click();
   const saved=await snapshot(page);
+  const savedDate=await page.locator("#calendarText").textContent();
+  assert.notEqual(savedDate,"1 年 1 月 1 日","the calendar must advance during exploration");
   assert.equal(saved.mode,"paused");
   assert.ok(survivor(saved).alive&&distance(survivor(saved),survivorSpawn)>5,"the wounded beast must have moved from its spawn");
   async function reloadPaused(){
@@ -728,10 +763,12 @@ try{
     await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().mode==="exploration");
     await page.keyboard.press("Escape");
     await page.waitForFunction(()=>window.__GAME_TEST__.snapshot().mode==="paused");
+    await hud.getByRole("button",{name:"存档",exact:true}).click();
     await page.getByRole("button",{name:"读取存档"}).click();
     return snapshot(page);
   }
   state=await reloadPaused();
+  assert.equal(await page.locator("#calendarText").textContent(),savedDate,"the calendar must survive reload");
   assert.equal(state.quest.completed,true,"completed quest must survive reload");
   assert.equal(state.player.herbCount,saved.player.herbCount);
   assert.equal(state.player.stones,saved.player.stones);
@@ -762,6 +799,7 @@ try{
   const postQuest=await snapshot(page);
   assert.equal(survivor(postQuest).alive,false);
   assert.equal(postQuest.quest.kills,saved.quest.kills,"the rewarded quest counter is frozen");
+  await hud.getByRole("button",{name:"存档",exact:true}).click();
   await page.getByRole("button",{name:"保存修为"}).click();
   state=await reloadPaused();
   assertRestoredEnemies(state,postQuest);
@@ -793,6 +831,7 @@ try{
     corruptMeditation.meditation.cooldown=26;
     for(const record of [corrupt,corruptCultivation,corruptQuest,corruptInventory,corruptSideQuest,corruptGuardianQuest,corruptMeditation,{...valid,version:1}]){
       await setStored(record);
+      await hud.getByRole("button",{name:"存档",exact:true}).click();
       await page.getByRole("button",{name:"读取存档"}).click();
       state=await snapshot(page);
       assert.deepEqual({player:state.player,inventory:state.inventory,equipmentStats:state.equipmentStats,cultivation:state.cultivation,techniques:state.techniques,quest:state.quest,springQuest:state.springQuest,sideQuest:state.sideQuest,guardianQuest:state.guardianQuest,enemies:state.enemies},beforeCorruptLoad,
@@ -802,6 +841,7 @@ try{
     const legacyV9=structuredClone(valid);
     legacyV9.version=9;
     await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.setItem("shanhai-wendao-save-v9",JSON.stringify(value));},legacyV9);
+    await hud.getByRole("button",{name:"存档",exact:true}).click();
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
     assert.deepEqual(state.cultivation,valid.cultivation,"v9 saves must preserve experience and pending breakthrough readiness");
@@ -810,6 +850,7 @@ try{
     legacyV8.version=8;
     delete legacyV8.meditation;
     await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.setItem("shanhai-wendao-save-v8",JSON.stringify(value));},legacyV8);
+    await hud.getByRole("button",{name:"存档",exact:true}).click();
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
     assert.deepEqual(state.meditation,{cooldown:0,sessions:0},"v8 saves must migrate to a ready meditation state");
@@ -818,6 +859,7 @@ try{
     legacyV7.version=7;
     delete legacyV7.techniques;
     await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.setItem("shanhai-wendao-save-v7",JSON.stringify(value));},legacyV7);
+    await hud.getByRole("button",{name:"存档",exact:true}).click();
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
     assert.deepEqual(state.techniques,{learned:["fire-talisman"],active:"fire-talisman"},"v7 saves must receive the baseline technique loadout");
@@ -831,6 +873,7 @@ try{
     legacyV6.player.hp=Math.min(legacyV6.player.hp,state.player.maxHp-8);
     legacyV6.player.mp=Math.min(legacyV6.player.mp,state.player.maxMp-6);
     await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.setItem("shanhai-wendao-save-v6",JSON.stringify(value));},legacyV6);
+    await hud.getByRole("button",{name:"存档",exact:true}).click();
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
     assert.deepEqual(state.guardianQuest,{accepted:false,completed:false,objectives:{"guardian-defeated":false}},"v6 saves must initialize the final quest as locked");
@@ -841,6 +884,7 @@ try{
     legacyV5.version=5;
     delete legacyV5.sideQuest;
     await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.setItem("shanhai-wendao-save-v5",JSON.stringify(value));},legacyV5);
+    await hud.getByRole("button",{name:"存档",exact:true}).click();
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
     assert.deepEqual(state.sideQuest,{accepted:false,completed:false,objectives:{meditation:false}},"v5 saves must initialize the optional quest safely");
@@ -853,6 +897,7 @@ try{
     legacyV4.player.hp=Math.min(124,legacyV4.player.hp);
     legacyV4.player.mp=Math.min(72,legacyV4.player.mp);
     await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.setItem("shanhai-wendao-save-v4",JSON.stringify(value));},legacyV4);
+    await hud.getByRole("button",{name:"存档",exact:true}).click();
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
     assert.equal(state.player.herbCount,legacyV4.player.herbCount,"v4 herb counters must migrate into inventory stacks");
@@ -862,6 +907,7 @@ try{
     legacyV3.version=3;
     delete legacyV3.springQuest;
     await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.setItem("shanhai-wendao-save-v3",JSON.stringify(value));},legacyV3);
+    await hud.getByRole("button",{name:"存档",exact:true}).click();
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
     assert.equal(state.cultivation.realm,valid.cultivation.realm,"v3 saves must retain cultivation progress");
@@ -874,6 +920,7 @@ try{
     legacy.player.mp=Math.min(60,legacy.player.mp);
     for(const enemy of legacy.enemies){delete enemy.x;delete enemy.y;}
     await page.evaluate(value=>{localStorage.removeItem("shanhai-wendao-save-v10");localStorage.removeItem("shanhai-wendao-save-v9");localStorage.removeItem("shanhai-wendao-save-v8");localStorage.removeItem("shanhai-wendao-save-v7");localStorage.removeItem("shanhai-wendao-save-v6");localStorage.removeItem("shanhai-wendao-save-v5");localStorage.removeItem("shanhai-wendao-save-v4");localStorage.removeItem("shanhai-wendao-save-v3");localStorage.setItem("shanhai-wendao-save-v2",JSON.stringify(value));},legacy);
+    await hud.getByRole("button",{name:"存档",exact:true}).click();
     await page.getByRole("button",{name:"读取存档"}).click();
     state=await snapshot(page);
     assert.deepEqual(state.enemies.map(({id,x,y})=>({id,x,y})),world.locations.enemies.map(({id,x,y})=>({id,x,y})),

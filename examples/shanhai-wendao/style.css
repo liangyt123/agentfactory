@@ -84,7 +84,7 @@
 .start-card { position: relative; width: min(100%, 390px); }
 .start-seal { display: block; margin-bottom: clamp(8px, 2vw, 25px); }
 .start-subtitle { margin: 0; color: #ead29c; font-size: clamp(10px, 1.2vw, 14px); letter-spacing: .2em; }
-.start-card h2 {
+.start-card h1 {
   margin: 8px 0;
   color: #fff0cc;
   font: 700 clamp(31px, 5.2vw, 76px)/1.15 "Songti SC", "SimSun", serif;
@@ -96,4 +96,40 @@
   .start-overlay { padding: 14px 18px; background-position: 62% center; }
   .start-seal { display: none; }
   .start-card .primary-button { padding: 7px 12px; }
+}
+
+.game-hud { justify-content: flex-start; gap: clamp(12px, 3vw, 36px); flex-wrap: wrap; }
+.hud-character { display: flex; align-items: center; gap: 11px; padding: 9px 12px; width: min(100%, 286px); border: 1px solid #b99e605e; border-radius: 5px; background: #0d211f; }
+.hud-avatar { width: 48px; height: 48px; flex: 0 0 48px; border: 1px solid #c6aa70; border-radius: 40% 40% 45% 45%; background: #28423c url("./assets/sprites/player-8way-2frame.png") 0 0 / 184px 184px no-repeat; }
+.hud-character-info { flex: 1; min-width: 0; }
+.hud-name { display: flex; align-items: baseline; gap: 9px; color: #ffedc7; }
+.hud-name span { color: #d7bd86; font-size: 11px; }
+.hud-meter { display: grid; grid-template-columns: 2.6em minmax(0, 1fr); align-items: center; margin-top: 4px; color: #cbd2ba; font-size: 10px; }
+.hud-meter .meter-track { position: relative; height: 14px; }
+.hud-meter b { position: absolute; inset: 0; color: #fff6e0; text-align: center; line-height: 14px; text-shadow: 0 1px 3px #000; }
+.hud-nav { display: flex; flex-wrap: wrap; gap: 7px; }
+.hud-entry { min-width: 62px; border: 1px solid #b99e6054; border-radius: 5px; padding: 5px 8px; color: #e6d7ad; background: #122824; cursor: pointer; font-size: 11px; }
+.hud-entry span { display: block; color: #e1be79; font: 20px/1.35 serif; }
+.hud-entry:hover, .hud-entry:focus-visible { background: #29453d; border-color: #d1b375; }
+.hud-panel { box-sizing: border-box; position: fixed; inset: 0; margin: auto; width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 36px); overflow: auto; color: var(--ink); background: #142823; border: 1px solid #af965e; box-shadow: 0 16px 70px #000b; }
+.hud-panel-wide { width: min(620px, calc(100vw - 24px)); }
+.hud-panel::backdrop { background: #08151372; }
+.hud-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.hud-panel-heading h2 { margin: 0; color: #edd6a2; font-size: 20px; }
+.hud-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 540px) {
+  .game-hud { gap: 8px; }
+  .hud-character { width: 100%; }
+  .hud-nav { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); width: 100%; gap: 4px; }
+  .hud-entry { min-width: 0; padding-inline: 2px; min-height: 42px; }
+}
+
+.minimap-card h2 { margin: 0; font: inherit; }
+.minimap-card canvas { display: block; width: 100%; height: auto; border: 1px solid #b99e6054; border-radius: 4px; background: #10211e; }
+.calendar-card { display: grid; gap: 7px; }
+.calendar-card > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 5px; font-size: 11px; }
+.calendar-card strong { color: #ead4a0; font-variant-numeric: tabular-nums; }
+.calendar-card > div:last-child strong { color: #a5d0ac; }
+@media (max-width: 540px) {
+  .minimap-card, .calendar-card { grid-column: span 1; }
 }

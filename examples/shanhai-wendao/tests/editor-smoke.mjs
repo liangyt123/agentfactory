@@ -330,7 +330,9 @@ try{
   const attackedAtColliderEdge=await snapshot();
   assert.ok(attackedAtColliderEdge.player.hp<hpAtColliderEdge,
     "the enemy must complete a telegraphed attack against a stationary player at its configured collider edge; hp="+hpAtColliderEdge+"→"+attackedAtColliderEdge.player.hp+"; enemy="+JSON.stringify(fox(attackedAtColliderEdge)));
+  await page.getByRole("button",{name:"存档",exact:true}).click();
   await page.getByRole("button",{name:"保存修为"}).click();
+  await page.getByRole("button",{name:"存档",exact:true}).click();
   await page.getByRole("button",{name:"读取存档"}).click();
   assert.match(await page.locator("#toast").textContent(),/读取成功/);
   const testSaveFixtures=process.argv.includes("--save-fixtures");
@@ -360,6 +362,7 @@ try{
           assert.equal(blocked,true,"the static NPC collider fixture must block the authored spawn before loading the save");
         }
       }
+      await page.getByRole("button",{name:"存档",exact:true}).click();
       await page.getByRole("button",{name:"读取存档"}).click();
       assert.equal((await snapshot()).player.hp,1,"the lethal-hit fixture must load before the enemy attacks");
       const recovered=await waitForSnapshot(page,snapshot,state=>state?.player?.hp>1,{

@@ -6,15 +6,44 @@
 <title>山海问道：青岚谷</title><link rel="icon" href="./assets/seal.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css">
 </head>
 <body><main class="app">
-<header class="topbar"><div class="brand"><img src="./assets/seal.svg" alt="" width="48" height="48"><div><p class="eyebrow">AGENTFACTORY · CHAPTER ONE</p><h1>山海问道 <span>青岚谷</span></h1></div></div>
-<div class="top-actions"><span class="status"><i></i> 单机修行 · 本地存档</span><button id="saveBtn" class="ghost-button">保存修为</button><button id="loadBtn" class="ghost-button">读取存档</button><a href="./editor.html" class="ghost-button">场景编辑器</a></div></header>
+<header class="topbar game-hud">
+  <section class="hud-character" aria-label="人物信息">
+    <div class="hud-avatar" aria-hidden="true"></div>
+    <div class="hud-character-info">
+      <div class="hud-name"><strong>林砚</strong><span id="realmText">炼气一层</span></div>
+      <div class="hud-meter"><span>气血</span><div class="meter-track"><i id="hpFill" class="hp-fill"></i><b id="hpText">100 / 100</b></div></div>
+      <div class="hud-meter"><span>修为</span><div class="meter-track"><i id="xpFill" class="xp-fill"></i><b id="xpText">0 / 100</b></div></div>
+    </div>
+  </section>
+  <nav class="hud-nav" aria-label="修行功能">
+    <button type="button" class="hud-entry" popovertarget="inventoryPanel"><span aria-hidden="true">囊</span>储物袋</button>
+    <button type="button" class="hud-entry" popovertarget="spellPanel"><span aria-hidden="true">符</span>法术</button>
+    <button type="button" class="hud-entry" popovertarget="techniquePanel"><span aria-hidden="true">诀</span>功法</button>
+    <button type="button" class="hud-entry" popovertarget="equipmentPanel"><span aria-hidden="true">器</span>法宝</button>
+    <button type="button" class="hud-entry" popovertarget="savePanel"><span aria-hidden="true">卷</span>存档</button>
+    <button type="button" class="hud-entry" popovertarget="settingsPanel"><span aria-hidden="true">设</span>设置</button>
+  </nav>
+</header>
+<section id="savePanel" class="panel-card hud-panel" popover aria-labelledby="saveHeading">
+  <div class="hud-panel-heading"><h2 id="saveHeading">存档</h2><button type="button" class="ghost-button" popovertarget="savePanel" popovertargetaction="hide" aria-label="关闭存档">关闭</button></div>
+  <div class="hud-panel-actions"><button id="saveBtn" class="ghost-button">保存修为</button><button id="loadBtn" class="ghost-button">读取存档</button></div>
+</section>
+<section id="settingsPanel" class="panel-card hud-panel" popover aria-labelledby="settingsHeading">
+  <div class="hud-panel-heading"><h2 id="settingsHeading">设置</h2><button type="button" class="ghost-button" popovertarget="settingsPanel" popovertargetaction="hide" aria-label="关闭设置">关闭</button></div>
+  <div class="hud-panel-actions"><button id="settingsCollision" class="ghost-button" type="button" aria-pressed="false">显示碰撞轮廓</button><a href="./editor.html" class="ghost-button">场景编辑器</a></div>
+</section>
+<section id="spellPanel" class="panel-card hud-panel" popover aria-labelledby="spellHeading">
+  <div class="hud-panel-heading"><h2 id="spellHeading">法术</h2><button type="button" class="ghost-button" popovertarget="spellPanel" popovertargetaction="hide" aria-label="关闭法术">关闭</button></div>
+  <p>当前法术 <strong id="activeTechniqueLabel">火符术</strong></p>
+  <div id="spellList" class="technique-list" aria-label="主动法术"></div>
+</section>
 <section class="game-layout"><div class="stage-column"><div class="stage-frame">
 <canvas id="game" width="960" height="576" tabindex="0" role="application" aria-label="山海问道游戏画面。使用方向键或 WASD 移动，E 交互并在山神祠突破，J 攻击，K 施法，R 吐纳，T 修炼。"></canvas>
 <div id="startOverlay" class="start-overlay">
   <div class="start-card">
     <img class="start-seal" src="./assets/seal.svg" width="42" height="42" alt="">
     <p class="start-subtitle">第一章 · 青岚谷</p>
-    <h2>山海问道</h2>
+    <h1>山海问道</h1>
     <p class="start-copy">谷中灵脉异动，玄清道人正在山道尽头等你。</p>
     <button id="startBtn" class="primary-button" disabled>开始修行 <span aria-hidden="true">→</span></button>
   </div>
@@ -40,23 +69,40 @@
  </div>
 </div>
 <div class="control-strip"><div><kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd><span>移动</span></div><div><kbd>E</kbd><span>对话 / 交互</span></div><div><kbd>J</kbd><span>御剑斩</span></div><div><kbd>K</kbd><span>火符术</span></div><div><kbd>R</kbd><span>灵泉吐纳</span></div><div><kbd>T</kbd><span>静心修炼</span></div><div><kbd>Q</kbd><span>服用回气散</span></div><button id="collisionOverlayBtn" class="ghost-button collision-toggle" type="button" aria-pressed="false" aria-controls="game" disabled title="青色为对象、金色为玩家、珊瑚色为阻挡地形">碰撞轮廓</button></div></div>
-<aside class="side-panel">
-<section class="panel-card"><div class="panel-heading"><span>修行状态</span><small id="realmText">炼气一层</small></div><div class="cultivator"><div class="avatar-frame"><span>砚</span><i></i></div><div><strong>林砚</strong><small>青岚谷 · 外门弟子</small><small class="muted">木灵根 · 初窥门径</small></div></div>
-<div class="meter cultivation-meter"><div class="meter-label"><span>修为</span><b id="xpText">0 / 100</b></div><div class="meter-track"><i id="xpFill" class="xp-fill"></i></div><div class="practice-controls"><small id="practiceStatus" aria-live="polite">灵泉旁按 T 静心修炼</small><button id="cultivateBtn" class="item-action" type="button">静心修炼 · T</button></div><div class="breakthrough-controls"><small id="breakthroughStatus" aria-live="polite">继续积累修为，达到当前境界上限后开启突破仪式。</small><button id="breakthroughBtn" class="item-action" data-action="breakthrough" type="button" disabled>山神祠 · 突破仪式</button></div></div>
-<div class="meter"><div class="meter-label"><span>气血</span><b id="hpText">100 / 100</b></div><div class="meter-track"><i id="hpFill" class="hp-fill"></i></div></div>
+<aside class="side-panel" aria-label="青岚谷探索信息">
+<section class="panel-card minimap-card" aria-labelledby="minimapHeading">
+  <div class="panel-heading"><h2 id="minimapHeading">青岚谷</h2><small aria-label="上方为北">北 ↑</small></div>
+  <canvas id="minimap" width="280" height="168" role="img" aria-label="青岚谷小地图：青色是你，金色是守谷人，紫色是妖兽"></canvas>
+</section>
+<section class="panel-card calendar-card" aria-label="修仙历与寿命">
+  <div><span>修仙历</span><strong id="calendarText">1 年 1 月 1 日</strong></div>
+  <div><span>寿命</span><strong id="lifespanText">16 / 100 岁</strong></div>
+</section>
+<section class="panel-card quest-card"><div class="panel-heading"><span>当前历练</span><small id="questState">未接取</small></div><h3 id="questTitle">谷中初试</h3><p id="questDescription">与玄清道人交谈，了解青岚谷的异动。</p>
+<div class="quest-objective"><span class="objective-dot"></span><span id="objectiveOneLabel">采集灵息草</span><b id="herbCount">0 / 3</b></div><div class="quest-objective"><span class="objective-dot beast"></span><span id="objectiveTwoLabel">驱逐妖兽</span><b id="killCount">0 / 1</b></div><div class="quest-progress"><i id="questFill"></i></div><p class="quest-hint" id="questHint">靠近守谷人，按 E 交谈。</p></section>
+<section class="panel-card"><div class="panel-heading"><span>修行状态</span></div>
+<div class="meter cultivation-meter"><div class="practice-controls"><small id="practiceStatus" aria-live="polite">灵泉旁按 T 静心修炼</small><button id="cultivateBtn" class="item-action" type="button">静心修炼 · T</button></div><div class="breakthrough-controls"><small id="breakthroughStatus" aria-live="polite">继续积累修为，达到当前境界上限后开启突破仪式。</small><button id="breakthroughBtn" class="item-action" data-action="breakthrough" type="button" disabled>山神祠 · 突破仪式</button></div></div>
 <div class="meter"><div class="meter-label"><span>灵力</span><b id="mpText">45 / 60</b></div><div class="meter-track"><i id="mpFill" class="mp-fill"></i></div></div>
 <div class="meter"><div class="meter-label"><span>灵气</span><b id="qiText">10 / 100</b></div><div class="meter-track"><i id="qiFill" class="qi-fill"></i></div></div>
 <div class="currency-row"><span>灵石</span><strong>◆ <b id="stoneText">0</b></strong></div></section>
-<section class="panel-card technique-card"><div class="panel-heading"><span>功法心诀</span><small id="activeTechniqueLabel">火符术</small></div><p class="technique-hint">境界突破后可修习新功法；被动功法永久生效，主动功法可切换。</p><div id="techniqueList" class="technique-list" aria-label="功法列表"></div></section>
-<section class="panel-card quest-card"><div class="panel-heading"><span>当前历练</span><small id="questState">未接取</small></div><h3 id="questTitle">谷中初试</h3><p id="questDescription">与玄清道人交谈，了解青岚谷的异动。</p>
-<div class="quest-objective"><span class="objective-dot"></span><span id="objectiveOneLabel">采集灵息草</span><b id="herbCount">0 / 3</b></div><div class="quest-objective"><span class="objective-dot beast"></span><span id="objectiveTwoLabel">驱逐妖兽</span><b id="killCount">0 / 1</b></div><div class="quest-progress"><i id="questFill"></i></div><p class="quest-hint" id="questHint">靠近守谷人，按 E 交谈。</p></section>
-<section class="panel-card"><div class="panel-heading"><span>行囊</span><small>20 格 · 随身物品</small></div><div class="inventory-grid">
-<div class="item"><span class="item-icon herb">✿</span><span>灵息草</span><b id="inventoryHerb">0</b></div><div class="item"><span class="item-icon stone">◆</span><span>灵石</span><b id="inventoryStone">0</b></div>
-<div class="item"><span class="item-icon talisman">符</span><span>火符</span><b>∞</b></div><div class="item"><span class="item-icon pill">丹</span><span>回气散</span><b id="inventoryPill">1</b></div></div>
+<section class="panel-card tip-card"><div class="panel-heading"><span>修行札记</span><small>小提示</small></div><p>灵泉附近按 R 吐纳，可恢复灵力并积攒灵气。灵气充足后，火符术威力更强。</p></section>
+</aside></section>
+<section id="techniquePanel" class="panel-card hud-panel" popover aria-labelledby="techniqueHeading">
+  <div class="hud-panel-heading"><h2 id="techniqueHeading">功法</h2><button type="button" class="ghost-button" popovertarget="techniquePanel" popovertargetaction="hide" aria-label="关闭功法">关闭</button></div>
+  <div id="techniqueList" class="technique-list" aria-label="功法列表"></div>
+</section>
+<section id="equipmentPanel" class="panel-card hud-panel" popover aria-labelledby="equipmentHeading">
+  <div class="hud-panel-heading"><h2 id="equipmentHeading">法宝与装备</h2><button type="button" class="ghost-button" popovertarget="equipmentPanel" popovertargetaction="hide" aria-label="关闭法宝">关闭</button></div>
 <div class="equipment-grid" aria-label="当前装备">
  <div><span>武器</span><b id="equippedWeapon">青竹剑</b></div><div><span>防具</span><b id="equippedArmor">青布道袍</b></div><div><span>饰品</span><b id="equippedAccessory">未装备</b></div>
 </div>
 <div class="combat-stat-line"><span>攻击 <b id="attackValue">46</b></span><span>防御 <b id="defenseValue">2</b></span></div>
+  <button id="manageEquipment" type="button" class="ghost-button">管理装备</button>
+</section>
+<section id="inventoryPanel" class="panel-card hud-panel hud-panel-wide" popover aria-labelledby="inventoryHeading">
+  <div class="hud-panel-heading"><h2 id="inventoryHeading">储物袋</h2><button type="button" class="ghost-button" popovertarget="inventoryPanel" popovertargetaction="hide" aria-label="关闭储物袋">关闭</button></div><div class="inventory-grid">
+<div class="item"><span class="item-icon herb">✿</span><span>灵息草</span><b id="inventoryHerb">0</b></div><div class="item"><span class="item-icon stone">◆</span><span>灵石</span><b id="inventoryStone">0</b></div>
+<div class="item"><span class="item-icon talisman">符</span><span>火符</span><b>∞</b></div><div class="item"><span class="item-icon pill">丹</span><span>回气散</span><b id="inventoryPill">1</b></div></div>
 <div class="inventory-toolbar">
  <div class="inventory-filters" role="group" aria-label="物品筛选">
   <button type="button" data-inventory-filter="all" aria-pressed="true" class="active">全部</button>
@@ -72,7 +118,5 @@
  <span id="inventoryCount" class="inventory-count" aria-live="polite">3 / 3 件</span>
 </div>
 <div id="inventoryItems" class="inventory-list" aria-label="物品列表"></div><div class="alchemy-panel" aria-label="炼丹"><div class="alchemy-heading"><strong>简易炼丹炉</strong><small>基础丹方</small></div><div class="alchemy-recipe"><div><b>回气散</b><small>灵息草 ×2 · 玄铁矿 ×1 → 回气散 ×1</small></div><button id="craftRecoveryPill" class="item-action" type="button" disabled>炼制</button></div><p id="alchemyStatus" class="alchemy-status" aria-live="polite">材料不足：需要灵息草 2 株、玄铁矿 1 块。</p></div></section>
-<section class="panel-card tip-card"><div class="panel-heading"><span>修行札记</span><small>小提示</small></div><p>灵泉附近按 R 吐纳，可恢复灵力并积攒灵气。灵气充足后，火符术威力更强。</p></section>
-</aside></section>
 <footer class="footer"><span>山海问道 · 第一章开发版</span><span>本地存档仅保存在当前浏览器</span></footer>
 </main><script src="./assets/collision-data.js"></script><script src="./world.js"></script><script type="module" src="./game.js"></script></body></html>

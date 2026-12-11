@@ -47,16 +47,31 @@ const guardianQuest=createQuestState(GUARDIAN_QUEST_OBJECTIVES);
 const guardian=enemies.find(enemy=>enemy.kind==="guardian");
 const shrine={...world.locations.shrine,interactionRadius:90};
 const collisionOverlay=$("collisionOverlayBtn");
-collisionOverlay.setAttribute("aria-pressed",String(new URLSearchParams(location.search).get("collision")==="1"));
-collisionOverlay.addEventListener("click",()=>{
- const visible=collisionOverlay.getAttribute("aria-pressed")==="true";
- collisionOverlay.setAttribute("aria-pressed",String(!visible));
-});
+const settingsCollision=$("settingsCollision");
+function setCollisionOverlay(visible){
+ for(const control of [collisionOverlay,settingsCollision])control.setAttribute("aria-pressed",String(visible));
+}
+setCollisionOverlay(new URLSearchParams(location.search).get("collision")==="1");
+for(const control of [collisionOverlay,settingsCollision]){
+ control.addEventListener("click",()=>setCollisionOverlay(control.getAttribute("aria-pressed")!=="true"));
+}
 collisionOverlay.disabled=false;
 const quest={accepted:false,completed:false,kills:0};
 let started=false,mode="title",dialogAction=null,last=0,toastTimer=0,particles=[],floating=[],gameTime=0;
 const SWORD_ATTACK_SECONDS=.28, SWORD_READY_SECONDS=.65;
 let swordReady=0, swordFacing=player.facing;
+const SECONDS_PER_DAY=12, DAYS_PER_MONTH=30, MONTHS_PER_YEAR=12;
+const STARTING_AGE=16, LIFESPAN_YEARS=100;
+let calendarSeconds=0, shownCalendarDay=-1;
+function updateCalendar(){
+ const elapsedDays=Math.floor(calendarSeconds/SECONDS_PER_DAY);
+ if(elapsedDays===shownCalendarDay)return;
+ shownCalendarDay=elapsedDays;
+ const elapsedMonths=Math.floor(elapsedDays/DAYS_PER_MONTH);
+ const elapsedYears=Math.floor(elapsedMonths/MONTHS_PER_YEAR);
+ $("calendarText").textContent=(elapsedYears+1)+" 年 "+(elapsedMonths%MONTHS_PER_YEAR+1)+" 月 "+(elapsedDays%DAYS_PER_MONTH+1)+" 日";
+ $("lifespanText").textContent=(STARTING_AGE+elapsedYears)+" / "+LIFESPAN_YEARS+" 岁";
+}
 function setMode(next){
  const event=Object.entries(GAME_FLOW_TRANSITIONS[mode]||{}).find(([,target])=>target===next)?.[0];
  const transition=event?transitionState(mode,event,GAME_FLOW_TRANSITIONS):{accepted:false};
@@ -85,17 +100,29 @@ $("dialogueNext").addEventListener("click",closeDialog);
 $("startBtn").addEventListener("click",()=>{started=true;setMode("exploration");$("startOverlay").classList.add("dismissed");toast("青岚谷 · 祝你道途顺遂");});
 $("resumeBtn").addEventListener("click",()=>{if(mode==="paused")setMode("exploration");});
 $("startBtn").disabled=false;
-$("saveBtn").addEventListener("click",saveGame);
-$("loadBtn").addEventListener("click",()=>{if(loadGame())toast("存档读取成功");else toast("尚无可用存档");});
+$("saveBtn").addEventListener("click",()=>{$("savePanel").hidePopover();saveGame();});
+$("manageEquipment").addEventListener("click",()=>{
+ $("equipmentPanel").hidePopover();
+ inventoryFilter="equipment";
+ renderInventory();
+ $("inventoryPanel").showPopover();
+});
+$("loadBtn").addEventListener("click",()=>{$("savePanel").hidePopover();if(loadGame())toast("存档读取成功");else toast("尚无可用存档");});
+document.querySelectorAll(".hud-panel").forEach(panel=>{
+ panel.addEventListener("beforetoggle",event=>{
+  if(event.newState==="open")Object.keys(keys).forEach(key=>keys[key]=false);
+ });
+});
 const SAVE_KEY="shanhai-wendao-save-v10";
 const LEGACY_SAVE_KEYS=["shanhai-wendao-save-v9","shanhai-wendao-save-v8","shanhai-wendao-save-v7","shanhai-wendao-save-v6","shanhai-wendao-save-v5","shanhai-wendao-save-v4","shanhai-wendao-save-v3","shanhai-wendao-save-v2"];
 function saveGame(){
- const data={version:10,cultivation:{...cultivation},techniques:{learned:[...techniques.learned],active:techniques.active},meditation:{...meditation},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};
+ const data={version:10,calendarSeconds,cultivation:{...cultivation},techniques:{learned:[...techniques.learned],active:techniques.active},meditation:{...meditation},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},player:{x:player.x,y:player.y,hp:player.hp,mp:player.mp,qi:player.qi,stones:player.stones,facing:player.facing},quest:{...quest},herbs:herbs.map(h=>h.taken),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp})),chest:chest.opened};
  try{localStorage.setItem(SAVE_KEY,JSON.stringify(data));toast("修行记录已保存");return true;}
  catch(e){toast("浏览器不允许写入本地存档");return false;}
 }
 function validateSave(d){
  if(!d||![2,3,4,5,6,7,8,9,10].includes(d.version)||!d.player||!d.quest)return false;
+ if(d.calendarSeconds!==undefined&&(!Number.isFinite(d.calendarSeconds)||d.calendarSeconds<0||d.calendarSeconds>Number.MAX_SAFE_INTEGER))return false;
  const p=d.player,q=d.quest;
  const savedCultivation=d.version>=3?d.cultivation:createProgressionState();
  const savedSpringQuest=d.version>=4?d.springQuest:createQuestState(SPRING_QUEST_OBJECTIVES);
@@ -156,6 +183,8 @@ function loadGame(){
  const nextInventory=d.version>=5?{items:d.inventory.items.map(item=>({...item})),equipment:{...d.inventory.equipment}}:createLegacyInventory(d.player);
  if(!isInventoryState(nextInventory))return false;
  inventory=nextInventory;
+ calendarSeconds=d.calendarSeconds??0;
+ updateCalendar();
  Object.assign(cultivation,d.version>=3?d.cultivation:createProgressionState());
  techniques=d.version>=8?{learned:[...d.techniques.learned],active:d.techniques.active}:createTechniqueState();
  meditation=d.version>=9?{...d.meditation}:createMeditationState();
@@ -366,6 +395,8 @@ function respawnPlayer(){
 function update(dt){
  if(mode!=="exploration")return;
  gameTime+=dt;
+ calendarSeconds+=dt;
+ updateCalendar();
  meditation=advanceMeditationCooldown(meditation,dt);
  updatePracticeUI();
  if(player.invulnerable>0)player.invulnerable-=dt;
@@ -488,7 +519,8 @@ $("craftRecoveryPill").addEventListener("click",()=>{
  inventory=result.state;updateHUD();toast("炼制成功 · 回气散 +1");
 });
 function renderTechniques(){
- const list=$("techniqueList");if(!list)return;list.replaceChildren();
+ const lists={active:$("spellList"),passive:$("techniqueList")};
+ Object.values(lists).forEach(list=>list.replaceChildren());
  const equipped=activeTechnique(techniques,cultivation.realm);$("activeTechniqueLabel").textContent=equipped?.name||"未装备";
  for(const definition of Object.values(TECHNIQUE_CATALOG)){
   const learned=techniques.learned.includes(definition.id),unlocked=definition.realm<=cultivation.realm;
@@ -497,7 +529,13 @@ function renderTechniques(){
   const title=document.createElement("strong");title.textContent=definition.name+(definition.type==="active"?" · 主动":" · 被动");
   const description=document.createElement("small");description.textContent=definition.description;
   const meta=document.createElement("small");meta.textContent=learned?(definition.type==="active"&&techniques.active===definition.id?"当前装备":"已修习"):unlocked?"修习消耗："+definition.cost+" 灵石":"境界要求："+REALM_STAGES[definition.realm];
-  info.append(title,description,meta);row.append(info);
+  info.append(title,description);
+  if(definition.type==="active"){
+   const castingCost=document.createElement("small");
+   castingCost.textContent="施法消耗：灵力 "+definition.mpCost+" · 灵气 "+definition.qiCost;
+   info.append(castingCost);
+  }
+  info.append(meta);row.append(info);
   const action=document.createElement("button");action.type="button";action.className="item-action";
   if(learned&&definition.type==="active"){
    action.textContent=techniques.active===definition.id?"使用中":"装备";
@@ -509,7 +547,7 @@ function renderTechniques(){
    action.disabled=!unlocked||player.stones<definition.cost;
    action.addEventListener("click",()=>{const result=learnTechnique(techniques,definition.id,cultivation.realm,player.stones);if(!result){renderTechniques();toast("境界不足或灵石不够");return;}techniques=result.state;player.stones=result.spiritStones;refreshDerivedStats({restoreGrowth:true});updateHUD();toast("习得功法："+definition.name);});
   }
-  row.append(action);list.append(row);
+  row.append(action);lists[definition.type].append(row);
  }
 }
 function updatePracticeUI(){
@@ -615,6 +653,31 @@ map.forEach((row,y)=>Array.from(row).forEach((kind,x)=>{
  terrainContext.drawImage(variants[variant],x*TILE,y*TILE);
 }));
 function drawGround(){ctx.drawImage(terrainLayer,0,0);}
+const minimap=$("minimap");
+const mapContext=minimap.getContext("2d");
+const mapScale=Math.min(minimap.width/WORLD_WIDTH,minimap.height/WORLD_HEIGHT);
+const mapOffsetX=(minimap.width-WORLD_WIDTH*mapScale)/2;
+const mapOffsetY=(minimap.height-WORLD_HEIGHT*mapScale)/2;
+const minimapBase=document.createElement("canvas");
+minimapBase.width=minimap.width;minimapBase.height=minimap.height;
+const minimapBaseContext=minimapBase.getContext("2d");
+minimapBaseContext.drawImage(terrainLayer,mapOffsetX,mapOffsetY,WORLD_WIDTH*mapScale,WORLD_HEIGHT*mapScale);
+function drawMapMarker(point,color,radius){
+ mapContext.beginPath();
+ mapContext.arc(mapOffsetX+point.x*mapScale,mapOffsetY+point.y*mapScale,radius,0,Math.PI*2);
+ mapContext.fillStyle=color;
+ mapContext.fill();
+}
+function drawMinimap(){
+ mapContext.clearRect(0,0,minimap.width,minimap.height);
+ mapContext.drawImage(minimapBase,0,0);
+ mapContext.strokeStyle="#e9d69e88";
+ mapContext.strokeRect(mapOffsetX+camera.x*mapScale,mapOffsetY+camera.y*mapScale,W*mapScale,H*mapScale);
+ drawMapMarker(npc,"#e9c979",3);
+ enemies.filter(enemy=>enemy.alive&&!enemy.dormant).forEach(enemy=>drawMapMarker(enemy,"#c7a2e7",2.5));
+ drawMapMarker(player,"#79e7ec",4);
+}
+
 
 
 const policies = new Map(world.collisionPolicies.map(policy => [policy.id, policy]));
@@ -785,8 +848,29 @@ function render(){
  if(mode==="exploration"&&near){ctx.fillStyle="#10221ee8";ctx.fillRect(player.x-27,player.y+25,54,19);ctx.strokeStyle="#cbb77e";ctx.strokeRect(player.x-27,player.y+25,54,19);ctx.fillStyle="#ead7a5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("E 交互",player.x,player.y+38);}
  ctx.restore();
 }
-function frame(now){const dt=Math.min(.04,(now-last)/1000||0);last=now;update(dt);render();requestAnimationFrame(frame);}
-window.addEventListener("keydown",e=>{const k=e.key.toLowerCase();if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(k))e.preventDefault();if(k==="escape"){if(mode==="exploration"){setMode("paused");Object.keys(keys).forEach(key=>keys[key]=false);}else if(mode==="paused")setMode("exploration");else if(mode==="dialogue")closeDialog();return;}if(k==="enter"&&mode==="dialogue"){closeDialog();return;}if(mode!=="exploration")return;if(k==="e"){interact();return;}if(k==="j"){attack();return;}if(k==="k"){castSkill();return;}if(k==="r"){meditate();return;}if(k==="t"){cultivate();return;}if(k==="q"){usePill();return;}keys[k]=true;});
+function frame(now){const dt=Math.min(.04,(now-last)/1000||0);last=now;update(dt);render();drawMinimap();requestAnimationFrame(frame);}
+const keyboardActions=Object.freeze({__proto__:null,e:interact,j:attack,k:castSkill,r:meditate,t:cultivate,q:usePill});
+const menuPanels=document.querySelectorAll(".hud-panel");
+window.addEventListener("keydown",event=>{
+ const key=event.key.toLowerCase();
+ if(Array.from(menuPanels).some(panel=>panel.matches(":popover-open")))return;
+ if(key==="escape"){
+  if(mode==="exploration"){setMode("paused");Object.keys(keys).forEach(name=>keys[name]=false);}
+  else if(mode==="paused")setMode("exploration");
+  else if(mode==="dialogue")closeDialog();
+  return;
+ }
+ if(key==="enter"&&mode==="dialogue"){
+  event.preventDefault();
+  closeDialog();
+  return;
+ }
+ if(mode!=="exploration")return;
+ if(["arrowup","arrowdown","arrowleft","arrowright"].includes(key))event.preventDefault();
+ const action=keyboardActions[key];
+ if(typeof action==="function")action();
+ else keys[key]=true;
+});
 window.addEventListener("keyup",e=>{keys[e.key.toLowerCase()]=false;});
 const touchPointerKeys=new Map();
 const touchControls=document.querySelector(".touch-controls");
@@ -818,6 +902,6 @@ if(touchControls){
  });
 }
 window.addEventListener("blur",()=>{Object.keys(keys).forEach(k=>keys[k]=false);touchPointerKeys.clear();});
-updateHUD();requestAnimationFrame(frame);
+updateHUD();updateCalendar();requestAnimationFrame(frame);
 if(new URLSearchParams(location.search).has("test"))window.__GAME_TEST__={snapshot:()=>({started,mode,gameTime,sceneAssetsReady:true,treeObjectReady:true,rockObjectReady:true,shrineObjectReady:true,springObjectReady:true,chestObjectReady:true,chestOpenObjectReady:true,herbObjectReady:true,player:{...player,herbCount:herbCount(),pills:pillCount()},questLifecycle:deriveQuestLifecycle({accepted:quest.accepted,completed:quest.completed,objectivesComplete:herbCount()>=3&&quest.kills>=1}),inventory:{items:inventory.items.map(item=>({...item})),equipment:{...inventory.equipment}},equipmentStats:equipmentStats(inventory),combatStats:derivedCombatStats(),cultivation:{...cultivation,realmName:REALM_STAGES[cultivation.realm],nextXp:experienceRequired(cultivation.realm),lifecycle:deriveCultivationLifecycle({realm:cultivation.realm,maxRealm:REALM_STAGES.length-1,xp:cultivation.xp,requiredXp:experienceRequired(cultivation.realm),atRitualSite:dist(player,shrine)<shrine.interactionRadius,resourcesAvailable:herbCount()>=3&&pillCount()>=1&&player.stones>=30})},techniques:{learned:[...techniques.learned],active:techniques.active},meditation:{...meditation},breakthroughReady:cultivation.realm<REALM_STAGES.length-1&&cultivation.xp>=experienceRequired(cultivation.realm),techniqueStats:techniqueStats(techniques,cultivation.realm),quest:{...quest},springQuest:{...springQuest,objectives:{...springQuest.objectives}},sideQuest:{...sideQuest,objectives:{...sideQuest.objectives}},guardianQuest:{...guardianQuest,objectives:{...guardianQuest.objectives}},herbs:herbs.map(h=>({...h})),enemies:enemies.map(e=>({id:e.id,x:e.x,y:e.y,alive:e.alive,hp:e.hp,dormant:e.dormant,moving:e.moving,lifecycle:deriveEnemyLifecycle(e),spriteFrame:beastSpriteFrame(e)})),enemyTelegraphs:enemies.map(e=>({id:e.id,windup:e.windup,cooldown:e.cooldown,recovery:e.recovery,pattern:e.attackType||e.nextAttackType,phase:e.phase})),camera:{...camera},playerSpriteReady:playerSprite.complete&&playerSprite.naturalWidth>0,slashVfxReady:slashVfx.complete&&slashVfx.naturalWidth>0,fireVfxReady:fireVfx.complete&&fireVfx.naturalWidth>0,npcSpriteReady:sceneAssets.images.get("npc").complete&&sceneAssets.images.get("npc").naturalWidth>0,foxSpriteReady:sceneAssets.images.get("mist-fox").complete&&sceneAssets.images.get("mist-fox").naturalWidth>0,wolfSpriteReady:sceneAssets.images.get("stone-wolf").complete&&sceneAssets.images.get("stone-wolf").naturalWidth>0,input:{right:!!(keys.d||keys.arrowright),down:!!(keys.s||keys.arrowdown),left:!!(keys.a||keys.arrowleft),up:!!(keys.w||keys.arrowup)},dialogOpen:!$("dialogue").classList.contains("hidden")})};
 })();
