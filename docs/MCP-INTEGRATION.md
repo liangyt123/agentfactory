@@ -103,13 +103,15 @@ Node executable and REA's installed `scripts/rea.mjs` entry point:
   "transport": "stdio",
   "command": "/absolute/path/to/node",
   "args": ["/absolute/path/to/rea/scripts/rea.mjs", "mcp"],
-  "env": ["PATH", "HOME", "REA_MCP_TOOL_FAMILIES", "REA_MCP_MAX_RESPONSE_BYTES"]
+  "env": ["PATH", "HOME"]
 }
 ~~~
 
-Add only the environment variables required by the selected REA providers;
-on Windows, include the appropriate user-profile variable. Do not inherit the
-entire parent environment by default. For a selected Evidence-producing tool,
+Add only environment variables that are actually set and required by the
+selected REA providers; add `REA_MCP_TOOL_FAMILIES` or
+`REA_MCP_MAX_RESPONSE_BYTES` only when configured. On Windows, include the
+appropriate user-profile variable. Do not inherit the entire parent
+environment by default. For a selected Evidence-producing tool,
 the tool mapping may set `allow_idempotent_effects: true`; set
 `allow_open_world: true` only when the reviewed REA effect record explains
 why the tool needs a pinned helper process or network access. The exact tool

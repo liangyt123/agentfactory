@@ -77,8 +77,8 @@ type Tool struct {
 }
 
 // WorkflowBinding pins one discovered MCP tool to one StepHarbor capability.
-// The capability version is derived from the operator revision and the exact
-// discovered input schema.
+// The capability version is derived from the operator revision, input schema,
+// advertised effects and the explicit operator approval policy.
 type WorkflowBinding struct {
 	Capability           string
 	Tool                 string

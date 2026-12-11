@@ -17,8 +17,7 @@
         "/absolute/path/to/resource2skill/mcp_server.py"
       ],
       "env": [
-        "PATH",
-        "PYTHONPATH"
+        "PATH"
       ]
     }
   ],
