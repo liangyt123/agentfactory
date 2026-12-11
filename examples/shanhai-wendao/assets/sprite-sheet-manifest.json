@@ -472,7 +472,7 @@
     },
     {
       "id": "mountain-shrine",
-      "image": "objects/mountain-shrine.png",
+      "image": "objects/mountain-shrine-cutout.png",
       "anchor": {
         "x": 100,
         "y": 118
@@ -499,7 +499,7 @@
     },
     {
       "id": "spirit-spring",
-      "image": "objects/spirit-spring.png",
+      "image": "objects/spirit-spring-cutout.png",
       "anchor": {
         "x": 80,
         "y": 56

@@ -284,3 +284,40 @@ body { padding:0; background:#111a16; }
 .battle-overlay .battle-duel img{height:min(62vh,610px);max-width:min(37vw,440px);width:auto;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 12px 16px #201a17a8)}
 .battle-overlay .battle-enemy-portrait{grid-column:auto;grid-row:auto;align-self:end;justify-self:auto;width:min(37vw,430px);height:min(59vh,560px);background-size:contain;background-position:center bottom;background-repeat:no-repeat;filter:drop-shadow(0 12px 16px #201a17a8)}
 @media(max-width:650px){.battle-overlay .battle-duel{padding:0}.battle-overlay .battle-duel img{height:min(43vh,390px);max-width:46vw}.battle-overlay .battle-enemy-portrait{width:42vw;height:min(40vh,350px)}}
+
+/* Keep the title and character creation as full-screen scenes, separate from the live world. */
+body.at-title { padding:0!important; overflow:hidden; }
+body.at-title .app { width:100%; max-width:none; min-height:100vh; margin:0; }
+body.at-title #game { visibility:hidden; }
+body.at-title .stage-caption,body.at-title .dialogue,body.at-title .toast { visibility:hidden; }
+.reference-hud .start-overlay { position:fixed; inset:0; z-index:1000; width:100vw; height:100vh; min-height:100svh; padding:clamp(18px,5vw,72px); background-position:center; }
+.reference-hud .start-card { max-height:calc(100svh - 36px); overflow-y:auto; }
+.reference-hud .portrait { background-position:center bottom; background-size:contain!important; mask-image:linear-gradient(#000 94%,transparent); }
+.reference-hud .portrait-one { background-image:url("./assets/battle/hanli.png")!important; }
+.reference-hud .portrait-two { background-image:url("./assets/battle/qingyi.png")!important; }
+.reference-hud .portrait-three { background-image:url("./assets/battle/xuanqing.png")!important; }
+.reference-hud .quest-card>p:not(.quest-hint) { display:block; margin:3px 0 8px; color:#c9c1ab; font-size:10px; line-height:1.55; }
+.reference-hud .quest-card .quest-objective { display:flex; gap:7px; margin:7px 0; color:#d8d0bb; font-size:10px; }
+.reference-hud .quest-card .quest-progress { display:block; height:5px; margin:9px 0 0; }
+.reference-hud .quest-card .quest-hint { min-height:0; display:block; margin:7px 0 0!important; text-align:left; font-size:9px!important; line-height:1.55; }
+.reference-hud canvas { image-rendering:auto!important; }
+.battle-overlay { grid-template-rows:auto minmax(0,1fr) auto auto auto; }
+.battle-overlay .battle-duel { gap:clamp(8px,8vw,120px); padding:0 3vw; }
+.battle-overlay .battle-duel img { height:min(49vh,500px); max-width:min(32vw,390px); animation:battle-idle 3.2s ease-in-out infinite; }
+.battle-overlay .battle-enemy-portrait { width:min(34vw,390px); height:min(48vh,500px); background-position:center bottom!important; background-size:contain!important; animation:battle-idle 3.6s ease-in-out infinite reverse; }
+.battle-overlay[data-telegraph] .battle-enemy-portrait { filter:drop-shadow(0 0 22px #ec9b54cc) drop-shadow(0 12px 16px #201a17a8); }
+.battle-overlay[data-action="sword"] .battle-duel img { animation:battle-lunge .43s ease-out both; }
+.battle-overlay[data-action="spell"] .battle-duel img { animation:battle-cast .62s ease-in-out both; }
+.battle-overlay[data-action="impact"] .battle-enemy-portrait { animation:battle-impact .3s ease-out both; }
+@keyframes battle-idle { 0%,100% { transform:translateY(0) scale(1); } 50% { transform:translateY(-7px) scale(1.012); } }
+@keyframes battle-lunge { 0% { transform:translateX(0) rotate(0); } 35% { transform:translateX(52px) rotate(-3deg); } 100% { transform:translateX(0) rotate(0); } }
+@keyframes battle-cast { 0%,100% { transform:scale(1); filter:drop-shadow(0 12px 16px #201a17a8); } 48% { transform:scale(.96); filter:drop-shadow(0 0 30px #f4cf77); } }
+@keyframes battle-impact { 0%,100% { transform:translateX(0); filter:drop-shadow(0 12px 16px #201a17a8); } 25%,75% { transform:translateX(-9px); filter:drop-shadow(0 0 22px #fff1ce); } 50% { transform:translateX(9px); } }
+@media(max-width:650px) {
+ .reference-hud .start-card h1 { font-size:clamp(36px,12vw,56px); }
+ .reference-hud .character-choices { gap:5px; }
+ .reference-hud .character-choice { width:31vw; min-height:190px; }
+ .reference-hud .portrait { height:130px; }
+ .battle-overlay .battle-duel img { height:min(42vh,340px); max-width:43vw; }
+ .battle-overlay .battle-enemy-portrait { width:42vw; height:min(40vh,330px); }
+}

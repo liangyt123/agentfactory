@@ -13,7 +13,7 @@ const sceneAssets = await loadSceneAssets();
 (() => {
 "use strict";
 const world=window.ShGameWorld;if(!world)throw new Error("ShGameWorld must load before game.js");const canvas=document.getElementById("game"),WORLD_WIDTH=world.width,WORLD_HEIGHT=world.height;let W=Math.min(WORLD_WIDTH,960),H=Math.min(WORLD_HEIGHT,576);canvas.width=W;canvas.height=H;const ctx=canvas.getContext("2d"),TILE=world.tileSize;const camera={x:0,y:0};
-ctx.imageSmoothingEnabled=false;
+ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
 const $=id=>document.getElementById(id),keys=Object.create(null);
 const map=world.map,obstacles=world.rocks,trees=world.trees;
 const npc={...world.locations.npc,name:"玄清道人"},spring={...world.locations.spring},chest={...world.locations.chest,opened:false};
@@ -63,7 +63,8 @@ for(const control of [collisionOverlay,settingsCollision]){
 collisionOverlay.disabled=false;
 const quest={accepted:false,completed:false,kills:0};
 let started=false,mode="title",dialogAction=null,last=0,toastTimer=0,particles=[],floating=[],gameTime=0;
-let combatEnemy=null,combatReturnPosition=null,combatResultTimer=0;
+let combatEnemy=null,combatReturnPosition=null,combatResultTimer=0,battleActionTimer=0;
+function animateBattle(action,duration=520){const overlay=$("battleOverlay");overlay.dataset.action=action;clearTimeout(battleActionTimer);battleActionTimer=setTimeout(()=>{if(overlay.dataset.action===action)delete overlay.dataset.action;},duration);}
 const SWORD_ATTACK_SECONDS=.28, SWORD_READY_SECONDS=.65;
 let swordReady=0, swordFacing=player.facing;
 const SECONDS_PER_DAY=12, DAYS_PER_MONTH=30, MONTHS_PER_YEAR=12;
@@ -91,7 +92,7 @@ function setMode(next){
  return true;
 }
 function startEncounter(enemy){if(mode!=="exploration"||!enemy?.alive||enemy.dormant)return;combatEnemy=enemy;combatReturnPosition={x:player.x,y:player.y};combatResultTimer=0;player.attack=0;player.skill=0;player.moving=false;Object.keys(keys).forEach(key=>keys[key]=false);enemies.forEach(item=>item.moving=false);setMode("combat");updateBattleHud();}
-function updateBattleHud(){if(!combatEnemy)return;$("battleEnemyName").textContent=combatEnemy.name;$("battleEnemyHp").textContent=combatEnemy.hp+" / "+combatEnemy.maxHp;$("battleEnemyHpFill").style.width=(100*combatEnemy.hp/combatEnemy.maxHp)+"%";$("battlePlayerHp").textContent=player.hp+" / "+player.maxHp;$("battlePlayerHpFill").style.width=(100*player.hp/player.maxHp)+"%";$("battlePlayerMp").textContent=player.mp+" / "+player.maxMp;$("battleEnemyRealm").textContent=combatEnemy.kind==="guardian"?"东境封印 · "+(combatEnemy.phase===2?"二阶段·狂暴":"镇脉妖王"):combatEnemy.kind==="wolf"?"山魈 · 受邪气侵染":"雾尾灵狐 · 灵兽";$("battleHeroImage").src="./assets/battle/"+(({hanli:"hanli",qingyi:"qingyi",xuanqing:"xuanqing"})[heroId]||"hanli")+".png";$("battleEnemyPortrait").style.backgroundImage='url("./assets/battle/'+(combatEnemy.kind==="fox"?"mist-fox":combatEnemy.kind==="wolf"?"mountain-wolf":"sealed-guardian")+'.png")';}function finishEncounter(victory){combatResultTimer=1.5;$("battleMessage").textContent=victory?"胜负已分 · 收剑":"气血不支 · 被传回山谷";$("battleActionHint").textContent=victory?"片刻后返回青岚谷":"修整片刻后继续探索";}
+function updateBattleHud(){if(!combatEnemy)return;const battle=$("battleOverlay");battle.toggleAttribute("data-telegraph",combatEnemy.windup>0);$("battleEnemyName").textContent=combatEnemy.name;$("battleEnemyHp").textContent=combatEnemy.hp+" / "+combatEnemy.maxHp;$("battleEnemyHpFill").style.width=(100*combatEnemy.hp/combatEnemy.maxHp)+"%";$("battlePlayerHp").textContent=player.hp+" / "+player.maxHp;$("battlePlayerHpFill").style.width=(100*player.hp/player.maxHp)+"%";$("battlePlayerMp").textContent=player.mp+" / "+player.maxMp;$("battleEnemyRealm").textContent=combatEnemy.kind==="guardian"?"东境封印 · "+(combatEnemy.phase===2?"二阶段·狂暴":"镇脉妖王"):combatEnemy.kind==="wolf"?"山魈 · 受邪气侵染":"雾尾灵狐 · 灵兽";$("battleHeroImage").src="./assets/battle/"+(({hanli:"hanli",qingyi:"qingyi",xuanqing:"xuanqing"})[heroId]||"hanli")+".png";$("battleEnemyPortrait").style.backgroundImage='url("./assets/battle/'+(combatEnemy.kind==="fox"?"mist-fox":combatEnemy.kind==="wolf"?"mountain-wolf":"sealed-guardian")+'.png")';}function finishEncounter(victory){combatResultTimer=1.5;$("battleMessage").textContent=victory?"胜负已分 · 收剑":"气血不支 · 被传回山谷";$("battleActionHint").textContent=victory?"片刻后返回青岚谷":"修整片刻后继续探索";}
 function returnFromEncounter({retreat=false}={}){if(combatReturnPosition){player.x=combatReturnPosition.x;player.y=combatReturnPosition.y;}const pursued=retreat?combatEnemy:null;combatEnemy=null;combatReturnPosition=null;combatResultTimer=0;if(mode==="combat")setMode("exploration");if(pursued&&pursued.alive){pursued.dormant=true;const timer=setTimeout(()=>{pursued.dormant=false;},4500);timer.unref?.();}updateHUD();}
 function toast(message){const n=$("toast");n.textContent=message;n.classList.add("show");toastTimer=2.1;}
 function grantItems(rewards,{x=player.x,y=player.y,failureMessage="行囊已满，无法收取物品"}={}){
@@ -397,6 +398,7 @@ function usePill(){useItem("recovery-pill");}
 function useBattlePill(){if(mode!=="combat")return;const result=useConsumable(inventory,"recovery-pill",{hp:player.hp,mp:player.mp,maxHp:player.maxHp,maxMp:player.maxMp});if(!result){toast("回气散已用尽");return;}if(!result.consumed){toast("气血与灵力充盈，无需服丹");return;}inventory=result.state;player.hp+=result.hpGain;player.mp+=result.mpGain;updateHUD();updateBattleHud();toast("服用回气散 · 气血 +"+result.hpGain+" · 灵力 +"+result.mpGain);}
 function attack(){
  if(!["exploration","combat"].includes(mode)||player.attack>0)return;
+ if(mode==="combat")animateBattle("sword",430);
  player.attack=SWORD_ATTACK_SECONDS;
  swordReady=SWORD_ATTACK_SECONDS+SWORD_READY_SECONDS;
  swordFacing=player.facing;
@@ -407,12 +409,12 @@ function attack(){
   particles.push({x:player.x+Math.cos(angle)*24,y:player.y+Math.sin(angle)*24,life:.22,kind:"slash",facing:swordFacing});
  }
 }
-function castSkill(){if(!["exploration","combat"].includes(mode)||player.skill>0)return;const technique=activeTechnique(techniques,cultivation.realm);if(!technique){toast("当前功法状态无效");return;}if(player.mp<technique.mpCost||player.qi<technique.qiCost){toast("灵力或灵气不足 · 去灵泉吐纳");return;}const target=mode==="combat"?combatEnemy:enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<225).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(!target){toast("附近没有可锁定的妖兽");return;}player.mp-=technique.mpCost;player.qi-=technique.qiCost;player.skill=.75;damageEnemy(target,Math.round(derivedCombatStats().firePower*technique.powerMultiplier),"fire");particles.push({x:target.x,y:target.y,life:.65,kind:"burst"});updateHUD();}
+function castSkill(){if(!["exploration","combat"].includes(mode)||player.skill>0)return;const technique=activeTechnique(techniques,cultivation.realm);if(!technique){toast("当前功法状态无效");return;}if(player.mp<technique.mpCost||player.qi<technique.qiCost){toast("灵力或灵气不足 · 去灵泉吐纳");return;}const target=mode==="combat"?combatEnemy:enemies.filter(e=>e.alive&&!e.dormant&&dist(player,e)<225).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(!target){toast("附近没有可锁定的妖兽");return;}player.mp-=technique.mpCost;player.qi-=technique.qiCost;player.skill=.75;if(mode==="combat")animateBattle("spell",620);damageEnemy(target,Math.round(derivedCombatStats().firePower*technique.powerMultiplier),"fire");particles.push({x:target.x,y:target.y,life:.65,kind:"burst"});updateHUD();}
 function grantExperience(amount,source=player){const result=awardExperience(cultivation,amount);Object.assign(cultivation,result.state);if(result.breakthroughs.length)refreshDerivedStats({restoreGrowth:true});floating.push({x:source.x,y:source.y-42,text:"修为 +"+amount,life:1.1});updateHUD();return result;}
 function damageEnemy(enemy,amount,kind){
  if(!enemy?.alive||enemy.dormant)return;
  const resolvedDamage=resolvePlayerDamage(amount,enemy);if(resolvedDamage===null)return;
- enemy.hp=Math.max(0,enemy.hp-resolvedDamage);enemy.hit=.18;
+ enemy.hp=Math.max(0,enemy.hp-resolvedDamage);enemy.hit=.18;if(mode==="combat"&&enemy===combatEnemy)animateBattle("impact",300);
  particles.push({x:enemy.x,y:enemy.y-10,life:.55,kind:kind==="fire"?"fire":"slash",facing:player.facing});
  floating.push({x:enemy.x,y:enemy.y-28,text:"-"+resolvedDamage+(enemy.recovery>0?" · 破绽":""),life:.8});
  if(enemy.hp===0&&enemy.alive){
@@ -732,7 +734,8 @@ function paintTerrain(){
   if(kind==="T"){
    const gradient=terrainContext.createLinearGradient(left,top,left+TILE,top+TILE);gradient.addColorStop(0,"#34433bd9");gradient.addColorStop(1,"#455342e8");terrainContext.fillStyle=gradient;terrainContext.fillRect(left,top,TILE,TILE);continue;
   }
-  const previous=terrainContext.fillStyle;terrainContext.fillStyle=kind==="P"?"#c5b18d":"#77918ba8";
+  if(kind==="P")continue;
+  const previous=terrainContext.fillStyle;terrainContext.fillStyle="#77918ba8";
   terrainContext.beginPath();
   const has=(dx,dy)=>terrainAt(x+dx,y+dy)===kind;
   const radius=TILE*.3;
@@ -754,6 +757,15 @@ function paintTerrain(){
    terrainContext.globalAlpha=.16;terrainContext.drawImage(terrainTiles.P[variant],left,top);terrainContext.globalAlpha=1;
   }
  }
+ // Paint connected paths as a single narrow route instead of tile-sized blocks.
+ terrainContext.save();terrainContext.lineCap="round";terrainContext.lineJoin="round";
+ const pathCenters=[];
+ for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++)if(terrainAt(x,y)==="P")pathCenters.push({x:x*TILE+TILE/2,y:y*TILE+TILE/2});
+ terrainContext.strokeStyle="#8c7a5d";terrainContext.lineWidth=27;
+ terrainContext.beginPath();for(const point of pathCenters){for(const [dx,dy] of [[1,0],[0,1]])if(terrainAt(Math.round(point.x/TILE-.5)+dx,Math.round(point.y/TILE-.5)+dy)==="P"){terrainContext.moveTo(point.x,point.y);terrainContext.lineTo(point.x+dx*TILE,point.y+dy*TILE);}}terrainContext.stroke();
+ terrainContext.strokeStyle="#c5b18d";terrainContext.lineWidth=21;terrainContext.stroke();
+ terrainContext.fillStyle="#c5b18d";for(const point of pathCenters){terrainContext.beginPath();terrainContext.arc(point.x,point.y,10.5,0,Math.PI*2);terrainContext.fill();}
+ terrainContext.restore();
 }
 if(grassTexture.complete&&grassTexture.naturalWidth)paintTerrain();else grassTexture.addEventListener("load",paintTerrain,{once:true});
 function drawGround(){ctx.drawImage(terrainLayer,0,0);}
@@ -833,7 +845,7 @@ function drawPerson(x,y,type,frame=0,facing="down"){
   const swinging=player.attack>0, armed=swordReady>0;
   const direction=spriteDirections[swinging?swordFacing:facing]??0;
   const frameIndex=direction*2+(armed||!player.moving?0:Math.floor(frame*8)%2);
-  const frameSize=313,sx=(frameIndex%4)*frameSize,sy=Math.floor(frameIndex/4)*frameSize;
+  const frameSize=192,sx=(frameIndex%4)*frameSize,sy=Math.floor(frameIndex/4)*frameSize;
   ctx.save();
   ctx.globalAlpha=playerSpriteShadow.opacity;
   ctx.filter="blur("+playerSpriteShadow.blur+"px)";
@@ -924,7 +936,7 @@ function drawBeast(e){
 }
 function drawEffects(){particles.forEach(p=>{const a=Math.max(.05,p.life);ctx.globalAlpha=Math.min(1,a*4);if((p.kind==="slash"&&slashVfx.complete&&slashVfx.naturalWidth)||( (p.kind==="fire"||p.kind==="burst")&&fireVfx.complete&&fireVfx.naturalWidth)){const sprite=p.kind==="slash"?slashVfx:fireVfx;const angles={"right":0,"down-right":Math.PI/4,"down":Math.PI/2,"down-left":Math.PI*3/4,"left":Math.PI,"up-left":-Math.PI*3/4,"up":-Math.PI/2,"up-right":-Math.PI/4};const size=58+(1-Math.min(1,a)) * 34;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(angles[p.facing||player.facing]||0);ctx.drawImage(sprite,-size/2,-size/2,size,size);ctx.restore();}else if(p.kind==="aura"){ctx.strokeStyle="#b5d8c0";ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,30+(1-a)*35,0,Math.PI*2);ctx.stroke();}else if(p.kind==="fire"||p.kind==="burst"){ctx.fillStyle=p.kind==="fire"?"#f5a45e":"#e5d39a";ctx.beginPath();ctx.arc(p.x,p.y,10+(1-a)*25,0,Math.PI*2);ctx.fill();}else{ctx.strokeStyle="#f1dfb2";ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,12+(1-a)*12,-1,1.1);ctx.stroke();}ctx.globalAlpha=1;});floating.forEach(f=>{ctx.globalAlpha=Math.min(1,f.life*1.5);ctx.fillStyle="#f0dfb5";ctx.font="bold 12px serif";ctx.textAlign="center";ctx.fillText(f.text,f.x,f.y-(1-f.life)*20);ctx.globalAlpha=1;});}
 function updateCamera(){camera.x=Math.max(0,Math.min(WORLD_WIDTH-W,player.x-W/2));camera.y=Math.max(0,Math.min(WORLD_HEIGHT-H,player.y-H/2));}
-function resizeGameViewport(){const box=canvas.getBoundingClientRect();if(!box.width||!box.height)return;const ratio=box.width/box.height;let nextH=Math.min(WORLD_HEIGHT,576),nextW=Math.round(nextH*ratio);if(nextW>WORLD_WIDTH){nextW=WORLD_WIDTH;nextH=Math.round(nextW/ratio);}if(nextW<320){nextW=320;nextH=Math.min(WORLD_HEIGHT,Math.round(nextW/ratio));}if(nextW===W&&nextH===H)return;W=nextW;H=nextH;canvas.width=W;canvas.height=H;ctx.imageSmoothingEnabled=false;updateCamera();}
+function resizeGameViewport(){const box=canvas.getBoundingClientRect();if(!box.width||!box.height)return;const ratio=box.width/box.height;let nextH=Math.min(WORLD_HEIGHT,576),nextW=Math.round(nextH*ratio);if(nextW>WORLD_WIDTH){nextW=WORLD_WIDTH;nextH=Math.round(nextW/ratio);}if(nextW<320){nextW=320;nextH=Math.min(WORLD_HEIGHT,Math.round(nextW/ratio));}if(nextW===W&&nextH===H)return;W=nextW;H=nextH;canvas.width=W;canvas.height=H;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";updateCamera();}
 new ResizeObserver(resizeGameViewport).observe(canvas);
 function drawCollisionOverlay(){
  ctx.save();
@@ -954,6 +966,8 @@ function drawCollisionOverlay(){
  ctx.restore();
 }
 function renderBattle(){
+ // The fixed DOM battle scene owns its art and controls; keep the canvas clear to avoid a second, misaligned battle layer.
+ ctx.clearRect(0,0,W,H);return;
  const bg=battleBackground;
  if(bg.complete&&bg.naturalWidth)ctx.drawImage(bg,0,0,W,H);else{const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,"#bac8bb");sky.addColorStop(.56,"#ded7bd");sky.addColorStop(1,"#89947d");ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);}
  ctx.fillStyle="#89947d";ctx.fillRect(0,H*.67,W,H*.33);

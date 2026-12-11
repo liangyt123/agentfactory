@@ -37,7 +37,7 @@ try{
   await page.locator('[data-hero="qingyi"]').click();
   for(const selector of [".portrait-one",".portrait-two",".portrait-three"]){
     const image=await page.locator(selector).evaluate(element=>getComputedStyle(element).backgroundImage);
-    assert.match(image,/character-lineup\.png/,"each playable character choice must render its portrait art");
+    assert.match(image,/assets\/battle\/(hanli|qingyi|xuanqing)\.png/,"each playable character choice must render its complete illustrated portrait");
   }
   await page.screenshot({path:path.join(artifacts,"menu-characters.png")});
   await page.getByRole("button",{name:/下一步：灵根/}).click();
