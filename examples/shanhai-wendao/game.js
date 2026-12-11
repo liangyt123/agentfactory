@@ -799,7 +799,9 @@ function drawShrine(){const {x,y}=world.locations.shrine;drawObject("mountain-sh
 function drawSpring(){drawObject("spirit-spring","spring",spring.x,spring.y);ctx.fillStyle="#d6c38b";ctx.font="12px serif";ctx.textAlign="center";ctx.fillText("灵泉",spring.x,spring.y+42);}
 function drawHerb(h){if(h.taken)return;drawObject("spirit-herb",h.id,h.x,h.y);ctx.fillStyle="#d6d09a";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText("灵息草",h.x,h.y+21);}
 function drawChest(){drawObject("old-wood-chest","chest",chest.x,chest.y,1,chest.opened?"opened":"default");if(!chest.opened){ctx.fillStyle="#d9c28b";ctx.font="9px serif";ctx.textAlign="center";ctx.fillText("旧木匣",chest.x,chest.y+26);}}
-const playerSprite=new Image();playerSprite.src="./assets/sprites/player-8way-2frame.png";
+const playerSprite=new Image();playerSprite.src="./assets/sprites/player-ink-8way.png";
+const mapBeastArt={fox:new Image(),wolf:new Image(),guardian:new Image()};
+mapBeastArt.fox.src="./assets/battle/mist-fox.png";mapBeastArt.wolf.src="./assets/battle/mountain-wolf.png";mapBeastArt.guardian.src="./assets/battle/sealed-guardian.png";
 const slashVfx=new Image();slashVfx.src="./assets/vfx/sword-crescent.svg";
 const fireVfx=new Image();fireVfx.src="./assets/vfx/fire-talisman-burst.svg";
 function facingFromDelta(dx,dy){if(Math.abs(dx)<0.001&&Math.abs(dy)<0.001)return "down";const sector=Math.round(Math.atan2(dy,dx)/(Math.PI/4));return ["right","down-right","down","down-left","left","up-left","up","up-right"][((sector%8)+8)%8];}
@@ -822,15 +824,16 @@ function drawSword(angle){
 }
 function drawPerson(x,y,type,frame=0,facing="down"){
  const isPlayer=type==="player";
- if(isPlayer){if(!playerSprite.complete||!playerSprite.naturalWidth)return;
  if(type==="npc"){
-  drawObject("npc","npc",x,y,1,"default",(spriteDirections[facing]??0)*2);
-  ctx.fillStyle="#f0e4c5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("玄清道人",x,y-53);return;
+  ctx.save();ctx.globalAlpha=.27;ctx.fillStyle="#17241e";ctx.beginPath();ctx.ellipse(x,y+7,19,6,0,0,Math.PI*2);ctx.fill();ctx.restore();
+  if(residentFigures.complete&&residentFigures.naturalWidth)ctx.drawImage(residentFigures,1024,0,512,1024,x-38,y-106,76,108);
+  ctx.fillStyle="#f0e4c5";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText("玄清道人",x,y-111);return;
  }
+ if(isPlayer){if(!playerSprite.complete||!playerSprite.naturalWidth)return;
   const swinging=player.attack>0, armed=swordReady>0;
   const direction=spriteDirections[swinging?swordFacing:facing]??0;
   const frameIndex=direction*2+(armed||!player.moving?0:Math.floor(frame*8)%2);
-  const sx=(frameIndex%4)*64,sy=Math.floor(frameIndex/4)*64;
+  const frameSize=313,sx=(frameIndex%4)*frameSize,sy=Math.floor(frameIndex/4)*frameSize;
   ctx.save();
   ctx.globalAlpha=playerSpriteShadow.opacity;
   ctx.filter="blur("+playerSpriteShadow.blur+"px)";
@@ -846,12 +849,12 @@ function drawPerson(x,y,type,frame=0,facing="down"){
    const reach=swinging?Math.sin(progress*Math.PI):0;
    ctx.translate(x+Math.cos(bearing)*7*reach,y+11);
    ctx.transform(1,0,-Math.cos(bearing)*(.13+.12*reach),.93,0,0);
-   ctx.filter=heroId==="qingyi"?"hue-rotate(28deg) saturate(.82)":heroId==="xuanqing"?"sepia(.3) brightness(.94)":"none";ctx.drawImage(playerSprite,sx,sy,64,64,-24,-60,48,60);
+   ctx.filter=heroId==="qingyi"?"hue-rotate(28deg) saturate(.82)":heroId==="xuanqing"?"sepia(.3) brightness(.94)":"none";ctx.drawImage(playerSprite,sx,sy,frameSize,frameSize,-29,-70,58,70);
    ctx.restore();
    ctx.save();
    ctx.translate(x+Math.cos(bearing)*(8+7*reach),y-18+Math.sin(bearing)*6);
    drawSword(bearing+swordAngle(progress));
-  }else {ctx.filter=heroId==="qingyi"?"hue-rotate(28deg) saturate(.82)":heroId==="xuanqing"?"sepia(.3) brightness(.94)":"none";ctx.drawImage(playerSprite,sx,sy,64,64,x-24,y-49,48,60);}
+  }else {ctx.filter=heroId==="qingyi"?"hue-rotate(28deg) saturate(.82)":heroId==="xuanqing"?"sepia(.3) brightness(.94)":"none";ctx.drawImage(playerSprite,sx,sy,frameSize,frameSize,x-29,y-58,58,70);}
   ctx.restore();
   ctx.fillStyle="#d5e4cb";ctx.font="10px serif";ctx.textAlign="center";ctx.fillText(({hanli:"韩立",qingyi:"青衣行者",xuanqing:"玄清道人"})[heroId]||"韩立",x,y-53);
   return;
@@ -891,7 +894,9 @@ function drawBeast(e){
   ctx.save();ctx.globalAlpha=.18+.06*Math.sin(gameTime*5);ctx.fillStyle=e.phase===2?"#b85c4c":"#d6a65f";
   ctx.beginPath();ctx.ellipse(x,y+3,48,30,0,0,Math.PI*2);ctx.fill();ctx.restore();
  }
- drawObject(boss||e.kind==="wolf"?"stone-wolf":"mist-fox",e.id,x,y,boss?1.42:1,"default",frame);
+ const illustration=mapBeastArt[boss?"guardian":e.kind==="wolf"?"wolf":"fox"];
+ if(illustration.complete&&illustration.naturalWidth){const size=boss?126:84,bob=e.moving?Math.sin(gameTime*13)*3:Math.sin(gameTime*2.4)*1.5;ctx.save();if(flash)ctx.filter="brightness(1.8) saturate(.6)";ctx.drawImage(illustration,x-size/2,y-size+bob,size,size);ctx.restore();}
+ else drawObject(boss||e.kind==="wolf"?"stone-wolf":"mist-fox",e.id,x,y,boss?1.42:1,"default",frame);
  if(boss){
   ctx.save();ctx.strokeStyle=e.phase===2?"#d47a65":"#c7a86c";ctx.lineWidth=e.phase===2?3:2;
   ctx.beginPath();ctx.arc(x,y,boss?52:38,0,Math.PI*2);ctx.stroke();

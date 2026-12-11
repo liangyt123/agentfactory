@@ -3,9 +3,9 @@
   "sheets": [
     {
       "id": "linyan-player",
-      "image": "sprites/player-8way-2frame.png",
-      "frame_width": 64,
-      "frame_height": 64,
+      "image": "sprites/player-ink-8way.png",
+      "frame_width": 313,
+      "frame_height": 313,
       "columns": 4,
       "rows": 4,
       "alpha_threshold": 0,
