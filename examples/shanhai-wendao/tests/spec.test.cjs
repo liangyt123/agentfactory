@@ -52,13 +52,14 @@ test("required browser assets and test layers exist",()=>{
   assert.ok(html.indexOf("collision-data.js")<html.indexOf("world.js"),"generated masks must load before world collision rules");
   const game=fs.readFileSync(path.join(root,"game.js"),"utf8");
   assert.ok(game.includes('draw:()=>drawObject("moss-rock",o.id') && game.includes("function render()"),"every rock collider must enter the depth-sorted visible renderer");
-  assert.ok(game.includes("x:e.x,y:e.y") && game.includes("window.__GAME_TEST__"),"read-only browser observer must expose live enemy positions for real-input combat tests");
+  assert.ok(game.includes("function startEncounter(enemy)") && game.includes('battle.classList.toggle("hidden",mode!=="combat")'),"combat must start from live exploration state and switch to the visible battle scene");
+  assert.ok(!game.includes("window.__GAME_TEST__"),"browser playthroughs must not depend on a test-only game-state interface");
   assert.ok(game.includes("qingluan-warden")&&game.includes("spirit-flare")&&game.includes("guardianQuest"),"the final guardian must be a real quest-gated multi-pattern encounter");
   assert.ok(game.includes("TECHNIQUE_CATALOG")&&game.includes("learnTechnique")&&game.includes("activeTechnique"),"realm-gated techniques must be connected to the live game");
   assert.ok(game.includes("practiceMeditation")&&game.includes("advanceMeditationCooldown"),"active cultivation practice must use the tested meditation model");
   assert.ok(game.includes("performBreakthrough")&&game.includes("breakthroughBtn"),"realm changes must require the explicit shrine breakthrough ritual");
-  assert.ok(game.includes("breakthroughReady:cultivation.realm<REALM_STAGES.length-1"),"save snapshots must expose pending breakthrough readiness");
-  assert.ok(game.includes("shanhai-wendao-save-v10"),"the technique, meditation, pending breakthrough and guardian state must use the version 10 save schema");
+  assert.ok(game.includes('const ritualHint=$("breakthroughStatus")'),"the interface must show the current shrine ritual and breakthrough readiness");
+  assert.ok(game.includes("shanhai-wendao-save-v12"),"the current progression and guardian state must use the version 12 save schema");
   const editorModule=fs.readFileSync(path.join(root,"editor-module.mjs"),"utf8");
   assert.ok(editorModule.includes('case "world.resize"'),"map resizing must be available through the AgentFactory editor command contract");
   assert.ok(html.indexOf("world.js")<html.indexOf("game.js"),"world rules must load before the game runtime");
