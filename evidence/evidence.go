@@ -76,7 +76,7 @@ type Source struct {
 	URI      string     `json:"uri"`
 	SHA256   string     `json:"sha256"`
 	Version  string     `json:"version,omitempty"`
-	Location Location   `json:"location"`
+	Location Location  `json:"location"`
 }
 
 type Record struct {
