@@ -24,76 +24,20 @@ const (
 )
 
 var (
-	gapIDPattern      = regexp.MustCompile(`^unk-[a-f0-9]{64}$`)
-	evidenceIDPattern = regexp.MustCompile(`^ev-[a-f0-9]{64}$`)
-	factIDPattern     = regexp.MustCompile(`^kf-[a-f0-9]{64}// Package unknown tracks research gaps as explicit, auditable state machines.
-// A gap cannot be marked resolved without linked evidence and a recorded review.
-package unknown
-
-import (
-	"bytes"
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"io"
-	"regexp"
-	"strings"
-	"time"
-
-	"github.com/liangyt123/stepharbor/plugins/artifact"
-)
-
-const (
-	SchemaVersion = "agentfactory.unknown/v1"
-	maxGapBytes   = 1 << 20
-	maxLinks      = 256
-)
-
-var (
-	gapIDPattern      = regexp.MustCompile(`^unk-[a-f0-9]{64}$`)
-	evidenceIDPattern = regexp.MustCompile(`^ev-[a-f0-9]{64}$`)
-)
-	scopeIDPattern    = regexp.MustCompile(`^[a-f0-9]{64}// Package unknown tracks research gaps as explicit, auditable state machines.
-// A gap cannot be marked resolved without linked evidence and a recorded review.
-package unknown
-
-import (
-	"bytes"
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"io"
-	"regexp"
-	"strings"
-	"time"
-
-	"github.com/liangyt123/stepharbor/plugins/artifact"
-)
-
-const (
-	SchemaVersion = "agentfactory.unknown/v1"
-	maxGapBytes   = 1 << 20
-	maxLinks      = 256
-)
-
-var (
-	gapIDPattern      = regexp.MustCompile(`^unk-[a-f0-9]{64}$`)
-	evidenceIDPattern = regexp.MustCompile(`^ev-[a-f0-9]{64}$`)
-)
+	gapIDPattern      = regexp.MustCompile("^unk-[a-f0-9]{64}$")
+	evidenceIDPattern = regexp.MustCompile("^ev-[a-f0-9]{64}$")
+	factIDPattern     = regexp.MustCompile("^kf-[a-f0-9]{64}$")
+	scopeIDPattern    = regexp.MustCompile("^[a-f0-9]{64}$")
 )
 
 type Status string
 
 const (
-	StatusOpen             Status = "open"
-	StatusResearching      Status = "researching"
+	StatusOpen              Status = "open"
+	StatusResearching       Status = "researching"
 	StatusPartiallyResolved Status = "partially_resolved"
-	StatusResolved         Status = "resolved"
-	StatusBlocked          Status = "blocked"
+	StatusResolved          Status = "resolved"
+	StatusBlocked           Status = "blocked"
 )
 
 type Resolution struct {
@@ -140,7 +84,9 @@ type gapIdentity struct {
 }
 
 func gapID(scopeID, kind, question string) string {
-	raw, _ := json.Marshal(gapIdentity{SchemaVersion: SchemaVersion, ScopeID: scopeID, Kind: kind, Question: question})
+	raw, _ := json.Marshal(gapIdentity{
+		SchemaVersion: SchemaVersion, ScopeID: scopeID, Kind: kind, Question: question,
+	})
 	sum := sha256.Sum256(raw)
 	return "unk-" + hex.EncodeToString(sum[:])
 }
@@ -199,8 +145,9 @@ func validEvidenceIDs(ids []string) bool {
 }
 
 func validResolution(r Resolution) error {
-	if strings.TrimSpace(r.Summary) == "" || len(r.Summary) > 2048 || strings.TrimSpace(r.Method) == "" ||
-		len(r.Method) > 128 || strings.TrimSpace(r.Verifier) == "" || len(r.Verifier) > 128 ||
+	if strings.TrimSpace(r.Summary) == "" || len(r.Summary) > 2048 ||
+		strings.TrimSpace(r.Method) == "" || len(r.Method) > 128 ||
+		strings.TrimSpace(r.Verifier) == "" || len(r.Verifier) > 128 ||
 		r.ResolvedAt.IsZero() || len(r.EvidenceIDs) == 0 || !validEvidenceIDs(r.EvidenceIDs) {
 		return errors.New("unknown: resolved gap requires a bounded, evidence-backed resolution")
 	}
@@ -209,10 +156,8 @@ func validResolution(r Resolution) error {
 	default:
 		return errors.New("unknown: invalid resolution level")
 	}
-	if r.Level == "experimentally_verified" {
-		if r.Receipt == nil || r.Receipt.Validate() != nil {
-			return errors.New("unknown: experimental resolution requires a durable verification receipt")
-		}
+	if r.Level == "experimentally_verified" && (r.Receipt == nil || r.Receipt.Validate() != nil) {
+		return errors.New("unknown: experimental resolution requires a durable verification receipt")
 	}
 	if strings.EqualFold(r.Verifier, "model") || strings.EqualFold(r.Verifier, "llm") {
 		return errors.New("unknown: model output cannot independently resolve a gap")
@@ -224,13 +169,17 @@ func validResolution(r Resolution) error {
 }
 
 func (g Gap) Validate() error {
-	if g.SchemaVersion != SchemaVersion || !gapIDPattern.MatchString(g.ID) || g.ID != gapID(g.ScopeID, g.Kind, g.Question) || (g.ScopeID != "" && !scopeIDPattern.MatchString(g.ScopeID)) ||
-		strings.TrimSpace(g.Kind) == "" || len(g.Kind) > 64 || strings.TrimSpace(g.Question) == "" ||
-		len(g.Question) > 2048 || len(g.Reason) > 1024 || g.CreatedAt.IsZero() || g.UpdatedAt.Before(g.CreatedAt) {
+	if g.SchemaVersion != SchemaVersion || !gapIDPattern.MatchString(g.ID) ||
+		g.ID != gapID(g.ScopeID, g.Kind, g.Question) ||
+		(g.ScopeID != "" && !scopeIDPattern.MatchString(g.ScopeID)) ||
+		strings.TrimSpace(g.Kind) == "" || len(g.Kind) > 64 ||
+		strings.TrimSpace(g.Question) == "" || len(g.Question) > 2048 ||
+		len(g.Reason) > 1024 || g.CreatedAt.IsZero() || g.UpdatedAt.Before(g.CreatedAt) {
 		return errors.New("unknown: invalid gap identity, question or timestamps")
 	}
-	if len(g.SourceObjectIDs) > maxLinks || len(g.EvidenceIDs) > maxLinks || len(g.FactIDs) > maxLinks ||
-		len(g.Receipts) > maxLinks || len(g.History) > 128 || !validEvidenceIDs(g.EvidenceIDs) {
+	if len(g.SourceObjectIDs) > maxLinks || len(g.EvidenceIDs) > maxLinks ||
+		len(g.FactIDs) > maxLinks || len(g.Receipts) > maxLinks ||
+		len(g.History) > 128 || !validEvidenceIDs(g.EvidenceIDs) {
 		return errors.New("unknown: gap exceeds collection limits")
 	}
 	if !uniqueStrings(g.SourceObjectIDs) || !uniqueStrings(g.FactIDs) {
@@ -253,8 +202,9 @@ func (g Gap) Validate() error {
 	lastAt := g.CreatedAt
 	var lastResolution *Resolution
 	for _, event := range g.History {
-		if !allowed(status, event.To) || strings.TrimSpace(event.Reason) == "" || len(event.Reason) > 1024 ||
-			event.At.IsZero() || event.At.Before(lastAt) || !validEvidenceIDs(event.EvidenceIDs) {
+		if !allowed(status, event.To) || strings.TrimSpace(event.Reason) == "" ||
+			len(event.Reason) > 1024 || event.At.IsZero() || event.At.Before(lastAt) ||
+			!validEvidenceIDs(event.EvidenceIDs) {
 			return errors.New("unknown: invalid gap transition history")
 		}
 		for _, id := range event.EvidenceIDs {
@@ -262,8 +212,12 @@ func (g Gap) Validate() error {
 				return errors.New("unknown: transition evidence is missing from the gap ledger")
 			}
 		}
+		if event.To == StatusPartiallyResolved && len(event.EvidenceIDs) == 0 {
+			return errors.New("unknown: partially resolved transition has no evidence")
+		}
 		if event.To == StatusResolved {
-			if event.Resolution == nil || validResolution(*event.Resolution) != nil || !event.Resolution.ResolvedAt.Equal(event.At) {
+			if event.Resolution == nil || validResolution(*event.Resolution) != nil ||
+				!event.Resolution.ResolvedAt.Equal(event.At) {
 				return errors.New("unknown: resolved transition lacks a valid resolution")
 			}
 			lastResolution = event.Resolution
@@ -306,13 +260,38 @@ func uniqueStrings(values []string) bool {
 	return true
 }
 
+func contains(values []string, value string) bool {
+	for _, current := range values {
+		if current == value {
+			return true
+		}
+	}
+	return false
+}
+
+func cloneEvent(event Event) Event {
+	out := event
+	out.EvidenceIDs = append([]string(nil), event.EvidenceIDs...)
+	if event.Resolution != nil {
+		resolution := *event.Resolution
+		resolution.EvidenceIDs = append([]string(nil), event.Resolution.EvidenceIDs...)
+		if event.Resolution.Receipt != nil {
+			receipt := *event.Resolution.Receipt
+			resolution.Receipt = &receipt
+		}
+		out.Resolution = &resolution
+	}
+	return out
+}
+
 // Apply appends an immutable lifecycle event. Resolved is terminal; reopen a
 // changed question as a new gap rather than rewriting its resolution history.
 func Apply(gap Gap, event Event) (Gap, error) {
 	if err := gap.Validate(); err != nil {
 		return Gap{}, err
 	}
-	if !allowed(gap.Status, event.To) || strings.TrimSpace(event.Reason) == "" || len(event.Reason) > 1024 {
+	if !allowed(gap.Status, event.To) || strings.TrimSpace(event.Reason) == "" ||
+		len(event.Reason) > 1024 {
 		return Gap{}, errors.New("unknown: invalid status transition")
 	}
 	if event.To == StatusPartiallyResolved && len(event.EvidenceIDs) == 0 {
@@ -327,7 +306,8 @@ func Apply(gap Gap, event Event) (Gap, error) {
 		return Gap{}, errors.New("unknown: invalid transition timestamp or evidence links")
 	}
 	if event.To == StatusResolved {
-		if event.Resolution == nil || validResolution(*event.Resolution) != nil || !event.Resolution.ResolvedAt.Equal(event.At) {
+		if event.Resolution == nil || validResolution(*event.Resolution) != nil ||
+			!event.Resolution.ResolvedAt.Equal(event.At) {
 			return Gap{}, errors.New("unknown: cannot resolve a gap without evidence and a review receipt")
 		}
 		for _, id := range event.Resolution.EvidenceIDs {
@@ -338,22 +318,17 @@ func Apply(gap Gap, event Event) (Gap, error) {
 	} else if event.Resolution != nil {
 		return Gap{}, errors.New("unknown: only resolved transition can carry a resolution")
 	}
+
 	out := gap
 	out.SourceObjectIDs = append([]string(nil), gap.SourceObjectIDs...)
 	out.EvidenceIDs = append([]string(nil), gap.EvidenceIDs...)
 	out.FactIDs = append([]string(nil), gap.FactIDs...)
 	out.Receipts = append([]artifact.Ref(nil), gap.Receipts...)
-	out.History = append([]Event(nil), gap.History...)
-	event.EvidenceIDs = append([]string(nil), event.EvidenceIDs...)
-	if event.Resolution != nil {
-		resolution := *event.Resolution
-		resolution.EvidenceIDs = append([]string(nil), event.Resolution.EvidenceIDs...)
-		if event.Resolution.Receipt != nil {
-			receipt := *event.Resolution.Receipt
-			resolution.Receipt = &receipt
-		}
-		event.Resolution = &resolution
+	out.History = make([]Event, len(gap.History))
+	for i, prior := range gap.History {
+		out.History[i] = cloneEvent(prior)
 	}
+	event = cloneEvent(event)
 	out.History = append(out.History, event)
 	for _, id := range event.EvidenceIDs {
 		if !contains(out.EvidenceIDs, id) {
@@ -365,21 +340,16 @@ func Apply(gap Gap, event Event) (Gap, error) {
 	if event.To == StatusResolved {
 		resolution := *event.Resolution
 		resolution.EvidenceIDs = append([]string(nil), event.Resolution.EvidenceIDs...)
+		if event.Resolution.Receipt != nil {
+			receipt := *event.Resolution.Receipt
+			resolution.Receipt = &receipt
+		}
 		out.Resolution = &resolution
 	}
 	if err := out.Validate(); err != nil {
 		return Gap{}, err
 	}
 	return out, nil
-}
-
-func contains(values []string, value string) bool {
-	for _, current := range values {
-		if current == value {
-			return true
-		}
-	}
-	return false
 }
 
 func Save(ctx context.Context, store artifact.Store, gap Gap) (artifact.Ref, error) {
