@@ -49,7 +49,7 @@ func run(ctx context.Context, game, output string, captureOnly bool, codeBase st
 		if previous.CodeReview != "pass" && previous.CodeReview != "not_required" {
 			return errors.New("code review must pass before resuming")
 		}
-		if previous.VisualReview != "pending" || len(previous.Checks) != 4 {
+		if previous.VisualReview != "pending" || len(previous.Checks) != 5 {
 			return errors.New("run is not awaiting test execution")
 		}
 		for _, check := range previous.Checks {
@@ -197,6 +197,30 @@ func run(ctx context.Context, game, output string, captureOnly bool, codeBase st
 		results = append(results, r)
 		failed = failed || r.Status != "passed"
 	}
+	// The experience assessment is produced from the actual main-flow playthrough.
+	// Missing or malformed evidence cannot promote the product gate to green.
+	experience := result{Name: "experience", Status: "incomplete", Log: filepath.Join(output, "experience.json")}
+	if raw, readErr := os.ReadFile(experience.Log); readErr == nil && len(raw) <= 1<<20 {
+		var evidence struct {
+			Schema   string `json:"schema"`
+			Status   string `json:"status"`
+			Findings []struct {
+				Status string `json:"status"`
+			} `json:"findings"`
+		}
+		if json.Unmarshal(raw, &evidence) == nil && evidence.Schema == "shanhai-main-flow-experience/v1" && len(evidence.Findings) > 0 {
+			for _, finding := range evidence.Findings {
+				if finding.Status == "failed" {
+					experience.Status = "failed"
+					break
+				}
+			}
+		}
+	}
+	results = append(results, experience)
+	if experience.Status == "failed" {
+		failed = true
+	}
 	if err = markWorktreeChanges(ctx, output); err != nil {
 		return err
 	}
@@ -221,7 +245,7 @@ Review all listed screenshots after loading completes. Include the battle encoun
 - Legibility: inspect text contrast, size, spacing and visual noise at the actual viewport size.
 - Consistency: check visual style, proportions, spacing and color across screens.
 - Product experience: assess environment composition, spatial density, landmarks, variety, exploration cues and visible points of interest. Give concrete recommendations and explain player impact.
-- Gameplay depth: identify what the captured evidence shows and what remains unknown. Screenshots alone cannot prove the amount of gameplay content or its engagement.
+- Gameplay: consult experience.json and compare the before/after combat frames. Assess whether movement, spacing, timing and feedback are legible; distinguish an active real-time simulation from what the player can perceive. Look for evidence of area transitions, distinct terrain and exploration incentives. Mark unvisited areas, missing traversal and untested gameplay as unknown. Screenshots or tile counts alone cannot prove gameplay depth or engagement.
 
 Record the screenshot, location, observed problem, player impact, severity and uncertainty. Aesthetic assessments are judgments; do not claim a visual pass without reviewing every image. Automated layout checks cannot establish visual quality.
 `
@@ -231,6 +255,9 @@ Record the screenshot, location, observed problem, player impact, severity and u
 	fmt.Println(string(data))
 	if failed {
 		return errors.New("one or more checks failed")
+	}
+	if experience.Status != "passed" {
+		return errors.New("gameplay experience assessment is incomplete")
 	}
 	if captureOnly {
 		return nil

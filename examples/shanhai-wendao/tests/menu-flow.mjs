@@ -5,6 +5,7 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright";
 import {PNG} from "pngjs";
+import world from "../world.js";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 // Browsers can display a truncated PNG without raising a page error. Decode
@@ -54,6 +55,12 @@ try{
   assert.equal(await page.locator("#heroName").textContent(),"青衣行者");
   await page.waitForTimeout(180);
   await page.screenshot({path:path.join(artifacts,"hud-first-entry.png")});
+  await page.keyboard.press("e");
+  await page.locator("#dialogue").waitFor({state:"visible"});
+  assert.equal(await page.locator("#dialogueName").textContent(),"玄清道人");
+  await page.getByRole("button",{name:/继续/}).last().click();
+  await page.locator("#dialogue").waitFor({state:"hidden"});
+  assert.equal(await page.locator("#questState").textContent(),"进行中","first main quest must be accepted through dialogue");
 
   // Walk from the starting point to the resident using ordinary directional input.
   // Give the browser timing margin because screenshots/CI can pause animation frames
@@ -72,6 +79,29 @@ try{
   await page.locator("#battleOverlay").waitFor({state:"visible"});
   await page.screenshot({path:path.join(artifacts,"battle-encounter.png")});
   if(process.env.GAMECHECK_OUTPUT){
+    // Observe the battle without providing an attack, then try normal movement.
+    // A still portrait alone does not prove the hidden simulation is turn based.
+    const hpBefore=await page.locator("#battlePlayerHp").textContent();
+    await page.waitForTimeout(2500);
+    const hpAfter=await page.locator("#battlePlayerHp").textContent();
+    const heroBefore=await page.locator("#battleHeroImage").boundingBox();
+    await page.screenshot({path:path.join(artifacts,"experience-battle-before.png")});
+    await page.keyboard.down("ArrowLeft");await page.waitForTimeout(600);await page.keyboard.up("ArrowLeft");
+    const heroAfter=await page.locator("#battleHeroImage").boundingBox();
+    await page.screenshot({path:path.join(artifacts,"experience-battle-after.png")});
+    const worldData=world.defaultConfig();
+    const terrainCounts={};for(const row of worldData.map)for(const tile of row)terrainCounts[tile]=(terrainCounts[tile]||0)+1;
+    const readme=fs.readFileSync(path.join(root,"README.md"),"utf8");
+    const documentedMissing=readme.includes("第二张独立区域地图、秘境、章节入口");
+    const visibleMovement=Boolean(heroBefore&&heroAfter&&Math.abs(heroAfter.x-heroBefore.x)>4);
+    const experience={schema:"shanhai-main-flow-experience/v1",scope:"initial main-flow encounter and default map data",observations:{terrainCounts,playerHpBeforeIdle:hpBefore,playerHpAfterIdle:hpAfter,heroXBefore:heroBefore?.x,heroXAfter:heroAfter?.x},findings:[
+      {id:"map-connectivity",status:documentedMissing?"failed":"uncertain",evidence:documentedMissing?"README.md explicitly lists a second independent area and entrances as unfinished":"No verified second-area traversal in this run",impact:"Exploration has no demonstrated route into another map."},
+      {id:"combat-spatial-feedback",status:visibleMovement?"uncertain":"failed",evidence:visibleMovement?"Portrait moved during the movement probe; spatial action still requires review":"The battle hero did not visibly move after holding left; compare experience-battle-before.png and experience-battle-after.png",impact:"The fixed battle scene does not show positioning or dodging, making real-time combat read as a command screen."},
+      {id:"terrain-experience",status:"uncertain",evidence:"Default tile counts and starting/encounter screenshots only; no full-map traversal",impact:"Tile types alone do not establish distinct biomes or exploration variety."}
+    ]};
+    experience.status=experience.findings.some(item=>item.status==="failed")?"failed":"incomplete";
+    fs.writeFileSync(path.join(artifacts,"experience.json"),JSON.stringify(experience,null,2)+"\n");
+
     // Review the actual encounter at mobile size and exercise its visible
     // touch action, then return to desktop for the existing keyboard check.
     await page.setViewportSize({width:390,height:844});

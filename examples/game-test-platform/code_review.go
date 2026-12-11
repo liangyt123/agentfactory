@@ -52,7 +52,7 @@ type runReport struct {
 // Whole-repository review must be requested separately.
 var mainFlowPaths = []string{
 	"go.mod", "go.sum", ".github/workflows/game-smoke.yml", ".github/workflows/ci.yml", ".github/workflows/stepharbor-consumer.yml", "examples/game-test-platform",
-	"examples/shanhai-wendao/index.html", "examples/shanhai-wendao/style.css", "examples/shanhai-wendao/assets",
+	"examples/shanhai-wendao/README.md", "examples/shanhai-wendao/index.html", "examples/shanhai-wendao/style.css", "examples/shanhai-wendao/assets",
 	"examples/shanhai-wendao/game.js", "examples/shanhai-wendao/world.js", "examples/shanhai-wendao/scene-assets.mjs",
 	"examples/shanhai-wendao/runtime-state.mjs", "examples/shanhai-wendao/quest-model.mjs", "examples/shanhai-wendao/chapter-story.mjs",
 	"examples/shanhai-wendao/combat-model.mjs", "examples/shanhai-wendao/inventory.mjs", "examples/shanhai-wendao/progression.mjs",
@@ -251,7 +251,7 @@ func prepareReview(ctx context.Context, output, base string) error {
 	if len(diff) == 0 && !meta.DirtyTracked && !meta.UntrackedSources {
 		codeStatus = "not_required"
 	}
-	report := runReport{Checks: []result{static, {Name: "models", Status: "not_run"}, {Name: "interface", Status: "not_run"}, {Name: "combat", Status: "not_run"}}, VisualReview: "pending", CodeReview: codeStatus, Overall: "incomplete"}
+	report := runReport{Checks: []result{static, {Name: "models", Status: "not_run"}, {Name: "interface", Status: "not_run"}, {Name: "combat", Status: "not_run"}, {Name: "experience", Status: "not_run"}}, VisualReview: "pending", CodeReview: codeStatus, Overall: "incomplete"}
 	if static.Status != "passed" {
 		report.Overall = "failed"
 	}
@@ -342,7 +342,7 @@ func overallStatus(report runReport, dirty bool) string {
 			return "failed"
 		}
 	}
-	required := map[string]bool{"static": false, "models": false, "interface": false, "combat": false}
+	required := map[string]bool{"static": false, "models": false, "interface": false, "combat": false, "experience": false}
 	for _, check := range report.Checks {
 		seen, known := required[check.Name]
 		if !known || seen {

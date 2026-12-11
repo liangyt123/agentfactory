@@ -249,7 +249,7 @@ func TestCodeSnapshotLimitsReviewToMainFlow(t *testing.T) {
 }
 
 func TestOverallStatusRequiresEveryCheck(t *testing.T) {
-	complete := runReport{VisualReview: "reviewed", CodeReview: "pass", Checks: []result{{Name: "static", Status: "passed"}, {Name: "models", Status: "passed"}, {Name: "interface", Status: "passed"}, {Name: "combat", Status: "passed"}}}
+	complete := runReport{VisualReview: "reviewed", CodeReview: "pass", Checks: []result{{Name: "static", Status: "passed"}, {Name: "models", Status: "passed"}, {Name: "interface", Status: "passed"}, {Name: "combat", Status: "passed"}, {Name: "experience", Status: "passed"}}}
 	if got := overallStatus(complete, false); got != "passed" {
 		t.Fatalf("complete: %s", got)
 	}
@@ -274,7 +274,7 @@ func TestLegacyVisualFailureCannotBecomePassing(t *testing.T) {
 	sum := sha256.Sum256(diff)
 	meta := codeContext{Base: "base", Head: "head", DiffSHA256: hex.EncodeToString(sum[:])}
 	metaJSON, _ := json.Marshal(meta)
-	report := runReport{Checks: []result{{Name: "static", Status: "passed"}, {Name: "models", Status: "passed"}, {Name: "interface", Status: "passed"}, {Name: "combat", Status: "passed"}}, VisualReview: "reviewed", CodeReview: "pending", Overall: "failed"}
+	report := runReport{Checks: []result{{Name: "static", Status: "passed"}, {Name: "models", Status: "passed"}, {Name: "interface", Status: "passed"}, {Name: "combat", Status: "passed"}, {Name: "experience", Status: "passed"}}, VisualReview: "reviewed", CodeReview: "pending", Overall: "failed"}
 	reportJSON, _ := json.Marshal(report)
 	for name, body := range map[string][]byte{"code-context.json": metaJSON, "code-diff.patch": diff, "report.json": reportJSON} {
 		if err := os.WriteFile(filepath.Join(dir, name), body, 0600); err != nil {
