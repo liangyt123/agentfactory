@@ -56,6 +56,16 @@ A matching quote does not prove that a claim is semantically supported.
 Unknown/conflict and irrelevant dispositions are not acceptance certificates.
 There is no promotion to a certified knowledge base.
 
+### Video source ingestion
+
+The first video-ingestion stage uses local FFmpeg tools; install `ffmpeg` and `ffprobe` and keep the original clip private. Extract a bounded set of timestamped JPEG samples and immutable Evidence records:
+
+    go run . -ingest-video tutorial.mp4 -video-interval-ms 2500 -video-max-frames 120 -artifacts data/artifacts > data/video-ref.json
+
+The command hashes the original file, records container/stream metadata and tool versions, verifies that the source did not change during extraction, and writes frame artifacts plus Evidence IDs to the private artifact store. Audio presence creates an open transcription Unknown. Reaching the frame cap creates an open Unknown for the unsampled tail. The original video is not modified or embedded in Evidence Bundles; the report retains only its logical source URI and SHA-256. Override tool locations with `-ffmpeg` and `-ffprobe` when they are not on `PATH`.
+
+This stage does **not** transcribe speech or interpret the visual content of frames. A sampled frame proves only that a frame was decoded at that timestamp; it does not prove movement or the intervening sequence. The video report is not yet merged into the tutorial-learning `domain_snapshot`; cross-modal transcript/frame analysis is the next integration stage. See [the video validation plan](docs/VIDEO-VALIDATION.md).
+
 ## Framework boundary
 
 StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
@@ -63,7 +73,7 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: persistent learning-run recovery, direct video/frame ingestion,
+Next: persistent learning-run recovery, cross-modal video/transcript attachment,
 independent external source authentication, Recipe-to-request generalization,
 project execution and independent experimental validation.
 
@@ -175,7 +185,8 @@ does not yet package Knowledge and Unknown ledgers as one cross-store archive.
 See [the domain contracts](docs/EVIDENCE-KNOWLEDGE-UNKNOWN.md).
 
 The next architecture acceptance input will be a short edited video supplied
-separately. Direct video decoding/frame extraction and real game-runtime
+separately. Bounded metadata/frame ingestion is implemented; speech recognition,
+visual semantic analysis, cross-modal domain integration and real game-runtime
 verification are not yet claimed as implemented. The acceptance procedure is
 defined in [the video validation plan](docs/VIDEO-VALIDATION.md).
 

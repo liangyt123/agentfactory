@@ -323,6 +323,11 @@ func runArgs(args []string) error {
 	transcript := fs.String("json", "", "matching timestamp JSON")
 	doc := fs.String("doc", "", "Markdown source document")
 	candidate := fs.String("candidate", "", "optional candidate JSON to validate")
+	videoPath := fs.String("ingest-video", "", "local video file to hash and extract timestamped frames from")
+	videoInterval := fs.Int64("video-interval-ms", 2500, "video frame sampling interval in milliseconds (250..60000)")
+	videoMaxFrames := fs.Int("video-max-frames", 120, "maximum extracted frames (1..120)")
+	ffmpeg := fs.String("ffmpeg", "ffmpeg", "ffmpeg executable")
+	ffprobe := fs.String("ffprobe", "ffprobe", "ffprobe executable")
 
 	learning := learningFlags()
 	research := researchFlags()
@@ -351,6 +356,7 @@ func runArgs(args []string) error {
 		on   bool
 	}
 	commands := []command{
+		{name: "video ingestion", on: *videoPath != ""},
 		{name: "learning", on: learning.learn || learning.plan},
 		{name: "research", on: research.from != "" || research.execute},
 		{name: "research review", on: *reviewResearchFrom != ""},
@@ -369,10 +375,26 @@ func runArgs(args []string) error {
 	}
 
 	sourceFlagsUsed := *srt != "" || *transcript != "" || *doc != "" || *candidate != ""
+	videoFlagsUsed := *videoPath != "" || *videoInterval != 2500 || *videoMaxFrames != 120 || *ffmpeg != "ffmpeg" || *ffprobe != "ffprobe"
 	switch selected {
+	case "video ingestion":
+		if sourceFlagsUsed || learning.learn || learning.plan || learning.maxCalls != 0 ||
+			research.from != "" || research.execute || research.budget != 0 ||
+			*reviewResearchFrom != "" || *reviewMaxCalls != 0 || *compileRecipeFrom != "" ||
+			*recipeReviewFrom != "" || *recipePrevious != "" || *productionFromRecipe != "" ||
+			*productionRequest != "" || *productionPlan || *produce {
+			return errors.New("video ingestion accepts only -ingest-video, video sampling options and -artifacts")
+		}
+		return runVideoIngest(*videoPath, learning.artifactDir, *ffmpeg, *ffprobe, *videoInterval, *videoMaxFrames)
+
 	case "learning":
 		if *candidate != "" {
 			return errors.New("-candidate is only valid for inventory validation")
+		}
+		if videoFlagsUsed || research.budget != 0 || *reviewResearchFrom != "" || *reviewMaxCalls != 0 ||
+			*compileRecipeFrom != "" || *recipeReviewFrom != "" || *recipePrevious != "" ||
+			*productionFromRecipe != "" || *productionRequest != "" || *productionPlan || *produce {
+			return errors.New("learning mode accepts only source inputs, -learn or -learn-plan, -max-calls and -artifacts")
 		}
 		var data [3][]byte
 		for i, path := range []string{*srt, *transcript, *doc} {
@@ -392,7 +414,7 @@ func runArgs(args []string) error {
 		return learning.run(inv, data)
 
 	case "research":
-		if sourceFlagsUsed || *reviewResearchFrom != "" || *compileRecipeFrom != "" ||
+		if sourceFlagsUsed || videoFlagsUsed || *reviewResearchFrom != "" || *compileRecipeFrom != "" ||
 			*recipeReviewFrom != "" || *recipePrevious != "" || *productionFromRecipe != "" ||
 			*productionRequest != "" || *productionPlan || *produce || learning.maxCalls != 0 || *reviewMaxCalls != 0 {
 			return errors.New("research mode accepts only -research-from, -research, -research-max-calls and -artifacts")
@@ -400,7 +422,7 @@ func runArgs(args []string) error {
 		return research.run(learning.artifactDir)
 
 	case "research review":
-		if sourceFlagsUsed || research.from != "" || research.execute || research.budget != 0 ||
+		if sourceFlagsUsed || videoFlagsUsed || research.from != "" || research.execute || research.budget != 0 ||
 			*compileRecipeFrom != "" || *recipeReviewFrom != "" || *recipePrevious != "" ||
 			*productionFromRecipe != "" || *productionRequest != "" || *productionPlan || *produce ||
 			learning.learn || learning.plan || learning.maxCalls != 0 {
@@ -409,7 +431,7 @@ func runArgs(args []string) error {
 		return runResearchReview(*reviewResearchFrom, learning.artifactDir, *reviewMaxCalls)
 
 	case "Recipe compilation":
-		if sourceFlagsUsed || research.from != "" || research.execute || research.budget != 0 ||
+		if sourceFlagsUsed || videoFlagsUsed || research.from != "" || research.execute || research.budget != 0 ||
 			*reviewResearchFrom != "" || *reviewMaxCalls != 0 ||
 			*productionFromRecipe != "" || *productionRequest != "" || *productionPlan || *produce ||
 			learning.learn || learning.plan || learning.maxCalls != 0 {
@@ -418,7 +440,7 @@ func runArgs(args []string) error {
 		return runRecipeCompile(*compileRecipeFrom, *recipeReviewFrom, *recipePrevious, learning.artifactDir)
 
 	case "production":
-		if sourceFlagsUsed || research.from != "" || research.execute || research.budget != 0 ||
+		if sourceFlagsUsed || videoFlagsUsed || research.from != "" || research.execute || research.budget != 0 ||
 			*reviewResearchFrom != "" || *reviewMaxCalls != 0 || *compileRecipeFrom != "" ||
 			*recipeReviewFrom != "" || *recipePrevious != "" || learning.learn || learning.plan {
 			return errors.New("production mode accepts -production-from-recipe, -production-request, exactly one of -production-plan or -produce, -max-calls and -artifacts")
@@ -432,7 +454,7 @@ func runArgs(args []string) error {
 		return runProduction(*productionFromRecipe, *productionRequest, learning.artifactDir, *productionPlan, learning.maxCalls)
 
 	case "":
-		if research.budget != 0 || *reviewMaxCalls != 0 || *recipeReviewFrom != "" || *recipePrevious != "" ||
+		if videoFlagsUsed || research.budget != 0 || *reviewMaxCalls != 0 || *recipeReviewFrom != "" || *recipePrevious != "" ||
 			*productionRequest != "" || learning.learn || learning.plan || learning.maxCalls != 0 {
 			return errors.New("a command flag is missing its required command selector")
 		}

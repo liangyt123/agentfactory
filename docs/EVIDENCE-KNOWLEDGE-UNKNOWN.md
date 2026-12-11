@@ -93,11 +93,17 @@ is present. Recipe compilation reads candidate Knowledge facts and the Unknown
 ledger; the previous receipt traversal remains a fallback for older learning
 reports without a domain snapshot.
 
-The current subtitle/document inventory is still not a video decoder. The
-Evidence schema already supports video, frame, timestamp, runtime and test
-sources, but direct video ingestion, frame extraction and real game-runtime
-verification are separate capabilities and must not be reported as complete
-until they are implemented and tested.
+The `videoingest` package now hashes local video sources, records ffprobe
+metadata and tool versions, extracts bounded periodic JPEG samples, and saves
+metadata/frame Evidence records with exact sample timestamps. Audio streams and
+an unsampled tail caused by the frame cap create explicit open Unknowns. The
+original video is not copied into the portable Evidence Bundle.
+
+This is ingestion, not semantic video understanding: it does not transcribe
+audio, interpret image content, prove motion between samples, or attach the
+video report to the tutorial-learning domain snapshot. The subtitle/document
+inventory remains a separate text path. Cross-modal transcript/frame learning
+and real game-runtime verification remain future capabilities.
 
 ## Security and trust
 

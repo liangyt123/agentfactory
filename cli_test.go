@@ -44,6 +44,18 @@ func TestCLIInventoryAndLearningPlanCommandsAreReachable(t *testing.T) {
 	}
 }
 
+func TestCLIVideoIngestionRoutesAndRejectsMixedCommands(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.mp4")
+	_, err := runCLIForTest(t, "-ingest-video", missing, "-artifacts", filepath.Join(t.TempDir(), "artifacts"))
+	if err == nil || !strings.Contains(err.Error(), "missing.mp4") {
+		t.Fatalf("video ingestion did not route to the local media input: %v", err)
+	}
+	if _, err := runCLIForTest(t, "-ingest-video", missing, "-learn-plan"); err == nil ||
+		!strings.Contains(err.Error(), "choose exactly one command") {
+		t.Fatalf("video ingestion and learning commands were allowed to overlap: %v", err)
+	}
+}
+
 func TestCLIRejectsAmbiguousOrIncompleteCommandSelection(t *testing.T) {
 	if _, err := runCLIForTest(t, "-learn-plan", "-research-from", "learning-ref.json"); err == nil ||
 		!strings.Contains(err.Error(), "choose exactly one command") {

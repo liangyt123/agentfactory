@@ -1,8 +1,10 @@
 # Short video architecture validation
 
 This document defines the end-to-end acceptance run for the short edited video
-that will be supplied as a real test input. It is a test plan, not a claim that
-video decoding or frame extraction is already implemented.
+that will be supplied as a real test input. Bounded metadata probing and periodic
+frame extraction are implemented in `videoingest`; speech recognition, visual
+semantic interpretation, cross-modal learning integration and game-runtime
+verification remain separate capabilities.
 
 ## Input contract
 
@@ -16,6 +18,19 @@ When the clip is supplied, preserve the original bytes privately and record:
 
 Do not overwrite or re-encode the original clip as the source of truth. Derived
 transcripts, frames, thumbnails and summaries are separate artifacts.
+
+The implemented ingestion command is:
+
+    go run . -ingest-video tutorial.mp4 -video-interval-ms 2500 -video-max-frames 120 -artifacts data/artifacts > data/video-ref.json
+
+It requires `ffmpeg` and `ffprobe` on `PATH` (or explicit `-ffmpeg` / `-ffprobe`
+paths). It hashes the source before and after decoding, records tool versions and
+container metadata, stores bounded JPEG frame samples, and creates immutable
+Evidence records with exact sample timecodes. Audio streams and a truncated
+unsampled tail become open Unknown records. The original media is not embedded
+in the portable Evidence Bundle. This command does not run speech recognition
+or interpret image content, and the video report is not yet attached to the
+learning domain snapshot.
 
 ## Evidence extraction
 
@@ -35,10 +50,12 @@ frames. Record coverage and sampling limitations explicitly.
 
 ## End-to-end acceptance
 
-1. **Ingest** — hash the clip and derived files; verify that re-reading them
-   produces the same digest and duration metadata.
-2. **Extract** — produce transcript and timestamped frame artifacts without
-   modifying the original.
+1. **Ingest** — implemented for local video hashing, ffprobe metadata and
+   bounded frame extraction; verify the source digest is unchanged and the
+   recorded duration/stream metadata is valid.
+2. **Extract** — timestamped JPEG frame artifacts are implemented. Produce a
+   transcript with a separate speech-to-text stage or a supplied subtitle pair;
+   verify transcript time ranges independently and never infer audio content.
 3. **Trace** — every extracted claim links to one or more Evidence IDs and
    exact source locations. Every unsupported claim remains inference or
    Unknown; no claim is silently promoted.
