@@ -63,9 +63,20 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: persistent run recovery, independent external source authentication,
-Recipe-to-request generalization, project execution and independent
-experimental validation.
+Next: independent external source authentication, Recipe-to-request
+generalization, project execution and independent experimental validation.
+
+### MCP-connected StepHarbor execution
+
+AgentFactory includes a reusable MCP client for stdio and Streamable HTTP,
+plus an optional service that registers explicitly allowlisted read-only MCP
+tools as typed StepHarbor capabilities through `workflow.BindDAG` and
+`service.RegisterGraph`. Use the StepHarbor MCP bridge for interactive
+workflow discovery, validation, submission and progress inspection. See the
+[full integration guide](docs/MCP-INTEGRATION.md) and
+[example service configuration](examples/agentfactory-mcp.config.example.json).
+The first adapter intentionally rejects side-effecting tools until a durable
+approval and idempotency contract exists.
 
 ### Candidate learning
 
@@ -160,8 +171,9 @@ or receipt references. No tool or endpoint is chosen by a model.
 
     go run . -research-from data/learning-ref.json -research -research-max-calls 10 -artifacts data/artifacts > data/research-ref.json
 
-The explicit call budget is 1..100; the bounded sequential batch is separate
-from the learning DAG and its model budget. Results are immutable artifacts
+The explicit call budget is 1..100; selected questions execute as independent
+StepHarbor DAG nodes (maximum parallelism 4), separate from the learning DAG
+and its model budget. Results are immutable artifacts
 marked external_unverified, with failures and the count of unattempted items
 recorded separately. Responses are capped at 1 MiB, redirects are disabled,
 and no returned commands or links are executed. The report is not a verified

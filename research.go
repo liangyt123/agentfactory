@@ -1,13 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
+	"github.com/liangyt123/stepharbor"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
+	"github.com/liangyt123/stepharbor/plugins/codec/record"
+	"github.com/liangyt123/stepharbor/plugins/storage/memory"
+	"github.com/liangyt123/stepharbor/plugins/workflow"
+	"github.com/liangyt123/stepharbor/src/dag"
 )
 
 const (
@@ -162,33 +169,128 @@ func contains[T comparable](items []T, value T) bool {
 
 type researchQuery func(context.Context, string) (json.RawMessage, error)
 
-// The only outbound data is the gap question. No original object, credential,
-// model-selected tool, or executable command is supplied by this layer.
+type researchInvocation struct {
+	Question string `json:"question"`
+}
+
+type researchNodeResult struct {
+	Status   string        `json:"status"`
+	Response *artifact.Ref `json:"response,omitempty"`
+}
+
+// executeResearch runs independent gap questions as StepHarbor DAG nodes.
+// Only the question string crosses the MCP boundary; large responses are
+// persisted as artifacts and the DAG stores only their small references.
 func executeResearch(ctx context.Context, store artifact.Store, plan researchPlan, endpoint, tool, parameter string, budget int, query researchQuery) (researchReport, error) {
 	out := researchReport{Endpoint: endpoint, Tool: tool, Parameter: parameter, Status: "external_unverified", Results: []researchResult{}}
 	if budget < 1 || budget > maxResearchCalls || query == nil {
 		return out, fmt.Errorf("research budget must be 1..%d", maxResearchCalls)
 	}
-	var err error
-	out.Plan, err = saveJSON(ctx, store, plan)
+	planRef, err := saveJSON(ctx, store, plan)
 	if err != nil {
 		return out, err
 	}
-	for _, item := range plan.Items[:min(budget, len(plan.Items))] {
-		if err := ctx.Err(); err != nil {
+	out.Plan = planRef
+	selected := plan.Items[:min(budget, len(plan.Items))]
+	if len(selected) == 0 {
+		out.Pending = len(plan.Items)
+		return out, nil
+	}
+
+	registry := workflow.NewRegistry()
+	inputSchema := json.RawMessage([]byte("{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"}},\"required\":[\"question\"],\"additionalProperties\":false}"))
+	validate := func(raw json.RawMessage) error {
+		var input researchInvocation
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&input); err != nil || strings.TrimSpace(input.Question) == "" || len(input.Question) > 8192 {
+			return errors.New("invalid research question")
+		}
+		if err := decoder.Decode(new(any)); err != io.EOF {
+			return errors.New("trailing research input")
+		}
+		return nil
+	}
+	if err := registry.Register(workflow.Capability{
+		Name: "external.research", Version: "1",
+		Description: "Query one operator-approved read-only external MCP research tool.",
+		InputSchema: inputSchema, Validate: validate,
+		Execute: func(ctx context.Context, raw json.RawMessage, parents []dag.Parent[workflow.Result]) (json.RawMessage, error) {
+			if len(parents) != 0 {
+				return nil, errors.New("research nodes cannot consume undeclared parent data")
+			}
+			if err := validate(raw); err != nil {
+				return nil, err
+			}
+			var input researchInvocation
+			if err := json.Unmarshal(raw, &input); err != nil {
+				return nil, err
+			}
+			response, callErr := query(ctx, input.Question)
+			if callErr != nil || len(response) == 0 || len(response) > maxResearchResult || !json.Valid(response) {
+				return json.Marshal(researchNodeResult{Status: "failed"})
+			}
+			ref, err := store.Put(ctx, strings.NewReader(string(response)), "application/json")
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(researchNodeResult{Status: "external_unverified", Response: &ref})
+		},
+	}); err != nil {
+		return out, err
+	}
+
+	nodes := make([]workflow.Node, 0, len(selected))
+	for i, item := range selected {
+		input, err := json.Marshal(researchInvocation{Question: item.Gap.Question})
+		if err != nil {
 			return out, err
 		}
-		result := researchResult{ID: item.ID, Status: "failed"}
-		raw, e := query(ctx, item.Gap.Question)
-		if e == nil && len(raw) > 0 && len(raw) <= maxResearchResult && json.Valid(raw) {
-			ref, e := store.Put(ctx, strings.NewReader(string(raw)), "application/json")
-			if e != nil {
-				return out, e
-			}
-			result.Status = "external_unverified"
-			result.Response = &ref
+		nodes = append(nodes, workflow.Node{
+			ID: fmt.Sprintf("research-%03d", i), Capability: "external.research",
+			CapabilityVersion: "1", Input: input,
+		})
+	}
+	parallel := min(4, len(nodes))
+	limits := dag.Limits{MaxNodes: len(nodes), MaxParallel: parallel}
+	app, err := stepharbor.Open(ctx, stepharbor.Config{
+		Storage: memory.Storage(), RecordCodec: record.RecordOptions{},
+	})
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = app.Close() }()
+	binding, err := workflow.BindDAG(app, record.RecordOptions{}, "external-research", "1", limits, registry)
+	if err != nil {
+		return out, err
+	}
+	compiled, err := binding.Compile(workflow.Definition{
+		ID: "external-research", Version: "1",
+		Description: "Bounded read-only MCP evidence retrieval",
+		Nodes: nodes,
+	})
+	if err != nil {
+		return out, err
+	}
+	if err := app.Start(ctx); err != nil {
+		return out, err
+	}
+	result, err := binding.Handle.Run(ctx, "research-run", compiled.Nodes)
+	if err != nil {
+		return out, err
+	}
+	for i, item := range selected {
+		value, ok := result.Values[nodes[i].ID]
+		if !ok || value.Capability != "external.research" {
+			return out, errors.New("StepHarbor research DAG omitted a terminal node result")
 		}
-		out.Results = append(out.Results, result)
+		var nodeResult researchNodeResult
+		if err := json.Unmarshal(value.Output, &nodeResult); err != nil {
+			return out, errors.New("invalid StepHarbor research node receipt")
+		}
+		out.Results = append(out.Results, researchResult{
+			ID: item.ID, Status: nodeResult.Status, Response: nodeResult.Response,
+		})
 	}
 	out.Pending = len(plan.Items) - len(out.Results)
 	return out, nil
