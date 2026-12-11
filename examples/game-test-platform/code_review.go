@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type codeContext struct {
@@ -22,6 +25,7 @@ type codeContext struct {
 	UntrackedSources bool   `json:"untracked_sources"`
 }
 type codeFinding struct {
+	Side     string `json:"side,omitempty"`
 	File     string `json:"file"`
 	Line     int    `json:"line"`
 	Severity string `json:"severity"`
@@ -184,8 +188,8 @@ func submitCodeReview(dir string, review codeReview) (string, error) {
 		return "", errors.New("passing review cannot contain unresolved findings")
 	}
 	for _, f := range review.Findings {
-		if f.Line < 1 || strings.TrimSpace(f.File) == "" || strings.TrimSpace(f.Severity) == "" || strings.TrimSpace(f.Problem) == "" || strings.TrimSpace(f.Evidence) == "" || strings.TrimSpace(f.Impact) == "" {
-			return "", errors.New("finding requires file, line, severity, problem, evidence and impact")
+		if err := validateCodeFinding(context.Background(), meta, f); err != nil {
+			return "", err
 		}
 	}
 	path := filepath.Join(dir, "report.json")
@@ -203,23 +207,18 @@ func submitCodeReview(dir string, review codeReview) (string, error) {
 	if report.CodeReview == "" {
 		return "", errors.New("run has no code review stage")
 	}
-	report.CodeReview = review.Verdict
-	report.Overall = "incomplete"
-	if review.Verdict == "fail" || report.VisualReview == "failed" {
-		report.Overall = "failed"
-	} else if review.Verdict == "pass" && report.VisualReview == "reviewed" {
-		report.Overall = "passed"
-	}
-	if (meta.DirtyTracked || meta.UntrackedSources) && report.Overall == "passed" {
+	if report.Overall == "passed" {
+		report.CodeReview = "pending"
 		report.Overall = "incomplete"
-	}
-	for _, check := range report.Checks {
-		if check.Status == "failed" {
-			report.Overall = "failed"
-		} else if check.Status != "passed" && report.Overall == "passed" {
-			report.Overall = "incomplete"
+		if err := writeRunReport(dir, report); err != nil {
+			return "", err
 		}
 	}
+	report.CodeReview = review.Verdict
+	if report.VisualReview == "reviewed" {
+		report.VisualReview = validatedVisualStatus(dir)
+	}
+	report.Overall = overallStatus(report, meta.DirtyTracked || meta.UntrackedSources)
 	data, err := json.MarshalIndent(review, "", "  ")
 	if err != nil {
 		return "", err
@@ -227,11 +226,7 @@ func submitCodeReview(dir string, review codeReview) (string, error) {
 	if err = os.WriteFile(filepath.Join(dir, "code-review.json"), append(data, '\n'), 0644); err != nil {
 		return "", err
 	}
-	data, err = json.MarshalIndent(report, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	if err = os.WriteFile(path, append(data, '\n'), 0644); err != nil {
+	if err = writeRunReport(dir, report); err != nil {
 		return "", err
 	}
 	return report.Overall, nil
@@ -276,4 +271,116 @@ func prepareReview(ctx context.Context, output, base string) error {
 		fmt.Println("Static checks passed. Review the captured diff through MCP before running tests.")
 	}
 	return nil
+}
+
+// Findings cite an exact line from the selected immutable commit. No model
+// response is trusted as evidence without reading that commit's blob.
+func validateCodeFinding(ctx context.Context, meta codeContext, f codeFinding) error {
+	if f.Line < 1 || strings.TrimSpace(f.Problem) == "" || strings.TrimSpace(f.Impact) == "" || strings.TrimSpace(f.Evidence) == "" {
+		return errors.New("finding requires file, line, severity, problem, evidence and impact")
+	}
+	if f.Severity != "high" && f.Severity != "medium" && f.Severity != "low" {
+		return errors.New("invalid finding severity")
+	}
+	if len(f.Evidence) > 16384 || strings.ContainsAny(f.Evidence, "\r\n") || len(f.Problem) > 4000 || len(f.Impact) > 4000 {
+		return errors.New("finding evidence or description exceeds limits")
+	}
+	if f.File == "" || filepath.IsAbs(f.File) || filepath.ToSlash(filepath.Clean(f.File)) != f.File || strings.HasPrefix(f.File, "../") || strings.Contains(f.File, "\x00") {
+		return errors.New("invalid finding path")
+	}
+	allowed := false
+	for _, p := range mainFlowPaths {
+		if f.File == p || strings.HasPrefix(f.File, p+"/") {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return errors.New("finding outside selected main-flow scope")
+	}
+	revision := meta.Head
+	if f.Side == "base" {
+		revision = meta.Base
+	} else if f.Side != "" && f.Side != "target" {
+		return errors.New("finding side must be base or target")
+	}
+	if len(revision) != 40 && len(revision) != 64 {
+		return errors.New("invalid snapshot revision")
+	}
+	if _, err := hex.DecodeString(revision); err != nil {
+		return errors.New("invalid snapshot revision")
+	}
+	obj := revision + ":" + f.File
+	sizeRaw, err := exec.CommandContext(ctx, "git", "cat-file", "-s", obj).Output()
+	if err != nil {
+		return fmt.Errorf("finding source unavailable: %w", err)
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(string(sizeRaw)), 10, 64)
+	if err != nil || size < 0 || size > 2<<20 {
+		return errors.New("finding source exceeds 2 MiB")
+	}
+	content, err := exec.CommandContext(ctx, "git", "cat-file", "blob", obj).Output()
+	if err != nil {
+		return fmt.Errorf("read finding source: %w", err)
+	}
+	if !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0 {
+		return errors.New("finding source is not UTF-8 text")
+	}
+	lines := strings.Split(string(content), "\n")
+	if f.Line > len(lines) || strings.TrimSpace(lines[f.Line-1]) != strings.TrimSpace(f.Evidence) {
+		return fmt.Errorf("finding evidence does not match %s:%d at %s", f.File, f.Line, revision)
+	}
+	return nil
+}
+
+func overallStatus(report runReport, dirty bool) string {
+	if report.VisualReview == "failed" || report.CodeReview == "fail" {
+		return "failed"
+	}
+	for _, check := range report.Checks {
+		if check.Status == "failed" {
+			return "failed"
+		}
+	}
+	required := map[string]bool{"static": false, "models": false, "interface": false, "combat": false}
+	for _, check := range report.Checks {
+		seen, known := required[check.Name]
+		if !known || seen {
+			return "incomplete"
+		}
+		if check.Status != "passed" {
+			return "incomplete"
+		}
+		required[check.Name] = true
+	}
+	for _, seen := range required {
+		if !seen {
+			return "incomplete"
+		}
+	}
+	if dirty || report.VisualReview != "reviewed" || (report.CodeReview != "pass" && report.CodeReview != "not_required") {
+		return "incomplete"
+	}
+	return "passed"
+}
+
+func writeRunReport(dir string, report runReport) error {
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(dir, ".report-*.json")
+	if err != nil {
+		return err
+	}
+	name := file.Name()
+	defer os.Remove(name)
+	if _, err = file.Write(append(data, '\n')); err != nil {
+		file.Close()
+		return err
+	}
+	if err = file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, filepath.Join(dir, "report.json"))
 }

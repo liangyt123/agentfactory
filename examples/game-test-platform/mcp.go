@@ -178,7 +178,7 @@ func newReviewServer(dir string, previous ...string) *mcp.Server {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(metaJSON)}, &mcp.TextContent{Text: string(diff)}}}, nil, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "submit_code_review", Description: "Submit an evidence-based review tied to the captured diff SHA-256. Use pass, fail or uncertain; failures require findings with file, line, problem, evidence and impact."}, func(ctx context.Context, req *mcp.CallToolRequest, in codeReview) (*mcp.CallToolResult, reviewResult, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "submit_code_review", Description: "Submit a review tied to the captured diff SHA-256. Use pass, fail or uncertain; failures require findings with file, line, severity (high, medium or low), problem, exact source line as evidence, and impact. Evidence is checked against the captured target commit; set side to base for a base-commit line. Both Git objects must be available locally."}, func(ctx context.Context, req *mcp.CallToolRequest, in codeReview) (*mcp.CallToolResult, reviewResult, error) {
 		reviewMu.Lock()
 		defer reviewMu.Unlock()
 		overall, err := submitCodeReview(dir, in)

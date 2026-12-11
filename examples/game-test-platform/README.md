@@ -60,13 +60,15 @@ go run ./examples/game-test-platform -prepare -code-base HEAD^ -output /tmp/game
 go run ./examples/game-test-platform -mcp -output /tmp/game-review-run
 ```
 
-The MCP client calls `get_code_diff` to read the captured commit diff, exact base and head and SHA-256. The reviewer inspects the changes and relevant surrounding code, tests, failure handling and affected user flows. The client calls `submit_code_review` with `reviewer`, `diff_sha256`, `verdict` (`pass`, `fail`, `uncertain`), `summary` and `findings`. Each finding has `file`, `line`, `severity`, `problem`, `evidence` and `impact`. A failed review requires at least one finding. After a passing review, run:
+The MCP client calls `get_code_diff` to read the captured commit diff, exact base and head and SHA-256. The reviewer inspects the changes and relevant surrounding code, tests, failure handling and affected user flows. The client calls `submit_code_review` with `reviewer`, `diff_sha256`, `verdict` (`pass`, `fail`, `uncertain`), `summary` and `findings`. Each finding has `file`, `line`, `severity` (`high`, `medium`, or `low`), `problem`, `evidence` and `impact`. Evidence must be the exact source line (ignoring surrounding whitespace) at that line number in the captured target commit. Set `side` to `base` to cite a line from the base commit, for example when reviewing deleted code; `target` is the default. The file must be within the selected scope, and the corresponding Git commit and source object must be available locally. A failed review requires at least one finding. Evidence validation verifies the citation, not whether the reported problem is real. After a passing review, run:
 
 ```sh
 go run ./examples/game-test-platform -resume -output /tmp/game-review-run
 ```
 
 Resume requires the same HEAD, no tracked changes and a passing review. It then runs the StepHarbor checks and leaves the visual review pending. The snapshot covers committed differences within `shanhai-main-flow-v1` only, as listed in `mainFlowPaths` in `code_review.go`; `dirty_tracked` identifies a checkout with tracked modifications, and `untracked_sources` records untracked files in the selected main-flow paths. Generated `node_modules` and `artifacts` directories are excluded. Uncommitted changes or untracked sources require a new committed revision before resuming. Diff size is limited to 4 MiB and code review requires a real reviewer. No model is invoked automatically. A passing code review is an assessment, and absence of findings cannot establish the absence of bugs.
+
+The overall result passes only when all four required scripted checks pass, code review is passing or not required, visual review is passing, and the captured source is clean. Missing checks, uncertain reviews, or incomplete evidence leave it incomplete; a failed check or review fails it. Older reports are revalidated before a code review can make them pass.
 
 The existing GitHub Actions capture job uses `-capture-only` and does not wait for an agent. It records both reviews as pending while exercising the automated tests. It is therefore an evidence capture stage and does not enforce the code-review-before-test sequence. To use that sequence, prepare, review, then resume as shown above.
 

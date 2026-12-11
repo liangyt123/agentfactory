@@ -64,3 +64,44 @@ func TestProductFindingRequiresReviewedEvidence(t *testing.T) {
 		t.Fatal("accepted an unreviewed screenshot as evidence")
 	}
 }
+
+func TestUncertainVisualReviewStaysIncomplete(t *testing.T) {
+	dir := t.TempDir()
+	png := []byte("\x89PNG\r\n\x1a\nexample")
+	sum := sha256.Sum256(png)
+	report := runReport{Checks: []result{{Name: "static", Status: "passed"}, {Name: "models", Status: "passed"}, {Name: "interface", Status: "passed"}, {Name: "combat", Status: "passed"}}, VisualReview: "pending", CodeReview: "", Overall: "incomplete"}
+	raw, _ := json.Marshal(report)
+	if err := os.WriteFile(filepath.Join(dir, "report.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	review := visualReview{Reviewer: "test"}
+	for i, name := range screenNames() {
+		if err := os.WriteFile(filepath.Join(dir, name), png, 0600); err != nil {
+			t.Fatal(err)
+		}
+		verdict := "pass"
+		if i == 0 {
+			verdict = "uncertain"
+		}
+		review.Screens = append(review.Screens, visualScreen{Screenshot: name, SHA256: hex.EncodeToString(sum[:]), Verdict: verdict, Observation: "requires further evidence"})
+	}
+	raw, _ = json.Marshal(review)
+	input := filepath.Join(dir, "input.json")
+	if err := os.WriteFile(input, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := attachReview(dir, input); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result runReport
+	if err = json.Unmarshal(data, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.VisualReview != "uncertain" || result.Overall != "incomplete" {
+		t.Fatalf("unexpected status: %+v", result)
+	}
+}

@@ -91,6 +91,30 @@ func TestPrepareCodeReviewBeforeTests(t *testing.T) {
 	if meta.DirtyTracked {
 		t.Fatal("clean fixture reported dirty")
 	}
+	finding := codeFinding{File: "examples/shanhai-wendao/game.js", Line: 1, Severity: "medium", Problem: "example defect", Evidence: "const score = 2;", Impact: "incorrect score"}
+	if err := validateCodeFinding(context.Background(), meta, finding); err != nil {
+		t.Fatalf("valid evidence rejected: %v", err)
+	}
+	finding.Evidence = "fabricated"
+	if err := validateCodeFinding(context.Background(), meta, finding); err == nil {
+		t.Fatal("fabricated evidence accepted")
+	}
+	if _, err := submitCodeReview(output, codeReview{Reviewer: "test", DiffSHA256: meta.DiffSHA256, Verdict: "fail", Summary: "reviewed", Findings: []codeFinding{finding}}); err == nil {
+		t.Fatal("submitted fabricated evidence")
+	}
+	pendingRaw, err := os.ReadFile(filepath.Join(output, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pending runReport
+	if err := json.Unmarshal(pendingRaw, &pending); err != nil || pending.CodeReview != "pending" {
+		t.Fatalf("invalid evidence changed review state: %+v %v", pending, err)
+	}
+	finding.Evidence = "const score = 1;"
+	finding.Side = "base"
+	if err := validateCodeFinding(context.Background(), meta, finding); err != nil {
+		t.Fatalf("valid base evidence rejected: %v", err)
+	}
 	overall, err := submitCodeReview(output, codeReview{Reviewer: "test", DiffSHA256: meta.DiffSHA256, Verdict: "pass", Summary: "reviewed"})
 	if err != nil || overall != "incomplete" {
 		t.Fatalf("review: %s %v", overall, err)
@@ -221,5 +245,61 @@ func TestCodeSnapshotLimitsReviewToMainFlow(t *testing.T) {
 	}
 	if meta.Scope != "shanhai-main-flow-v1" || !strings.Contains(string(diff), "game new") || strings.Contains(string(diff), "unrelated new") {
 		t.Fatalf("unexpected scope %s: %s", meta.Scope, diff)
+	}
+}
+
+func TestOverallStatusRequiresEveryCheck(t *testing.T) {
+	complete := runReport{VisualReview: "reviewed", CodeReview: "pass", Checks: []result{{Name: "static", Status: "passed"}, {Name: "models", Status: "passed"}, {Name: "interface", Status: "passed"}, {Name: "combat", Status: "passed"}}}
+	if got := overallStatus(complete, false); got != "passed" {
+		t.Fatalf("complete: %s", got)
+	}
+	incomplete := complete
+	incomplete.Checks = append([]result(nil), complete.Checks[:3]...)
+	if got := overallStatus(incomplete, false); got != "incomplete" {
+		t.Fatalf("missing: %s", got)
+	}
+	failed := complete
+	failed.Checks = []result{{Name: "static", Status: "not_run"}, {Name: "combat", Status: "failed"}}
+	if got := overallStatus(failed, false); got != "failed" {
+		t.Fatalf("failure hidden by incomplete: %s", got)
+	}
+	if got := overallStatus(complete, true); got != "incomplete" {
+		t.Fatalf("dirty worktree: %s", got)
+	}
+}
+
+func TestLegacyVisualFailureCannotBecomePassing(t *testing.T) {
+	dir := t.TempDir()
+	diff := []byte("example diff")
+	sum := sha256.Sum256(diff)
+	meta := codeContext{Base: "base", Head: "head", DiffSHA256: hex.EncodeToString(sum[:])}
+	metaJSON, _ := json.Marshal(meta)
+	report := runReport{Checks: []result{{Name: "static", Status: "passed"}, {Name: "models", Status: "passed"}, {Name: "interface", Status: "passed"}, {Name: "combat", Status: "passed"}}, VisualReview: "reviewed", CodeReview: "pending", Overall: "failed"}
+	reportJSON, _ := json.Marshal(report)
+	for name, body := range map[string][]byte{"code-context.json": metaJSON, "code-diff.patch": diff, "report.json": reportJSON} {
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	png := []byte("\x89PNG\r\n\x1a\nexample")
+	digest := sha256.Sum256(png)
+	visual := visualReview{Reviewer: "test"}
+	for i, name := range screenNames() {
+		if err := os.WriteFile(filepath.Join(dir, name), png, 0600); err != nil {
+			t.Fatal(err)
+		}
+		verdict := "pass"
+		if i == 0 {
+			verdict = "fail"
+		}
+		visual.Screens = append(visual.Screens, visualScreen{Screenshot: name, SHA256: hex.EncodeToString(digest[:]), Verdict: verdict, Observation: "reviewed"})
+	}
+	raw, _ := json.Marshal(visual)
+	if err := os.WriteFile(filepath.Join(dir, "visual-review.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	overall, err := submitCodeReview(dir, codeReview{Reviewer: "test", DiffSHA256: meta.DiffSHA256, Verdict: "pass", Summary: "reviewed"})
+	if err != nil || overall != "failed" {
+		t.Fatalf("legacy visual failure was lost: %q %v", overall, err)
 	}
 }

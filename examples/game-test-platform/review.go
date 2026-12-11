@@ -62,6 +62,7 @@ func attachReview(dir, reviewPath string) error {
 		required[name] = false
 	}
 	failed := false
+	uncertain := false
 	for _, screen := range review.Screens {
 		seen, ok := required[screen.Screenshot]
 		if !ok || seen {
@@ -79,7 +80,8 @@ func attachReview(dir, reviewPath string) error {
 			return fmt.Errorf("screenshot hash mismatch: %s", screen.Screenshot)
 		}
 		required[screen.Screenshot] = true
-		failed = failed || screen.Verdict != "pass"
+		failed = failed || screen.Verdict == "fail"
+		uncertain = uncertain || screen.Verdict == "uncertain"
 	}
 	for name, seen := range required {
 		if !seen {
@@ -108,30 +110,28 @@ func attachReview(dir, reviewPath string) error {
 	if len(report.Checks) == 0 {
 		return errors.New("invalid check report")
 	}
-	for _, check := range report.Checks {
-		if check.Status != "passed" {
-			failed = true
+	if report.Overall == "passed" {
+		report.VisualReview = "pending"
+		report.Overall = "incomplete"
+		if err = writeRunReport(dir, report); err != nil {
+			return err
 		}
 	}
 	report.VisualReview = "reviewed"
 	if failed {
 		report.VisualReview = "failed"
+	} else if uncertain {
+		report.VisualReview = "uncertain"
 	}
-	report.Overall = "passed"
-	if failed || report.CodeReview == "fail" {
-		report.Overall = "failed"
-	} else if report.CodeReview == "pending" || report.CodeReview == "uncertain" {
-		report.Overall = "incomplete"
-	}
-	if report.CodeReview != "" && report.Overall == "passed" {
+	dirty := false
+	if report.CodeReview != "" {
 		meta, _, contextErr := loadCodeContext(dir)
 		if contextErr != nil {
 			return contextErr
 		}
-		if meta.DirtyTracked || meta.UntrackedSources {
-			report.Overall = "incomplete"
-		}
+		dirty = meta.DirtyTracked || meta.UntrackedSources
 	}
+	report.Overall = overallStatus(report, dirty)
 	data, err := json.MarshalIndent(review, "", "  ")
 	if err != nil {
 		return err
@@ -139,28 +139,61 @@ func attachReview(dir, reviewPath string) error {
 	if err = os.WriteFile(filepath.Join(dir, "visual-review.json"), append(data, '\n'), 0644); err != nil {
 		return err
 	}
-	data, err = json.MarshalIndent(report, "", "  ")
-	if err != nil {
+	if err = writeRunReport(dir, report); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(dir, ".report-*.json")
-	if err != nil {
-		return err
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-	if _, err = temp.Write(append(data, '\n')); err != nil {
-		temp.Close()
-		return err
-	}
-	if err = temp.Close(); err != nil {
-		return err
-	}
-	if err = os.Rename(tempPath, reportPath); err != nil {
-		return err
-	}
-	if failed {
+	if report.Overall == "failed" {
 		return errReviewFailed
 	}
 	return nil
+}
+
+// Old reports used "reviewed" for both passing and failing visual reviews.
+// Recheck the stored, hash-bound evidence before allowing a passing gate.
+func validatedVisualStatus(dir string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, "visual-review.json"))
+	if err != nil || len(raw) > 1<<20 {
+		return "pending"
+	}
+	var review visualReview
+	if json.Unmarshal(raw, &review) != nil || strings.TrimSpace(review.Reviewer) == "" {
+		return "pending"
+	}
+	required := make(map[string]bool)
+	for _, name := range screenNames() {
+		required[name] = false
+	}
+	failed, uncertain := false, false
+	for _, item := range review.Screens {
+		seen, ok := required[item.Screenshot]
+		if !ok || seen || strings.TrimSpace(item.Observation) == "" {
+			return "pending"
+		}
+		_, hash, err := screenshot(dir, item.Screenshot)
+		if err != nil || hash != item.SHA256 {
+			return "pending"
+		}
+		switch item.Verdict {
+		case "pass":
+		case "fail":
+			failed = true
+		case "uncertain":
+			uncertain = true
+		default:
+			return "pending"
+		}
+		required[item.Screenshot] = true
+	}
+	for _, seen := range required {
+		if !seen {
+			return "pending"
+		}
+	}
+	if failed {
+		return "failed"
+	}
+	if uncertain {
+		return "uncertain"
+	}
+	return "reviewed"
 }
