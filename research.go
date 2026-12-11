@@ -34,7 +34,7 @@ type researchItem struct {
 }
 
 type researchPlan struct {
-	Learning    artifact.Ref   `json:"learning_report"`
+	Learning      artifact.Ref   `json:"learning_report"`
 	Items         []researchItem `json:"items"`
 	LocalReview   []artifact.Ref `json:"local_review_required"`
 	LocalUnknowns []artifact.Ref `json:"local_unknowns"`

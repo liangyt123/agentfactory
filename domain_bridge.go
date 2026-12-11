@@ -476,10 +476,10 @@ func reconcileVideoTranscriptGap(gap unknownpkg.Gap, inv Inventory, evidenceIDs 
 		return unknownpkg.Gap{}, err
 	}
 	return unknownpkg.Apply(updated, unknownpkg.Event{
-		To: unknownpkg.StatusPartiallyResolved,
-		Reason: "A transcript source is present; independent audio comparison and timing verification remain outstanding.",
+		To:          unknownpkg.StatusPartiallyResolved,
+		Reason:      "A transcript source is present; independent audio comparison and timing verification remain outstanding.",
 		EvidenceIDs: linkedEvidence,
-		At: time.Now().UTC(),
+		At:          time.Now().UTC(),
 	})
 }
 

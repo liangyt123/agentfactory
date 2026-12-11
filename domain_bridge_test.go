@@ -104,8 +104,8 @@ func makeVideoReportFixture(t *testing.T, ctx context.Context, store artifact.St
 	}
 	metadataRecord, err := evidencepkg.NewRecord(evidencepkg.Record{
 		Kind: evidencepkg.KindDerivation, Subject: "video_metadata",
-		Claim: "Fixture video metadata was extracted.",
-		Source: evidencepkg.Source{Kind: evidencepkg.SourceVideo, URI: sourceURI, SHA256: sourceHash},
+		Claim:              "Fixture video metadata was extracted.",
+		Source:             evidencepkg.Source{Kind: evidencepkg.SourceVideo, URI: sourceURI, SHA256: sourceHash},
 		NormalizedArtifact: &metadataRef, CreatedAt: created,
 	})
 	if err != nil {
@@ -147,7 +147,7 @@ func makeVideoReportFixture(t *testing.T, ctx context.Context, store artifact.St
 	gap, err := unknownpkg.NewGap(unknownpkg.Gap{
 		ScopeID: sourceHash, Kind: "audio_transcription",
 		Question: "Produce a timestamped transcript for the fixture video's audio.",
-		Status: unknownpkg.StatusOpen, EvidenceIDs: []string{metadataRecord.ID},
+		Status:   unknownpkg.StatusOpen, EvidenceIDs: []string{metadataRecord.ID},
 		Reason: "Fixture audio has not been transcribed.", CreatedAt: created, UpdatedAt: created,
 	})
 	if err != nil {
@@ -164,7 +164,7 @@ func makeVideoReportFixture(t *testing.T, ctx context.Context, store artifact.St
 			Width: 640, Height: 360, FrameRate: 30, RateText: "30/1", Format: "mp4", HasAudio: true,
 		},
 		IntervalMS: 2500, MaxFrames: 2,
-		ToolVersions: videoingest.ToolVersions{FFmpeg: "ffmpeg fixture", FFprobe: "ffprobe fixture"},
+		ToolVersions:     videoingest.ToolVersions{FFmpeg: "ffmpeg fixture", FFprobe: "ffprobe fixture"},
 		MetadataArtifact: metadataRef, MetadataEvidence: metadataEvidenceRef,
 		Frames: frames, PendingUnknowns: []artifact.Ref{gapRef},
 		Limitations: []string{"periodic samples only"}, CreatedAt: created,
