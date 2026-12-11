@@ -17,9 +17,9 @@ import (
 
 func testSchema() map[string]any {
 	return map[string]any{
-		"type": "object",
-		"properties": map[string]any{"query": map[string]any{"type": "string"}},
-		"required": []string{"query"},
+		"type":                 "object",
+		"properties":           map[string]any{"query": map[string]any{"type": "string"}},
+		"required":             []string{"query"},
 		"additionalProperties": false,
 	}
 }

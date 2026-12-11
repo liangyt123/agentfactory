@@ -21,10 +21,10 @@ import (
 )
 
 const (
-	SchemaVersion   = "agentfactory.evidence/v1"
-	maxRecordBytes  = 1 << 20
-	maxBundleBytes  = 16 << 20
-	maxBlobBytes    = 8 << 20
+	SchemaVersion    = "agentfactory.evidence/v1"
+	maxRecordBytes   = 1 << 20
+	maxBundleBytes   = 16 << 20
+	maxBlobBytes     = 8 << 20
 	maxBundleRecords = 512
 )
 
@@ -41,23 +41,82 @@ const (
 type SourceKind string
 
 const (
-	SourceVideo       SourceKind = "video"
-	SourceVideoFrame  SourceKind = "video_frame"
-	SourceSubtitle    SourceKind = "subtitle"
-	SourceTranscript  SourceKind = "transcript"
-	SourceDocument    SourceKind = "document"
-	SourceSourceCode  SourceKind = "source_code"
-	SourceBinary      SourceKind = "binary"
-	SourceRuntime     SourceKind = "runtime"
-	SourceBrowser     SourceKind = "browser"
-	SourceTestResult  SourceKind = "test_result"
-	SourceMCP         SourceKind = "mcp"
-	SourceModel       SourceKind = "model_output"
-	SourceOther       SourceKind = "other"
+	SourceVideo      SourceKind = "video"
+	SourceVideoFrame SourceKind = "video_frame"
+	SourceSubtitle   SourceKind = "subtitle"
+	SourceTranscript SourceKind = "transcript"
+	SourceDocument   SourceKind = "document"
+	SourceSourceCode SourceKind = "source_code"
+	SourceBinary     SourceKind = "binary"
+	SourceRuntime    SourceKind = "runtime"
+	SourceBrowser    SourceKind = "browser"
+	SourceTestResult SourceKind = "test_result"
+	SourceMCP        SourceKind = "mcp"
+	SourceModel      SourceKind = "model_output"
+	SourceOther      SourceKind = "other"
 )
 
 var (
-	digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	digestPattern   = regexp.MustCompile(`^[a-f0-9]{64}// Package evidence defines immutable, provenance-carrying evidence records.
+// It stores records and transferable bundles through StepHarbor's artifact store.
+package evidence
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+const (
+	SchemaVersion    = "agentfactory.evidence/v1"
+	maxRecordBytes   = 1 << 20
+	maxBundleBytes   = 16 << 20
+	maxBlobBytes     = 8 << 20
+	maxBundleRecords = 512
+)
+
+type Kind string
+
+const (
+	KindSourceExcerpt Kind = "source_excerpt"
+	KindObservation   Kind = "observation"
+	KindDerivation    Kind = "derivation"
+	KindInference     Kind = "inference"
+	KindUnknown       Kind = "unknown"
+)
+
+type SourceKind string
+
+const (
+	SourceVideo      SourceKind = "video"
+	SourceVideoFrame SourceKind = "video_frame"
+	SourceSubtitle   SourceKind = "subtitle"
+	SourceTranscript SourceKind = "transcript"
+	SourceDocument   SourceKind = "document"
+	SourceSourceCode SourceKind = "source_code"
+	SourceBinary     SourceKind = "binary"
+	SourceRuntime    SourceKind = "runtime"
+	SourceBrowser    SourceKind = "browser"
+	SourceTestResult SourceKind = "test_result"
+	SourceMCP        SourceKind = "mcp"
+	SourceModel      SourceKind = "model_output"
+	SourceOther      SourceKind = "other"
+)
+
+var (
+)
 	recordIDPattern = regexp.MustCompile(`^ev-[a-f0-9]{64}$`)
 )
 
@@ -72,26 +131,26 @@ type Location struct {
 }
 
 type Source struct {
-	Kind    SourceKind `json:"kind"`
-	URI     string     `json:"uri"`
-	SHA256  string     `json:"sha256"`
-	Version string     `json:"version,omitempty"`
+	Kind     SourceKind `json:"kind"`
+	URI      string     `json:"uri"`
+	SHA256   string     `json:"sha256"`
+	Version  string     `json:"version,omitempty"`
 	Location Location  `json:"location"`
 }
 
 type Record struct {
-	SchemaVersion    string        `json:"schema_version"`
-	ID               string        `json:"evidence_id"`
-	Kind             Kind          `json:"kind"`
-	Subject          string        `json:"subject"`
-	Claim            string        `json:"claim"`
-	Source           Source        `json:"source"`
-	RawArtifact      *artifact.Ref `json:"raw_artifact,omitempty"`
+	SchemaVersion      string        `json:"schema_version"`
+	ID                 string        `json:"evidence_id"`
+	Kind               Kind          `json:"kind"`
+	Subject            string        `json:"subject"`
+	Claim              string        `json:"claim"`
+	Source             Source        `json:"source"`
+	RawArtifact        *artifact.Ref `json:"raw_artifact,omitempty"`
 	NormalizedArtifact *artifact.Ref `json:"normalized_artifact,omitempty"`
-	ParentEvidenceIDs []string      `json:"parent_evidence_ids,omitempty"`
-	Coverage         []string      `json:"coverage,omitempty"`
-	Limitations      []string      `json:"limitations,omitempty"`
-	CreatedAt        time.Time     `json:"created_at"`
+	ParentEvidenceIDs  []string      `json:"parent_evidence_ids,omitempty"`
+	Coverage           []string      `json:"coverage,omitempty"`
+	Limitations        []string      `json:"limitations,omitempty"`
+	CreatedAt          time.Time     `json:"created_at"`
 }
 
 type Blob struct {
@@ -173,9 +232,9 @@ func payload(record Record) recordPayload {
 		SchemaVersion: record.SchemaVersion, Kind: record.Kind, Subject: record.Subject,
 		Claim: record.Claim, Source: record.Source, RawArtifact: record.RawArtifact,
 		NormalizedArtifact: record.NormalizedArtifact,
-		ParentEvidenceIDs: append([]string(nil), record.ParentEvidenceIDs...),
-		Coverage: append([]string(nil), record.Coverage...),
-		Limitations: append([]string(nil), record.Limitations...),
+		ParentEvidenceIDs:  append([]string(nil), record.ParentEvidenceIDs...),
+		Coverage:           append([]string(nil), record.Coverage...),
+		Limitations:        append([]string(nil), record.Limitations...),
 	}
 }
 

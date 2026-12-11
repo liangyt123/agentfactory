@@ -22,7 +22,7 @@ func TestCandidateRequiresIndependentVerificationToPromote(t *testing.T) {
 	evidenceID := "ev-" + strings.Repeat("a", 64)
 	candidate, err := NewFact(Fact{
 		Statement: "The player cannot cross blocking terrain.",
-		Origin: OriginSourceCandidate, Status: StatusCandidateOnly,
+		Origin:    OriginSourceCandidate, Status: StatusCandidateOnly,
 		Citations: []Citation{{EvidenceID: evidenceID, ObjectID: "object-1", Quote: "blocking terrain stops the player", Role: "supports"}},
 	})
 	if err != nil {

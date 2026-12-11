@@ -70,7 +70,7 @@ type Gap struct {
 	FactIDs         []string       `json:"fact_ids,omitempty"`
 	Receipts        []artifact.Ref `json:"receipts,omitempty"`
 	History         []Event        `json:"history,omitempty"`
-	Resolution      *Resolution   `json:"resolution,omitempty"`
+	Resolution      *Resolution    `json:"resolution,omitempty"`
 	Reason          string         `json:"reason,omitempty"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`

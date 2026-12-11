@@ -120,9 +120,9 @@ func persistLearningDomain(ctx context.Context, store artifact.Store, inv Invent
 		}
 		record, err := evidencepkg.NewRecord(evidencepkg.Record{
 			Kind: evidencepkg.KindSourceExcerpt, Subject: object.Kind, Claim: object.Text,
-			Source: evidencepkg.Source{Kind: sourceKind, URI: "source://" + sourceKey, SHA256: sourceHash, Location: location},
+			Source:             evidencepkg.Source{Kind: sourceKind, URI: "source://" + sourceKey, SHA256: sourceHash, Location: location},
 			NormalizedArtifact: &normalizedRef,
-			Coverage: []string{"immutable source inventory object " + object.ID},
+			Coverage:           []string{"immutable source inventory object " + object.ID},
 		})
 		if err != nil {
 			return artifact.Ref{}, fmt.Errorf("create evidence for source object %s: %w", object.ID, err)
@@ -156,7 +156,7 @@ func persistLearningDomain(ctx context.Context, store artifact.Store, inv Invent
 		}
 		gap, err := unknownpkg.NewGap(unknownpkg.Gap{
 			ScopeID: inventoryRef.SHA256,
-			Kind: kind, Question: strings.TrimSpace(question),
+			Kind:    kind, Question: strings.TrimSpace(question),
 			SourceObjectIDs: uniqueStringsCopy(objectIDs), EvidenceIDs: linkedEvidence,
 			FactIDs: uniqueStringsCopy(factIDs), Receipts: receipts, Reason: reason,
 		})
@@ -250,7 +250,7 @@ func persistLearningDomain(ctx context.Context, store artifact.Store, inv Invent
 							Location: evidencepkg.Location{Locator: ref.SHA256},
 						},
 						ParentEvidenceIDs: parents,
-						Coverage: []string{"model proposed this claim from the linked source evidence"},
+						Coverage:    []string{"model proposed this claim from the linked source evidence"},
 						Limitations: []string{"not independently verified; remains a candidate inference"},
 					})
 					if err != nil {
@@ -388,7 +388,6 @@ func containsArtifact(values []artifact.Ref, value artifact.Ref) bool {
 	return false
 }
 
-
 func collectDomainRecipeKnowledge(ctx context.Context, store artifact.Store, snapshotRef artifact.Ref) ([]recipeFact, []recipeGap, []artifact.Ref, error) {
 	facts := []recipeFact{}
 	gaps := []recipeGap{}
@@ -424,7 +423,7 @@ func collectDomainRecipeKnowledge(ctx context.Context, store artifact.Store, sna
 		for _, citation := range fact.Citations {
 			if citation.Role == "contradicts" {
 				appendRecipeGap(&gaps, recipeGap{
-					ID: "gap-" + digest([]byte(fact.ID+"\x00contradiction"))[:16],
+					ID:   "gap-" + digest([]byte(fact.ID + "\x00contradiction"))[:16],
 					Kind: "conflict", Question: "Resolve contradictory evidence for fact: " + fact.Statement,
 					Status: "conflict", Receipts: append([]artifact.Ref(nil), fact.Receipts...),
 				})
@@ -449,7 +448,7 @@ func collectDomainRecipeKnowledge(ctx context.Context, store artifact.Store, sna
 		}
 		if len(converted.Evidence) == 0 {
 			appendRecipeGap(&gaps, recipeGap{
-				ID: "gap-" + digest([]byte(fact.ID+"\x00no-tutorial-citation"))[:16],
+				ID:   "gap-" + digest([]byte(fact.ID + "\x00no-tutorial-citation"))[:16],
 				Kind: "missing_evidence", Question: "Attach source-level tutorial citations to fact " + fact.ID + ".",
 				Status: "unresolved", Receipts: append([]artifact.Ref(nil), fact.Receipts...),
 			})
@@ -478,7 +477,7 @@ func collectDomainRecipeKnowledge(ctx context.Context, store artifact.Store, sna
 		recipeGapID := gap.ID
 		appendRecipeGap(&gaps, recipeGap{
 			ID: recipeGapID, Kind: gap.Kind, Question: gap.Question, Status: status,
-			Objects: append([]string(nil), gap.SourceObjectIDs...),
+			Objects:  append([]string(nil), gap.SourceObjectIDs...),
 			Receipts: append([]artifact.Ref(nil), gap.Receipts...), Reason: gap.Reason,
 		})
 		for _, receipt := range gap.Receipts {

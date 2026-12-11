@@ -38,7 +38,7 @@ func TestGapLifecycleRequiresEvidenceBackedResolution(t *testing.T) {
 	}
 	resolution := &Resolution{
 		Summary: "The runtime test confirms the turn-before-attack sequence.",
-		Level: "experimentally_verified", Method: "deterministic_playback_test",
+		Level:   "experimentally_verified", Method: "deterministic_playback_test",
 		Verifier: "game-runtime-verifier", EvidenceIDs: []string{evidenceID},
 		Receipt: &receipt, ResolvedAt: now.Add(2 * time.Second),
 	}

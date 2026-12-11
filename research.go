@@ -274,7 +274,7 @@ func executeResearch(ctx context.Context, store artifact.Store, plan researchPla
 	compiled, err := binding.Compile(workflow.Definition{
 		ID: "external-research", Version: "1",
 		Description: "Bounded read-only MCP evidence retrieval",
-		Nodes: nodes,
+		Nodes:       nodes,
 	})
 	if err != nil {
 		return out, err
@@ -302,7 +302,6 @@ func executeResearch(ctx context.Context, store artifact.Store, plan researchPla
 	out.Pending = len(plan.Items) - len(out.Results)
 	return out, nil
 }
-
 
 func collectDomainResearchPlan(ctx context.Context, store artifact.Store, learningRef artifact.Ref, report learningReport, objects map[string]bool) (researchPlan, error) {
 	plan := researchPlan{Learning: learningRef, Items: []researchItem{}, LocalReview: []artifact.Ref{}}
@@ -345,8 +344,8 @@ func collectDomainResearchPlan(ctx context.Context, store artifact.Store, learni
 				kind = "verification"
 			}
 			plan.Items = append(plan.Items, researchItem{
-				ID: gap.ID,
-				Gap: knowledgeGap{Kind: kind, Question: gap.Question, Objects: append([]string(nil), gap.SourceObjectIDs...)},
+				ID:       gap.ID,
+				Gap:      knowledgeGap{Kind: kind, Question: gap.Question, Objects: append([]string(nil), gap.SourceObjectIDs...)},
 				Receipts: append([]artifact.Ref(nil), gap.Receipts...),
 			})
 		case unknownpkg.StatusBlocked:

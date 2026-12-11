@@ -64,12 +64,12 @@ type serverConfig struct {
 }
 
 type toolConfig struct {
-	Server               string `json:"server"`
-	Name                 string `json:"name"`
-	Capability           string `json:"capability"`
-	Description          string `json:"description,omitempty"`
+	Server                 string `json:"server"`
+	Name                   string `json:"name"`
+	Capability             string `json:"capability"`
+	Description            string `json:"description,omitempty"`
 	AllowIdempotentEffects bool   `json:"allow_idempotent_effects,omitempty"`
-	AllowOpenWorld       bool   `json:"allow_open_world,omitempty"`
+	AllowOpenWorld         bool   `json:"allow_open_world,omitempty"`
 }
 
 type runtime struct {
@@ -321,7 +321,7 @@ func buildRuntime(ctx context.Context, cfg config, token string, lookup func(str
 	}
 	registry := operatorservice.NewRegistry()
 	descriptor := operatorservice.Descriptor{
-		Name: "agentfactory-workflow",
+		Name:        "agentfactory-workflow",
 		Description: "Execute version-pinned AgentFactory capabilities through StepHarbor DAG orchestration.",
 		InputSchema: binding.InputSchema(), MaxNodes: cfg.MaxNodes, MaxParallel: cfg.MaxParallel,
 	}

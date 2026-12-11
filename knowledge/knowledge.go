@@ -44,10 +44,10 @@ type Status string
 
 const (
 	StatusCandidateOnly          Status = "candidate_only"
-	StatusUnresolved              Status = "unresolved"
+	StatusUnresolved             Status = "unresolved"
 	StatusExperimentallyVerified Status = "experimentally_verified"
-	StatusConflicted              Status = "conflicted"
-	StatusRejected                Status = "rejected"
+	StatusConflicted             Status = "conflicted"
+	StatusRejected               Status = "rejected"
 )
 
 type Citation struct {
@@ -64,30 +64,30 @@ type Detail struct {
 }
 
 type Verification struct {
-	Method      string        `json:"method"`
-	Authority   string        `json:"authority"`
-	Verifier    string        `json:"verifier"`
-	Outcome     string        `json:"outcome"`
-	Scope       string        `json:"scope"`
-	EvidenceIDs []string      `json:"evidence_ids"`
-	Receipt     artifact.Ref  `json:"receipt"`
-	VerifiedAt  time.Time     `json:"verified_at"`
+	Method      string       `json:"method"`
+	Authority   string       `json:"authority"`
+	Verifier    string       `json:"verifier"`
+	Outcome     string       `json:"outcome"`
+	Scope       string       `json:"scope"`
+	EvidenceIDs []string     `json:"evidence_ids"`
+	Receipt     artifact.Ref `json:"receipt"`
+	VerifiedAt  time.Time    `json:"verified_at"`
 }
 
 type Fact struct {
-	SchemaVersion string            `json:"schema_version"`
-	ID            string            `json:"fact_id"`
-	ParentFactID  string            `json:"parent_fact_id,omitempty"`
-	Version       int               `json:"version"`
-	Statement     string            `json:"statement"`
-	Origin        Origin            `json:"origin"`
-	Status        Status            `json:"status"`
-	Citations     []Citation        `json:"citations"`
-	Details       []Detail          `json:"preserved_details,omitempty"`
-	Limitations   []string          `json:"limitations,omitempty"`
-	Receipts      []artifact.Ref    `json:"receipts,omitempty"`
-	Verification  *Verification     `json:"verification,omitempty"`
-	CreatedAt     time.Time         `json:"created_at"`
+	SchemaVersion string         `json:"schema_version"`
+	ID            string         `json:"fact_id"`
+	ParentFactID  string         `json:"parent_fact_id,omitempty"`
+	Version       int            `json:"version"`
+	Statement     string         `json:"statement"`
+	Origin        Origin         `json:"origin"`
+	Status        Status         `json:"status"`
+	Citations     []Citation     `json:"citations"`
+	Details       []Detail       `json:"preserved_details,omitempty"`
+	Limitations   []string       `json:"limitations,omitempty"`
+	Receipts      []artifact.Ref `json:"receipts,omitempty"`
+	Verification  *Verification  `json:"verification,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
 }
 
 type factPayload struct {

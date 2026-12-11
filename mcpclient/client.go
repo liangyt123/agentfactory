@@ -80,11 +80,11 @@ type Tool struct {
 // The capability version is derived from the operator revision, input schema,
 // advertised effects and the explicit operator approval policy.
 type WorkflowBinding struct {
-	Capability           string
-	Tool                 string
-	Description          string
+	Capability             string
+	Tool                   string
+	Description            string
 	AllowIdempotentEffects bool
-	AllowOpenWorld       bool
+	AllowOpenWorld         bool
 }
 
 type Client struct {
@@ -421,15 +421,15 @@ func (c *Client) RegisterWorkflowCapability(registry *workflow.Registry, binding
 		description = "Operator-approved MCP tool " + tool.Name + " from " + c.cfg.Name
 	}
 	fingerprintInput, _ := json.Marshal(struct {
-		ServerIdentity       string
-		Tool                 string
-		Schema               json.RawMessage
-		ReadOnly             bool
-		Destructive          bool
-		Idempotent           bool
-		OpenWorld            bool
+		ServerIdentity         string
+		Tool                   string
+		Schema                 json.RawMessage
+		ReadOnly               bool
+		Destructive            bool
+		Idempotent             bool
+		OpenWorld              bool
 		AllowIdempotentEffects bool
-		AllowOpenWorld       bool
+		AllowOpenWorld         bool
 	}{
 		c.identity, tool.Name, tool.InputSchema, tool.ReadOnly, tool.Destructive,
 		tool.Idempotent, tool.OpenWorld, binding.AllowIdempotentEffects, binding.AllowOpenWorld,

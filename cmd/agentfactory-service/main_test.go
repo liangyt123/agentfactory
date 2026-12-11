@@ -20,7 +20,7 @@ func TestConfigValidationRequiresLoopbackAndPinnedAllowlist(t *testing.T) {
 		Listen: "0.0.0.0:8787", ServiceTokenEnv: "AF_SERVICE_TOKEN",
 		Storage: storageConfig{Kind: "memory"},
 		Servers: []serverConfig{{Name: "fixture", Revision: "v1", Transport: "http", Endpoint: "http://127.0.0.1:8790/mcp"}},
-		Tools: []toolConfig{{Server: "fixture", Name: "lookup", Capability: "external.lookup"}},
+		Tools:   []toolConfig{{Server: "fixture", Name: "lookup", Capability: "external.lookup"}},
 	}
 	if err := cfg.validate(); err == nil {
 		t.Fatal("public listen address accepted")
@@ -38,9 +38,9 @@ func TestConfigValidationRequiresLoopbackAndPinnedAllowlist(t *testing.T) {
 func TestAgentFactoryStepHarborMCPServiceEndToEnd(t *testing.T) {
 	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 	schema := map[string]any{
-		"type": "object",
-		"properties": map[string]any{"query": map[string]any{"type": "string"}},
-		"required": []string{"query"},
+		"type":                 "object",
+		"properties":           map[string]any{"query": map[string]any{"type": "string"}},
+		"required":             []string{"query"},
 		"additionalProperties": false,
 	}
 	mcpServer.AddTool(&mcp.Tool{
@@ -107,7 +107,7 @@ func TestAgentFactoryStepHarborMCPServiceEndToEnd(t *testing.T) {
 	invocation, err := json.Marshal(workflow.Invocation{
 		WorkflowID: "test-workflow", WorkflowVersion: "1",
 		WorkflowDigest: strings.Repeat("a", 64),
-		Capability: capability.Name, CapabilityVersion: capability.Version,
+		Capability:     capability.Name, CapabilityVersion: capability.Version,
 		Input: json.RawMessage(`{"query":"agentfactory"}`),
 	})
 	if err != nil {
@@ -152,6 +152,5 @@ func TestAgentFactoryStepHarborMCPServiceEndToEnd(t *testing.T) {
 		t.Fatalf("MCP result did not reach StepHarbor DAG output: %s %v", raw, err)
 	}
 }
-
 
 func boolPointer(value bool) *bool { return &value }

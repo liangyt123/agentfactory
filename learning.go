@@ -55,7 +55,7 @@ type learningReport struct {
 	SemanticPlan        *artifact.Ref           `json:"semantic_plan,omitempty"`
 	PlanningCalls       int                     `json:"planning_calls"`
 	Reconciliations     []artifact.Ref          `json:"reconciliations"`
-	Domain              *artifact.Ref            `json:"domain_snapshot,omitempty"`
+	Domain              *artifact.Ref           `json:"domain_snapshot,omitempty"`
 }
 
 // Split without dropping or rewriting an original object. Oversized input is

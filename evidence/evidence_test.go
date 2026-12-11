@@ -35,9 +35,9 @@ func TestRecordAndPortableBundleRoundTrip(t *testing.T) {
 			Location: Location{Locator: "00:00:12.400", StartMS: 12400, EndMS: 12401},
 		},
 		NormalizedArtifact: &normalized,
-		Coverage: []string{"frame at 12.4 seconds"},
-		Limitations: []string{"one frame does not prove movement behavior"},
-		CreatedAt: time.Unix(100, 0).UTC(),
+		Coverage:           []string{"frame at 12.4 seconds"},
+		Limitations:        []string{"one frame does not prove movement behavior"},
+		CreatedAt:          time.Unix(100, 0).UTC(),
 	})
 	if err != nil {
 		t.Fatal(err)

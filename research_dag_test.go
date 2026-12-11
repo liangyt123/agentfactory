@@ -19,7 +19,7 @@ func TestExecuteResearchUsesBoundedStepHarborDAG(t *testing.T) {
 	plan := researchPlan{Items: make([]researchItem, 4)}
 	for i := range plan.Items {
 		plan.Items[i] = researchItem{
-			ID: fmt.Sprintf("item-%d", i),
+			ID:  fmt.Sprintf("item-%d", i),
 			Gap: knowledgeGap{Kind: "verification", Question: fmt.Sprintf("question %d", i)},
 		}
 	}
