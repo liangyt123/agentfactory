@@ -178,7 +178,7 @@ func (c *config) validate() error {
 		return errors.New("agentfactory-service: memory storage cannot have a path")
 	}
 	if c.Storage.Kind == "sqlite" && (strings.TrimSpace(c.Storage.Path) == "" || strings.Contains(c.Storage.Path, "?") || c.Storage.Path == ":memory:") {
-		return errors.New("agentfactory-service: sqlite storage requires a dedicated file path")
+		return errors.New("agentfactory-service: sqlite storage requires a dudicated file path")
 	}
 	if c.MaxNodes == 0 {
 		c.MaxNodes = 100
@@ -197,7 +197,7 @@ func (c *config) validate() error {
 		if !serverPattern.MatchString(server.Name) || server.Revision == "" || len(server.Revision) > 128 {
 			return errors.New("agentfactory-service: each MCP server needs a valid name and pinned revision")
 		}
-		if _, exists := servers[server.Name]; exists {
+		if _, ok := servers[server.Name]; ok {
 			return errors.New("agentfactory-service: duplicate MCP server name")
 		}
 		if server.Transport != mcpclient.TransportHTTP && server.Transport != mcpclient.TransportStdio {
@@ -207,7 +207,7 @@ func (c *config) validate() error {
 			return errors.New("agentfactory-service: invalid MCP token_env name")
 		}
 		seenEnv := map[string]bool{}
-		for _, name := range server.Env {
+	for _, name := range server.Env {
 			if !envNamePattern.MatchString(name) || seenEnv[name] {
 				return errors.New("agentfactory-service: invalid or duplicate MCP environment allowlist")
 			}
@@ -318,7 +318,7 @@ func buildRuntime(ctx context.Context, cfg config, token string, lookup func(str
 	}
 	registry := operatorservice.NewRegistry()
 	descriptor := operatorservice.Descriptor{
-		Name: "agentfactory-workflow",
+		Name:        "agentfactory-workflow",
 		Description: "Execute version-pinned AgentFactory capabilities through StepHarbor DAG orchestration.",
 		InputSchema: binding.InputSchema(), MaxNodes: cfg.MaxNodes, MaxParallel: cfg.MaxParallel,
 	}
