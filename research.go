@@ -15,6 +15,7 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/storage/memory"
 	"github.com/liangyt123/stepharbor/plugins/workflow"
 	"github.com/liangyt123/stepharbor/src/dag"
+	"github.com/liangyt123/stepharbor/src/scheduler"
 
 	unknownpkg "github.com/liangyt123/agentfactory/unknown"
 )
@@ -261,7 +262,10 @@ func executeResearch(ctx context.Context, store artifact.Store, plan researchPla
 	parallel := min(4, len(nodes))
 	limits := dag.Limits{MaxNodes: len(nodes), MaxParallel: parallel}
 	app, err := stepharbor.Open(ctx, stepharbor.Config{
-		Storage: memory.Storage(), RecordCodec: record.RecordOptions{},
+		Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: parallel,
+		Resources: scheduler.ResourceConfig{
+			CPUSlots: parallel, NetworkSlots: parallel, DatabaseSlots: parallel, LiveSlots: parallel,
+		},
 	})
 	if err != nil {
 		return out, err
