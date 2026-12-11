@@ -63,8 +63,9 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: independent external source authentication, Recipe-to-request
-generalization, project execution and independent experimental validation.
+Next: persistent learning-run recovery, independent external source
+authentication, Recipe-to-request generalization, project execution and
+independent experimental validation.
 
 ### MCP-connected StepHarbor execution
 
