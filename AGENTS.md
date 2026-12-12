@@ -40,3 +40,7 @@ For autonomous video production, External Agent is the default decision provider
 ## Production-only acceptance
 
 Never manually modify a candidate or final artifact outside its registered production workflow. The external host may only supply typed decisions in response to issued requests. If a capability is missing or incorrect, repair the reusable capability or contract, test it, and let StepHarbor rerun it. Do not hand-author a one-off final video, patch media files in place, bypass a gate, or certify a manually repaired product as factory output.
+
+## Local preflight before remote submission
+
+Do not use CI as a formatter. Before creating or updating a remote commit, run actual local gofmt on every changed Go file, then verify gofmt -l is empty. In a local checkout run bash tools/dev/preflight.sh (format, test, build) using the module's Go toolchain; use --format-only if the full toolchain or modules are unavailable. If editing through a remote connector, first stage the changed Go sources locally and run gofmt, then submit the formatted bytes. CI is the independent final regression gate, not a replacement for local checks. Report missing checkout/toolchain/dependencies explicitly; do not claim a full local build when only formatting was run. Do not repeatedly trigger CI for predictable formatting defects.
