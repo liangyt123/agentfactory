@@ -13,9 +13,9 @@ StepHarbor's in-memory graph.
 Linux, trusted absolute Python executable and explicit provider directory
 are required. The provider directory contains director_cycle.py,
 director_cache.py, director_runtime.py, director_render.py, director_audit.py
-and external_agent.py. The latter renderer and review modules are currently
-distributed as a separate experimental source bundle, not embedded in the
-Go binary. The operator is responsible for installing trusted dependencies,
+and external_agent.py. All six modules are now versioned in tools/video in the repository, not
+embedded in the Go binary. Use the absolute path to tools/video as the
+provider directory. A matching standalone source bundle can also be used. The operator is responsible for installing trusted dependencies,
 including OpenCV, NumPy, Pillow, FFmpeg and a compatible CJK font. The
 provider code hash is bound across stages. Source, captions, and font hashes
 are checked by the provider. Do not supply model-generated executable paths.
@@ -46,6 +46,11 @@ verified caches across separate runs is a future optimization.
 Private-media tests exercised the Python stage adapter, including
 render -> request, response -> repair -> render -> request, and an accepted
 review that produced no new video. Ten existing Python tests passed.
-The Go binding was formatted locally; the complete Go integration needs
-the pinned dependency and CI, and the included Go DAG test uses a fake stage
-invoker. Do not confuse it with the real-media Python tests.
+The Go binding was formatted locally, and the actual pinned StepHarbor DAG
+tests passed in CI for d667021. The compiled CI binary was downloaded,
+checksum verified and then executed on private real media through three
+finite DAGs: render/request, apply/repair/render/request, and acceptance
+without rendering a third video. The four sampled shots and five caption
+samples passed after the repair. This real-media execution is separate from
+the synthetic Go unit test with a fake stage invoker. Provider sources are
+byte-identical to the tested local modules. No private media committed.
