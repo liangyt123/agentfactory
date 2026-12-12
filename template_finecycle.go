@@ -20,6 +20,7 @@ type templateFineAttempt struct {
 	Render artifact.Ref      `json:"render"`
 	Rhythm finevisual.Rhythm `json:"rhythm"`
 	Visual finevisual.Report `json:"visual"`
+	Editorial []sceneVisualVerdict `json:"editorial"`
 }
 
 // Select scene batches using actual measured failed windows or pixel
@@ -31,6 +32,11 @@ func templateRepairTargets(p videoingest.SceneProgram, attempt templateFineAttem
 			if s.StartFrame < end && s.EndFrame > start {
 				out[i] = true
 			}
+		}
+	}
+	for _, v := range attempt.Editorial {
+		if v.Scene >= 0 && v.Scene < len(p.Scenes) && !v.passed() {
+			out[v.Scene] = true
 		}
 	}
 	for _, o := range attempt.Visual.Observations {
@@ -113,8 +119,8 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 	var selectedEvidence artifact.Ref
 	opt := productioncycle.Options{
 		Initial: initial, MaxRepairs: repairs, PhaseTimeout: 45 * time.Minute,
-		Development: productioncycle.Suite{Ref: dev, CaseIDs: []string{"rhythm_screen", "sampled_visual"}},
-		Holdout:     productioncycle.Suite{Ref: hold, CaseIDs: []string{"actual_render_identity"}},
+		Development: productioncycle.Suite{Ref: dev, CaseIDs: []string{"rhythm_screen", "sampled_visual", "editorial_stills"}},
+		Holdout:     productioncycle.Suite{Ref: hold, CaseIDs: []string{"actual_render_identity", "editorial_holdout_stills"}},
 		CheckCandidate: func(ctx context.Context, r artifact.Ref) error {
 			_, err := load(ctx, r)
 			return err
@@ -152,10 +158,19 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 				return v, err
 			}
 			passed := identity.SHA256 == r.Receipt.VideoSHA256 && identity.SHA256 == a.Rhythm.SourceSHA
-			v.Receipt, v.Cases = evidence, []productioncycle.CaseResult{{ID: "actual_render_identity", Passed: passed}}
-			if passed {
+			items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, true)
+			if err != nil {
+				return v, err
+			}
+			editorialPassed := visualVerdictsPassed(items, len(record.Plan.SceneProgram.Scenes))
+			v.Receipt, err = saveJSON(ctx, store, map[string]any{"development": evidence, "candidate": candidate, "video_sha256": r.Receipt.VideoSHA256, "editorial": items})
+			if err != nil {
+				return v, err
+			}
+			v.Cases = []productioncycle.CaseResult{{ID: "actual_render_identity", Passed: passed}, {ID: "editorial_holdout_stills", Passed: editorialPassed}}
+			if passed && editorialPassed {
 				selected, err = capabilityOutput("render", a.Render)
-				selectedEvidence = evidence
+				selectedEvidence = v.Receipt
 			}
 			return v, err
 		}
@@ -191,13 +206,17 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		if err != nil {
 			return v, err
 		}
-		a := templateFineAttempt{Plan: candidate, Render: rref, Rhythm: rhythm, Visual: visual}
+		items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, false)
+		if err != nil {
+			return v, err
+		}
+		a := templateFineAttempt{Plan: candidate, Render: rref, Rhythm: rhythm, Visual: visual, Editorial: items}
 		v.Receipt, err = saveJSON(ctx, store, a)
 		if err != nil {
 			return v, err
 		}
 		attempts[candidate] = v.Receipt
-		v.Cases = []productioncycle.CaseResult{{ID: "rhythm_screen", Passed: finevisual.RhythmScreen(ref, rhythm)}, {ID: "sampled_visual", Passed: visual.Passed}}
+		v.Cases = []productioncycle.CaseResult{{ID: "rhythm_screen", Passed: finevisual.RhythmScreen(ref, rhythm)}, {ID: "sampled_visual", Passed: visual.Passed}, {ID: "editorial_stills", Passed: visualVerdictsPassed(items, len(record.Plan.SceneProgram.Scenes))}}
 		return v, nil
 	}
 	opt.Repair = func(ctx context.Context, candidate, suite artifact.Ref, last productioncycle.Verification) (artifact.Ref, error) {
@@ -214,7 +233,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			return artifact.Ref{}, errors.New("no actionable scene interval")
 		}
 		updated, err := reviseTemplateScenes(ctx, store, record, *resources.TemplateProfile, resources.TemplateModel, targets,
-			map[string]any{"rhythm": a.Rhythm, "visual": a.Visual})
+			map[string]any{"rhythm": a.Rhythm, "visual": a.Visual, "editorial": a.Editorial})
 		if err != nil {
 			return artifact.Ref{}, err
 		}

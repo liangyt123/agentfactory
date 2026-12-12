@@ -409,6 +409,11 @@ func runVideoProduce(args []string) (retErr error) {
 		if profile.Rhythm.SourceSHA == identity.SHA256 {
 			return errors.New("template must be independent of raw input")
 		}
+		report.Stage = "template_visual_study"
+		profile.Visual, err = studyTemplateVisual(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
+		if err != nil {
+			return err
+		}
 		ref, err := saveJSON(ctx, store, profile)
 		if err != nil {
 			return err

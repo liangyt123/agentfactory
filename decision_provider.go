@@ -68,7 +68,8 @@ type decisionRequest struct {
 	Schema  string `json:"schema"`
 	ID      string `json:"id"`
 	Purpose string `json:"purpose"`
-	Prompt  string `json:"prompt"`
+	Prompt      string                 `json:"prompt"`
+	Attachments []decisionAttachment   `json:"attachments,omitempty"`
 }
 
 type decisionResponse struct {
@@ -134,6 +135,10 @@ func readDecision(path string) ([]byte, error) {
 }
 
 func externalDecision[T any](ctx context.Context, p *decisionProvider, purpose, prompt string, validate func(T) error) (T, error) {
+	return externalMediaDecision(ctx, p, purpose, prompt, nil, validate)
+}
+
+func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purpose, prompt string, media []decisionMedia, validate func(T) error) (T, error) {
 	var out T
 	if p.root == "" || !filepath.IsAbs(p.root) || len(prompt) == 0 || len(prompt) > 256<<10 ||
 		!recipeIdentifier.MatchString(purpose) || validate == nil {
@@ -149,7 +154,11 @@ func externalDecision[T any](ctx context.Context, p *decisionProvider, purpose, 
 	}
 	request := filepath.Join(dir, "request.json")
 	response := filepath.Join(dir, "response.json")
-	if err := writeDecision(request, decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: id, Purpose: purpose, Prompt: prompt}); err != nil {
+	attachments, err := stageDecisionMedia(dir, media)
+	if err != nil {
+		return out, err
+	}
+	if err := writeDecision(request, decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: id, Purpose: purpose, Prompt: prompt, Attachments: attachments}); err != nil {
 		return out, err
 	}
 	raw, err := readDecision(request)
@@ -186,6 +195,9 @@ func externalDecision[T any](ctx context.Context, p *decisionProvider, purpose, 
 			current, err := readDecision(request)
 			if err != nil || digest(current) != hash {
 				return out, errors.New("external decision request changed")
+			}
+			if err := checkDecisionMedia(dir, attachments); err != nil {
+				return out, err
 			}
 			receipt := map[string]any{"request_sha256": hash, "response_sha256": digest(raw), "reviewer": envelope.Reviewer, "scope": "validated response contract, not authenticated model identity"}
 			if err := writeDecision(filepath.Join(dir, "accepted.json"), receipt); err != nil {

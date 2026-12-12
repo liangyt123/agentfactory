@@ -36,3 +36,7 @@ The production task is complete only when the actual requested artifact passes i
 ## Intelligence provider
 
 For autonomous video production, External Agent is the default decision provider. Do not introduce a mandatory local LLM or API credential. Keep the existing StepHarbor lifecycle, use source-bound decision requests, validate every response, and distinguish live host handoff from durable process resume. Local model execution is explicit opt-in only. See docs/EXTERNAL-DECISIONS.md.
+
+## Production-only acceptance
+
+Never manually modify a candidate or final artifact outside its registered production workflow. The external host may only supply typed decisions in response to issued requests. If a capability is missing or incorrect, repair the reusable capability or contract, test it, and let StepHarbor rerun it. Do not hand-author a one-off final video, patch media files in place, bypass a gate, or certify a manually repaired product as factory output.
