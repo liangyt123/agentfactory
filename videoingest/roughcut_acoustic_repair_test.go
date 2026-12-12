@@ -40,7 +40,7 @@ func TestQuietRetakeRepairPreservesRetainedFrames(t *testing.T) {
 
 func TestQuietRetakeRepairRejectsSpeechAndTampering(t *testing.T) {
 	p, pcm := repairFixture()
-	for i := 2440*16; i < 2560*16; i++ {
+	for i := 2440 * 16; i < 2560*16; i++ {
 		binary.LittleEndian.PutUint16(pcm[i*2:i*2+2], 12000)
 	}
 	if _, ok := deriveRetakeRepair(pcm, p.Candidates[0], p.Tokens, 300); ok {

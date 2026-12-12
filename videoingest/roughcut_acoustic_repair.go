@@ -66,7 +66,7 @@ func quietRetakeFrame(pcm []byte, frame int64) bool {
 	peakLimit := math.Pow(10, -35.0/20)
 	for j := int64(0); j < 12; j++ {
 		var sum float64
-		for i := start+j*160; i < start+(j+1)*160; i++ {
+		for i := start + j*160; i < start+(j+1)*160; i++ {
 			x := float64(int16(binary.LittleEndian.Uint16(pcm[i*2:i*2+2]))) / 32768
 			if math.Abs(x) > peakLimit {
 				return false
