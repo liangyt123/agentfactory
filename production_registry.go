@@ -28,6 +28,7 @@ type productionResources struct {
 	HFExecutable   string
 	HFEntry        string
 	FineAssets     *fineAssetConfig
+	RetakeGate     bool
 }
 
 func contractField(name, kind string) recipeField {
@@ -337,6 +338,11 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				if err != nil {
 					return nil, err
 				}
+				if resources.RetakeGate {
+					if err := gateResidualRetakes(ctx, store, resources.OutputRoot, source, transcript); err != nil {
+						return nil, err
+					}
+				}
 				record, err := compileHFPlan(ctx, store, source, transcript, &media, title, layout)
 				if err == nil && resources.FineAssets != nil {
 					record, err = buildFineAssetPlan(ctx, store, record, *resources.FineAssets)
@@ -409,6 +415,9 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 func checkRuntimeApproval(ctx context.Context, store artifact.Store, path string, approval videoingest.CutApproval, plan videoingest.RoughCutPlan) error {
 	if approval.RuntimePolicy == nil && approval.RuntimeCatalog == nil {
 		return nil
+	}
+	if plan.Policy.RecallRetakeSequences {
+		return errors.New("experimental adjacent retake recall requires explicit review, not a legacy runtime approval")
 	}
 	if path == "" {
 		return errors.New("runtime catalog required for runtime-bound approval")

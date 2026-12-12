@@ -172,6 +172,7 @@ func runVideoProduce(args []string) (retErr error) {
 	imageLocal := fs.Bool("asset-image-local-captions", false, "allow private caption excerpts only to trusted loopback generator")
 	fineCatalogPath := fs.String("finecut-catalog", "data/finecut-runtime.json", "approved finecut runtime catalog")
 	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed or runtime")
+	retakeGate := fs.Bool("retake-gate", false, "recall adjacent retakes and block finecut on residual retake hypotheses")
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
 	from := fs.String("plan", "", "optional previously prepared immutable plan reference")
 	approvalPath := fs.String("approval", "", "explicit reviewed approval JSON")
@@ -282,7 +283,9 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return err
 		}
-		plan, err = videoingest.PlanRoughCut(ctx, absSource, tools, speech, ref, videoingest.DefaultRoughCutPolicy())
+		policy := videoingest.DefaultRoughCutPolicy()
+		policy.RecallRetakeSequences = *retakeGate
+		plan, err = videoingest.PlanRoughCut(ctx, absSource, tools, speech, ref, policy)
 		if err != nil {
 			return err
 		}
@@ -361,7 +364,7 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
-		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig}
+		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate}
 	handlers := applicationProductionCatalog(store, resources)
 	// Emit stage names, not raw transcript contents or local credentials.
 	for i := range handlers {

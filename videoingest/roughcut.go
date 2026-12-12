@@ -49,6 +49,7 @@ type RoughCutPolicy struct {
 	LongPauseMS            int64   `json:"long_pause_ms"`
 	GuardMS                int64   `json:"word_guard_ms"`
 	RepairRetakeBoundaries bool    `json:"repair_retake_boundaries,omitempty"`
+	RecallRetakeSequences  bool    `json:"recall_retake_sequences,omitempty"`
 }
 
 type RoughCutPlan struct {
@@ -281,6 +282,9 @@ func RoughCutCandidates(tokens []CutToken, silences []CutRange, p RoughCutPolicy
 	}
 	if len(out) > 512 {
 		return nil, errors.New("candidate count exceeds review budget")
+	}
+	if p.RecallRetakeSequences {
+		return recallAdjacentRetakes(tokens, out)
 	}
 	return out, nil
 }
