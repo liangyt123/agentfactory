@@ -186,6 +186,7 @@ func runVideoProduce(args []string) (retErr error) {
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
 	from := fs.String("plan", "", "optional previously prepared immutable plan reference")
 	reuseASR := fs.String("reuse-asr-plan", "", "reuse original source-bound ASR from an older plan, remeasure current candidates")
+	reuseASRReview := fs.String("reuse-asr-review", "", "replay completed original ASR review evidence against the exact base transcript")
 	reuseReview := fs.Bool("reuse-source-review", false, "reuse the exact source review from -reuse-asr-plan, remeasure candidate boundaries")
 	approvalPath := fs.String("approval", "", "explicit reviewed approval JSON")
 	prepare := fs.Bool("prepare-only", false, "run original ASR and prepare reviewable plan only")
@@ -204,6 +205,9 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if *reuseASR != "" && (!*execute || *mode != "autonomous" || *from != "") {
 		return errors.New("reuse-asr-plan requires autonomous execution without -plan")
+	}
+	if *reuseASRReview != "" && (*reuseASR == "" || *reuseReview) {
+		return errors.New("reuse-asr-review requires reuse-asr-plan without reuse-source-review")
 	}
 	if *reuseReview && *reuseASR == "" {
 		return errors.New("reuse-source-review requires -reuse-asr-plan")
@@ -379,12 +383,25 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if *execute && *mode == "autonomous" {
 		report.Stage = "source_asr_window_review"
-		revised, evidence, err := reviewOriginalASR(ctx, store, retakeModel, py, absModel, absSource, root, identity, plan.Transcript)
+		var revised, evidence artifact.Ref
+		if *reuseASRReview != "" {
+			r, parseErr := parseRecipeArtifactRef(*reuseASRReview)
+			if parseErr != nil || r == nil {
+				return errors.New("invalid ASR review reference")
+			}
+			evidence = *r
+			revised, err = replayASRWindowReview(ctx, store, identity, plan.Transcript, evidence)
+		} else {
+			revised, evidence, err = reviewOriginalASR(ctx, store, retakeModel, py, absModel, absSource, root, identity, plan.Transcript)
+		}
 		if err != nil {
 			return err
 		}
 		if evidence.SHA256 != "" {
 			report.ASRReview = &evidence
+			if err := writeLocalVideoJSON(filepath.Join(root, "asr-review-ref.json"), evidence); err != nil {
+				return err
+			}
 		}
 		if revised != plan.Transcript {
 			if *reuseReview {
