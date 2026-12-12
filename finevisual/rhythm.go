@@ -85,7 +85,7 @@ func MeasureRhythm(ctx context.Context, path string) (Rhythm, error) {
 				run = 0
 			}
 			if windowCount == 20 {
-				windows = append(windows, RhythmWindow{StartMS: (n-20)*250, EndMS: n*250, LowPermille: windowLow*1000/20})
+				windows = append(windows, RhythmWindow{StartMS: (n - 20) * 250, EndMS: n * 250, LowPermille: windowLow * 1000 / 20})
 				windowLow, windowCount = 0, 0
 			}
 		}
@@ -99,11 +99,11 @@ func MeasureRhythm(ctx context.Context, path string) (Rhythm, error) {
 		return out, errors.New("rhythm observation missing or source changed")
 	}
 	if windowCount > 0 {
-		windows = append(windows, RhythmWindow{StartMS: (len(deltas)-windowCount)*250, EndMS: len(deltas)*250, LowPermille: windowLow*1000/windowCount})
+		windows = append(windows, RhythmWindow{StartMS: (len(deltas) - windowCount) * 250, EndMS: len(deltas) * 250, LowPermille: windowLow * 1000 / windowCount})
 	}
 	sort.Ints(deltas)
-	return Rhythm{SourceSHA: before, Samples: len(deltas)+1, MedianDelta: deltas[len(deltas)/2],
-		P90Delta: deltas[(len(deltas)-1)*9/10], LowPermille: low*1000/len(deltas), LongestLowMS: longest * 250, Windows: windows}, nil
+	return Rhythm{SourceSHA: before, Samples: len(deltas) + 1, MedianDelta: deltas[len(deltas)/2],
+		P90Delta: deltas[(len(deltas)-1)*9/10], LowPermille: low * 1000 / len(deltas), LongestLowMS: longest * 250, Windows: windows}, nil
 }
 
 // Screening only. A similar change distribution can still be irrelevant,

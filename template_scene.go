@@ -31,7 +31,7 @@ func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, pa
 		return templateReference{}, errors.New("reference cut measurement missing or source changed")
 	}
 	var observation struct {
-		OK bool `json:"ok"`
+		OK    bool `json:"ok"`
 		Shots []struct {
 			Seconds float64 `json:"seconds"`
 		} `json:"shots"`
@@ -163,7 +163,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 				program.Scenes = append(program.Scenes, prior.Scenes[i:i+len(batch)]...)
 				continue
 			}
-			input["previous_scenes"] = prior.Scenes[i:i+len(batch)]
+			input["previous_scenes"] = prior.Scenes[i : i+len(batch)]
 			input["observed_defects"] = feedback
 		}
 		raw, err := json.Marshal(input)
