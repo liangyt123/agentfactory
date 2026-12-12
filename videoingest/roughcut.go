@@ -33,20 +33,22 @@ type CutToken struct {
 }
 
 type CutCandidate struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
-	Range   CutRange `json:"proposed_range"`
-	Tokens  []int    `json:"delete_tokens,omitempty"`
-	Compare []int    `json:"compare_tokens,omitempty"`
-	Reason  string   `json:"reason"`
+	ID             string      `json:"id"`
+	Kind           string      `json:"kind"`
+	Range          CutRange    `json:"proposed_range"`
+	Tokens         []int       `json:"delete_tokens,omitempty"`
+	Compare        []int       `json:"compare_tokens,omitempty"`
+	Reason         string      `json:"reason"`
+	AcousticFrames *FrameRange `json:"acoustic_frames,omitempty"`
 }
 
 type RoughCutPolicy struct {
-	NoiseDB      float64 `json:"noise_db"`
-	MinSilenceMS int64   `json:"min_silence_ms"`
-	PauseMS      int64   `json:"pause_ms"`
-	LongPauseMS  int64   `json:"long_pause_ms"`
-	GuardMS      int64   `json:"word_guard_ms"`
+	NoiseDB                float64 `json:"noise_db"`
+	MinSilenceMS           int64   `json:"min_silence_ms"`
+	PauseMS                int64   `json:"pause_ms"`
+	LongPauseMS            int64   `json:"long_pause_ms"`
+	GuardMS                int64   `json:"word_guard_ms"`
+	RepairRetakeBoundaries bool    `json:"repair_retake_boundaries,omitempty"`
 }
 
 type RoughCutPlan struct {
@@ -63,7 +65,7 @@ type RoughCutPlan struct {
 }
 
 func DefaultRoughCutPolicy() RoughCutPolicy {
-	return RoughCutPolicy{NoiseDB: -35, MinSilenceMS: 1200, PauseMS: 450, LongPauseMS: 800, GuardMS: 80}
+	return RoughCutPolicy{NoiseDB: -35, MinSilenceMS: 1200, PauseMS: 450, LongPauseMS: 800, GuardMS: 80, RepairRetakeBoundaries: true}
 }
 
 func (p RoughCutPolicy) validate() error {
@@ -344,6 +346,9 @@ func PlanRoughCut(ctx context.Context, path string, tools FFmpegToolchain, s Spe
 		return plan, err
 	}
 	refineQuietCandidates(raw, candidates, tokens, p)
+	if p.RepairRetakeBoundaries {
+		refineRetakeRepairs(raw, candidates, tokens, frameCeil(source.DurationMS))
+	}
 	after, size, err := hashSource(path, defaultMaxSource)
 	if err != nil || after != source.SHA256 || size != source.SizeBytes {
 		return plan, errors.New("source changed during rough cut analysis")
@@ -396,6 +401,8 @@ func BuildRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
 		byID[candidate.ID] = candidate
 	}
 	seen, deleted := map[string]bool{}, map[int]bool{}
+	// These exceptions apply only to deleted edge tokens; retained token coverage is unchanged.
+	repairedStart, repairedEnd := map[int]int64{}, map[int]int64{}
 	for _, id := range ids {
 		c, ok := byID[id]
 		if !ok || seen[id] {
@@ -413,6 +420,25 @@ func BuildRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
 			}
 		} else if c.Kind != "pause" {
 			return out, errors.New("unknown cut kind")
+		}
+		if c.AcousticFrames != nil {
+			if !plan.Policy.RepairRetakeBoundaries || !validRetakeRepair(c, plan.Tokens, out.SourceFrames) {
+				return out, errors.New("invalid acoustic retake repair")
+			}
+			a, b = c.AcousticFrames.Start, c.AcousticFrames.End
+			first, last := c.Tokens[0], c.Tokens[len(c.Tokens)-1]
+			if a > frameFloor(plan.Tokens[first].StartMS) {
+				if _, exists := repairedStart[first]; exists {
+					return out, errors.New("conflicting retake boundary repairs")
+				}
+				repairedStart[first] = a
+			}
+			if b < frameCeil(plan.Tokens[last].EndMS) {
+				if _, exists := repairedEnd[last]; exists {
+					return out, errors.New("conflicting retake boundary repairs")
+				}
+				repairedEnd[last] = b
+			}
 		}
 		if a < 0 || b > out.SourceFrames || b-a < 1 {
 			return out, errors.New("cut has no valid frame interval")
@@ -447,6 +473,17 @@ func BuildRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
 	j := 0
 	for i, token := range plan.Tokens {
 		a, b := frameFloor(token.StartMS), frameCeil(token.EndMS)
+		if deleted[i] {
+			if x, ok := repairedStart[i]; ok {
+				a = x
+			}
+			if x, ok := repairedEnd[i]; ok {
+				b = x
+			}
+			if a >= b {
+				return out, errors.New("empty repaired token interval")
+			}
+		}
 		for j < len(merged) && merged[j].End <= a {
 			j++
 		}

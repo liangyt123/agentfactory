@@ -174,6 +174,32 @@ func RenderRoughCut(ctx context.Context, source, outputDir string, tools FFmpegT
 	if err != nil || identity != plan.Source {
 		return out, errors.New("render source identity mismatch")
 	}
+	// Plans are untrusted inputs even when this API is called directly.
+	selected := map[string]bool{}
+	for _, id := range ids {
+		selected[id] = true
+	}
+	var repairs []CutCandidate
+	for _, c := range plan.Candidates {
+		if selected[c.ID] && c.AcousticFrames != nil {
+			repairs = append(repairs, c)
+		}
+	}
+	if len(repairs) != 0 {
+		ff, _ := tools.binaries()
+		pcm, _, err := runProcess(ctx, ff, []string{"-protocol_whitelist", "file,pipe", "-hide_banner", "-loglevel", "error", "-nostdin",
+			"-copyts", "-start_at_zero", "-i", source, "-map", "0:a:0", "-vn", "-af", "aresample=16000:async=1:first_pts=0",
+			"-ac", "1", "-c:a", "pcm_s16le", "-f", "s16le", "-"}, 64<<20)
+		if err != nil {
+			return out, err
+		}
+		for _, c := range repairs {
+			f, ok := deriveRetakeRepair(pcm, c, plan.Tokens, edl.SourceFrames)
+			if !ok || f != *c.AcousticFrames {
+				return out, errors.New("acoustic retake repair differs from source")
+			}
+		}
+	}
 	v, a, err := mediaTimings(ctx, source, tools)
 	if err != nil {
 		return out, err
