@@ -415,3 +415,10 @@ The shared [production lifecycle](docs/PRODUCTION-CYCLE.md) supports both the br
 [HyperFrames local provider](docs/HYPERFRAMES.md) adds experimental source-bound fine-editing and rendering capabilities.
 
 [Local raw-video production](docs/HYPERFRAMES.md#local-raw-video-production) accepts an original oral presentation and runs the typed production graph.
+
+### External research and Resource2Skill
+
+Use [the Resource2Skill integration guide](docs/RESOURCE2SKILL.md) for the pinned
+original skill wiki audit/inspection adapter and offline external media research.
+No nested agent harness, Docker or separate model API is required for external
+research; upstream model-driven distillation is a separate optional capability.

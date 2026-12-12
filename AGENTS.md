@@ -21,3 +21,10 @@ For game-project authoring, source-evidence preservation, per-asset collision co
 - Preserve source hashes, timecodes/frame locations, exact quotations, coverage and limitations. Do not infer missing visual details from subtitles.
 - Evidence bundles must be digest-checked on export/import. Original media remains private and is not implicitly embedded in bundles.
 - For the planned short-video acceptance run, follow docs/VIDEO-VALIDATION.md. Keep transcript claims, frame observations and real runtime test results separate.
+
+## Resource-to-skill research
+
+For resource-driven skill work follow .agents/skills/agentfactory-research/SKILL.md.
+Use the existing external agent, trusted tools and evidence gates; do not introduce
+another mandatory agent harness. Prefer upstream Resource2Skill libraries where
+applicable. Keep its unverified candidates separate from admitted Recipes.

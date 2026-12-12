@@ -5,12 +5,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
-import signal
-import time
 import uuid
 
-from freehand_provider import disjoint, hash_file, input_manifest, require
+from research_provider import disjoint, hash_file, input_manifest, require
 
 COMMON = {"input", "work", "home", "task", "output", "timeout_seconds", "allow_network", "backend", "media_verification"}
 EXTERNAL_SCHEMA = "agentfactory.research-run/v1"
@@ -19,82 +16,18 @@ CANDIDATE = "candidate.json"
 
 
 def backend(r):
-    return r.get("backend", "docker")
+    return r.get("backend", "external")
 
 
 def validate_backend(r):
-    require(type(r) is dict, "invalid operator request")
-    mode = backend(r)
-    if mode == "docker":
-        require(r.keys() <= COMMON | {"image", "prior_receipt"}, "invalid Docker request fields")
-        require(isinstance(r.get("image"), str) and re.fullmatch(r"sha256:[0-9a-f]{64}", r["image"]), "immutable local Docker image required")
-    elif mode == "native":
-        require(r.keys() <= COMMON | {"native_executable", "native_sha256", "allow_native_host_execution", "prior_receipt"}, "invalid native request fields")
-        require(r.get("allow_native_host_execution") is True and r.get("allow_network") is True,
-                "native requires explicit host execution and network-risk consent; no sandbox")
-        exe = r.get("native_executable")
-        require(type(exe) is str and Path(exe).is_absolute(), "absolute trusted FreeHand executable required")
-        exe = Path(exe)
-        require(exe.is_file() and exe == exe.resolve(strict=True) and os.access(exe, os.X_OK), "regular executable without symlinks required")
-        require(r.get("native_sha256") == hash_file(exe), "native executable hash mismatch")
-        for name in ("input", "work", "home"):
-            if name in r and type(r[name]) is str:
-                require(disjoint(exe, Path(r[name]).resolve()), "executable must be outside agent directories")
-    elif mode == "external":
-        require(r.keys() <= COMMON, "invalid external request fields")
-        require(r.get("allow_network") is False and "media_verification" in r, "external mode requires local-only capture and a media gate")
-    else:
-        raise ValueError("unsupported research backend")
+    require(type(r) is dict and r.keys() <= COMMON, "invalid local research request")
+    require(backend(r) == "external" and r.get("allow_network") is False and "media_verification" in r,
+            "external local capture with a media gate required")
 
 
 def identity_for(r, p):
-    mode = backend(r)
-    identity = dict(input=str(p["input"]), work=str(p["work"]), home=str(p["home"]),
-                    input_sha256=input_manifest(p["input"]))
-    # Keep the existing Docker receipt identity compatible with old sessions.
-    if mode == "docker":
-        identity["image"] = r["image"]
-    elif mode == "native":
-        identity.update(backend=mode, native_executable=r["native_executable"], native_sha256=r["native_sha256"])
-    else:
-        identity["backend"] = mode
-    return identity
-
-
-def native_command(r, resume):
-    require(backend(r) == "native", "wrong backend")
-    validate_backend(r)
-    command = [r["native_executable"]]
-    if resume:
-        command += ["--resume", resume]
-    return command + ["--json", "-p", "-"]
-
-
-def native_cleanup(proc):
-    """Best effort only: escaped sessions are outside this process-group check."""
-    if proc is None:
-        return True
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    except OSError:
-        return False
-    try:
-        proc.wait(timeout=5)
-    except (OSError, TimeoutError):
-        return False
-    except Exception:
-        return False
-    for _ in range(20):
-        try:
-            os.killpg(proc.pid, 0)
-        except ProcessLookupError:
-            return True
-        except OSError:
-            return False
-        time.sleep(.1)
-    return False
+    return dict(backend="external", input=str(p["input"]), work=str(p["work"]),
+                home=str(p["home"]), input_sha256=input_manifest(p["input"]))
 
 
 @contextlib.contextmanager

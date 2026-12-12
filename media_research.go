@@ -14,14 +14,13 @@ import (
 	"time"
 )
 
-// A single research assignment is one StepHarbor capability. FreeHand owns
-// its inner loop in Docker/native mode; external mode consumes a file handoff.
-func runFreeHandResearch(args []string) error {
-	fs := flag.NewFlagSet("freehand-research", flag.ContinueOnError)
+// Consume one external research handoff and independently replay its evidence.
+func runMediaResearch(args []string) error {
+	fs := flag.NewFlagSet("media-research", flag.ContinueOnError)
 	python := fs.String("python", "", "absolute trusted Python executable")
-	runner := fs.String("runner", "", "absolute trusted freehand_provider.py")
+	runner := fs.String("runner", "", "absolute trusted research_provider.py")
 	request := fs.String("request", "", "operator-owned local request JSON")
-	execute := fs.Bool("execute", false, "authorize local research or external evidence capture")
+	execute := fs.Bool("execute", false, "authorize local external evidence capture")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -35,15 +34,15 @@ func runFreeHandResearch(args []string) error {
 	out := []recipeField{contractField("receipt", "object")}
 	verified := []recipeField{contractField("replay", "object")}
 	plan := recipeProposal{Inputs: in, Steps: []recipeStep{{
-		ID: "freehand", Owner: "plugin", Execution: "tool", CapabilityID: "freehand",
+		ID: "research_capture", Owner: "plugin", Execution: "tool", CapabilityID: "research_capture",
 		Inputs: in, Outputs: out, Bindings: []recipeBinding{{Input: "request", Source: "request", Output: "request"}},
 	}, {
 		ID: "media_replay", Owner: "plugin", Execution: "tool", CapabilityID: "media_replay",
-		Inputs: out, Outputs: verified, DependsOn: []string{"freehand"},
-		Bindings: []recipeBinding{{Input: "receipt", Source: "step_output", StepID: "freehand", Output: "receipt"}},
+		Inputs: out, Outputs: verified, DependsOn: []string{"research_capture"},
+		Bindings: []recipeBinding{{Input: "receipt", Source: "step_output", StepID: "research_capture", Output: "receipt"}},
 	}}}
 	handler := productionHandler{Descriptor: productionCapabilityDescriptor{
-		Domain: "research", ID: "freehand", Version: "v1", Purpose: "Run selected research backend or consume external handoff", Inputs: in, Outputs: out,
+		Domain: "research", ID: "research_capture", Version: "v1", Purpose: "Capture declarative external research handoff", Inputs: in, Outputs: out,
 	}, Execute: func(ctx context.Context, values productionValues) (productionValues, error) {
 		var path string
 		if json.Unmarshal(values["request"], &path) != nil || path != *request {
@@ -51,7 +50,7 @@ func runFreeHandResearch(args []string) error {
 		}
 		cmd := exec.CommandContext(ctx, *python, "-I", *runner, "--request", path)
 		cmd.Stderr = os.Stderr
-		// Give the trusted provider time to remove its container on cancellation.
+		// Give the trusted provider time to stop on cancellation.
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 		cmd.WaitDelay = 30 * time.Second
 		raw, err := cmd.Output()
@@ -61,7 +60,7 @@ func runFreeHandResearch(args []string) error {
 			PromotionAllowed *bool  `json:"promotion_allowed"`
 		}
 		if len(raw) == 0 || len(raw) > 32<<10 || json.Unmarshal(raw, &receipt) != nil ||
-			(receipt.Schema != "agentfactory.freehand-run/v1" && receipt.Schema != "agentfactory.research-run/v1") ||
+			(receipt.Schema != "agentfactory.research-run/v1") ||
 			receipt.PromotionAllowed == nil || *receipt.PromotionAllowed {
 			return nil, errors.New("invalid research receipt; inspect private output")
 		}
@@ -99,7 +98,7 @@ func runFreeHandResearch(args []string) error {
 		}
 		return productionValues{"replay": json.RawMessage(raw)}, nil
 	}}
-	// The provider enforces its own wall-clock limit and container cleanup.
+	// Bound the trusted local capture and replay.
 	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Minute)
 	defer cancel()
 	raw, _ := json.Marshal(*request)
@@ -114,9 +113,9 @@ func runFreeHandResearch(args []string) error {
 		return err
 	}
 	if result.Status == "not_requested" {
-		return json.NewEncoder(os.Stdout).Encode(results["freehand"]["receipt"])
+		return json.NewEncoder(os.Stdout).Encode(results["research_capture"]["receipt"])
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]json.RawMessage{
-		"research": results["freehand"]["receipt"], "media_replay": results["media_replay"]["replay"],
+		"research": results["research_capture"]["receipt"], "media_replay": results["media_replay"]["replay"],
 	})
 }

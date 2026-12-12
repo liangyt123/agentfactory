@@ -5,8 +5,8 @@ import subprocess
 import tempfile
 import unittest
 
-from freehand_provider import hash_file, validate_request, run, verify_run
-from research_backend import native_command, native_cleanup, prepare_external
+from research_provider import validate_request, run, verify_run
+from research_backend import prepare_external
 
 
 class BackendTest(unittest.TestCase):
@@ -21,29 +21,11 @@ class BackendTest(unittest.TestCase):
         self.req.update(timeout_seconds=60, allow_network=False)
         self.request = self.root/"request.json"
 
-    def test_native_explicit_and_hash_bound(self):
-        exe = self.root/"freehand"
-        exe.write_text("#!/bin/sh\nexit 0\n")
-        exe.chmod(0o700)
-        self.req.update(backend="native", native_executable=str(exe), native_sha256=hash_file(exe))
-        with self.assertRaises(ValueError):
-            validate_request(self.req)
-        self.req.update(allow_network=True, allow_native_host_execution=True)
-        validate_request(self.req)
-        self.assertEqual(native_command(self.req, "session"), [str(exe), "--resume", "session", "--json", "-p", "-"])
-        exe.write_text("changed")
-        with self.assertRaises(ValueError):
-            validate_request(self.req)
-
-    def test_native_group_cleanup(self):
-        proc = subprocess.Popen(["sleep", "30"], start_new_session=True)
-        try:
-            self.assertTrue(native_cleanup(proc))
-            self.assertIsNotNone(proc.poll())
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+    def test_rejects_agent_backends(self):
+        for mode in ("docker", "native"):
+            self.req["backend"] = mode
+            with self.assertRaises(ValueError):
+                validate_request(self.req)
 
     def test_external_actual_media_and_tamper(self):
         source = self.root/"input"/"fixture.mp4"
