@@ -116,8 +116,8 @@ func runVideoAnalysis(command string, args []string) error {
 			return err
 		}
 		result = struct {
-			Baseline   artifact.Ref                    `json:"baseline"`
-			Holdout    artifact.Ref                    `json:"holdout"`
+			Baseline   artifact.Ref                   `json:"baseline"`
+			Holdout    artifact.Ref                   `json:"holdout"`
 			Comparison videoingest.TemplateEvaluation `json:"comparison"`
 		}{*ref, *held, comparison}
 	default:
