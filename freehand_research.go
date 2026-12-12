@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,9 +33,14 @@ func runFreeHandResearch(args []string) error {
 	}
 	in := []recipeField{contractField("request", "string")}
 	out := []recipeField{contractField("receipt", "object")}
+	verified := []recipeField{contractField("replay", "object")}
 	plan := recipeProposal{Inputs: in, Steps: []recipeStep{{
 		ID: "freehand", Owner: "plugin", Execution: "tool", CapabilityID: "freehand",
 		Inputs: in, Outputs: out, Bindings: []recipeBinding{{Input: "request", Source: "request", Output: "request"}},
+	}, {
+		ID: "media_replay", Owner: "plugin", Execution: "tool", CapabilityID: "media_replay",
+		Inputs: out, Outputs: verified, DependsOn: []string{"freehand"},
+		Bindings: []recipeBinding{{Input: "receipt", Source: "step_output", StepID: "freehand", Output: "receipt"}},
 	}}}
 	handler := productionHandler{Descriptor: productionCapabilityDescriptor{
 		Domain: "research", ID: "freehand", Version: "v1", Purpose: "Run pinned external FreeHand research", Inputs: in, Outputs: out,
@@ -63,13 +69,53 @@ func runFreeHandResearch(args []string) error {
 		}
 		return productionValues{"receipt": json.RawMessage(raw)}, nil
 	}}
+	gate := productionHandler{Descriptor: productionCapabilityDescriptor{
+		Domain: "research", ID: "media_replay", Version: "v1", Purpose: "Replay optional frozen media observations", Inputs: out, Outputs: verified,
+	}, Execute: func(ctx context.Context, values productionValues) (productionValues, error) {
+		var receipt struct {
+			MediaVerification json.RawMessage `json:"media_verification"`
+		}
+		if err := json.Unmarshal(values["receipt"], &receipt); err != nil {
+			return nil, err
+		}
+		if len(receipt.MediaVerification) == 0 {
+			return productionValues{"replay": json.RawMessage(`{"status":"not_requested","promotion_allowed":false}`)}, nil
+		}
+		cmd := exec.CommandContext(ctx, *python, "-I", *runner, "--request", *request, "--verify-media")
+		cmd.Stdin = bytes.NewReader(values["receipt"])
+		cmd.Stderr = os.Stderr
+		raw, err := cmd.Output()
+		var result struct {
+			Schema           string `json:"schema"`
+			Status           string `json:"status"`
+			SamplesVerified  int    `json:"samples_verified"`
+			PromotionAllowed *bool  `json:"promotion_allowed"`
+		}
+		if err != nil || len(raw) == 0 || len(raw) > 32<<10 || json.Unmarshal(raw, &result) != nil ||
+			result.Schema != "agentfactory.media-replay/v1" || result.Status != "observation_reproduced" ||
+			result.SamplesVerified < 1 || result.SamplesVerified > 120 || result.PromotionAllowed == nil || *result.PromotionAllowed {
+			return nil, errors.New("media evidence replay failed; inspect private output")
+		}
+		return productionValues{"replay": json.RawMessage(raw)}, nil
+	}}
 	// The provider enforces its own wall-clock limit and container cleanup.
 	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Minute)
 	defer cancel()
 	raw, _ := json.Marshal(*request)
-	results, _, err := executeBoundProduction(ctx, plan, "research", productionValues{"request": raw}, []productionHandler{handler})
+	results, _, err := executeBoundProduction(ctx, plan, "research", productionValues{"request": raw}, []productionHandler{handler, gate})
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(results["freehand"]["receipt"])
+	var result struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(results["media_replay"]["replay"], &result); err != nil {
+		return err
+	}
+	if result.Status == "not_requested" {
+		return json.NewEncoder(os.Stdout).Encode(results["freehand"]["receipt"])
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]json.RawMessage{
+		"research": results["freehand"]["receipt"], "media_replay": results["media_replay"]["replay"],
+	})
 }

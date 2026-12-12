@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import sys
 import subprocess
 import time
 import uuid
@@ -79,16 +80,17 @@ def input_manifest(root):
     return canonical_hash(records)
 
 
-def validate_request(r):
+def validate_request(r, existing_output=False):
     required = {"input", "work", "home", "task", "output", "image", "timeout_seconds", "allow_network"}
-    require(type(r) is dict and required <= r.keys() <= required | {"prior_receipt"}, "invalid operator request fields")
+    require(type(r) is dict and required <= r.keys() <= required | {"prior_receipt", "media_verification"}, "invalid operator request fields")
     paths = {}
     for key in ("input", "work", "home", "task", "output"):
         require(type(r[key]) is str and Path(r[key]).is_absolute() and "," not in r[key] and "\n" not in r[key],
                 "absolute unambiguous paths required")
         p = Path(r[key])
         if key == "output":
-            require(not p.exists() and not p.is_symlink(), "new output directory required")
+            require(not p.is_symlink() and (p.is_dir() if existing_output else not p.exists()),
+                    "existing host output directory required" if existing_output else "new output directory required")
             paths[key] = p.parent.resolve(strict=True) / p.name
         else:
             require(not p.is_symlink(), "symlink root is not allowed")
@@ -103,6 +105,9 @@ def validate_request(r):
     require(isinstance(r["image"], str) and IMAGE.fullmatch(r["image"]), "use an immutable local Docker image ID")
     require(type(r["timeout_seconds"]) is int and 10 <= r["timeout_seconds"] <= 3600, "invalid wall-clock budget")
     require(type(r["allow_network"]) is bool, "explicit network decision required")
+    if "media_verification" in r:
+        from media_research_gate import validate_spec
+        validate_spec(r["media_verification"], paths["input"])
     return paths
 
 
@@ -177,6 +182,10 @@ def run(request):
             fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
             stack.callback(os.close, fd)
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        prepared = None
+        if "media_verification" in r:
+            from media_research_gate import prepare
+            prepared = prepare(r["media_verification"], p["input"], p["work"])
         p["output"].mkdir(mode=0o700)
         out = p["output"]
         name = "af-freehand-" + uuid.uuid4().hex
@@ -229,6 +238,13 @@ def run(request):
             receipt["status"] = "completed_candidate"
         else:
             receipt["reason"] = reason or "upstream_stopped_or_failed_or_input_changed"
+        if receipt["status"] == "completed_candidate" and prepared is not None:
+            try:
+                from media_research_gate import capture
+                receipt["media_verification"] = capture(prepared, p["input"], p["work"], out)
+            except (ValueError, TypeError, OSError):
+                receipt["status"] = "failed"
+                receipt["reason"] = "media_evidence_capture_failed"
         receipt.update(exit_code=rc, elapsed_seconds=round(time.monotonic()-started, 3),
                        events_sha256=hash_file(out/"events.jsonl"), stderr_sha256=hash_file(out/"stderr.log"))
         with (out/"receipt.json").open("x", encoding="utf-8") as f:
@@ -236,12 +252,32 @@ def run(request):
         return receipt
 
 
+def verify_run(request, receipt):
+    r = read_json(request)
+    p = validate_request(r, existing_output=True)
+    require("media_verification" in r, "operator media gate required")
+    require(receipt == read_json(p["output"] / "receipt.json"), "host receipt differs from DAG output")
+    require(receipt["identity"] == {"image": r["image"], "input": str(p["input"]), "work": str(p["work"]),
+            "home": str(p["home"]), "input_sha256": input_manifest(p["input"])}, "research identity changed")
+    from media_research_gate import replay
+    return replay(receipt, r["media_verification"], p["input"], p["output"])
+
+
 def main():
+    # -I excludes the script directory. Only the explicitly trusted sibling
+    # modules are added; never put agent workspace on the import path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--request", required=True, type=Path)
+    ap.add_argument("--verify-media", action="store_true", help="replay the host-frozen evidence from a completed DAG receipt")
     args = ap.parse_args()
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGINT, interrupt)
+    if args.verify_media:
+        raw = sys.stdin.buffer.read((32 << 10) + 1)
+        require(0 < len(raw) <= 32 << 10, "invalid DAG receipt size")
+        print(json.dumps(verify_run(args.request, json.loads(raw)), ensure_ascii=False, allow_nan=False))
+        return 0
     receipt = run(args.request)
     # Never stream model-generated shell output into the host DAG.
     print(json.dumps(receipt, ensure_ascii=False, allow_nan=False))

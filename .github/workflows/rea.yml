@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/step-harbor-mcp-orchestration]
-    paths: ['tools/research/rea-freehand.Dockerfile', 'tools/research/media_observation.py', 'tools/research/research_entrypoint.py', 'tools/research/test_media_observation.py', 'tools/research/verify_media_observation.py', 'tools/research/test_verify_media_observation.py', 'tools/research/rea_smoke.py', 'tools/research/freehand_smoke.py', '.github/workflows/rea.yml']
+    paths: ['tools/research/rea-freehand.Dockerfile', 'tools/research/media_observation.py', 'tools/research/research_entrypoint.py', 'tools/research/test_media_observation.py', 'tools/research/verify_media_observation.py', 'tools/research/test_verify_media_observation.py', 'tools/research/media_research_gate.py', 'tools/research/test_media_research_gate.py', 'tools/research/freehand_provider.py', 'freehand_research.go', 'tools/research/rea_smoke.py', 'tools/research/freehand_smoke.py', '.github/workflows/rea.yml']
 permissions:
   contents: read
 jobs:
@@ -23,3 +23,4 @@ jobs:
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev,size=1g --mount "type=bind,src=$root/input,dst=/input,readonly" --mount "type=bind,src=$root/work,dst=/work" --mount "type=bind,src=$root/home,dst=/freehand-home" --mount "type=bind,src=$PWD/tools/research,dst=/tests,readonly" --env PYTHONPATH=/opt/agentfactory --entrypoint python agentfactory-rea /tests/rea_smoke.py
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev,size=1g --mount "type=bind,src=$root/input,dst=/input,readonly" --mount "type=bind,src=$root/work,dst=/work" --mount "type=bind,src=$PWD/tools/research,dst=/tests,readonly" --env PYTHONPATH=/opt/agentfactory --entrypoint python agentfactory-rea /tests/freehand_smoke.py --combined
           docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=512m --mount "type=bind,src=$PWD/tools/research,dst=/tests,readonly" --entrypoint python agentfactory-rea -m unittest discover -s /tests -p 'test_*media_observation.py' -v
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=512m --mount "type=bind,src=$PWD/tools/research,dst=/tests,readonly" --entrypoint python agentfactory-rea -m unittest discover -s /tests -p test_media_research_gate.py -v

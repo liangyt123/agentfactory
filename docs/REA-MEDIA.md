@@ -75,3 +75,33 @@ before media tool enumeration: MCP SDK 1.12.4 imported a Pydantic internal
 function removed by the newly resolved Pydantic. Pin the compatible
 Pydantic/settings/httpx versions and import FastMCP during image build.
 The joint integration still needs a successful CI result.
+
+## Optional StepHarbor media replay gate
+
+Add the following operator-owned field to a freehand-research request:
+
+    "media_verification": {"source": "reference.mp4", "start": 149, "end": 171, "step": 2}
+
+The source is a direct filename in the immutable input mount. Ask FreeHand
+to write the original media MCP evidence JSON to /work/media-evidence.json.
+That file must not exist before the turn (archive it before resuming).
+After the real agent finishes and its container is removed, the provider
+captures a bounded regular file without following symlinks, validates the
+source and interval, and stores a private copy outside all agent mounts.
+Missing or stale evidence fails the research turn. StepHarbor then calls
+the replay node using the bound host receipt. The node checks the request,
+receipt, original input manifest and captured evidence hash, then re-decodes
+and writes media-replay.json. Legacy requests without the field are unchanged.
+
+The trusted host Python must have the same FFmpeg, NumPy, Pillow and
+observation source versions as the research image. Environment differences
+fail closed; a separate immutable offline verification image may be used
+in a future revision. This is not yet automatic installation of host
+verification dependencies. The optional gate does not verify reconstruction,
+semantic equivalence or arbitrary generated code, and never promotes skills.
+
+The capture/replay module was tested locally with actual synthetic video,
+missing, stale, symlink and mismatched evidence and a tampered frozen copy.
+Full Go/StepHarbor integration and container regression require CI. The
+previous joint CI (48956430293) passed actual REA CLI/MCP and the combined
+FreeHand fixture (274 tools, both MCP calls, and session resume).
