@@ -46,5 +46,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tools/research -p 'test_experiment_protocol.py' -v
           python3 -m py_compile tools/research/circle_motion_research.py
+      - name: Validate upstream FreeHand adapter contract
+        run: python3 -m unittest discover -s tools/research -p 'test_freehand_provider.py' -v
       - run: go vet ./...
       - run: go test -race ./...
