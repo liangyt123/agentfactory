@@ -12,8 +12,9 @@ https://github.com/morluto/rea/tree/96623cfdb1fcf4fa72675515351e7c886f86f76a
 native binary, JavaScript/Electron, .NET, web and other supported analysis.
 Do not claim that MP4 is a supported REA target. Extend AgentFactory's own
 artifact observation/measurement adapters alongside REA, with a common
-evidence contract. Direct REA CLI/MCP registration is a follow-up, not a
-capability of this change.
+evidence contract. The optional combined image registers the original REA MCP and the separate
+media adapter; see [REA-MEDIA.md](REA-MEDIA.md). Check its integration CI
+before claiming runtime verification.
 
 ## Linux/WSL2 setup (optional)
 Build the upstream image:
