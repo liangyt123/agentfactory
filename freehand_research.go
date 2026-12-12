@@ -15,13 +15,13 @@ import (
 )
 
 // A single research assignment is one StepHarbor capability. FreeHand owns
-// the inner agent loop, tool choices, and its session; do not duplicate it.
+// its inner loop in Docker/native mode; external mode consumes a file handoff.
 func runFreeHandResearch(args []string) error {
 	fs := flag.NewFlagSet("freehand-research", flag.ContinueOnError)
 	python := fs.String("python", "", "absolute trusted Python executable")
 	runner := fs.String("runner", "", "absolute trusted freehand_provider.py")
 	request := fs.String("request", "", "operator-owned local request JSON")
-	execute := fs.Bool("execute", false, "authorize isolated local research")
+	execute := fs.Bool("execute", false, "authorize local research or external evidence capture")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -43,7 +43,7 @@ func runFreeHandResearch(args []string) error {
 		Bindings: []recipeBinding{{Input: "receipt", Source: "step_output", StepID: "freehand", Output: "receipt"}},
 	}}}
 	handler := productionHandler{Descriptor: productionCapabilityDescriptor{
-		Domain: "research", ID: "freehand", Version: "v1", Purpose: "Run pinned external FreeHand research", Inputs: in, Outputs: out,
+		Domain: "research", ID: "freehand", Version: "v1", Purpose: "Run selected research backend or consume external handoff", Inputs: in, Outputs: out,
 	}, Execute: func(ctx context.Context, values productionValues) (productionValues, error) {
 		var path string
 		if json.Unmarshal(values["request"], &path) != nil || path != *request {
@@ -61,11 +61,12 @@ func runFreeHandResearch(args []string) error {
 			PromotionAllowed *bool  `json:"promotion_allowed"`
 		}
 		if len(raw) == 0 || len(raw) > 32<<10 || json.Unmarshal(raw, &receipt) != nil ||
-			receipt.Schema != "agentfactory.freehand-run/v1" || receipt.PromotionAllowed == nil || *receipt.PromotionAllowed {
+			(receipt.Schema != "agentfactory.freehand-run/v1" && receipt.Schema != "agentfactory.research-run/v1") ||
+			receipt.PromotionAllowed == nil || *receipt.PromotionAllowed {
 			return nil, errors.New("invalid research receipt; inspect private output")
 		}
 		if err != nil || receipt.Status != "completed_candidate" {
-			return nil, fmt.Errorf("FreeHand did not complete a research candidate: %s", receipt.Status)
+			return nil, fmt.Errorf("Research backend did not complete a research candidate: %s", receipt.Status)
 		}
 		return productionValues{"receipt": json.RawMessage(raw)}, nil
 	}}

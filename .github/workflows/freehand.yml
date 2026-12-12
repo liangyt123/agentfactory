@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/step-harbor-mcp-orchestration]
-    paths: ['tools/research/freehand*', 'tools/research/test_freehand_provider.py', '.github/workflows/freehand.yml']
+    paths: ['tools/research/freehand*', 'tools/research/test_freehand_provider.py', 'tools/research/research_backend.py', 'tools/research/test_research_backend.py', 'tools/research/prepare_media_study.py', 'tools/research/test_prepare_media_study.py', '.github/workflows/freehand.yml']
 permissions:
   contents: read
 jobs:
@@ -15,6 +15,14 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tools/research -p 'test_freehand_provider.py' -v
+      - name: Backend and initializer contracts without Docker or model
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m venv /tmp/af-backend-venv
+          /tmp/af-backend-venv/bin/pip install numpy Pillow
+          /tmp/af-backend-venv/bin/python -m unittest discover -s tools/research -p 'test_research_backend.py' -v
+          /tmp/af-backend-venv/bin/python -m unittest discover -s tools/research -p 'test_prepare_media_study.py' -v
       - run: docker build -t agentfactory-freehand -f tools/research/freehand.Dockerfile .
       - name: Actual pinned CLI smoke
         run: |

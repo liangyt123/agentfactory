@@ -82,3 +82,70 @@ CI builds and runs the pinned upstream CLI and tests the adapter contract.
 A loopback scripted provider tests actual FreeHand tool execution and session
 resume without internet; this is a protocol fixture, not an AI quality test.
 No real model credentials or private media are included in CI.
+
+## Backend selection (Linux/WSL)
+
+The legacy request (no backend field) remains Docker. No implicit fallback
+from Docker to native is allowed. Native and external use the same StepHarbor
+capture/replay gate; neither promotes a skill.
+
+### Native FreeHand
+
+Use an ordinary dedicated Linux user, not root. Install the original pinned
+FreeHand in a trusted environment outside study directories, configure its
+dedicated FREEHAND_HOME and explicitly register any optional MCP tools there.
+Do not use this backend on an account with sensitive files or credentials:
+FreeHand can execute arbitrary commands with the user's OS permissions.
+There is no filesystem, network or resource sandbox. The adapter sanitizes
+ambient environment variables, uses the study work directory, sets a dedicated
+HOME and FREEHAND_HOME, enforces wall-clock/log limits, and attempts to stop
+the process group. Escaped descendants and host-side changes are NOT covered.
+Use Docker or OS-enforced isolation for untrusted inputs. Native still needs a
+model configured through FreeHand itself. The executable hash identifies the
+launcher, not its entire dependency environment.
+
+Replace the Docker image field with:
+    "backend": "native",
+    "native_executable": "/absolute/venv/bin/freehand",
+    "native_sha256": "<sha256sum of executable>",
+    "allow_native_host_execution": true,
+    "allow_network": true
+
+Use actual host paths in the task, not /input and /work. For media MCP,
+register with the original CLI in the dedicated home, using the trusted
+Python and script:
+    freehand mcp add media -- /absolute/python /absolute/agentfactory/tools/research/media_observation.py --stdio --input-root /private/study/input --work-root /private/study/work
+
+REA is optional; register its original local executable separately if installed.
+The initializer accepts --backend native --native-executable ... --native-sha256 ...
+--allow-native-host-execution --allow-network. Native does not auto-install tools.
+
+### External agent (no FreeHand, model API or Docker required)
+
+Use --backend external instead of --image when preparing the study. The
+request has "backend": "external", "allow_network": false and a media gate.
+Only the local adapter is offline; an external reviewer operates outside it.
+A trusted Python environment (3.11+, NumPy, Pillow, FFmpeg) is required.
+
+    python3 -I tools/research/freehand_provider.py --request /private/study/request.json --prepare-external
+
+This creates a real media evidence file, contact sheet and a hash-bound
+external-request.json. Give the task, evidence and frames to the external
+agent (e.g. ChatGPT, Codex or a human); no automatic model call is made.
+It returns work/candidate.json with this contract:
+    {
+      "schema": "agentfactory.external-research-candidate/v1",
+      "request_sha256": "<exact hash printed by prepare>",
+      "findings": ["candidate findings, not verified facts"],
+      "unknowns": ["unresolved questions"],
+      "promotion_allowed": false
+    }
+
+Then run the same agentfactory freehand-research command. It captures the
+bounded declarative response and frozen observation, then StepHarbor replays
+the original media. It executes no candidate code and never launches an
+agent. The external receipt is agentfactory.research-run/v1, not a FreeHand
+run. Successful replay proves sampled observations only, not stylistic
+equivalence or autonomous research. Do not claim a true model run from
+an external handoff or from a scripted test. Existing director-cycle can
+continue to accept external review decisions for video production.

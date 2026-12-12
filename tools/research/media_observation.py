@@ -90,6 +90,8 @@ def observe(path: str, start: int = 0, end: int = 60, step: int = 5,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stdio', action='store_true')
+    parser.add_argument('--input-root', type=Path, default=INPUT)
+    parser.add_argument('--work-root', type=Path, default=WORK)
     args = parser.parse_args()
     require(args.stdio, 'use --stdio inside the research image')
     from mcp.server.fastmcp import FastMCP
@@ -98,7 +100,7 @@ def main():
     @server.tool()
     def inspect_video(path: str, start: int = 0, end: int = 60, step: int = 5) -> dict:
         """Observe authorized MP4/MOV under /input, with bounded decoded frame evidence in /work."""
-        return observe(path, start, end, step)
+        return observe(path, start, end, step, input_root=args.input_root, work_root=args.work_root)
 
     server.run(transport='stdio')
 

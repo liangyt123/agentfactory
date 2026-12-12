@@ -80,7 +80,7 @@ def capture(prepared, inp, work, out):
 
 def replay(receipt, spec, inp, out):
     from verify_media_observation import verify
-    require(receipt.get('schema') == 'agentfactory.freehand-run/v1' and receipt.get('status') == 'completed_candidate' and
+    require(receipt.get('schema') in ('agentfactory.freehand-run/v1', 'agentfactory.research-run/v1') and receipt.get('status') == 'completed_candidate' and
             receipt.get('cleanup_confirmed') is True and receipt.get('promotion_allowed') is False,
             'research did not produce an eligible candidate')
     captured = receipt.get('media_verification')

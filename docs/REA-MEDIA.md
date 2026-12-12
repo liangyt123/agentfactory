@@ -105,3 +105,9 @@ missing, stale, symlink and mismatched evidence and a tampered frozen copy.
 Full Go/StepHarbor integration and container regression require CI. The
 previous joint CI (48956430293) passed actual REA CLI/MCP and the combined
 FreeHand fixture (274 tools, both MCP calls, and session resume).
+
+For Docker-free studies see the Native and External backend sections in
+[FREEHAND-REA.md](FREEHAND-REA.md). External mode generates observations with
+trusted local FFmpeg and accepts a declarative agent response; the original
+REA and FreeHand are not started. Native mode requires explicitly trusted
+host execution and actual local paths.
