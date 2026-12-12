@@ -401,3 +401,5 @@ video fidelity are distinct acceptance scopes.
 The shared [production lifecycle](docs/PRODUCTION-CYCLE.md) supports both the browser game adapter and an executable algorithm example.
 
 [Registered production execution](docs/PRODUCTION-EXECUTION.md) binds trusted typed capabilities to a validated production plan.
+
+[Experience-driven skill optimization](docs/SKILL-EXPERIENCE.md) derives scoped development evidence and proposes immutable Recipe revisions.
