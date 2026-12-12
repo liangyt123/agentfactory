@@ -18,7 +18,7 @@ type templateReference struct {
 	Cuts       videoingest.HyperFramesMeasurement `json:"cuts"`
 	ShotFrames int64                              `json:"median_sustained_shot_frames"`
 	FlashCount int                                `json:"observed_flashes"`
-	Visual *templateVisualStudy `json:"visual,omitempty"`
+	Visual     *templateVisualStudy               `json:"visual,omitempty"`
 }
 
 func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, path string) (templateReference, error) {

@@ -16,10 +16,10 @@ import (
 )
 
 type templateFineAttempt struct {
-	Plan   artifact.Ref      `json:"plan"`
-	Render artifact.Ref      `json:"render"`
-	Rhythm finevisual.Rhythm `json:"rhythm"`
-	Visual finevisual.Report `json:"visual"`
+	Plan      artifact.Ref         `json:"plan"`
+	Render    artifact.Ref         `json:"render"`
+	Rhythm    finevisual.Rhythm    `json:"rhythm"`
+	Visual    finevisual.Report    `json:"visual"`
 	Editorial []sceneVisualVerdict `json:"editorial"`
 }
 

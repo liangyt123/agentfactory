@@ -65,11 +65,11 @@ func (p *decisionProvider) bind(root string) error {
 }
 
 type decisionRequest struct {
-	Schema  string `json:"schema"`
-	ID      string `json:"id"`
-	Purpose string `json:"purpose"`
-	Prompt      string                 `json:"prompt"`
-	Attachments []decisionAttachment   `json:"attachments,omitempty"`
+	Schema      string               `json:"schema"`
+	ID          string               `json:"id"`
+	Purpose     string               `json:"purpose"`
+	Prompt      string               `json:"prompt"`
+	Attachments []decisionAttachment `json:"attachments,omitempty"`
 }
 
 type decisionResponse struct {
