@@ -39,12 +39,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-noto-cjk fonts-liberation
       - name: Restore reusable video runtime dependencies
-        uses: actions/cache@v4
+        id: runtime-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ runner.temp }}/af-deps
             ~/.cache/hyperframes
-          key: video-runtime-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/video-production-smoke.yml') }}
+          key: video-runtime-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/video-production-smoke.yml') }}
       - name: Prepare exact top-level provider versions
         run: |
           set -euo pipefail
@@ -52,9 +53,9 @@ jobs:
           deps="$RUNNER_TEMP/af-deps"
           python -m venv "$RUNNER_TEMP/af-venv"
           py="$RUNNER_TEMP/af-venv/bin/python"
-          if ! "$py" -m pip install --no-index --find-links "$deps/wheels" faster-whisper==1.2.1; then
-            "$py" -m pip download --dest "$deps/wheels" --only-binary=:all: faster-whisper==1.2.1
-            "$py" -m pip install --no-index --find-links "$deps/wheels" faster-whisper==1.2.1
+          if ! "$py" -m pip install --no-index --find-links "$deps/wheels" faster-whisper==1.2.1 av==15.1.0; then
+            "$py" -m pip download --dest "$deps/wheels" --only-binary=:all: faster-whisper==1.2.1 av==15.1.0
+            "$py" -m pip install --no-index --find-links "$deps/wheels" faster-whisper==1.2.1 av==15.1.0
           fi
           model="$deps/model"
           # Download the entire pinned snapshot: older converted models can use vocabulary.txt.
@@ -93,6 +94,14 @@ jobs:
             sha256sum "$model/model.bin"
             "$py" -m pip freeze
           } > "$AF_CI_ROOT/environment.txt"
+      - name: Save prepared dependencies even if production later fails
+        uses: actions/cache/save@v4
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ${{ runner.temp }}/af-deps
+            ~/.cache/hyperframes
+          key: video-runtime-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/video-production-smoke.yml') }}
       - name: Compile and package executable
         run: |
           set -euo pipefail
