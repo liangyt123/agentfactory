@@ -117,7 +117,7 @@ func selectRuntimeCuts(plan videoingest.RoughCutPlan, p cutRuntimePolicy) []stri
 	}
 	ids := []string{}
 	for _, c := range plan.Candidates {
-		if kinds[c.Kind] {
+		if c.Kind != "semantic_retake" && kinds[c.Kind] {
 			ids = append(ids, c.ID)
 		}
 	}

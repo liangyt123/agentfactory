@@ -190,3 +190,30 @@ Audio discontinuity checks do not certify local lip sync or semantic seam
 quality; independent listening and near-duplicate source detection remain
 necessary. The version governance currently covers only this roughcut
 policy, not general Recipe or arbitrary executable code promotion.
+
+## Optional embedding-based retake recall
+
+```sh
+go run . roughcut-semantic -from data/roughcut-ref.json -model YOUR_LOCAL_MODEL:latest -max-calls 32 -threshold 0.88 > data/semantic-plan.json
+```
+
+Use an already installed local Ollama embedding model. This command uses
+GET /api/tags to capture model digest and POST /api/embed with batches of
+16 texts and truncation disabled. No implicit downloads, cloud model
+selection, proxies or redirects. The operator must trust the local Ollama
+service and its configuration. The initial 0.88 cosine threshold is not
+a calibrated precision claim. At most 512 eligible utterances, 2048 vector
+dimensions and eight later eligible utterances within 30 seconds are
+considered. This bounded in-memory search needs no vector database.
+
+The original word ledger is preserved. Lexical candidates take precedence;
+additional semantic_retake candidates preserve the original token IDs,
+comparison token IDs and time range. Negation, numbers, entities and
+intent must be checked by the reviewer. Similarity alone never approves
+a cut. Existing runtime auto-cut policies explicitly exclude this kind.
+Save the returned ref field as the new plan reference and use it with
+roughcut-review, roughcut-editor and roughcut-render. The renderer and
+runtime evaluator remeasure the original acoustic plan and reconstruct
+semantic candidates from the stored vectors, without calling Ollama again.
+The vector ledger is private and binds source plan, text, model digest and
+threshold. It records provider output, not independent semantic truth.

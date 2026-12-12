@@ -104,7 +104,7 @@ func runRoughCut(command string, args []string) error {
 	if err != nil {
 		return err
 	}
-	recomputed, err := videoingest.PlanRoughCut(ctx, *source, tools, speech, plan.Transcript, plan.Policy)
+	recomputed, err := rebuildRoughCutPlan(ctx, store, *source, tools, speech, plan)
 	if err != nil || !sameRecipeJSON(recomputed, plan) {
 		return errors.New("rough cut plan differs from freshly measured source evidence")
 	}

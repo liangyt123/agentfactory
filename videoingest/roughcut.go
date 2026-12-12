@@ -50,6 +50,7 @@ type RoughCutPolicy struct {
 }
 
 type RoughCutPlan struct {
+	Semantic      *artifact.Ref  `json:"semantic,omitempty"`
 	SchemaVersion string         `json:"schema_version"`
 	Source        Source         `json:"source"`
 	Transcript    artifact.Ref   `json:"transcript"`
@@ -402,7 +403,7 @@ func BuildRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
 		}
 		seen[id] = true
 		a, b := frameCeil(c.Range.StartMS), frameFloor(c.Range.EndMS)
-		if c.Kind == "retake" || c.Kind == "filler" || c.Kind == "fragment" {
+		if c.Kind == "retake" || c.Kind == "semantic_retake" || c.Kind == "filler" || c.Kind == "fragment" {
 			a, b = frameFloor(c.Range.StartMS), frameCeil(c.Range.EndMS)
 			for _, index := range c.Tokens {
 				if index < 0 || index >= len(plan.Tokens) {
@@ -422,7 +423,7 @@ func BuildRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
 	// A later retake may be removed only if its own comparison survives.
 	for _, id := range ids {
 		c := byID[id]
-		if c.Kind != "retake" {
+		if c.Kind != "retake" && c.Kind != "semantic_retake" {
 			continue
 		}
 		for _, index := range c.Compare {

@@ -144,7 +144,7 @@ func prepareRuntimeCases(ctx context.Context, store artifact.Store, tools videoi
 		if err != nil {
 			return nil, err
 		}
-		fresh, err := videoingest.PlanRoughCut(ctx, item.Source, tools, speech, plan.Transcript, plan.Policy)
+		fresh, err := rebuildRoughCutPlan(ctx, store, item.Source, tools, speech, plan)
 		if err != nil || !sameRecipeJSON(fresh, plan) {
 			return nil, errors.New("held-out plan does not match measured original source")
 		}

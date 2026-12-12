@@ -97,7 +97,7 @@ func runRoughCutEditor(args []string) error {
 		return err
 	}
 	tools := videoingest.FFmpegToolchain{}
-	recomputed, err := videoingest.PlanRoughCut(ctx, *source, tools, speech, plan.Transcript, plan.Policy)
+	recomputed, err := rebuildRoughCutPlan(ctx, store, *source, tools, speech, plan)
 	if err != nil || !sameRecipeJSON(recomputed, plan) {
 		return errors.New("plan differs from freshly measured source")
 	}
