@@ -40,7 +40,7 @@ func recallTokenRetakes(tokens []CutToken, existing []CutCandidate) ([]CutCandid
 				continue
 			}
 			var b string
-			for k := j+1; k < min(j+17, len(tokens)); k++ {
+			for k := j + 1; k < min(j+17, len(tokens)); k++ {
 				if tokens[k].EndMS-tokens[j+1].StartMS > 10000 {
 					break
 				}
@@ -70,7 +70,7 @@ func recallTokenRetakes(tokens []CutToken, existing []CutCandidate) ([]CutCandid
 			for k := i; k <= bestEnd; k++ {
 				c.Tokens = append(c.Tokens, k)
 			}
-			for k := bestEnd+1; k <= bestCompare; k++ {
+			for k := bestEnd + 1; k <= bestCompare; k++ {
 				c.Compare = append(c.Compare, k)
 			}
 			out = append(out, c)

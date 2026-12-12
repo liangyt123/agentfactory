@@ -6,7 +6,7 @@ func TestTokenRetakeInsideOneASRSegment(t *testing.T) {
 	texts := []string{"先看", "产业", "真相", "产业真相", "为什么", "闪迪"}
 	tokens := make([]CutToken, len(texts))
 	for i, text := range texts {
-		tokens[i] = CutToken{Index: i, Segment: 0, Text: text, StartMS: int64(i)*400, EndMS: int64(i+1)*400-40}
+		tokens[i] = CutToken{Index: i, Segment: 0, Text: text, StartMS: int64(i) * 400, EndMS: int64(i+1)*400 - 40}
 	}
 	p := DefaultRoughCutPolicy()
 	p.RecallRetakeSequences = true

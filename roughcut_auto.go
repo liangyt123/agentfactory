@@ -245,7 +245,7 @@ func eligibleAutoCuts(plan videoingest.RoughCutPlan, approval videoingest.CutApp
 			if c.Range.StartMS*30 < span.Source.Start*1000 || c.Range.EndMS*30 > span.Source.End*1000 {
 				continue
 			}
-			shift := (span.Output.Start-span.Source.Start)*1000/30
+			shift := (span.Output.Start - span.Source.Start) * 1000 / 30
 			start, end := c.Range.StartMS+shift, c.Range.EndMS+shift
 			for _, issue := range attempt.Audit.Issues {
 				if start < attempt.Segments[issue.Last].EndMS && end > attempt.Segments[issue.First].StartMS {
@@ -340,8 +340,8 @@ func runAutoRoughcut(ctx context.Context, store artifact.Store, resources produc
 	var reviewRef artifact.Ref
 	opt := productioncycle.Options{
 		Initial: initial, MaxRepairs: repairs, PhaseTimeout: 30 * time.Minute, Journal: journal,
-		Development:    productioncycle.Suite{Ref: devRef, CaseIDs: []string{"semantic-retakes"}},
-		Holdout:        productioncycle.Suite{Ref: heldRef, CaseIDs: []string{"retained-speech-and-seams"}},
+		Development: productioncycle.Suite{Ref: devRef, CaseIDs: []string{"semantic-retakes"}},
+		Holdout:     productioncycle.Suite{Ref: heldRef, CaseIDs: []string{"retained-speech-and-seams"}},
 		CheckCandidate: func(ctx context.Context, ref artifact.Ref) error {
 			_, err := load(ctx, ref)
 			return err
