@@ -48,3 +48,30 @@ image instead. The additional combined smoke runs the actual FreeHand
 agent loop with a scripted loopback model, invokes both registered MCP
 servers from its bash tool, validates the actual evidence files, and resumes
 the same session. This remains a protocol fixture, not a real-model study.
+
+## Trusted observation replay
+
+After a research session, execute tools/research/verify_media_observation.py
+in a trusted separate environment with the same measured observation code,
+FFmpeg, NumPy and Pillow versions. Explicitly supply --source, --evidence,
+--start, --end, --step and a new --output path. Use the original source from
+the operator and a trusted interval, not parameters selected by the report.
+The verifier re-decodes the source and compares all sampled pixel hashes,
+measurements and encoded preview hashes. It ignores paths in the report;
+it does not certify the contents of files at those paths. Different decoding
+or encoding environments may fail replay; do not relax the hash check.
+This verifies reproduced observations only, not the correctness of an
+inferred mechanism, arbitrary generated code or editorial equivalence.
+It never authorizes skill promotion.
+
+Local actual replay of the private reference 11-frame interval matched every
+hash and observation. A synthetic regression test rejects changed source,
+tool, contact-sheet, pixel and preview hashes, sample positions, luminance,
+coverage, promotion flags and operator interval mismatch. No private source
+or report in the repository. This verifier is not yet an automatic DAG gate.
+
+The second joint CI reached registration and REA tool enumeration but failed
+before media tool enumeration: MCP SDK 1.12.4 imported a Pydantic internal
+function removed by the newly resolved Pydantic. Pin the compatible
+Pydantic/settings/httpx versions and import FastMCP during image build.
+The joint integration still needs a successful CI result.
