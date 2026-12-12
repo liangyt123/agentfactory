@@ -35,7 +35,8 @@ func reviewOriginalSpeech(ctx context.Context, store artifact.Store, provider *d
 	e := sourceReviewEvidence{Base: baseRef, ReviewedTokens: len(base.Tokens), Proposals: []videoingest.SourceRetakeProposal{}}
 	// Each deletion starts in exactly one core window; context extends
 	// 180 words on both sides so a complete later take can be identified.
-	for start := 0; start < len(base.Tokens); start += 400 {
+	batches, err := parallelDecisions(ctx, provider, (len(base.Tokens)+399)/400, func(ctx context.Context, batch int) ([]videoingest.SourceRetakeProposal, error) {
+		start := batch * 400
 		end := min(start+400, len(base.Tokens))
 		words := []sourceReviewWord{}
 		for _, t := range base.Tokens[max(0, start-180):min(len(base.Tokens), end+180)] {
@@ -54,7 +55,7 @@ func reviewOriginalSpeech(ctx context.Context, store artifact.Store, provider *d
 		}
 		raw, err := json.Marshal(input)
 		if err != nil || len(raw) > 180<<10 {
-			return base, baseRef, errors.New("source review input exceeds budget")
+			return nil, errors.New("source review input exceeds budget")
 		}
 		type result struct {
 			Status    string                             `json:"status"`
@@ -78,9 +79,15 @@ func reviewOriginalSpeech(ctx context.Context, store artifact.Store, provider *d
 			return err
 		})
 		if err != nil {
-			return base, baseRef, err
+			return nil, err
 		}
-		e.Proposals = append(e.Proposals, r.Proposals...)
+		return r.Proposals, nil
+	})
+	if err != nil {
+		return base, baseRef, err
+	}
+	for _, proposals := range batches {
+		e.Proposals = append(e.Proposals, proposals...)
 	}
 	ref, err := saveJSON(ctx, store, e)
 	if err != nil {

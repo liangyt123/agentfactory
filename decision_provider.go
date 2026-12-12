@@ -26,7 +26,7 @@ type decisionProvider struct {
 	root    string
 	wait    time.Duration
 	counter atomic.Uint64
-	pending atomic.Bool
+	pending atomic.Int64
 }
 
 func newDecisionProvider(kind string, wait time.Duration) (*decisionProvider, error) {
@@ -166,7 +166,7 @@ func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purp
 		return out, err
 	}
 	hash := digest(raw)
-	p.pending.Store(true)
+	p.pending.Add(1)
 	fmt.Fprintln(os.Stderr, "External decision requested:", request)
 	ctx, cancel := context.WithTimeout(ctx, p.wait)
 	defer cancel()
@@ -203,7 +203,7 @@ func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purp
 			if err := writeDecision(filepath.Join(dir, "accepted.json"), receipt); err != nil {
 				return out, err
 			}
-			p.pending.Store(false)
+			p.pending.Add(-1)
 			return out, nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {

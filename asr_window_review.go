@@ -158,20 +158,20 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 	if err != nil {
 		return empty, empty, err
 	}
-	decisions := []asrWindowVerdict{}
-	for i := 0; i < len(windows); i += 4 {
+	batches, err := parallelDecisions(ctx, p, (len(windows)+3)/4, func(ctx context.Context, batch int) ([]asrWindowVerdict, error) {
+		i := batch * 4
 		end := min(i+4, len(windows))
 		input := []map[string]any{}
 		for j := i; j < end; j++ {
 			w := windows[j]
 			if alternatives[j].Window != w {
-				return empty, empty, errors.New("ASR window identity mismatch")
+				return nil, errors.New("ASR window identity mismatch")
 			}
 			input = append(input, map[string]any{"window": j, "range": w, "original": base.Segments[w.First:w.End], "independent": alternatives[j].Alternative})
 		}
 		raw, err := json.Marshal(input)
 		if err != nil || len(raw) > 180<<10 {
-			return empty, empty, errors.New("ASR review prompt exceeds budget")
+			return nil, errors.New("ASR review prompt exceeds budget")
 		}
 		type result struct {
 			Items []asrWindowVerdict `json:"items"`
@@ -189,34 +189,76 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 			return nil
 		})
 		if err != nil {
-			return empty, empty, err
+			return nil, err
 		}
-		decisions = append(decisions, r.Items...)
+		return r.Items, nil
+	})
+	if err != nil {
+		return empty, empty, err
+	}
+	decisions := []asrWindowVerdict{}
+	for _, batch := range batches {
+		decisions = append(decisions, batch...)
 	}
 	// Keep measured hypotheses immutable. Fused alternatives are derived only
 	// from explicit source-bound focus decisions.
 	selected := append([]asrHypothesis{}, alternatives...)
 	resolved := append([]asrWindowVerdict{}, decisions...)
-	receipts := []asrFocusReceipt{}
+	type focusJob struct {
+		window int
+		first  int
+		end    int
+	}
+	jobs := []focusJob{}
+	probes := []asrWindow{}
 	for i, d := range decisions {
 		if d.Choice != "uncertain" {
 			continue
 		}
-		probes, err := focusASRWindows(base, windows[i])
+		focused, err := focusASRWindows(base, windows[i])
 		if err != nil {
 			return empty, empty, err
 		}
-		measured, err := recognizeASRWindows(ctx, python, model, path, filepath.Join(root, fmt.Sprintf("asr-focus-%02d", i)), base, probes)
+		jobs = append(jobs, focusJob{window: i, first: len(probes), end: len(probes) + len(focused)})
+		probes = append(probes, focused...)
+	}
+	// Group all independent focus probes into bounded ASR calls rather than
+	// loading the model and decoding the source for each uncertain parent.
+	measured := []asrHypothesis{}
+	for i := 0; i < len(probes); i += 64 {
+		end := min(i+64, len(probes))
+		out, err := recognizeASRWindows(ctx, python, model, path, filepath.Join(root, fmt.Sprintf("asr-focus-batch-%02d", i/64)), base, probes[i:end])
 		if err != nil {
 			return empty, empty, err
 		}
-		fused, receipt, err := resolveASRFocus(ctx, store, p, base, source, windows[i], i, measured)
-		if err != nil {
-			return empty, empty, err
+		if len(out) != end-i {
+			return empty, empty, errors.New("incomplete focus batch coverage")
 		}
-		receipts = append(receipts, receipt)
-		selected[i].Alternative = fused
-		resolved[i].Choice = "replace"
+		for j, h := range out {
+			if h.Window != probes[i+j] {
+				return empty, empty, errors.New("focus batch window differs")
+			}
+		}
+		measured = append(measured, out...)
+	}
+	type focusResult struct {
+		fused   []videoingest.SpeechSegment
+		receipt asrFocusReceipt
+	}
+	fusions, err := parallelDecisions(ctx, p, len(jobs), func(ctx context.Context, i int) (focusResult, error) {
+		j := jobs[i]
+		fused, receipt, err := resolveASRFocus(ctx, store, p, base, source, windows[j.window], j.window, measured[j.first:j.end])
+		return focusResult{fused: fused, receipt: receipt}, err
+	})
+	if err != nil {
+		return empty, empty, err
+	}
+	receipts := []asrFocusReceipt{}
+	for i, f := range fusions {
+		window := jobs[i].window
+		receipts = append(receipts, f.receipt)
+		selected[window].Alternative = f.fused
+		resolved[window].Choice = "replace"
 	}
 	revised, err := applyASRWindowReview(base, source, windows, selected, resolved)
 	if err != nil {

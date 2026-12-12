@@ -23,7 +23,7 @@ func TestExternalDecisionProviderNeedsNoModel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	_, err = decideJSON[struct{}](ctx, p, "test", "private decision", func(struct{}) error { return nil })
-	if err == nil || !p.pending.Load() {
+	if err == nil || p.pending.Load() == 0 {
 		t.Fatal("missing host response must not pass", err)
 	}
 	path := filepath.Join(p.root, "000001-test", "request.json")
@@ -83,7 +83,7 @@ func TestExternalDecisionResponseBindingAndValidation(t *testing.T) {
 				t.Fatal(hostErr)
 			}
 			if mode == "valid" {
-				if err != nil || out.Status != "clean" || p.pending.Load() {
+				if err != nil || out.Status != "clean" || p.pending.Load() != 0 {
 					t.Fatal(out, err)
 				}
 				if _, err := os.Stat(filepath.Join(dir, "accepted.json")); err != nil {

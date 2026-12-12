@@ -328,7 +328,7 @@ func runVideoProduce(args []string) (retErr error) {
 	defer func() {
 		if retErr != nil {
 			report.Failure = retErr.Error()
-			if retakeModel != nil && retakeModel.pending.Load() {
+			if retakeModel != nil && retakeModel.pending.Load() != 0 {
 				report.Status = "external_decision_incomplete"
 			}
 		}
