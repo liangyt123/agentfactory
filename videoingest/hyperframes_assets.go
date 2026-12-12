@@ -38,7 +38,13 @@ func validateEditingAssets(p EditingPlan) error {
 func editingAssetFilename(i int) string { return fmt.Sprintf("illustration-%03d.jpg", i+1) }
 func compileEditingAssets(b *strings.Builder, p EditingPlan) {
 	for i, a := range p.Assets {
-		fmt.Fprintf(b, "<img id=\"illustration-%03d\" class=\"clip\" src=\"assets/%s\" style=\"left:72px;top:300px;width:576px;height:300px;z-index:2\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\" alt=\"\">", i+1, editingAssetFilename(i), hfSeconds(a.Start), hfSeconds(a.End-a.Start))
+		if a.Motion {
+			for j, stage := range fineassets.MotionStages(a) {
+				fmt.Fprintf(b, "<img id=\"illustration-%03d-%02d\" class=\"clip\" src=\"assets/%s\" style=\"left:72px;top:300px;width:576px;height:300px;z-index:2;opacity:%.2f\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\" alt=\"\">", i+1, j+1, editingAssetFilename(i), float64(stage.Opacity)/100, hfSeconds(stage.Start), hfSeconds(stage.End-stage.Start))
+			}
+		} else {
+			fmt.Fprintf(b, "<img id=\"illustration-%03d\" class=\"clip\" src=\"assets/%s\" style=\"left:72px;top:300px;width:576px;height:300px;z-index:2\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\" alt=\"\">", i+1, editingAssetFilename(i), hfSeconds(a.Start), hfSeconds(a.End-a.Start))
+		}
 		if a.Synthetic {
 			fmt.Fprintf(b, "<div id=\"illustration-label-%03d\" class=\"clip\" style=\"left:72px;top:604px;width:576px;height:30px;text-align:center;color:#cbd5e1;font-size:20px;z-index:2\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"4\">示意图</div>", i+1, hfSeconds(a.Start), hfSeconds(a.End-a.Start))
 		}

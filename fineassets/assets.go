@@ -63,10 +63,14 @@ type Placement struct {
 	JPEG      []byte `json:"jpeg"`
 	Score     int    `json:"similarity_milli"`
 	Synthetic bool   `json:"synthetic,omitempty"`
+	Motion    bool   `json:"motion,omitempty"`
+	Quality   int    `json:"quality,omitempty"`
 }
 type Ledger struct {
 	Schema      string      `json:"schema"`
 	Method      string      `json:"method"`
+	Ranker      string      `json:"ranker,omitempty"`
+	Motion      bool        `json:"motion,omitempty"`
 	Model       string      `json:"model,omitempty"`
 	ModelDigest string      `json:"model_digest,omitempty"`
 	Queries     []Query     `json:"queries"`
@@ -289,7 +293,7 @@ func Match(l Library, q []Query, e Ledger) ([]Placement, error) {
 	if err := l.Validate(); err != nil {
 		return nil, err
 	}
-	if e.Schema != Schema || len(q) > MaxQueries || len(q) != len(e.Queries) {
+	if e.Schema != Schema || (e.Ranker != "" && e.Ranker != VisualRanker) || len(q) > MaxQueries || len(q) != len(e.Queries) {
 		return nil, errors.New("invalid query ledger")
 	}
 	var last int64
@@ -323,11 +327,16 @@ func Match(l Library, q []Query, e Ledger) ([]Placement, error) {
 	for i, v := range q {
 		best, second := -1.0, -1.0
 		idx := -1
+		scores := make([]float64, len(l.Assets))
 		for j, a := range l.Assets {
 			s := lexical(a.Description, v.Text)
 			if e.Method == "ollama-local" {
 				s, _ = cosine(e.Vectors[j], e.Vectors[len(l.Assets)+i])
 			}
+			if e.Ranker == VisualRanker && a.Synthetic && !ImageQuality(a.JPEG) {
+				s = -1
+			}
+			scores[j] = s
 			if s > best {
 				second = best
 				best, idx = s, j
@@ -335,11 +344,20 @@ func Match(l Library, q []Query, e Ledger) ([]Placement, error) {
 				second = s
 			}
 		}
-		if idx < 0 || best < threshold || best-second < 0.06 || used[l.Assets[idx].ID] {
+		if e.Ranker == VisualRanker {
+			idx = rankVisual(l.Assets, scores, idx, threshold)
+		} else if best-second < .06 {
+			idx = -1
+		}
+		if idx < 0 || scores[idx] < threshold || used[l.Assets[idx].ID] {
 			continue
 		}
 		a := l.Assets[idx]
-		out = append(out, Placement{Query: v, ID: a.ID, SHA: a.SHA, JPEG: a.JPEG, Score: int(math.Round(best * 1000)), Synthetic: a.Synthetic})
+		placement := Placement{Query: v, ID: a.ID, SHA: a.SHA, JPEG: a.JPEG, Score: int(math.Round(scores[idx] * 1000)), Synthetic: a.Synthetic, Motion: e.Motion}
+		if e.Ranker == VisualRanker {
+			placement.Quality = QualityScore(a.JPEG)
+		}
+		out = append(out, placement)
 		used[a.ID] = true
 		if len(out) == MaxPlacements {
 			break
@@ -365,7 +383,7 @@ func ValidatePlacements(frames int64, captions, cards []fineedit.Cue, p []Placem
 	var last int64
 	seen := map[string]bool{}
 	for _, a := range p {
-		if !allowed[a.Query] || a.Start < last || !idPattern.MatchString(a.ID) || seen[a.ID] || a.Score < 240 || a.Score > 1000 || !ValidImage(a.SHA, a.JPEG) {
+		if !allowed[a.Query] || a.Start < last || !idPattern.MatchString(a.ID) || seen[a.ID] || a.Score < 240 || a.Score > 1000 || a.Quality < 0 || a.Quality > 1000 || !ValidImage(a.SHA, a.JPEG) {
 			return errors.New("invalid source-bound asset placement")
 		}
 		last = a.End

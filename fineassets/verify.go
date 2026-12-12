@@ -16,11 +16,19 @@ type Observation struct {
 	SHA       string `json:"sha256"`
 	Frame     int64  `json:"frame"`
 	MeanError int    `json:"mean_rgb_error"`
+	Opacity   int    `json:"opacity_percent,omitempty"`
 	Passed    bool   `json:"passed"`
 }
 
 func Inspect(p Placement, rgb []byte) (Observation, error) {
-	o := Observation{ID: p.ID, SHA: p.SHA, Frame: (p.Start + p.End) / 2}
+	return inspectAt(p, rgb, MotionStage{p.Start, p.End, 100})
+}
+
+func inspectAt(p Placement, rgb []byte, stage MotionStage) (Observation, error) {
+	o := Observation{ID: p.ID, SHA: p.SHA, Frame: (stage.Start + stage.End) / 2}
+	if p.Motion {
+		o.Opacity = stage.Opacity
+	}
 	if !ValidImage(p.SHA, p.JPEG) || len(rgb) != 48*25*3 {
 		return o, errors.New("invalid asset frame evidence")
 	}
@@ -42,7 +50,8 @@ func Inspect(p Placement, rgb []byte) (Observation, error) {
 			}
 			i := (y*48 + x) * 3
 			for k, v := range []uint32{r, g, b} {
-				d := int(v/144) - int(rgb[i+k])
+				expected := (int(v/144)*stage.Opacity + []int{16, 23, 34}[k]*(100-stage.Opacity)) / 100
+				d := expected - int(rgb[i+k])
 				if d < 0 {
 					d = -d
 				}
@@ -60,17 +69,19 @@ func Measure(ctx context.Context, ffmpeg, video string, placements []Placement) 
 	}
 	out := []Observation{}
 	for _, p := range placements {
-		frame := (p.Start + p.End) / 2
-		cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-threads", "1", "-ss", fmt.Sprintf("%.9f", float64(frame)/30), "-i", video, "-map", "0:v:0", "-vf", "crop=576:300:72:300,scale=48:25:flags=area", "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
-		rgb, err := cmd.Output()
-		if err != nil {
-			return nil, fmt.Errorf("asset frame decode: %w", err)
+		for _, stage := range motionSamples(p) {
+			frame := (stage.Start + stage.End) / 2
+			cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-threads", "1", "-ss", fmt.Sprintf("%.9f", float64(frame)/30), "-i", video, "-map", "0:v:0", "-vf", "crop=576:300:72:300,scale=48:25:flags=area", "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
+			rgb, err := cmd.Output()
+			if err != nil {
+				return nil, fmt.Errorf("asset frame decode: %w", err)
+			}
+			o, err := inspectAt(p, rgb, stage)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, o)
 		}
-		o, err := Inspect(p, rgb)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, o)
 	}
 	return out, nil
 }

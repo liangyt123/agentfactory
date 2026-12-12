@@ -159,6 +159,7 @@ func runVideoProduce(args []string) (retErr error) {
 	title := fs.String("title", "", "optional short title")
 	layout := fs.String("layout", "explain", "full, panel, explain or runtime")
 	autoAssets := fs.Bool("auto-assets", false, "enable source-bound automatic illustration generation")
+	assetMotion := fs.Bool("asset-motion", false, "enable bounded illustration fade in/out and automatic assets")
 	assetLibrary := fs.String("asset-library", "", "optional private asset library reference JSON")
 	assetModel := fs.String("asset-model", "", "optional exact installed local Ollama embedding tag")
 	assetEndpoint := fs.String("asset-endpoint", "http://127.0.0.1:11434", "local Ollama endpoint")
@@ -192,11 +193,11 @@ func runVideoProduce(args []string) (retErr error) {
 		return errors.New("invalid local video layout")
 	}
 	var assetConfig *fineAssetConfig
-	if *autoAssets || *assetLibrary != "" || *assetCommons != "" || *assetModel != "" || *assetCalls != 0 || *imageProvider != "" || *imageEndpoint != "" || *imageModel != "" || *imageCalls != 0 || *imageLocal {
+	if *autoAssets || *assetMotion || *assetLibrary != "" || *assetCommons != "" || *assetModel != "" || *assetCalls != 0 || *imageProvider != "" || *imageEndpoint != "" || *imageModel != "" || *imageCalls != 0 || *imageLocal {
 		if *prepare || (*layout != "explain-semantic" && *layout != "explain-semantic-large-caption") {
 			return errors.New("assets require explicit semantic layout execution, not approved runtime or prepare mode")
 		}
-		cfg := fineAssetConfig{Model: *assetModel, Endpoint: *assetEndpoint, MaxCalls: *assetCalls, CommonsUserAgent: *assetCommons, Generate: *autoAssets || *assetCommons != "",
+		cfg := fineAssetConfig{Model: *assetModel, Endpoint: *assetEndpoint, MaxCalls: *assetCalls, CommonsUserAgent: *assetCommons, Generate: *autoAssets || *assetMotion || *assetCommons != "", Motion: *assetMotion,
 			ImageProvider: *imageProvider, ImageEndpoint: *imageEndpoint, ImageModel: *imageModel, ImageMaxCalls: *imageCalls, ImageLocalCaptions: *imageLocal}
 		if *assetLibrary != "" {
 			r, err := parseRecipeArtifactRef(*assetLibrary)

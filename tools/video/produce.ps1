@@ -8,6 +8,7 @@ param(
     [string]$Python,
     [string]$HyperFramesHome = (Join-Path $HOME "hf-provider"),
     [switch]$AutoAssets,
+    [switch]$AssetMotion,
     [string]$AssetLibrary,
     [string]$AssetModel,
     [string]$AssetCommonsUserAgent,
@@ -45,6 +46,7 @@ $null = Get-Command go,ffmpeg,ffprobe -ErrorAction Stop
 $arguments = @("run", ".", "video-produce", "-source", $sourcePath, "-output", $Output, "-model-dir", $ModelDir, "-python", $Python, "-layout", $Layout, "-cuts", $Cuts)
 if ($Title) { $arguments += @("-title", $Title) }
 if ($AutoAssets) { $arguments += "-auto-assets" }
+if ($AssetMotion) { $arguments += "-asset-motion" }
 if ($AssetLibrary) { $arguments += @("-asset-library", (Resolve-Path -LiteralPath $AssetLibrary).Path) }
 if ($AssetModel) { $arguments += @("-asset-model", $AssetModel, "-asset-max-calls", "8") }
 if ($AssetCommonsUserAgent) { $arguments += @("-asset-commons-user-agent", $AssetCommonsUserAgent) }

@@ -22,6 +22,7 @@ type fineAssetConfig struct {
 	MaxCalls         int          `json:"max_calls,omitempty"`
 	CommonsUserAgent string       `json:"commons_user_agent,omitempty"`
 	Generate         bool         `json:"generate,omitempty"`
+	Motion           bool         `json:"motion,omitempty"`
 
 	ImageProvider      string `json:"image_provider,omitempty"`
 	ImageEndpoint      string `json:"image_endpoint,omitempty"`
@@ -135,7 +136,7 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 		}
 		acquisition = append(acquisition, generated...)
 	}
-	ledger := fineassets.Ledger{Schema: fineassets.Schema, Method: "lexical", Queries: q}
+	ledger := fineassets.Ledger{Schema: fineassets.Schema, Method: "lexical", Ranker: fineassets.VisualRanker, Motion: c.Motion, Queries: q}
 	if c.Model != "" && len(lib.Assets) != 0 && len(q) != 0 {
 		provider, err := newLocalCutEmbedder(c.Endpoint)
 		if err != nil {
@@ -216,7 +217,7 @@ func replayFineAssets(ctx context.Context, store artifact.Store, base hfPlanReco
 // Empty acquisition is an explicit no-image outcome, not missing evidence.
 func matchFineAssets(lib fineassets.Library, q []fineassets.Query, ledger fineassets.Ledger) ([]fineassets.Placement, error) {
 	if len(lib.Assets) == 0 {
-		if lib.Schema != fineassets.Schema || ledger.Schema != fineassets.Schema || ledger.Method != "lexical" || ledger.Model != "" || ledger.ModelDigest != "" || len(ledger.Vectors) != 0 || !sameRecipeJSON(q, ledger.Queries) {
+		if lib.Schema != fineassets.Schema || ledger.Schema != fineassets.Schema || ledger.Method != "lexical" || (ledger.Ranker != "" && ledger.Ranker != fineassets.VisualRanker) || ledger.Model != "" || ledger.ModelDigest != "" || len(ledger.Vectors) != 0 || !sameRecipeJSON(q, ledger.Queries) {
 			return nil, errors.New("invalid empty acquisition evidence")
 		}
 		return nil, nil
