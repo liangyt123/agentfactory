@@ -10,6 +10,7 @@ import (
 
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
+	"github.com/liangyt123/stepharbor/plugins/llm"
 )
 
 // Nominal artifact contracts distinguish domain objects with the same JSON
@@ -28,7 +29,9 @@ type productionResources struct {
 	HFExecutable   string
 	HFEntry        string
 	FineAssets     *fineAssetConfig
-	RetakeGate     bool
+	RetakeGate      bool
+	TemplateProfile *artifact.Ref
+	TemplateModel   *llm.ChatConfig
 }
 
 func contractField(name, kind string) recipeField {
@@ -346,6 +349,12 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				record, err := compileHFPlan(ctx, store, source, transcript, &media, title, layout)
 				if err == nil && resources.FineAssets != nil {
 					record, err = buildFineAssetPlan(ctx, store, record, *resources.FineAssets)
+				}
+				if err == nil && resources.TemplateProfile != nil {
+					if resources.TemplateModel == nil {
+						return nil, errors.New("template planning requires an authorized local model")
+					}
+					record, err = buildTemplateScenes(ctx, store, record, *resources.TemplateProfile, *resources.TemplateModel)
 				}
 				if err != nil {
 					return nil, err

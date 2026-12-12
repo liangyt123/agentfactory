@@ -13,6 +13,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/liangyt123/agentfactory/finevisual"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"github.com/liangyt123/stepharbor/plugins/llm"
@@ -36,6 +37,8 @@ type localVideoRun struct {
 	FineLayout    string                  `json:"finecut_layout,omitempty"`
 	FineVisual    *artifact.Ref           `json:"finecut_visual,omitempty"`
 	Failure       string                  `json:"failure,omitempty"`
+	Template      *artifact.Ref           `json:"template,omitempty"`
+	TemplateCheck *artifact.Ref           `json:"template_check,omitempty"`
 }
 
 func writeLocalVideoJSON(path string, value any) error {
@@ -150,6 +153,7 @@ func localVideoGraph(catalog []productionHandler) (recipeProposal, error) {
 func runVideoProduce(args []string) (retErr error) {
 	fs := flag.NewFlagSet("video-produce", flag.ContinueOnError)
 	source := fs.String("source", "", "private original oral-presentation video")
+	template := fs.String("template", "", "private reference video for measured experimental scene planning")
 	output := fs.String("output", "", "new private run directory")
 	artifacts := fs.String("artifacts", "data/artifacts", "local artifact store")
 	model := fs.String("model-dir", "", "already downloaded faster-whisper model directory")
@@ -197,6 +201,9 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if *repairs < 1 || *repairs > 3 {
 		return errors.New("max-retake-repairs must be 1..3")
+	}
+	if *template != "" && (!*execute || *mode != "autonomous" || !filepath.IsAbs(*entry)) {
+		return errors.New("template production requires autonomous execution and pinned HyperFrames entry")
 	}
 	var retakeModel llm.ChatConfig
 	if *execute && *mode == "autonomous" {
@@ -379,8 +386,25 @@ func runVideoProduce(args []string) (retErr error) {
 	if err := writeLocalVideoJSON(filepath.Join(root, "approval.json"), approved); err != nil {
 		return err
 	}
+	var profileRef *artifact.Ref
+	if *template != "" {
+		report.Stage = "template_measurement"
+		profile, err := finevisual.MeasureRhythm(ctx, *template)
+		if err != nil {
+			return err
+		}
+		if profile.SourceSHA == identity.SHA256 {
+			return errors.New("template must be independent of raw input")
+		}
+		ref, err := saveJSON(ctx, store, profile)
+		if err != nil {
+			return err
+		}
+		profileRef, report.Template = &ref, &ref
+	}
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
-		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate}
+		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
+		TemplateProfile: profileRef, TemplateModel: &retakeModel}
 	var acceptedRough map[string]productionValues
 	if *mode == "autonomous" {
 		report.Stage = "autonomous_roughcut"
@@ -553,6 +577,27 @@ func runVideoProduce(args []string) (retErr error) {
 		if !measured.Passed {
 			return errors.New("finecut visual gate failed; candidate retained")
 		}
+	}
+	if profileRef != nil {
+		reference, err := artifact.ReadJSON[finevisual.Rhythm](ctx, store, *profileRef, maxArtifact)
+		if err != nil {
+			return err
+		}
+		candidate, err := finevisual.MeasureRhythm(ctx, video)
+		if err != nil || candidate.SourceSHA != render.Receipt.VideoSHA256 {
+			return errors.New("template rhythm measurement not bound to candidate")
+		}
+		passed := finevisual.RhythmScreen(reference, candidate)
+		ref, err := saveJSON(ctx, store, map[string]any{"reference": reference, "candidate": candidate, "rhythm_screen_passed": passed, "semantic_visual_verified": false})
+		if err != nil {
+			return err
+		}
+		report.TemplateCheck = &ref
+		report.Stage = "template_quality_review"
+		if !passed {
+			return errors.New("template rhythm screening failed; candidate retained")
+		}
+		return errors.New("template semantic and visual acceptance not established; candidate retained, not published")
 	}
 	if report.FineCatalog != nil {
 		lock, err := os.OpenFile(*fineCatalogPath+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

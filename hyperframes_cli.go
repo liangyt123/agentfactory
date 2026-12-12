@@ -21,6 +21,7 @@ type hfPlanRecord struct {
 	Plan          videoingest.EditingPlan `json:"plan"`
 
 	AssetEvidence *artifact.Ref `json:"asset_evidence,omitempty"`
+	SceneEvidence *artifact.Ref `json:"scene_evidence,omitempty"`
 }
 
 type hfRenderRecord struct {
@@ -49,6 +50,9 @@ func renderHFPlan(ctx context.Context, store artifact.Store, ref artifact.Ref, r
 	rebuilt, err := compileHFPlan(ctx, store, source, record.Transcript, record.Media, record.Plan.Title, record.Plan.Layout)
 	if err == nil && record.AssetEvidence != nil {
 		rebuilt, err = replayFineAssets(ctx, store, rebuilt, *record.AssetEvidence)
+	}
+	if err == nil && record.SceneEvidence != nil {
+		rebuilt, err = replayTemplateScenes(ctx, store, rebuilt, *record.SceneEvidence)
 	}
 	if err != nil || !sameRecipeJSON(rebuilt, record) {
 		return out, errors.New("editing plan does not match the original source and transcript")
