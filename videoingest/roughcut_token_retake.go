@@ -64,7 +64,7 @@ func recallTokenRetakes(tokens []CutToken, existing []CutCandidate) ([]CutCandid
 			}
 			c := CutCandidate{
 				ID: fmt.Sprintf("cut-%04d", len(out)+1), Kind: "retake",
-				Range: CutRange{StartMS: tokens[i].StartMS, EndMS: tokens[bestEnd].EndMS},
+				Range:  CutRange{StartMS: tokens[i].StartMS, EndMS: tokens[bestEnd].EndMS},
 				Reason: "Exact adjacent token repetition independent of ASR segment boundaries; semantic review required.",
 			}
 			for k := i; k <= bestEnd; k++ {

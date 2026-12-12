@@ -192,10 +192,10 @@ func auditAutoRetakes(ctx context.Context, cfg llm.ChatConfig, tokens []videoing
 }
 
 type autoCutAttempt struct {
-	Approval   artifact.Ref                 `json:"approval"`
-	Results    map[string]productionValues  `json:"results"`
-	Audit      retakeAudit                  `json:"audit"`
-	Segments   []retakeSegment              `json:"segments"`
+	Approval artifact.Ref                `json:"approval"`
+	Results  map[string]productionValues `json:"results"`
+	Audit    retakeAudit                 `json:"audit"`
+	Segments []retakeSegment             `json:"segments"`
 }
 
 type autoCutOption struct {
