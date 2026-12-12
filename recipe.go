@@ -537,7 +537,9 @@ func validateRecipeFields(fields []recipeField) error {
 		switch field.Type {
 		case "string", "number", "integer", "boolean", "object", "array":
 		default:
-			return errors.New("invalid contract field type")
+			if !isArtifactContract(field.Type) {
+				return errors.New("invalid contract field type")
+			}
 		}
 	}
 	return nil

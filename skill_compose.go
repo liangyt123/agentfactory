@@ -261,7 +261,7 @@ func runSkillCompose(args []string) error {
 		fragments = append(fragments, compositionFragment{Alias: selected.Alias, Recipe: r})
 		report.Recipes[selected.Alias] = entry.Active
 	}
-	plan, handlers, versions, err := composeRegisteredSkills(fragments, spec.Links, builtinProductionCatalog())
+	plan, handlers, versions, err := composeRegisteredSkills(fragments, spec.Links, applicationProductionCatalog(store, productionResources{}))
 	if err != nil {
 		return err
 	}

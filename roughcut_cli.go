@@ -108,16 +108,8 @@ func runRoughCut(command string, args []string) error {
 	if err != nil || !sameRecipeJSON(recomputed, plan) {
 		return errors.New("rough cut plan differs from freshly measured source evidence")
 	}
-	if approved.RuntimePolicy != nil || approved.RuntimeCatalog != nil {
-		catalog, head, err := loadCutRuntimeCatalog(ctx, store, *runtimeCatalog)
-		if err != nil || head == nil || approved.RuntimePolicy == nil || approved.RuntimeCatalog == nil ||
-			*head != *approved.RuntimeCatalog || catalog.Active != *approved.RuntimePolicy {
-			return errors.New("runtime approval is stale or does not bind the active policy")
-		}
-		p, err := loadCutRuntimePolicy(ctx, store, catalog.Active)
-		if err != nil || !sameRecipeJSON(approved.IDs, selectRuntimeCuts(plan, p)) {
-			return errors.New("runtime approval differs from active policy selection")
-		}
+	if err := checkRuntimeApproval(ctx, store, *runtimeCatalog, approved, plan); err != nil {
+		return err
 	}
 	approvalRef, err := saveJSON(ctx, store, approved)
 	if err != nil {

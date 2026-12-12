@@ -406,7 +406,7 @@ The shared [production lifecycle](docs/PRODUCTION-CYCLE.md) supports both the br
 
 [Skill catalog and planning promotion](docs/SKILL-CATALOG.md) support durable local search, validated admission and rollback.
 
-[Skill composition](docs/SKILL-COMPOSITION.md) binds selected skills and typed cross-skill dependencies.
+[Skill composition](docs/SKILL-COMPOSITION.md) supports registered cross-domain capabilities, semantic discovery, pinned DAG execution and scoped replay-based reuse.
 
 [Video speech and shot timeline](docs/VIDEO-TIMELINE.md) supports offline ASR and source-bound timestamp joins.
 

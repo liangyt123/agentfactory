@@ -33,6 +33,8 @@ type productionCapabilityDescriptor struct {
 }
 
 type productionHandler struct {
+	ReplaySafe bool
+	Reusable   bool
 	Descriptor productionCapabilityDescriptor
 	Execute    func(context.Context, productionValues) (productionValues, error)
 }
@@ -56,6 +58,12 @@ func typedProductionValue(raw json.RawMessage, kind string) bool {
 	dec.UseNumber()
 	if dec.Decode(&value) != nil || dec.Decode(new(any)) != io.EOF {
 		return false
+	}
+	if isArtifactContract(kind) {
+		var ref artifact.Ref
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		return dec.Decode(&ref) == nil && dec.Decode(new(any)) == io.EOF && ref.Validate() == nil && ref.MediaType == "application/json"
 	}
 	switch kind {
 	case "string":
@@ -357,6 +365,7 @@ func builtinProductionCatalog() []productionHandler {
 	index := field("index", "integer", "First position not less than target")
 	return []productionHandler{
 		{
+			ReplaySafe: true, Reusable: true,
 			Descriptor: productionCapabilityDescriptor{Domain: "algorithm", ID: "lower_bound", Version: "v1", Purpose: "Compute lower bound on sorted integers", Inputs: inputs, Outputs: []recipeField{index}},
 			Execute: func(_ context.Context, in productionValues) (productionValues, error) {
 				numbers, target, err := algorithmInput(in)
@@ -368,6 +377,7 @@ func builtinProductionCatalog() []productionHandler {
 			},
 		},
 		{
+			ReplaySafe: true,
 			Descriptor: productionCapabilityDescriptor{Domain: "algorithm", ID: "check_lower_bound", Version: "v1", Purpose: "Check lower bound using an independent linear oracle", Inputs: append(append([]recipeField(nil), inputs...), index), Outputs: []recipeField{field("valid", "boolean", "Oracle agreement")}},
 			Execute: func(_ context.Context, in productionValues) (productionValues, error) {
 				numbers, target, err := algorithmInput(in)
@@ -407,7 +417,7 @@ func runProductionExecution(command string, args []string) error {
 	if fs.NArg() != 0 {
 		return errors.New("unexpected production execution arguments")
 	}
-	catalog := builtinProductionCatalog()
+	catalog := applicationProductionCatalog(nil, productionResources{})
 	if command == "production-capabilities" {
 		if *from != "" || *input != "" || *execute {
 			return errors.New("capability discovery does not execute")
@@ -439,6 +449,7 @@ func runProductionExecution(command string, args []string) error {
 	if err != nil {
 		return err
 	}
+	catalog = applicationProductionCatalog(store, productionResources{})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	plan, _, _, err := loadProductionPlan(ctx, store, *ref)

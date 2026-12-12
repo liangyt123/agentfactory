@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/liangyt123/agentfactory/productioncycle"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
@@ -86,29 +87,19 @@ func decideRuntimeComparison(report cutRuntimeComparison, expected int, activeCh
 	if expected < 2 || len(report.BaselineRuns) != expected || len(report.CandidateRuns) != expected {
 		return "incomplete"
 	}
-	baseSafe, childSafe, noRegression, improved, regression := true, true, true, false, false
+	pairs := make([]productioncycle.RuntimePair, 0, expected)
 	for i, b := range report.BaselineRuns {
 		c := report.CandidateRuns[i]
 		if b.SourceSHA256 == "" || b.SourceSHA256 != c.SourceSHA256 || b.Feedback != c.Feedback ||
 			b.Policy != report.Baseline || c.Policy != report.Candidate || !completeRuntimeCase(b) || !completeRuntimeCase(c) {
 			return "incomplete"
 		}
-		bOK := b.Passed && b.Score.FalsePositive == 0
-		cOK := c.Passed && c.Score.FalsePositive == 0
-		baseSafe = baseSafe && bOK
-		childSafe = childSafe && cOK
-		noRegression = noRegression && (!bOK || cOK) && c.Score.FalseNegative <= b.Score.FalseNegative
-		improved = improved || (!bOK && cOK) || c.Score.FalseNegative < b.Score.FalseNegative
-		regression = regression || (bOK && !cOK) || c.Score.FalseNegative > b.Score.FalseNegative
+		pairs = append(pairs, productioncycle.RuntimePair{ID: b.SourceSHA256,
+			BaselinePassed: b.Passed && b.Score.FalsePositive == 0,
+			CandidatePassed: c.Passed && c.Score.FalsePositive == 0,
+			BaselineLoss: b.Score.FalseNegative, CandidateLoss: c.Score.FalseNegative})
 	}
-	if activeChild {
-		if baseSafe && regression {
-			return "rollback"
-		}
-	} else if childSafe && noRegression && improved {
-		return "promote"
-	}
-	return "retain_active"
+	return productioncycle.DecideRuntimePairs(pairs, expected, activeChild)
 }
 
 type cutRuntimePrepared struct {
