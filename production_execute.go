@@ -19,6 +19,7 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/storage/memory"
 	"github.com/liangyt123/stepharbor/plugins/workflow"
 	"github.com/liangyt123/stepharbor/src/dag"
+	"github.com/liangyt123/stepharbor/src/worker"
 )
 
 type productionValues map[string]json.RawMessage
@@ -226,6 +227,13 @@ func resolveProductionInputs(step recipeStep, request productionValues, parents 
 }
 
 func executeBoundProduction(ctx context.Context, p recipeProposal, domain string, request productionValues, catalog []productionHandler) (map[string]productionValues, map[string]string, error) {
+	return executeBoundProductionTimed(ctx, p, domain, request, catalog, 0)
+}
+
+func executeBoundProductionTimed(ctx context.Context, p recipeProposal, domain string, request productionValues, catalog []productionHandler, timeout time.Duration) (map[string]productionValues, map[string]string, error) {
+	if timeout < 0 || timeout > 45*time.Minute {
+		return nil, nil, errors.New("invalid production step timeout")
+	}
 	if !recipeIdentifier.MatchString(domain) || len(p.Steps) == 0 || len(p.Steps) > maxRecipeSteps {
 		return nil, nil, errors.New("invalid domain or step count")
 	}
@@ -304,7 +312,14 @@ func executeBoundProduction(ctx context.Context, p recipeProposal, domain string
 	}); err != nil {
 		return nil, nil, err
 	}
-	app, err := stepharbor.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: 1})
+	cfg := stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: 1}
+	if timeout > 0 {
+		cfg.ConfigureWorker = func(_ stepharbor.WorkerInfo, cfg *worker.Config) error {
+			cfg.Timeout = timeout
+			return nil
+		}
+	}
+	app, err := stepharbor.Open(ctx, cfg)
 	if err != nil {
 		return nil, nil, err
 	}

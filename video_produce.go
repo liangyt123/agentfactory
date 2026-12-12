@@ -178,6 +178,7 @@ func runVideoProduce(args []string) (retErr error) {
 	fineCatalogPath := fs.String("finecut-catalog", "data/finecut-runtime.json", "approved finecut runtime catalog")
 	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed, runtime or autonomous")
 	repairs := fs.Int("max-retake-repairs", 3, "autonomous roughcut repair budget 1..3")
+	fineRepairs := fs.Int("max-scene-repairs", 3, "template finecut repair budget 0..3")
 	retakeGate := fs.Bool("retake-gate", true, "recall adjacent retakes and block finecut on residual retake hypotheses")
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
 	from := fs.String("plan", "", "optional previously prepared immutable plan reference")
@@ -198,6 +199,9 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if !*retakeGate && *execute {
 		return errors.New("production cannot disable the residual retake gate")
+	}
+	if *fineRepairs < 0 || *fineRepairs > 3 {
+		return errors.New("max-scene-repairs must be 0..3")
 	}
 	if *repairs < 1 || *repairs > 3 {
 		return errors.New("max-retake-repairs must be 1..3")
@@ -401,6 +405,8 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		profileRef, report.Template = &ref, &ref
+		// Scene planning produces more structured tokens than a retake review.
+		retakeModel.Timeout = 4 * time.Minute
 	}
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
 		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
@@ -459,9 +465,34 @@ func runVideoProduce(args []string) (retErr error) {
 		in["transcript"] = acceptedRough["reasr"]["transcript"]
 	}
 	report.Stage = "production_dag"
-	results, versions, err := executeBoundProduction(ctx, graph, "video", in, handlers)
-	if err != nil {
-		return err
+	var results map[string]productionValues
+	var versions map[string]string
+	if profileRef != nil {
+		report.Stage = "template_scene_planning"
+		planGraph := graph
+		planGraph.Steps = planGraph.Steps[:1]
+		results, versions, err = executeBoundProductionTimed(ctx, planGraph, "video", in, handlers, 45*time.Minute)
+		if err != nil {
+			return err
+		}
+		initial, err := capabilityRef(results["editing"], "editing_plan")
+		if err != nil {
+			return err
+		}
+		report.Stage = "template_finecut_cycle"
+		selected, evidence, err := runTemplateFineCycle(ctx, store, resources, handlers, initial, *fineRepairs)
+		if err != nil {
+			return err
+		}
+		report.TemplateCheck = &evidence
+		results["editing"] = productionValues{"editing_plan": selected["editing_plan"]}
+		results["render"] = productionValues{"render": selected["render"]}
+		versions["render"] = "video/hyperframes_render@v1"
+	} else {
+		results, versions, err = executeBoundProduction(ctx, graph, "video", in, handlers)
+		if err != nil {
+			return err
+		}
 	}
 	for id, value := range acceptedRough {
 		results[id] = value
