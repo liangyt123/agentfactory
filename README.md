@@ -413,3 +413,5 @@ The shared [production lifecycle](docs/PRODUCTION-CYCLE.md) supports both the br
 [RoughCut](docs/ROUGH-CUT.md) produces source-bound reviewable oral-presentation cut plans and structurally checked video exports.
 
 [HyperFrames local provider](docs/HYPERFRAMES.md) adds experimental source-bound fine-editing and rendering capabilities.
+
+[Local raw-video production](docs/HYPERFRAMES.md#local-raw-video-production) accepts an original oral presentation and runs the typed production graph.

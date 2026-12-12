@@ -18,11 +18,18 @@ import (
 
 const HyperFramesVersion = "0.10.30"
 const EditingPlanSchema = "agentfactory.editing-plan/v1"
+const editingMaxFrames = int64(30 * 60 * 30)
 
 // Initial, renderer-independent contract: one continuous presenter track,
-// source-bound captions, and two controlled layouts. No arbitrary HTML,
+// source-bound captions, and three controlled layouts. No arbitrary HTML,
 // CSS, JavaScript, paths, URLs or commands in the plan.
 type EditingCaption struct {
+	StartFrame int64  `json:"start_frame"`
+	EndFrame   int64  `json:"end_frame"`
+	Text       string `json:"text"`
+}
+
+type EditingCard struct {
 	StartFrame int64  `json:"start_frame"`
 	EndFrame   int64  `json:"end_frame"`
 	Text       string `json:"text"`
@@ -39,6 +46,7 @@ type EditingPlan struct {
 	Layout           string           `json:"layout"`
 	Title            string           `json:"title"`
 	Captions         []EditingCaption `json:"captions"`
+	Cards            []EditingCard    `json:"cards,omitempty"`
 }
 
 func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout string) (EditingPlan, error) {
@@ -70,17 +78,29 @@ func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout 
 		p.Captions = append(p.Captions, EditingCaption{StartFrame: a, EndFrame: z, Text: strings.TrimSpace(b.String())})
 		i = j
 	}
+	if layout == "explain" {
+		// Select verbatim caption excerpts at bounded intervals. No new
+		// financial claims, generated data or remote assets.
+		var next int64
+		for _, c := range p.Captions {
+			if c.StartFrame < next || c.EndFrame-c.StartFrame < 30 {
+				continue
+			}
+			p.Cards = append(p.Cards, EditingCard{StartFrame: c.StartFrame, EndFrame: min(p.Frames, c.StartFrame+90), Text: c.Text})
+			next = c.StartFrame + 180
+		}
+	}
 	return p, p.Validate()
 }
 
 func (p EditingPlan) Validate() error {
 	if p.SchemaVersion != EditingPlanSchema || !validSemanticDigest(p.SourceSHA256) ||
-		p.Frames < 30 || p.Frames > 3600 || p.FPS != 30 || p.Width != 720 || p.Height != 1280 ||
+		p.Frames < 30 || p.Frames > editingMaxFrames || p.FPS != 30 || p.Width != 720 || p.Height != 1280 ||
 		p.SourceDurationMS <= 0 || math.Abs(float64(p.SourceDurationMS)-float64(p.Frames)*1000/30) > 100 ||
-		(p.Layout != "full" && p.Layout != "panel") || !utf8.ValidString(p.Title) ||
+		(p.Layout != "full" && p.Layout != "panel" && p.Layout != "explain") || !utf8.ValidString(p.Title) ||
 		utf8.RuneCountInString(p.Title) > 20 || strings.ContainsAny(p.Title, "\r\n") ||
-		len(p.Captions) == 0 || len(p.Captions) > 600 {
-		return errors.New("invalid editing plan: initial profile supports 1..120 seconds at 720x1280/30fps")
+		len(p.Captions) == 0 || len(p.Captions) > 6000 {
+		return errors.New("invalid editing plan: profile supports 1..1800 seconds at 720x1280/30fps")
 	}
 	var last int64
 	for _, c := range p.Captions {
@@ -88,6 +108,20 @@ func (p EditingPlan) Validate() error {
 			!utf8.ValidString(c.Text) || strings.TrimSpace(c.Text) == "" || utf8.RuneCountInString(c.Text) > 28 ||
 			strings.ContainsAny(c.Text, "\r\n") {
 			return errors.New("invalid caption text or timing")
+		}
+		last = c.EndFrame
+	}
+	if len(p.Cards) > 300 || (p.Layout != "explain" && len(p.Cards) != 0) {
+		return errors.New("invalid editing card count or layout")
+	}
+	last = 0
+	captionText := map[string]bool{}
+	for _, c := range p.Captions {
+		captionText[c.Text] = true
+	}
+	for _, c := range p.Cards {
+		if c.StartFrame < last || c.EndFrame <= c.StartFrame || c.EndFrame > p.Frames || !captionText[c.Text] {
+			return errors.New("card must be a bounded, verbatim caption excerpt")
 		}
 		last = c.EndFrame
 	}
@@ -104,11 +138,13 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><style>")
-	b.WriteString("html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#101722;color:#fff;font-family:Arial,sans-serif}#root{position:relative;width:720px;height:1280px;overflow:hidden;background:#101722}.clip{position:absolute;box-sizing:border-box}#presenter{object-fit:contain;z-index:0}#title{left:72px;top:112px;width:576px;padding:18px 24px;background:#101722;color:#fff;font-size:32px;line-height:1.3;text-align:center;z-index:2;overflow-wrap:anywhere}.caption{left:72px;bottom:140px;width:576px;padding:14px 20px;background:#101722;color:white;font-size:34px;line-height:1.3;text-align:center;overflow-wrap:anywhere;z-index:3}")
+	b.WriteString("html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#101722;color:#fff;font-family:Arial,Microsoft YaHei,Noto Sans CJK SC,sans-serif}#root{position:relative;width:720px;height:1280px;overflow:hidden;background:#101722}.clip{position:absolute;box-sizing:border-box}#presenter{object-fit:contain;z-index:0}#title{left:72px;top:112px;width:576px;padding:18px 24px;background:#101722;color:#fff;font-size:32px;line-height:1.3;text-align:center;z-index:2;overflow-wrap:anywhere}.caption{left:72px;bottom:140px;width:576px;padding:14px 20px;background:#101722;color:white;font-size:34px;line-height:1.3;text-align:center;overflow-wrap:anywhere;z-index:3}")
 	if p.Layout == "full" {
 		b.WriteString("#presenter{left:0;top:0;width:720px;height:1280px}")
-	} else {
+	} else if p.Layout == "panel" {
 		b.WriteString("#presenter{left:72px;top:288px;width:576px;height:600px;border:2px solid #526579;border-radius:24px;background:#080c12}")
+	} else {
+		b.WriteString("#presenter{left:216px;top:654px;width:288px;height:288px;object-fit:cover;border-radius:50%;border:5px solid #5dd2bd;background:#080c12}.quote{left:72px;top:300px;width:576px;min-height:180px;padding:32px;background:#1b3042;border-left:8px solid #5dd2bd;border-radius:18px;font-size:42px;line-height:1.45;text-align:left;overflow-wrap:anywhere;z-index:2}.caption{bottom:140px}")
 	}
 	b.WriteString("</style></head><body>")
 	duration := hfSeconds(p.Frames)
@@ -116,6 +152,10 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	fmt.Fprintf(&b, "<video id=\"presenter\" class=\"clip\" src=\"assets/presenter.mp4\" data-start=\"0\" data-duration=\"%s\" data-track-index=\"0\" data-has-audio=\"true\" playsinline></video>", duration)
 	if p.Title != "" {
 		fmt.Fprintf(&b, "<div id=\"title\" class=\"clip\" data-start=\"0\" data-duration=\"%s\" data-track-index=\"1\" data-layout-allow-overlap=\"true\">%s</div>", duration, html.EscapeString(p.Title))
+	}
+	for i, c := range p.Cards {
+		fmt.Fprintf(&b, "<div id=\"quote-%04d\" class=\"clip quote\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\">%s</div>",
+			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
 	}
 	for i, c := range p.Captions {
 		fmt.Fprintf(&b, "<div id=\"caption-%04d\" class=\"clip caption\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"2\" data-layout-allow-overlap=\"true\">%s</div>",
@@ -170,6 +210,16 @@ func (h HyperFrames) version(ctx context.Context, dir string) error {
 	return nil
 }
 
+// CheckVersion checks the installed provider without touching input media.
+func (h HyperFrames) CheckVersion(ctx context.Context) error {
+	dir, err := os.MkdirTemp("", "af-hf-version-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	return h.version(ctx, dir)
+}
+
 func validHyperFramesChecks(lint, check []byte) error {
 	var l struct {
 		ErrorCount *int `json:"errorCount"`
@@ -214,9 +264,9 @@ func InspectEditingSource(ctx context.Context, path string, tools FFmpegToolchai
 	frames, err := strconv.ParseInt(v.Frames, 10, 64)
 	vsec, _ := parseSeconds(v.Duration)
 	asec, _ := parseSeconds(a.Duration)
-	if err != nil || frames < 30 || frames > 3600 || math.Abs(source.FrameRate-30) > 0.001 ||
+	if err != nil || frames < 30 || frames > editingMaxFrames || math.Abs(source.FrameRate-30) > 0.001 ||
 		math.Abs(vsec-float64(frames)/30) > 0.04 || math.Abs(asec-vsec) > 0.1 {
-		return source, 0, errors.New("initial HyperFrames profile requires normalized 30fps audio/video, 1..120 seconds")
+		return source, 0, errors.New("initial HyperFrames profile requires normalized 30fps audio/video, 1..1800 seconds")
 	}
 	return source, frames, nil
 }
@@ -325,7 +375,7 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 		Status: "rendered_structural_checks_passed", SourceSHA256: identity.SHA256, HTMLSHA256: pageHash,
 		VideoSHA256: rendered.SHA256, VideoFrames: count, VideoMS: int64(math.Round(vsec * 1000)),
 		AudioMS: int64(math.Round(asec * 1000)), Lint: lint, Check: check,
-		Limitations: []string{"Provider checks and output stream checks do not establish caption accuracy, semantic fidelity or perceptual lip sync.", "Draft quality, fixed layout and 120-second initial profile; not a learned reference-video style."}}
+		Limitations: []string{"Provider checks and output stream checks do not establish caption accuracy, semantic fidelity or perceptual lip sync.", "Draft quality, bounded layouts and transcript excerpts; long renders and visual fidelity require local acceptance."}}
 	raw, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return out, err

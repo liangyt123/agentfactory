@@ -102,3 +102,35 @@ func TestHyperFramesRealProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExplainLayoutUsesOnlyVerbatimExcerpts(t *testing.T) {
+	source := Source{SHA256: strings.Repeat("a", 64), DurationMS: 10000}
+	speech := Speech{SchemaVersion: "agentfactory.asr/v1", SourceSHA256: source.SHA256, DurationMS: 10000,
+		Provider: "fixture", Model: "fixture", Language: "zh",
+		Segments: []SpeechSegment{{Start: 1, End: 3, Text: "原始口播", Words: []SpeechWord{{Start: 1, End: 3, Text: "原始口播", Probability: 1}}}}}
+	p, err := BuildEditingPlan(source, speech, 300, "测试", "explain")
+	if err != nil || len(p.Cards) != 1 || p.Cards[0].Text != "原始口播" {
+		t.Fatal(p, err)
+	}
+	page, err := CompileHyperFrames(p)
+	if err != nil || !strings.Contains(page, "border-radius:50%") || !strings.Contains(page, "data-track-index=\"3\"") {
+		t.Fatal("missing presentation card", err)
+	}
+	p.Cards[0].Text = "fabricated"
+	if _, err := CompileHyperFrames(p); err == nil {
+		t.Fatal("card text not present in transcript accepted")
+	}
+}
+
+func TestLongEditingPlanBounds(t *testing.T) {
+	p := EditingPlan{SchemaVersion: EditingPlanSchema, SourceSHA256: strings.Repeat("a", 64),
+		SourceDurationMS: 600000, Frames: 18000, FPS: 30, Width: 720, Height: 1280, Layout: "panel",
+		Captions: []EditingCaption{{StartFrame: 30, EndFrame: 60, Text: "测试"}}}
+	if _, err := CompileHyperFrames(p); err != nil {
+		t.Fatal(err)
+	}
+	p.Frames = editingMaxFrames + 1
+	if _, err := CompileHyperFrames(p); err == nil {
+		t.Fatal("unbounded render accepted")
+	}
+}
