@@ -355,8 +355,10 @@ func PlanRoughCut(ctx context.Context, path string, tools FFmpegToolchain, s Spe
 }
 
 type CutApproval struct {
-	Plan artifact.Ref `json:"plan"`
-	IDs  []string     `json:"approved_candidate_ids"`
+	Plan           artifact.Ref  `json:"plan"`
+	IDs            []string      `json:"approved_candidate_ids"`
+	RuntimePolicy  *artifact.Ref `json:"runtime_policy,omitempty"`
+	RuntimeCatalog *artifact.Ref `json:"runtime_catalog,omitempty"`
 }
 
 type FrameRange struct {

@@ -135,3 +135,58 @@ An evaluated advisory preference can be shown in the editor with
 comparison, rejects non-improving reports and rejects the current source
 if it was used for fitting or evaluation. Recommendations are labels only;
 all candidates remain unselected until reviewed.
+
+## Runtime policy evaluation and automatic reconciliation
+
+A runtime policy is a versioned deterministic candidate-selection rule, not
+an arbitrary model-generated program. Seed v1 keeps all candidates. Fit
+from complete human feedback and evaluate against freshly reviewed source
+videos. The initial fitter uses unanimous per-kind preferences (at least
+five positive labels on two sources, zero negatives).
+
+```sh
+go run . roughcut-runtime-init
+go run . roughcut-runtime-fit -training data/train-refs.json > data/runtime-v2.json
+go run . roughcut-runtime-evaluate -candidate data/runtime-v2.json -suite data/runtime-suite.json -model-dir /local/model -output data/runtime-eval-1 -reconcile
+go run . roughcut-runtime-status
+```
+
+The suite is an operator-authored array of 2..8 objects, each containing
+source (private local MP4 path) and feedback (immutable feedback artifact
+reference). Source hashes must be distinct from both policies' training
+sets and any previous reconciled evaluation. The original plan is
+remeasured. Both versions execute on each source using the same deterministic
+selector used in production, actual FFmpeg rendering, the embedded
+faster-whisper ASR adapter (CPU int8), regenerated SRT and exact normalized
+retained-text checks. The rendered PCM is scanned around actual planned
+splice positions for large acoustic discontinuities. Provider/model identity
+must match across all output ASR runs. The human label ledger measures false
+and missed candidate deletions; it is not a complete edit oracle.
+
+A candidate is promoted only when all its quality gates pass, no false
+deletions are found, no case regresses and at least one strictly improves.
+Re-evaluate the active child on a **fresh** suite with the same command to
+trigger automatic rollback when the approved parent passes all gates and
+the child regresses. Invalid EDL is an observed failure; missing model or
+render errors are incomplete and never trigger a version change. Immutable
+catalog snapshots preserve history and evidence. A compare-and-swap local
+head prevents stale evaluation commits. The reconciliation flag authorizes
+catalog mutation; without it the command records evaluation only, and the
+caller must not reuse that now-seen suite as an independent holdout.
+
+```sh
+go run . roughcut-runtime-select -from data/roughcut-ref.json -authorize > data/approval.json
+go run . roughcut-render -source raw.mp4 -from data/roughcut-ref.json -approval data/approval.json -output data/roughcut
+```
+
+Selection requires explicit authorization and binds the active runtime
+policy and catalog snapshot. The render command rejects stale policy
+approvals and recomputes the selection. Use -runtime-catalog when using a
+nondefault catalog path. A rollback does not undo an already rendered
+file; rerender from the immutable original. The local trusted store is not
+a signed attestation service. No remote model or video upload is implicit.
+No real-speech result is certified until actual local held-out runs pass.
+Audio discontinuity checks do not certify local lip sync or semantic seam
+quality; independent listening and near-duplicate source detection remain
+necessary. The version governance currently covers only this roughcut
+policy, not general Recipe or arbitrary executable code promotion.

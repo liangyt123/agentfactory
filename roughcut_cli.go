@@ -23,6 +23,7 @@ func runRoughCut(command string, args []string) error {
 	approval := fs.String("approval", "", "explicit approval JSON bound to the plan")
 	output := fs.String("output", "", "new private output directory")
 	dir := fs.String("artifacts", "data/artifacts", "private artifact store")
+	runtimeCatalog := fs.String("runtime-catalog", "data/roughcut-runtime.json", "catalog for runtime-bound approval")
 	ffmpeg := fs.String("ffmpeg", "ffmpeg", "trusted local executable")
 	ffprobe := fs.String("ffprobe", "ffprobe", "trusted local executable")
 	if err := fs.Parse(args); err != nil {
@@ -106,6 +107,17 @@ func runRoughCut(command string, args []string) error {
 	recomputed, err := videoingest.PlanRoughCut(ctx, *source, tools, speech, plan.Transcript, plan.Policy)
 	if err != nil || !sameRecipeJSON(recomputed, plan) {
 		return errors.New("rough cut plan differs from freshly measured source evidence")
+	}
+	if approved.RuntimePolicy != nil || approved.RuntimeCatalog != nil {
+		catalog, head, err := loadCutRuntimeCatalog(ctx, store, *runtimeCatalog)
+		if err != nil || head == nil || approved.RuntimePolicy == nil || approved.RuntimeCatalog == nil ||
+			*head != *approved.RuntimeCatalog || catalog.Active != *approved.RuntimePolicy {
+			return errors.New("runtime approval is stale or does not bind the active policy")
+		}
+		p, err := loadCutRuntimePolicy(ctx, store, catalog.Active)
+		if err != nil || !sameRecipeJSON(approved.IDs, selectRuntimeCuts(plan, p)) {
+			return errors.New("runtime approval differs from active policy selection")
+		}
 	}
 	approvalRef, err := saveJSON(ctx, store, approved)
 	if err != nil {
