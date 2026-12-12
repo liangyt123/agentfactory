@@ -31,9 +31,9 @@ not a sandbox or a guarantee of dependency integrity.
 The pinned upstream ships web, ppt, excel, blender and reaper domain examples.
 Video editing is not an existing supported domain. Its agent/analyze commands
 still need a model service; they are not used in our direct-agent path.
-A video-domain WikiAdapter and executable skill transfer are subsequent
-integration work. Do not claim this read-only integration is an end-to-end
-Resource2Skill distillation or a production video certification.
+The AgentFactory video-domain extension below uses the original WikiAdapter,
+registry and BM25 without altering upstream. Do not infer end-to-end upstream
+model distillation or production video certification.
 
 ## Direct media research (no additional model API)
 
@@ -71,3 +71,39 @@ rejection. The original wiki adapter needs an actual pinned upstream
 checkout to be exercised. The original standalone REA smoke and full
 Go/StepHarbor integration require separate execution. Do not infer a pass
 from the existence of tests.
+
+## Video editing domain extension
+
+The local extension uses upstream WikiRegistry (schema, WAL, locking),
+WikiAdapter (discovery and capability dispatch) and BM25. It keeps a separate
+private wiki directory, not a second active Recipe catalog. Its initial six
+entries are explicitly manual references to existing application capabilities;
+they are not learned template skills. Five are reference-only. The director
+candidate capability has exec_ok=null until independently evaluated. It is
+callable only through an explicit operator target, not by trusting wiki code.
+
+    PY=/opt/r2s-venv/bin/python
+    $PY -I tools/research/video_wiki.py --checkout /opt/resource2skill --wiki /private/video-wiki seed
+    $PY -I tools/research/video_wiki.py --checkout /opt/resource2skill --wiki /private/video-wiki search --query "director render"
+    $PY -I tools/research/video_wiki.py --checkout /opt/resource2skill --wiki /private/video-wiki inspect --skill director_candidate
+
+The original BM25 tokenizer is ASCII. Supply English retrieval terms or
+translate a Chinese query with the current agent; no hidden model request.
+Taxonomy mutation, external wiki code execution, and automatic skill admission
+are deliberately unsupported.
+
+To generate an actual candidate from an existing, normalized source, valid
+director plan and caption state (see DIRECTOR-EXCHANGE.md), authorize a
+specific local render. The binary and Python are trusted operator choices.
+The director provider directory is fixed to the repository tools/video.
+
+    $PY -I tools/research/video_wiki.py --checkout /opt/resource2skill --wiki /private/video-wiki render --execute --binary /absolute/agentfactory --python /absolute/director-python --state /private/work/initial.json --output /private/work/run1
+
+The inherited WikiAdapter calls the allowlisted capability. The existing
+director-cycle StepHarbor DAG renders and prepares a review request. The
+adapter validates the returned state, actual MP4 existence and request digest;
+it does not claim editorial acceptance. Continue with director-cycle review
+and existing runtime evaluation. No extra model API or Docker is needed.
+The dispatcher contract test uses the real upstream registry and an explicit
+fixture target; that fixture is NOT a real render. Real rendering and
+template-derived skill transfer still require separate acceptance.

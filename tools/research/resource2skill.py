@@ -24,9 +24,7 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True, timeout=30).strip()
 
 
-def inspect(checkout, domain, skill=None, limit=100):
-    require(SLUG.fullmatch(domain) and (skill is None or SLUG.fullmatch(skill)), "invalid domain or skill ID")
-    require(type(limit) is int and 1 <= limit <= 500, "invalid entry limit")
+def load_upstream(checkout):
     root = Path(checkout).resolve(strict=True)
     require(git(root, "rev-parse", "--show-toplevel") == str(root), "use Resource2Skill repository root")
     require(git(root, "rev-parse", "HEAD") == REVISION, "Resource2Skill revision mismatch")
@@ -35,6 +33,13 @@ def inspect(checkout, domain, skill=None, limit=100):
     # Original upstream implementation; do not reproduce registry algorithms.
     sys.path.insert(0, str(root))
     sys.dont_write_bytecode = True
+    return root
+
+
+def inspect(checkout, domain, skill=None, limit=100):
+    require(SLUG.fullmatch(domain) and (skill is None or SLUG.fullmatch(skill)), "invalid domain or skill ID")
+    require(type(limit) is int and 1 <= limit <= 500, "invalid entry limit")
+    root = load_upstream(checkout)
     from core import list_domains
     from core.skill_wiki import WikiRegistry
     require(domain in list_domains(), "domain absent from pinned upstream")

@@ -17,3 +17,5 @@ jobs:
           /tmp/r2s-venv/bin/pip install PyYAML jsonschema
           /tmp/r2s-venv/bin/python -I tools/research/resource2skill.py --checkout /tmp/r2s --domain web --limit 3 > /tmp/wiki.json
           python3 -c 'import json; x=json.load(open("/tmp/wiki.json")); assert x["total_entries"]>0 and x["status"]=="candidate_only" and x["promotion_allowed"] is False'
+      - name: Video domain contract with original WikiRegistry and BM25
+        run: RESOURCE2SKILL_CHECKOUT=/tmp/r2s /tmp/r2s-venv/bin/python -m unittest discover -s tools/research -p test_video_wiki.py -v
