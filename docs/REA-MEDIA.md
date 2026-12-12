@@ -41,3 +41,10 @@ REA and FreeHand MCP together on a synthetic archive and MP4. Actual
 upstream MCP smoke results must be checked before claiming integration
 success. No private content or credentials in the workflow. No new model
 authentication or real-model autonomous research is performed in this change.
+
+The first joint CI built the image successfully but stopped before the MCP
+smoke because the host lacked FFmpeg. Generate the fixture inside the
+image instead. The additional combined smoke runs the actual FreeHand
+agent loop with a scripted loopback model, invokes both registered MCP
+servers from its bash tool, validates the actual evidence files, and resumes
+the same session. This remains a protocol fixture, not a real-model study.
