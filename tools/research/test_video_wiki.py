@@ -15,11 +15,13 @@ class VideoWikiTest(unittest.TestCase):
     def test_real_registry_discovery_and_safe_dispatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             adapter = VideoWikiAdapter(Path(tmp)/"wiki")
-            self.assertEqual(len(seed_registry(adapter._registry)), 6)
-            self.assertEqual(len(seed_registry(adapter._registry)), 6)
+            self.assertEqual(len(seed_registry(adapter._registry)), 12)
+            self.assertEqual(len(seed_registry(adapter._registry)), 12)
             self.assertEqual(adapter.search_skills("director render")[0]["skill_id"], DIRECTOR)
             self.assertEqual(adapter.search_skills("retake", category_path="roughcut")[0]["skill_id"], "roughcut_reference")
             self.assertEqual(adapter.list_skills(verified_only=True), [])
+            hits = adapter.search_skills("perspective plate keyframes", category_path="experience", k=6)
+            self.assertIn("experience_depth_and_stack", [e["skill_id"] for e in hits])
             self.assertFalse(adapter.apply_skill(DIRECTOR,"local")["success"])
             self.assertFalse(adapter.apply_skill("roughcut_reference","local")["success"])
             self.assertFalse(adapter.apply_skill("unknown","local")["success"])

@@ -15,10 +15,10 @@ type SceneProgram struct {
 }
 
 type Scene struct {
-	StartFrame int64        `json:"start_frame"`
-	EndFrame   int64        `json:"end_frame"`
-	Presenter  SceneBox     `json:"presenter"`
-	Background string       `json:"background"`
+	StartFrame      int64        `json:"start_frame"`
+	EndFrame        int64        `json:"end_frame"`
+	Presenter       SceneBox     `json:"presenter"`
+	Background      string       `json:"background"`
 	Layers          []SceneLayer `json:"layers"`
 	BackdropBlur    int          `json:"backdrop_blur,omitempty"`
 	FlashFrames     int          `json:"flash_frames,omitempty"`
@@ -36,18 +36,18 @@ type SceneBox struct {
 }
 
 type SceneLayer struct {
-	Kind  string   `json:"kind"`
-	Box   SceneBox `json:"box"`
-	Color string   `json:"color"`
-	Text  string   `json:"text"`
-	Delay int      `json:"delay_frames"`
-	MoveX int      `json:"entry_x"`
-	MoveY      int        `json:"entry_y"`
-	End        int        `json:"end_offset,omitempty"`
-	Depth      int        `json:"depth,omitempty"`
-	Shadow     bool       `json:"shadow,omitempty"`
-	Asset      int        `json:"asset_index,omitempty"`
-	Keyframes  []SceneKey `json:"keyframes,omitempty"`
+	Kind      string     `json:"kind"`
+	Box       SceneBox   `json:"box"`
+	Color     string     `json:"color"`
+	Text      string     `json:"text"`
+	Delay     int        `json:"delay_frames"`
+	MoveX     int        `json:"entry_x"`
+	MoveY     int        `json:"entry_y"`
+	End       int        `json:"end_offset,omitempty"`
+	Depth     int        `json:"depth,omitempty"`
+	Shadow    bool       `json:"shadow,omitempty"`
+	Asset     int        `json:"asset_index,omitempty"`
+	Keyframes []SceneKey `json:"keyframes,omitempty"`
 }
 
 var sceneColor = regexp.MustCompile("^#[0-9a-fA-F]{6}$")

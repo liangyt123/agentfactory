@@ -153,6 +153,8 @@ func runVideoProduce(args []string) (retErr error) {
 	fs := flag.NewFlagSet("video-produce", flag.ContinueOnError)
 	source := fs.String("source", "", "private original oral-presentation video")
 	template := fs.String("template", "", "private reference video for measured experimental scene planning")
+	wikiCheckout := fs.String("resource2skill-checkout", os.Getenv("AF_RESOURCE2SKILL_CHECKOUT"), "trusted pinned Resource2Skill checkout")
+	wikiRoot := fs.String("resource2skill-wiki", os.Getenv("AF_RESOURCE2SKILL_WIKI"), "private Resource2Skill video wiki")
 	output := fs.String("output", "", "new private run directory")
 	artifacts := fs.String("artifacts", "data/artifacts", "local artifact store")
 	model := fs.String("model-dir", "", "already downloaded faster-whisper model directory")
@@ -461,6 +463,11 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		report.Stage = "template_visual_study"
 		profile.Visual, err = studyTemplateVisual(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
+		if err != nil {
+			return err
+		}
+		report.Stage = "template_skill_discovery"
+		profile.Wiki, err = loadSceneWiki(ctx, store, py, *wikiCheckout, *wikiRoot, root)
 		if err != nil {
 			return err
 		}

@@ -19,6 +19,7 @@ type templateReference struct {
 	ShotFrames int64                              `json:"median_sustained_shot_frames"`
 	FlashCount int                                `json:"observed_flashes"`
 	Visual     *templateVisualStudy               `json:"visual,omitempty"`
+	Wiki       *artifact.Ref                      `json:"wiki_context,omitempty"`
 }
 
 func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, path string) (templateReference, error) {
@@ -62,10 +63,11 @@ func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, pa
 }
 
 type templateSceneEvidence struct {
-	Reference artifact.Ref             `json:"reference"`
-	Base      string                   `json:"base_plan_sha256"`
-	Program   videoingest.SceneProgram `json:"program"`
-	Model     string                   `json:"model"`
+	Reference  artifact.Ref             `json:"reference"`
+	Base       string                   `json:"base_plan_sha256"`
+	Program    videoingest.SceneProgram `json:"program"`
+	Model      string                   `json:"model"`
+	Mechanisms []string                 `json:"mechanisms"`
 }
 
 type sceneSlot struct {
@@ -124,6 +126,9 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err != nil || profile.Rhythm.Samples < 4 || len(profile.Rhythm.SourceSHA) != 64 || profile.Cuts.SourceSHA256 != profile.Rhythm.SourceSHA || profile.ShotFrames < 12 {
 		return record, errors.New("scene program missing measured reference")
 	}
+	if e.Program.Validate(record.Plan) != nil || !sameRecipeJSON(e.Mechanisms, usedSceneMechanisms(e.Program)) {
+		return record, errors.New("scene mechanism usage evidence differs from program")
+	}
 	record.Plan.SceneProgram = &e.Program
 	record.SceneEvidence = &ref
 	return record, record.Plan.Validate()
@@ -159,6 +164,13 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			assets = append(assets, map[string]any{"asset_index": j + 1, "description": asset.Text, "start_frame": asset.Start, "end_frame": asset.End})
 		}
 		input["staged_assets"] = assets
+		if profile.Wiki != nil {
+			context, err := artifact.ReadJSON[sceneWikiContext](ctx, store, *profile.Wiki, maxArtifact)
+			if err != nil || !context.valid() {
+				return record, errors.New("invalid Resource2Skill context")
+			}
+			input["retrieved_skill_references"] = context.Entries
+		}
 		if profile.Visual != nil {
 			input["reference_visual_findings"] = profile.Visual.Findings
 		}
@@ -225,7 +237,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err := program.Validate(record.Plan); err != nil {
 		return record, err
 	}
-	ref, err := saveJSON(ctx, store, templateSceneEvidence{Reference: reference, Base: base, Program: program, Model: cfg.identity()})
+	ref, err := saveJSON(ctx, store, templateSceneEvidence{Reference: reference, Base: base, Program: program, Model: cfg.identity(), Mechanisms: usedSceneMechanisms(program)})
 	if err != nil {
 		return record, err
 	}

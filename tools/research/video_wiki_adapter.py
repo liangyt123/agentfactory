@@ -26,6 +26,14 @@ SEEDS = [
     ("evaluation_reference", "T2", "evaluation", "Runtime quality feedback", "Reference: use existing finecut runtime and skill evaluation policies; never infer promotion from wiki metadata.", ["evaluation", "quality", "rollback", "holdout"]),
 ]
 
+# Historical mechanism observations and failed experiments, not executable
+# skills or claims of independently verified artistic quality.
+EXPERIENCES = json.loads(Path(__file__).with_name("video_experience.json").read_text(encoding="utf-8"))
+for experience in EXPERIENCES:
+    SEEDS.append(("experience_" + experience["id"], "T2", "experience",
+                  experience["id"], experience["status"] + ": " + experience["mechanism"],
+                  experience["tags"].split()))
+
 
 def require(ok, message):
     if not ok:

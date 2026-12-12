@@ -44,3 +44,25 @@ and candidate import through the original Resource2Skill registry, persistent
 whole-job resume and selective segment rendering, real private media
 acceptance. Resource2Skill is discovery and evidence, not a replacement
 scheduler. Keep promotion separate from current-video acceptance.
+
+## Historical mechanism migration
+
+SceneProgram supports independent object lifetimes/depth, multi-pose 3D
+transforms, generic schematic plates and documents, local staged asset
+references, a muted same-source blurred backdrop and brief flash wipes.
+The existing ASR/speech and fixed asset checks remain mandatory. The
+compiler is not a proof of template fidelity. No private media or previous
+one-off timing is embedded. The shared historical experience manifest
+contains observations and negative constraints; none are promoted skills.
+All scene planning requests include that manifest. If a trusted pinned
+Resource2Skill checkout and private wiki are configured via
+-resource2skill-checkout and -resource2skill-wiki (or corresponding
+AF_RESOURCE2SKILL_CHECKOUT and AF_RESOURCE2SKILL_WIKI), the actual original
+WikiRegistry and BM25 retrieve reference entries in the production path.
+The binary embeds its trusted bridge; no wiki-supplied executable code runs.
+The reference artifact binds the discovery receipt and scene evidence records
+mechanism use derived from the compiled program. Without a configured
+checkout, only embedded reference hints are used; no claim of Resource2Skill
+retrieval is made. Neither path promotes skills from same-input renders.
+Continuous audio/visual verification, source-bound new asset production,
+selective rendering, and automatic cross-source admission remain unresolved.

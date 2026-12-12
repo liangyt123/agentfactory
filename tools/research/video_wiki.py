@@ -6,7 +6,7 @@ import sys
 
 # Isolated invocation: only trusted adjacent modules, not the work directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from resource2skill import load_upstream
+from resource2skill import load_upstream, REVISION
 
 
 def main():
@@ -16,6 +16,7 @@ def main():
     sub = p.add_subparsers(dest="action", required=True)
     sub.add_parser("seed")
     sub.add_parser("list")
+    sub.add_parser("production-context")
     q = sub.add_parser("search")
     q.add_argument("--query", required=True)
     q.add_argument("--category")
@@ -38,6 +39,20 @@ def main():
         result = seed_registry(adapter._registry)
     elif a.action == "list":
         result = adapter.list_skills()
+    elif a.action == "production-context":
+        # Actual pinned upstream registry + BM25; no private media or
+        # transcript is passed to the registry. Search hints only.
+        seed_registry(adapter._registry)
+        queries = ["presenter circle flash blur transition", "layers depth plate document stack keyframes",
+                   "caption cue timing rhythm evaluation regression"]
+        hits = {}
+        for query in queries:
+            for entry in adapter.search_skills(query, category_path="experience", k=6):
+                sid = entry["skill_id"]
+                hits[sid] = adapter.get_skill_recipe(sid)
+        result = dict(schema="agentfactory.video-production-context/v1",
+                      upstream_revision=REVISION, entries=list(hits.values()),
+                      promotion_allowed=False)
     elif a.action == "search":
         result = adapter.search_skills(a.query, category_path=a.category, k=a.limit)
     elif a.action == "inspect":
