@@ -38,6 +38,10 @@ pkg="$work/hyperframes/node_modules/hyperframes/package.json"
 entry=$(node -e 'const p=require(process.argv[1]); if(p.version!=="0.10.30")process.exit(1); console.log(require("path").resolve(require("path").dirname(process.argv[1]),typeof p.bin==="string"?p.bin:p.bin.hyperframes))' "$pkg")
 node "$entry" browser ensure
 go build -trimpath -o "$work/bin/agentfactory" .
+# Ship the exact Node executable required by HyperFrames, not a version bypass.
+install -m 0755 "$(command -v node)" "$work/bin/node"
+test "$("$work/bin/node" --version)" = "v22.19.0"
+"$work/bin/node" "$entry" --version
 "$work/bin/agentfactory" video-produce -help
 {
   git rev-parse HEAD
