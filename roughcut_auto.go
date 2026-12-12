@@ -86,7 +86,7 @@ func localRetakeModel() (llm.ChatConfig, error) {
 	cfg := llm.ChatConfig{
 		Endpoint: os.Getenv("AF_ENDPOINT"), Model: os.Getenv("AF_MODEL"), APIKey: os.Getenv("AF_API_KEY"),
 		MaxResponseBytes: 1 << 20,
-		OutputConfig: llm.OutputConfig{Timeout: 90 * time.Second, Structured: true, Retries: 0},
+		OutputConfig:     llm.OutputConfig{Timeout: 90 * time.Second, Structured: true, Retries: 0},
 	}
 	u, err := url.Parse(cfg.Endpoint)
 	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil {
@@ -340,8 +340,8 @@ func runAutoRoughcut(ctx context.Context, store artifact.Store, resources produc
 	var reviewRef artifact.Ref
 	opt := productioncycle.Options{
 		Initial: initial, MaxRepairs: repairs, PhaseTimeout: 30 * time.Minute, Journal: journal,
-		Development: productioncycle.Suite{Ref: devRef, CaseIDs: []string{"semantic-retakes"}},
-		Holdout: productioncycle.Suite{Ref: heldRef, CaseIDs: []string{"retained-speech-and-seams"}},
+		Development:    productioncycle.Suite{Ref: devRef, CaseIDs: []string{"semantic-retakes"}},
+		Holdout:        productioncycle.Suite{Ref: heldRef, CaseIDs: []string{"retained-speech-and-seams"}},
 		CheckCandidate: func(ctx context.Context, ref artifact.Ref) error {
 			_, err := load(ctx, ref)
 			return err
