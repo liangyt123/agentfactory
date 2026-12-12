@@ -221,28 +221,58 @@ func RoughCutCandidates(tokens []CutToken, silences []CutRange, p RoughCutPolicy
 		phrases = append(phrases, utterance{i, j - 1, []rune(normalizedSpeech(b.String()))})
 		i = j
 	}
-	for i := 0; i+1 < len(phrases); i++ {
-		a, b := phrases[i], phrases[i+1]
-		gap := tokens[b.first].StartMS - tokens[a.last].EndMS
-		if len(a.text) < 4 || len(a.text) > 80 || gap < 0 || gap > 10000 {
+	for i, a := range phrases {
+		if len(a.text) < 4 || len(a.text) > 80 {
 			continue
 		}
-		// Complete earlier prefix, not just a shared opening. Exact repeated
-		// sentences can also be intentional rhetoric: always review.
-		if len(b.text) < len(a.text) || string(b.text[:len(a.text)]) != string(a.text) {
+		if tokens[a.last].EndMS-tokens[a.first].StartMS < int64(len(a.text))*60 {
 			continue
 		}
-		if tokens[a.last].EndMS-tokens[a.first].StartMS < int64(len(a.text))*60 ||
-			tokens[b.last].EndMS-tokens[b.first].StartMS < int64(len(b.text))*60 {
+		// Choose at most one nearby comparison per earlier utterance.
+		best, bestScore := -1, 0.0
+		for j := i + 1; j < min(i+5, len(phrases)); j++ {
+			b := phrases[j]
+			gap := tokens[b.first].StartMS - tokens[a.last].EndMS
+			if gap > 15000 {
+				break
+			}
+			if gap < 0 || len(b.text) < 4 || len(b.text) > 120 ||
+				tokens[b.last].EndMS-tokens[b.first].StartMS < int64(len(b.text))*60 {
+				continue
+			}
+			score := retakeSimilarity(a.text, b.text)
+			if score >= 0.78 && score > bestScore {
+				best, bestScore = j, score
+			}
+		}
+		if best < 0 {
 			continue
 		}
+		b := phrases[best]
 		c := CutCandidate{Kind: "retake", Range: CutRange{tokens[a.first].StartMS, tokens[a.last].EndMS},
-			Reason: "Earlier adjacent utterance is an exact normalized prefix of the next; may be a retake or intentional repetition."}
+			Reason: fmt.Sprintf("Nearby utterance similarity %.2f; review whether the earlier take is genuinely superseded.", bestScore)}
 		for k := a.first; k <= a.last; k++ {
 			c.Tokens = append(c.Tokens, k)
 		}
 		for k := b.first; k <= b.last; k++ {
 			c.Compare = append(c.Compare, k)
+		}
+		add(c)
+	}
+	for _, phrase := range phrases {
+		if len(phrase.text) == 0 || len(phrase.text) > 24 {
+			continue
+		}
+		// A lexically suspected filler or abandoned fragment is never
+		// permission to delete. Full original token intervals are retained.
+		kind := suspectFragment(string(phrase.text))
+		if kind == "" {
+			continue
+		}
+		c := CutCandidate{Kind: kind, Range: CutRange{tokens[phrase.first].StartMS, tokens[phrase.last].EndMS},
+			Reason: "Possible standalone filler or false start; preserve if it has meaning in context."}
+		for k := phrase.first; k <= phrase.last; k++ {
+			c.Tokens = append(c.Tokens, k)
 		}
 		add(c)
 	}
@@ -312,14 +342,15 @@ func PlanRoughCut(ctx context.Context, path string, tools FFmpegToolchain, s Spe
 	if err != nil {
 		return plan, err
 	}
+	refineQuietCandidates(raw, candidates, tokens, p)
 	after, size, err := hashSource(path, defaultMaxSource)
 	if err != nil || after != source.SHA256 || size != source.SizeBytes {
 		return plan, errors.New("source changed during rough cut analysis")
 	}
 	return RoughCutPlan{SchemaVersion: roughCutSchema, Source: source, Transcript: ref,
 		ToolVersions: ToolVersions{FFmpeg: a, FFprobe: b}, Policy: p, Tokens: tokens, Silences: silences, Candidates: candidates,
-		Limitations: []string{"All candidates require explicit approval. Acoustic quiet and exact-prefix matches are not semantic verification.",
-			"Word timing is estimated by the ASR provider. No character interpolation, filler deletion, or automatic semantic retake removal.",
+		Limitations: []string{"All candidates require explicit approval. Acoustic quiet and lexical candidates are not semantic verification.",
+			"Word timing is estimated by the ASR provider. No character interpolation or automatic content deletion.",
 			"Thresholds are initial engineering defaults, not learned personal preferences."}}, nil
 }
 
@@ -369,7 +400,7 @@ func BuildRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
 		}
 		seen[id] = true
 		a, b := frameCeil(c.Range.StartMS), frameFloor(c.Range.EndMS)
-		if c.Kind == "retake" {
+		if c.Kind == "retake" || c.Kind == "filler" || c.Kind == "fragment" {
 			a, b = frameFloor(c.Range.StartMS), frameCeil(c.Range.EndMS)
 			for _, index := range c.Tokens {
 				if index < 0 || index >= len(plan.Tokens) {

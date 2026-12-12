@@ -18,8 +18,7 @@ Run the offline ASR adapter first (see VIDEO-TIMELINE.md). Supply the raw
 unpolished transcript; correcting away repeated words before analyzing the
 video destroys retake evidence. The planner validates source SHA-256 and
 complete word coverage. It measures real 10ms PCM RMS windows, proposes
-shortening quiet gaps with protected word margins, and finds exact adjacent
-utterance-prefix retakes. It does not invent character-level timestamps from
+shortening quiet gaps with protected word margins, and finds exact or lexically similar nearby utterance retakes and standalone filler candidates. It does not invent character-level timestamps from
 multi-character tokens. It rejects overlapping word timings for manual review.
 The initial thresholds (-35 dBFS, 1200ms minimum quiet gap, 450/800ms pause,
 80ms guard) are engineering defaults, not learned or upstream calibration.
@@ -53,9 +52,8 @@ and residual long quiet intervals. The receipt binds hashes, EDL, and the
 actual media measurements; the artifact receipt also binds the plan and
 explicit approval. The output is **structural_checks_passed_not_semantically_verified**.
 It does not establish that real speech is correctly transcribed or that
-local lip motion is synchronized. Re-ASR, independent seam listening,
-fuzzy/semantic retake detection, waveform
-valley search, protected expressions, variable-frame-rate preservation,
+local lip motion is synchronized. Independent seam listening, embedding-based semantic repetition detection,
+protected expressions, variable-frame-rate preservation,
 visual review UI and runtime SkillOpt promotion remain follow-up work.
 
 Tests cover measured silence, review-only retakes, protected token boundaries,
@@ -68,4 +66,34 @@ does not test ASR accuracy or real human speech.
 go run . roughcut-review -from data/roughcut-ref.json -max-calls 8
 ```
 
-Uses AF_ENDPOINT / AF_MODEL with explicit bounded calls, at most 16 retake candidates per batch. The model sees original token IDs and surrounding context. It may recommend keep, suggest_delete, or uncertain, but cannot add candidates or grant approval. This is advisory rather than independent semantic verification. The operator still supplies the explicit approval list.
+Uses AF_ENDPOINT / AF_MODEL with explicit bounded calls, at most 16 content candidates per batch. The model sees original token IDs and surrounding context. It may recommend keep, suggest_delete, or uncertain, but cannot add candidates or grant approval. This is advisory rather than independent semantic verification. The operator still supplies the explicit approval list.
+
+## Expanded candidates and acoustic refinement
+
+The lexical comparison searches up to four later utterances within 15
+seconds and suggests at most one comparison per earlier utterance. The
+initial normalized edit similarity threshold is 0.78. Standalone filler
+and repeated filler fragments are review candidates, not automatic deletions.
+This is not an embedding or full semantic repetition detector.
+Quiet-cut edges can move inward by up to 120ms only for a measured 6dB
+RMS improvement, with word guards rechecked. Content cuts still use the
+whole-token frame safety checks. Regenerate older plans because the
+candidate algorithm has changed.
+
+## Re-transcribe the actual exported video
+
+Use the offline ASR adapter on roughcut.mp4 (not the original media). Save
+the artifact reference printed by roughcut-render as data/export-ref.json.
+
+```sh
+go run . roughcut-verify -from data/export-ref.json -video data/roughcut/roughcut.mp4 -srt data/roughcut/roughcut.srt -asr data/roughcut-asr/transcript.json
+```
+
+The verifier checks the actual output SHA-256, subtitle hash, regenerated
+subtitle and EDL, and source-bound output ASR. It compares normalized
+retained speech with newly recognized text. A mismatch records its first
+difference and local excerpts and exits nonzero. Exact normalized agreement
+is scoped transcript agreement, not proof of semantic fidelity or lip sync.
+The initial gate is intentionally conservative and can reject harmless ASR
+differences; no threshold is relaxed automatically. Review currently uses
+the same 512 MiB media bound as planning.
