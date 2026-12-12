@@ -146,28 +146,13 @@ func RoughCutFilter(edl RoughCutEDL) (string, error) {
 	for i := 0; i < n; i++ {
 		fmt.Fprintf(&graph, "[v%d]", i)
 	}
-	fmt.Fprintf(&graph, ";[0:a:0]aresample=48000:async=1:first_pts=0,apad,atrim=end_sample=%d,asetpts=PTS-STARTPTS", edl.SourceFrames*1600)
-	if n > 1 {
-		fmt.Fprintf(&graph, ",asplit=%d", n)
-	}
-	for i := 0; i < n; i++ {
-		fmt.Fprintf(&graph, "[a%d]", i)
-	}
+	graph.WriteString(";")
+	roughCutAudioInput(&graph, edl)
 	for i, span := range edl.Keep {
 		fmt.Fprintf(&graph, ";[v%d]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[vout%d]", i, span.Source.Start, span.Source.End, i)
-		a, b := span.Source.Start*samplesPerFrame, span.Source.End*samplesPerFrame
-		if span.AudioSource != nil {
-			a, b = span.AudioSource.Start, span.AudioSource.End
+		if err := roughCutAudioSpan(&graph, edl, i, span); err != nil {
+			return "", err
 		}
-		pad := (span.Output.End-span.Output.Start)*samplesPerFrame - (b - a)
-		if a < 0 || b <= a || b > edl.SourceFrames*samplesPerFrame || pad < 0 || pad >= samplesPerFrame {
-			return "", errors.New("invalid sample span")
-		}
-		fmt.Fprintf(&graph, ";[a%d]atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", i, a, b)
-		if pad > 0 {
-			fmt.Fprintf(&graph, ",apad=pad_len=%d", pad)
-		}
-		fmt.Fprintf(&graph, "[aout%d]", i)
 	}
 	graph.WriteString(";")
 	for i := range edl.Keep {

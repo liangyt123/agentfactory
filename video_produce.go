@@ -52,7 +52,7 @@ func writeLocalVideoJSON(path string, value any) error {
 	return os.WriteFile(path, append(raw, '\n'), 0600)
 }
 
-func localVideoASR(ctx context.Context, store artifact.Store, python, model, source, root, name, language string) (artifact.Ref, videoingest.Speech, error) {
+func localVideoASR(ctx context.Context, store artifact.Store, python, model, source, root, name, language string, preview ...videoingest.ASRAudioInput) (artifact.Ref, videoingest.Speech, error) {
 	var ref artifact.Ref
 	var speech videoingest.Speech
 	script := filepath.Join(root, name+"-asr.py")
@@ -75,9 +75,19 @@ func localVideoASR(ctx context.Context, store artifact.Store, python, model, sou
 	if err := decodeCutFile(filepath.Join(dest, "transcript.json"), &speech); err != nil {
 		return ref, speech, err
 	}
-	identity, err := videoingest.RoughCutSource(ctx, source, videoingest.FFmpegToolchain{})
-	if err != nil {
-		return ref, speech, err
+	var identity videoingest.Source
+	if len(preview) == 1 {
+		measured, err := videoingest.MeasureASRAudioInput(ctx, source, videoingest.FFmpegToolchain{})
+		if err != nil || measured != preview[0] {
+			return ref, speech, errors.New("audio preview changed during ASR")
+		}
+		identity = videoingest.Source{SHA256: measured.MediaSHA256, DurationMS: measured.DurationMS}
+	} else {
+		var err error
+		identity, err = videoingest.RoughCutSource(ctx, source, videoingest.FFmpegToolchain{})
+		if err != nil {
+			return ref, speech, err
+		}
 	}
 	if err := videoingest.ValidateSpeech(speech, identity); err != nil {
 		return ref, speech, err

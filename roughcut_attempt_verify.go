@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
@@ -25,6 +26,13 @@ func validateActualRetakeAttempt(ctx context.Context, store artifact.Store, ref,
 	s, err := capabilityRef(a.Results["reasr"], "transcript")
 	if err != nil || s != transcript {
 		return errors.New("actual retake audit transcript mismatch")
+	}
+	if a.AudioPreview != nil {
+		rebound, matched, err := bindPreviewTranscript(ctx, store, *a.AudioPreview, video)
+		stored, loadErr := artifact.ReadJSON[videoingest.Speech](ctx, store, transcript, maxArtifact)
+		if err != nil || loadErr != nil || !matched || !sameRecipeJSON(rebound, stored) {
+			return errors.New("preview ASR does not rebind exactly to actual rendered audio")
+		}
 	}
 	tokens, err := actualRetakeTokens(ctx, store, video, transcript)
 	if err != nil {
