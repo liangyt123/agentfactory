@@ -28,3 +28,9 @@ For later private production, use a trusted local runner or a separately
 authorized encrypted input store with immutable source digests, scoped job
 credentials, output access controls and explicit retention. Do not enable
 arbitrary URL, shell or untrusted PR execution on a self-hosted runner.
+
+## Cloud execution backend and reusable dependencies
+
+The runner now downloads the entire exact Whisper snapshot (including its vocabulary) and loads the model offline before rendering. It caches the public model directory, Python wheels, installed HyperFrames package tree and browser cache. Cache misses reinstall dependencies; caches are not portable releases and can be evicted. The runner still provides Linux system packages, Python and Node. No private recordings or keys enter caches. The environment is not fully reproducible until transitive versions and the runner image are pinned.
+
+The job compiles one Linux executable with `go build -trimpath`, uploads a small tar archive containing it, its SHA-256 checksum and environment manifest, and executes that same binary for the actual synthetic raw-to-final job. It does not require the operator's local computer or an MCP server. The application binary and dependency cache serve distinct purposes: no claim that the binary archive alone is a standalone offline installer. A verified final MP4 is a separate artifact. The authorized GitHub integration can retrieve logs and artifacts; current synthetic inputs remain fixed in the repository. Real private input requires a separately authorized ingestion/storage path and is not yet enabled.

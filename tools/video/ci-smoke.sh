@@ -21,7 +21,7 @@ ffmpeg -v error -f lavfi -i color=c=0x476a88:s=640x360:r=30 \
   -vf 'drawbox=x=200:y=60:w=240:h=240:color=0x88b4c8:t=fill' \
   -af apad -t "$duration" -c:v libx264 -pix_fmt yuv420p \
   -c:a aac -ar 48000 -ac 1 -movflags +faststart "$AF_CI_ROOT/source.mp4"
-go run . video-produce -source "$AF_CI_ROOT/source.mp4" \
+"${AF_EXECUTABLE:?compiled executable}" video-produce -source "$AF_CI_ROOT/source.mp4" \
   -output "$AF_CI_ROOT/production" -artifacts "$AF_CI_ROOT/artifacts" \
   -model-dir "$AF_ASR_MODEL" -python "$AF_PYTHON" -language en \
   -hf-executable "$AF_HF_NODE" -hf-entry "$AF_HF_ENTRY" \

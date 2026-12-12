@@ -38,16 +38,44 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-noto-cjk fonts-liberation
+      - name: Restore reusable video runtime dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/af-deps
+            ~/.cache/hyperframes
+          key: video-runtime-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/video-production-smoke.yml') }}
       - name: Prepare exact top-level provider versions
         run: |
           set -euo pipefail
-          mkdir -p "$AF_CI_ROOT"
+          mkdir -p "$AF_CI_ROOT" "$RUNNER_TEMP/af-deps/wheels"
+          deps="$RUNNER_TEMP/af-deps"
           python -m venv "$RUNNER_TEMP/af-venv"
           py="$RUNNER_TEMP/af-venv/bin/python"
-          "$py" -m pip install faster-whisper==1.2.1
-          model=$("$py" -c 'from huggingface_hub import snapshot_download; print(snapshot_download(repo_id="Systran/faster-whisper-tiny.en", revision="0d3d19a", allow_patterns=["config.json","model.bin","tokenizer.json","vocabulary.json","preprocessor_config.json"]))')
-          npm install --prefix "$RUNNER_TEMP/af-hf" hyperframes@0.10.30
-          pkg="$RUNNER_TEMP/af-hf/node_modules/hyperframes/package.json"
+          if ! "$py" -m pip install --no-index --find-links "$deps/wheels" faster-whisper==1.2.1; then
+            "$py" -m pip download --dest "$deps/wheels" --only-binary=:all: faster-whisper==1.2.1
+            "$py" -m pip install --no-index --find-links "$deps/wheels" faster-whisper==1.2.1
+          fi
+          model="$deps/model"
+          # Download the entire pinned snapshot: older converted models can use vocabulary.txt.
+          "$py" - "$model" <<'PY'
+          import sys
+          from huggingface_hub import snapshot_download
+          snapshot_download(repo_id="Systran/faster-whisper-tiny.en",
+                            revision="0d3d19a32d3338f10357c0889762bd8d64bbdeba",
+                            local_dir=sys.argv[1])
+          PY
+          # Load the real model offline before spending time on rendering.
+          HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$py" - "$model" <<'PY'
+          import sys
+          from faster_whisper import WhisperModel
+          WhisperModel(sys.argv[1], device="cpu", compute_type="int8", local_files_only=True)
+          print("Offline ASR model load passed")
+          PY
+          if [[ ! -f "$deps/hf/node_modules/hyperframes/package.json" ]]; then
+            npm install --prefix "$deps/hf" hyperframes@0.10.30
+          fi
+          pkg="$deps/hf/node_modules/hyperframes/package.json"
           entry=$(node -e 'const p=require(process.argv[1]); if(p.version!=="0.10.30")process.exit(1); console.log(require("path").resolve(require("path").dirname(process.argv[1]),typeof p.bin==="string"?p.bin:p.bin.hyperframes))' "$pkg")
           node "$entry" browser ensure
           {
@@ -61,12 +89,36 @@ jobs:
             go version
             node --version
             ffmpeg -version | sed -n '1p'
-            echo "ASR snapshot: $(basename "$model")"
+            echo "ASR snapshot: 0d3d19a32d3338f10357c0889762bd8d64bbdeba"
             sha256sum "$model/model.bin"
             "$py" -m pip freeze
           } > "$AF_CI_ROOT/environment.txt"
+      - name: Compile and package executable
+        run: |
+          set -euo pipefail
+          mkdir -p "$AF_CI_ROOT/bin"
+          go build -trimpath -o "$AF_CI_ROOT/bin/agentfactory" .
+          (cd "$AF_CI_ROOT" && sha256sum bin/agentfactory > executable.sha256)
+          tar -czf "$AF_CI_ROOT/agentfactory-linux-amd64.tar.gz" -C "$AF_CI_ROOT" bin/agentfactory executable.sha256 environment.txt
+          echo "AF_EXECUTABLE=$AF_CI_ROOT/bin/agentfactory" >> "$GITHUB_ENV"
+      - name: Upload compiled executable and environment
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentfactory-linux-amd64-${{ github.sha }}
+          path: ${{ env.AF_CI_ROOT }}/agentfactory-linux-amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 3
       - name: Run real raw-to-final production
         run: bash tools/video/ci-smoke.sh
+      - name: Show bounded synthetic failure diagnostics
+        if: failure()
+        run: |
+          for f in "$AF_CI_ROOT/production.log" "$AF_CI_ROOT/production/original-asr.log" "$AF_CI_ROOT/production/run.json"; do
+            if [[ -f "$f" ]]; then
+              printf '\n--- %s ---\n' "$(basename "$f")"
+              tail -c 12000 "$f"
+            fi
+          done
       - name: Upload accepted synthetic video
         if: success()
         uses: actions/upload-artifact@v4
