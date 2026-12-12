@@ -392,7 +392,7 @@ func runRoughCutRuntime(argsCommand string, args []string) error {
 		return err
 	}
 	report := cutRuntimeComparison{SchemaVersion: "agentfactory.roughcut-runtime-comparison/v1",
-		Scope: "held_out_candidate_labels_render_asr_and_acoustic_splice_checks",
+		Scope:    "held_out_candidate_labels_render_asr_and_acoustic_splice_checks",
 		Baseline: *child.Parent, Candidate: *ref, ASRScriptSHA256: fmt.Sprintf("%x", sha256.Sum256(roughCutASRScript))}
 	for i, item := range prepared {
 		b, err := runRuntimeCutCase(ctx, store, tools, item, parent, *child.Parent, filepath.Join(*output, fmt.Sprintf("case-%02d-base", i)), *python, script, *model)

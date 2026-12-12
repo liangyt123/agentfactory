@@ -44,7 +44,7 @@ func measureSeams(raw []byte, edl RoughCutEDL) ([]SeamObservation, error) {
 		return out, errors.New("invalid splice measurement input")
 	}
 	sample := func(i int64) float64 {
-		return float64(int16(binary.LittleEndian.Uint16(raw[i*2 : i*2+2]))) / 32768
+		return float64(int16(binary.LittleEndian.Uint16(raw[i*2:i*2+2]))) / 32768
 	}
 	n := int64(len(raw) / 2)
 	for _, span := range edl.Keep[1:] {

@@ -18,7 +18,7 @@ func TestRuntimePromotionAndRegression(t *testing.T) {
 			Seams: []videoingest.SeamObservation{}}
 	}
 	report := cutRuntimeComparison{Baseline: base, Candidate: child,
-		BaselineRuns: []cutRuntimeCaseResult{makeCase("a", base, 2), makeCase("b", base, 1)},
+		BaselineRuns:  []cutRuntimeCaseResult{makeCase("a", base, 2), makeCase("b", base, 1)},
 		CandidateRuns: []cutRuntimeCaseResult{makeCase("a", child, 1), makeCase("b", child, 0)}}
 	if got := decideRuntimeComparison(report, 2, false); got != "promote" {
 		t.Fatal(got)
