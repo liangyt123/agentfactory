@@ -164,6 +164,11 @@ func runVideoProduce(args []string) (retErr error) {
 	assetEndpoint := fs.String("asset-endpoint", "http://127.0.0.1:11434", "local Ollama endpoint")
 	assetCalls := fs.Int("asset-max-calls", 0, "explicit local embedding batch budget")
 	assetCommons := fs.String("asset-commons-user-agent", "", "opt in to public-topic Commons search with descriptive user agent/contact")
+	imageProvider := fs.String("asset-image-provider", "", "optional comfyui or images-api generator")
+	imageEndpoint := fs.String("asset-image-endpoint", "", "trusted image provider origin")
+	imageModel := fs.String("asset-image-model", "", "installed checkpoint filename or API model")
+	imageCalls := fs.Int("asset-image-max-calls", 0, "explicit image generation budget 1..8")
+	imageLocal := fs.Bool("asset-image-local-captions", false, "allow private caption excerpts only to trusted loopback generator")
 	fineCatalogPath := fs.String("finecut-catalog", "data/finecut-runtime.json", "approved finecut runtime catalog")
 	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed or runtime")
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
@@ -187,11 +192,12 @@ func runVideoProduce(args []string) (retErr error) {
 		return errors.New("invalid local video layout")
 	}
 	var assetConfig *fineAssetConfig
-	if *autoAssets || *assetLibrary != "" || *assetCommons != "" || *assetModel != "" || *assetCalls != 0 {
+	if *autoAssets || *assetLibrary != "" || *assetCommons != "" || *assetModel != "" || *assetCalls != 0 || *imageProvider != "" || *imageEndpoint != "" || *imageModel != "" || *imageCalls != 0 || *imageLocal {
 		if *prepare || (*layout != "explain-semantic" && *layout != "explain-semantic-large-caption") {
 			return errors.New("assets require explicit semantic layout execution, not approved runtime or prepare mode")
 		}
-		cfg := fineAssetConfig{Model: *assetModel, Endpoint: *assetEndpoint, MaxCalls: *assetCalls, CommonsUserAgent: *assetCommons, Generate: *autoAssets || *assetCommons != ""}
+		cfg := fineAssetConfig{Model: *assetModel, Endpoint: *assetEndpoint, MaxCalls: *assetCalls, CommonsUserAgent: *assetCommons, Generate: *autoAssets || *assetCommons != "",
+			ImageProvider: *imageProvider, ImageEndpoint: *imageEndpoint, ImageModel: *imageModel, ImageMaxCalls: *imageCalls, ImageLocalCaptions: *imageLocal}
 		if *assetLibrary != "" {
 			r, err := parseRecipeArtifactRef(*assetLibrary)
 			if err != nil || r == nil {

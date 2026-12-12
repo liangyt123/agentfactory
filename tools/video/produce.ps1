@@ -11,6 +11,11 @@ param(
     [string]$AssetLibrary,
     [string]$AssetModel,
     [string]$AssetCommonsUserAgent,
+    [ValidateSet("comfyui","images-api")][string]$AssetImageProvider,
+    [string]$AssetImageEndpoint,
+    [string]$AssetImageModel,
+    [ValidateRange(1,8)][int]$AssetImageMaxCalls = 3,
+    [switch]$AssetImageLocalCaptions,
     [string]$Plan,
     [string]$Approval,
     [switch]$PrepareOnly
@@ -43,6 +48,13 @@ if ($AutoAssets) { $arguments += "-auto-assets" }
 if ($AssetLibrary) { $arguments += @("-asset-library", (Resolve-Path -LiteralPath $AssetLibrary).Path) }
 if ($AssetModel) { $arguments += @("-asset-model", $AssetModel, "-asset-max-calls", "8") }
 if ($AssetCommonsUserAgent) { $arguments += @("-asset-commons-user-agent", $AssetCommonsUserAgent) }
+if ($AssetImageProvider) {
+    if (!$AssetImageEndpoint -or !$AssetImageModel) { throw "Configure AssetImageEndpoint and AssetImageModel for image generation." }
+    $arguments += @("-asset-image-provider", $AssetImageProvider, "-asset-image-endpoint", $AssetImageEndpoint, "-asset-image-model", $AssetImageModel, "-asset-image-max-calls", "$AssetImageMaxCalls")
+} elseif ($AssetImageEndpoint -or $AssetImageModel -or $AssetImageLocalCaptions) {
+    throw "Image options require AssetImageProvider."
+}
+if ($AssetImageLocalCaptions) { $arguments += "-asset-image-local-captions" }
 if ($Plan) { $arguments += @("-plan", $Plan) }
 if ($Approval) { $arguments += @("-approval", $Approval) }
 if ($PrepareOnly) { $arguments += "-prepare-only" }

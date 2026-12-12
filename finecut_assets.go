@@ -22,6 +22,12 @@ type fineAssetConfig struct {
 	MaxCalls         int          `json:"max_calls,omitempty"`
 	CommonsUserAgent string       `json:"commons_user_agent,omitempty"`
 	Generate         bool         `json:"generate,omitempty"`
+
+	ImageProvider      string `json:"image_provider,omitempty"`
+	ImageEndpoint      string `json:"image_endpoint,omitempty"`
+	ImageModel         string `json:"image_model,omitempty"`
+	ImageMaxCalls      int    `json:"image_max_calls,omitempty"`
+	ImageLocalCaptions bool   `json:"image_local_captions,omitempty"`
 }
 type fineAssetEvidence struct {
 	Schema      string                   `json:"schema"`
@@ -31,8 +37,31 @@ type fineAssetEvidence struct {
 	Acquisition []fineassets.Acquisition `json:"acquisition,omitempty"`
 }
 
+func configuredImageGenerator(c fineAssetConfig) (fineassets.ImageGenerator, error) {
+	key := ""
+	if c.ImageProvider == "images-api" {
+		key = os.Getenv("AGENTFACTORY_IMAGE_API_KEY")
+	}
+	return fineassets.NewImageGenerator(fineassets.ImageConfig{Provider: c.ImageProvider, Endpoint: c.ImageEndpoint, Model: c.ImageModel, Key: key})
+}
+
 func validateFineAssetConfig(c fineAssetConfig) error {
-	if c.Library == (artifact.Ref{}) && c.CommonsUserAgent == "" && !c.Generate {
+	if c.ImageProvider == "" {
+		if c.ImageEndpoint != "" || c.ImageModel != "" || c.ImageMaxCalls != 0 || c.ImageLocalCaptions {
+			return errors.New("image options require an explicit image provider")
+		}
+	} else {
+		if c.ImageMaxCalls < 1 || c.ImageMaxCalls > 8 {
+			return errors.New("image generation requires 1..8 calls")
+		}
+		if c.ImageLocalCaptions && !strings.HasPrefix(c.ImageEndpoint, "http://127.0.0.1:") && !strings.HasPrefix(c.ImageEndpoint, "http://[::1]:") {
+			return errors.New("local captions require a loopback HTTP image endpoint")
+		}
+		if _, err := configuredImageGenerator(c); err != nil {
+			return err
+		}
+	}
+	if c.Library == (artifact.Ref{}) && c.CommonsUserAgent == "" && !c.Generate && c.ImageProvider == "" {
 		return errors.New("asset mode requires a source or generated concept illustrations")
 	}
 	if c.Library != (artifact.Ref{}) && c.Library.Validate() != nil {
@@ -84,7 +113,21 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 			return base, err
 		}
 	}
-	if c.Generate {
+	if c.ImageProvider != "" {
+		provider, err := configuredImageGenerator(c)
+		if err != nil {
+			return base, err
+		}
+		genCtx, cancel := context.WithTimeout(ctx, 8*time.Minute)
+		defer cancel()
+		var generated []fineassets.Acquisition
+		lib, generated, err = fineassets.GenerateAI(genCtx, provider, q, lib, c.ImageMaxCalls, c.ImageLocalCaptions)
+		if err != nil {
+			return base, err
+		}
+		acquisition = append(acquisition, generated...)
+	}
+	if c.Generate || c.ImageProvider != "" {
 		var generated []fineassets.Acquisition
 		lib, generated, err = fineassets.GenerateConcepts(ctx, q, lib, acquisition)
 		if err != nil {

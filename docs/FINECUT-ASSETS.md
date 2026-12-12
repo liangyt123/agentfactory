@@ -37,3 +37,17 @@ An image is normalized to a bounded 576x300 JPEG. At most eight nonoverlapping i
 The offline provider generates bounded abstract pictograms for recognized subjects (government institutions, container ships, solar panels, wind turbines and rabbits). It is deterministic and requires no image model. New photorealistic illustrations from an image model and advanced animation generation remain separate extensions; no external image model is required. Programmatic text cards remain the fallback for unknown topics. Automated network search currently recognizes a small fixed vocabulary, not arbitrary open-domain visual planning. No automatic promotion of the asset-enhanced profile: it must first be tested on independent real footage.
 
 Validation: isolated Go race tests with actual FFmpeg synthetic frames, local matching and simulated Wikimedia responses; full repository and actual HyperFrames/ASR run need verification on a Go 1.25+ host. Network fetching was not tested against live Commons in the restricted environment.
+
+## Optional AI illustration providers
+
+The default offline path still works without a generation model. To use an already running trusted local ComfyUI and an installed SD1.5-compatible checkpoint, run:
+
+```powershell
+.\tools\video\produce.ps1 -Source "E:\video\raw.mp4" -Layout explain-semantic -Cuts pauses -AssetImageProvider comfyui -AssetImageEndpoint http://127.0.0.1:8188 -AssetImageModel YOUR_CHECKPOINT.safetensors -AssetImageLocalCaptions -AssetImageMaxCalls 3
+```
+
+This uses a fixed 768x512, 20-step, single-image built-in graph. Replace the checkpoint filename. It does not download or install anything. A timed-out ComfyUI job may still be queued on the server; inspect that server locally. Local-caption mode is optional and sends bounded verbatim caption excerpts only to a trusted loopback service. It does not establish that this service is actually offline.
+
+For a GPT Image compatible Images API, configure AGENTFACTORY_IMAGE_API_KEY in the process environment (never commit keys), then set -AssetImageProvider images-api -AssetImageEndpoint https://api.openai.com -AssetImageModel YOUR_SUPPORTED_MODEL -AssetImageMaxCalls 3. The adapter sends only reviewed public-topic strings to remote services, requests a landscape JPEG as embedded base64, and never follows returned image URLs. The configured model must support this request format; API calls may incur charges. No automatic retries after provider errors. No provider is called unless explicitly enabled.
+
+The source order is authorized local/Commons, AI for uncovered slots, deterministic concept illustration, then text. Generated imagery is labeled 示意图 and does not establish factual accuracy. Low-variance/black/white generated images are rejected; retrieval similarity still determines placement and ambiguous matches abstain. Actual frame-region and ASR checks remain mandatory. Provider response bytes and origin records are stored privately for replay. The local mock HTTP tests cover the generation protocols and privacy boundary; live inference and human visual acceptance remain unverified.
