@@ -107,7 +107,7 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 	var js strings.Builder
 	js.WriteString("const tl=gsap.timeline({paused:true});")
 	for i, s := range p.SceneProgram.Scenes {
-		t, d := hfSeconds(s.StartFrame), hfSeconds(s.EndFrame-s.StartFrame)
+		t := hfSeconds(s.StartFrame)
 		box := s.Presenter
 		fmt.Fprintf(&js, "tl.set('#root',{backgroundColor:'%s'},%s);tl.set('#presenter-wrap',{left:%d,top:%d,width:%d,height:%d,borderRadius:%d,rotation:0,scale:1},%s);",
 			s.Background, t, box.X, box.Y, box.W, box.H, box.Radius, t)
@@ -115,7 +115,6 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			fmt.Fprintf(&js, "tl.fromTo('#presenter-wrap',{rotation:%d,scale:0.8},{rotation:0,scale:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
 				box.Rotation, hfSeconds(int64(box.Entry)), t)
 		}
-		_ = d
 		for j, l := range s.Layers {
 			id := fmt.Sprintf("scene-%03d-layer-%02d", i, j)
 			start := s.StartFrame + int64(l.Delay)

@@ -8,7 +8,7 @@ import (
 
 func TestTemplateSlotsCoverTimeline(t *testing.T) {
 	p := videoingest.EditingPlan{Frames: 505, Captions: []videoingest.EditingCaption{{StartFrame: 140, EndFrame: 210, Text: "a"}}}
-	slots := templateSlots(p)
+	slots := templateSlots(p, 150)
 	var end int64
 	for _, slot := range slots {
 		if slot.StartFrame != end || slot.EndFrame <= end {

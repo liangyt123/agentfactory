@@ -28,3 +28,7 @@ For resource-driven skill work follow .agents/skills/agentfactory-research/SKILL
 Use the existing external agent, trusted tools and evidence gates; do not introduce
 another mandatory agent harness. Prefer upstream Resource2Skill libraries where
 applicable. Keep its unverified candidates separate from admitted Recipes.
+
+## Autonomous production invariant
+
+The production task is complete only when the actual requested artifact passes its independent quality policy; a successful node or technical render is not task acceptance. Domain adapters must use the existing productioncycle/StepHarbor lifecycle for repair, preserve immutable source and review evidence, and report unsupported or uncertain checks as blockers. Task-local creative programs may be invented and composed from trusted primitives; admit them as reusable skills only after independent held-out evidence. Never treat hand-authored demo video or hard-coded timestamps as proof of factory capability. See docs/AUTONOMOUS-VIDEO.md.

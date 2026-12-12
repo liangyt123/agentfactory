@@ -59,10 +59,11 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 	if resources.TemplateProfile == nil || resources.TemplateModel == nil {
 		return nil, artifact.Ref{}, errors.New("template cycle requires measured reference and local planner")
 	}
-	ref, err := artifact.ReadJSON[finevisual.Rhythm](ctx, store, *resources.TemplateProfile, maxArtifact)
+	profile, err := artifact.ReadJSON[templateReference](ctx, store, *resources.TemplateProfile, maxArtifact)
 	if err != nil {
 		return nil, artifact.Ref{}, err
 	}
+	ref := profile.Rhythm
 	original, err := artifact.ReadJSON[hfPlanRecord](ctx, store, initial, maxArtifact)
 	if err != nil || original.SceneEvidence == nil || original.Plan.SceneProgram == nil || original.Media == nil {
 		return nil, artifact.Ref{}, errors.New("template cycle requires a source-bound initial program")

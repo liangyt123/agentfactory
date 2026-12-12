@@ -5,12 +5,61 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"sort"
 
 	"github.com/liangyt123/agentfactory/finevisual"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"github.com/liangyt123/stepharbor/plugins/llm"
 )
+
+type templateReference struct {
+	Rhythm      finevisual.Rhythm                 `json:"rhythm"`
+	Cuts        videoingest.HyperFramesMeasurement `json:"cuts"`
+	ShotFrames  int64                             `json:"median_sustained_shot_frames"`
+	FlashCount  int                               `json:"observed_flashes"`
+}
+
+func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, path string) (templateReference, error) {
+	rhythm, err := finevisual.MeasureRhythm(ctx, path)
+	if err != nil {
+		return templateReference{}, err
+	}
+	cuts, err := videoingest.MeasureHyperFrames(ctx, h, path, "cuts")
+	if err != nil || cuts.SourceSHA256 != rhythm.SourceSHA {
+		return templateReference{}, errors.New("reference cut measurement missing or source changed")
+	}
+	var observation struct {
+		OK bool `json:"ok"`
+		Shots []struct {
+			Seconds float64 `json:"seconds"`
+		} `json:"shots"`
+		NotCuts []struct {
+			Kind string `json:"kind"`
+		} `json:"not_cuts"`
+	}
+	if json.Unmarshal(cuts.Observation, &observation) != nil || !observation.OK || len(observation.Shots) == 0 {
+		return templateReference{}, errors.New("invalid reference shot evidence")
+	}
+	var durations []int64
+	for _, s := range observation.Shots {
+		if s.Seconds >= 0.4 && s.Seconds <= 1800 && !math.IsNaN(s.Seconds) {
+			durations = append(durations, int64(math.Round(s.Seconds*30)))
+		}
+	}
+	if len(durations) == 0 {
+		return templateReference{}, errors.New("no sustained reference shots")
+	}
+	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
+	flashes := 0
+	for _, s := range observation.NotCuts {
+		if s.Kind == "flash" {
+			flashes++
+		}
+	}
+	return templateReference{Rhythm: rhythm, Cuts: cuts, ShotFrames: durations[len(durations)/2], FlashCount: flashes}, nil
+}
 
 type templateSceneEvidence struct {
 	Reference artifact.Ref             `json:"reference"`
@@ -27,8 +76,10 @@ type sceneSlot struct {
 
 // Establish deterministic coverage boundaries before calling a model. The
 // model owns composition, not speech timing or arbitrary executable code.
-func templateSlots(p videoingest.EditingPlan) []sceneSlot {
-	step := max(int64(150), (p.Frames+279)/280)
+func templateSlots(p videoingest.EditingPlan, shotFrames int64) []sceneSlot {
+	// Preserve speech readability and bound total slots; montage flashes are
+	// evidence for transitions rather than instructions to cut every word.
+	step := max(min(int64(240), max(int64(60), shotFrames)), (p.Frames+279)/280)
 	out := []sceneSlot{}
 	for start := int64(0); start < p.Frames; {
 		end := min(p.Frames, start+step)
@@ -69,8 +120,8 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err != nil || base != e.Base || e.Model == "" {
 		return record, errors.New("scene program differs from source-bound base plan")
 	}
-	profile, err := artifact.ReadJSON[finevisual.Rhythm](ctx, store, e.Reference, maxArtifact)
-	if err != nil || profile.Samples < 4 || len(profile.SourceSHA) != 64 {
+	profile, err := artifact.ReadJSON[templateReference](ctx, store, e.Reference, maxArtifact)
+	if err != nil || profile.Rhythm.Samples < 4 || len(profile.Rhythm.SourceSHA) != 64 || profile.Cuts.SourceSHA256 != profile.Rhythm.SourceSHA || profile.ShotFrames < 12 {
 		return record, errors.New("scene program missing measured reference")
 	}
 	record.Plan.SceneProgram = &e.Program
@@ -83,16 +134,17 @@ func buildTemplateScenes(ctx context.Context, store artifact.Store, record hfPla
 }
 
 func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPlanRecord, reference artifact.Ref, cfg llm.ChatConfig, affected map[int]bool, feedback any) (hfPlanRecord, error) {
-	profile, err := artifact.ReadJSON[finevisual.Rhythm](ctx, store, reference, maxArtifact)
-	if err != nil || profile.Samples < 4 {
+	profile, err := artifact.ReadJSON[templateReference](ctx, store, reference, maxArtifact)
+	if err != nil || profile.Rhythm.Samples < 4 || profile.Cuts.SourceSHA256 != profile.Rhythm.SourceSHA {
 		return record, errors.New("template rhythm not measured")
 	}
 	base, err := sceneBaseDigest(record)
 	if err != nil {
 		return record, err
 	}
-	profile.Windows = nil
-	slots := templateSlots(record.Plan)
+	rhythm := profile.Rhythm
+	rhythm.Windows = nil
+	slots := templateSlots(record.Plan, profile.ShotFrames)
 	prior := record.Plan.SceneProgram
 	if affected != nil && (prior == nil || len(prior.Scenes) != len(slots)) {
 		return record, errors.New("repair requires an existing complete scene program")
@@ -101,7 +153,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	// Four slots at a time keep the model context and output bounded.
 	for i := 0; i < len(slots); i += 4 {
 		batch := slots[i:min(i+4, len(slots))]
-		input := map[string]any{"reference_rhythm": profile, "slots": batch}
+		input := map[string]any{"reference_rhythm": rhythm, "median_sustained_shot_frames": profile.ShotFrames, "reference_flash_count": profile.FlashCount, "slots": batch}
 		if affected != nil {
 			changed := false
 			for j := range batch {
@@ -147,6 +199,13 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		})
 		if err != nil {
 			return record, fmt.Errorf("template scene batch %d: %w", i/4, err)
+		}
+		if affected != nil {
+			for j := range chosen.Scenes {
+				if !affected[i+j] {
+					chosen.Scenes[j] = prior.Scenes[i+j]
+				}
+			}
 		}
 		program.Scenes = append(program.Scenes, chosen.Scenes...)
 	}

@@ -393,11 +393,11 @@ func runVideoProduce(args []string) (retErr error) {
 	var profileRef *artifact.Ref
 	if *template != "" {
 		report.Stage = "template_measurement"
-		profile, err := finevisual.MeasureRhythm(ctx, *template)
+		profile, err := measureTemplateReference(ctx, videoingest.HyperFrames{Executable: *executable, Entry: *entry}, *template)
 		if err != nil {
 			return err
 		}
-		if profile.SourceSHA == identity.SHA256 {
+		if profile.Rhythm.SourceSHA == identity.SHA256 {
 			return errors.New("template must be independent of raw input")
 		}
 		ref, err := saveJSON(ctx, store, profile)
@@ -610,7 +610,7 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	if profileRef != nil {
-		reference, err := artifact.ReadJSON[finevisual.Rhythm](ctx, store, *profileRef, maxArtifact)
+		reference, err := artifact.ReadJSON[templateReference](ctx, store, *profileRef, maxArtifact)
 		if err != nil {
 			return err
 		}
@@ -618,7 +618,7 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil || candidate.SourceSHA != render.Receipt.VideoSHA256 {
 			return errors.New("template rhythm measurement not bound to candidate")
 		}
-		passed := finevisual.RhythmScreen(reference, candidate)
+		passed := finevisual.RhythmScreen(reference.Rhythm, candidate)
 		ref, err := saveJSON(ctx, store, map[string]any{"reference": reference, "candidate": candidate, "rhythm_screen_passed": passed, "semantic_visual_verified": false})
 		if err != nil {
 			return err
