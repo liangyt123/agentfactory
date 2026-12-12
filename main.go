@@ -313,6 +313,12 @@ func run() error {
 // fresh FlagSet for each invocation instead of mutating the process-global
 // default set permanently.
 func runArgs(args []string) error {
+	if len(args) > 0 && args[0] == "video-alignment-review" {
+		return runVideoAlignmentReview(args[1:])
+	}
+	if len(args) > 0 && (args[0] == "video-analyze" || args[0] == "video-template" || args[0] == "video-template-evaluate") {
+		return runVideoAnalysis(args[0], args[1:])
+	}
 	if len(args) > 0 && args[0] == "video-timeline" {
 		return runVideoTimeline(args[1:])
 	}

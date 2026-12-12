@@ -44,3 +44,50 @@ not independently check ASR accuracy, perform forced alignment, OCR, vision
 interpretation or classify non-speech audio. It does not yet attach timeline
 artifacts to the domain snapshot automatically. Long ASR jobs do not resume
 mid-transcription; the entire transcript must complete before publication.
+
+## Visual interpretation and candidate template metrics
+
+Use the original ingestion report and a source-matching timeline. To cover
+a long video, choose an ingestion interval that spans its duration within
+the 120-frame limit. The provider call budget is explicit.
+
+```sh
+go run . video-analyze -from data/video-ref.json -timeline data/timeline-ref.json -max-frames 24 -ocr tesseract -ocr-id tesseract-local-chi_sim-eng > data/enriched-video-ref.json
+```
+
+Vision is optional and uses the trusted JPEG-in/JSON-out command contract.
+For an already installed local Ollama vision model, pass
+`-vision python3 -vision-args '["tools/vision/ollama_vision.py","--model","YOUR_LOCAL_VISION_MODEL"]' -vision-id YOUR_MODEL_VERSION`.
+No model download or remote image upload is implicit. OCR needs installed
+language data. Each result is stored as candidate inference with the
+original frame's evidence as its parent. The enriched report can be used
+with the existing -video-report flag to attach these evidence records to
+the learning domain snapshot. The text learner does not automatically see
+all of these image interpretations in its model prompt.
+
+```sh
+go run . video-template -from data/enriched-video-ref.json -topic "兔子念经视频模板" > data/template-ref.json
+go run . video-template-evaluate -from data/template-ref.json -holdout data/other-template-ref.json
+```
+
+The compiler derives layout frequencies and median candidate-shot duration.
+Evaluation recomputes both profiles and compares a distinct video analyzed
+with the same vision provider. Thresholds are initial engineering policy
+(total variation <= 0.25 and median duration ratio 0.5..2), not learned
+source facts. It is a narrow structural comparison, not semantic fidelity,
+a runtime certification or permission to reuse someone else's assets.
+
+## Independent alignment anchor review
+
+```sh
+go run . video-alignment-review -timeline data/aligned-ref.json -reference data/anchors.json -tolerance-ms 100
+```
+
+The reference object has source_sha256, reviewer, method and at least three
+anchors. Each anchor has zero-based segment/word indexes, text, start_ms and
+end_ms. Collect timings independently from original audio, not from the ASR
+output. The checker measures start/end deviations and exact word agreement,
+records the reference and timeline artifacts and fails on duplicate anchors.
+A pass certifies agreement with the supplied anchors only; independence,
+coverage and reviewer authenticity are not established by JSON validation.
+Full automatic forced alignment remains an optional future provider.

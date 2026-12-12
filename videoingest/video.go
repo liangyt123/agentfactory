@@ -93,6 +93,7 @@ type Frame struct {
 }
 
 type Report struct {
+	Analysis         *artifact.Ref  `json:"analysis,omitempty"`
 	SchemaVersion    string         `json:"schema_version"`
 	Source           Source         `json:"source"`
 	IntervalMS       int64          `json:"interval_ms"`
@@ -563,6 +564,9 @@ func validDigest(value string) bool {
 }
 
 func (r Report) Validate() error {
+	if r.Analysis != nil && r.Analysis.Validate() != nil {
+		return errors.New("invalid video analysis reference")
+	}
 	if r.SchemaVersion != SchemaVersion || !validDigest(r.Source.SHA256) ||
 		r.Source.URI != "source://video/"+r.Source.SHA256 ||
 		r.Source.SizeBytes <= 0 || r.Source.DurationMS <= 0 || r.Source.DurationMS > int64((24*time.Hour)/time.Millisecond) ||

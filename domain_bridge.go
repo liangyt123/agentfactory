@@ -243,6 +243,17 @@ func persistLearningDomain(ctx context.Context, store artifact.Store, inv Invent
 				evidenceRefs = append(evidenceRefs, frame.Evidence)
 			}
 		}
+		if videoReport.Analysis != nil {
+			refs, err := videoingest.AnalysisEvidence(ctx, store, videoReport)
+			if err != nil {
+				return artifact.Ref{}, err
+			}
+			for _, ref := range refs {
+				if !containsArtifact(evidenceRefs, ref) {
+					evidenceRefs = append(evidenceRefs, ref)
+				}
+			}
+		}
 		for _, gapRef := range videoReport.PendingUnknowns {
 			gap, err := unknownpkg.Load(ctx, store, gapRef)
 			if err != nil {
