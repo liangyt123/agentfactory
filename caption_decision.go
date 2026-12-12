@@ -110,6 +110,17 @@ func captionAudio(ctx context.Context, source string, start, end int64) ([]byte,
 }
 
 func buildCaptionDecision(ctx context.Context, store artifact.Store, record hfPlanRecord, p *decisionProvider, source string, hypotheses ...captionHypotheses) (hfPlanRecord, error) {
+	return reviewCaptionDecision(ctx, store, record, p, source, nil, nil, hypotheses...)
+}
+
+func buildCaptionDecisionWithPreflight(ctx context.Context, store artifact.Store, record hfPlanRecord, p *decisionProvider, source string, hypotheses captionHypotheses, draft *captionPreflight, resolved *captionResolution) (hfPlanRecord, error) {
+	if draft == nil || validateCaptionPreflight(record, hypotheses, *draft) != nil {
+		return record, errors.New("invalid caption preflight")
+	}
+	return reviewCaptionDecision(ctx, store, record, p, source, draft, resolved, hypotheses)
+}
+
+func reviewCaptionDecision(ctx context.Context, store artifact.Store, record hfPlanRecord, p *decisionProvider, source string, draft *captionPreflight, resolved *captionResolution, hypotheses ...captionHypotheses) (hfPlanRecord, error) {
 	if p == nil || p.kind != "external" {
 		return record, errors.New("caption review requires an external host with audio evidence access")
 	}
@@ -140,6 +151,19 @@ func buildCaptionDecision(ctx context.Context, store artifact.Store, record hfPl
 				return record, errors.New("caption hypotheses differ from base")
 			}
 			data["aligned_original_and_output_asr"] = h.Items[max(0, i-3):min(len(cues), end+3)]
+		}
+		if draft != nil {
+			data["text_only_draft_not_approved"] = draft.Draft[i:end]
+			focused := []asrHypothesis{}
+			for _, probe := range draft.Probes {
+				if probe.Window.First >= i && probe.Window.First < end {
+					focused = append(focused, probe)
+				}
+			}
+			data["focused_asr_hypotheses"] = focused
+		}
+		if resolved != nil {
+			data["focused_resolution_not_approved"] = resolved.Verdicts[i:end]
 		}
 		input, err := json.Marshal(data)
 		if err != nil {

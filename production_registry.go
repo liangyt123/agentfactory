@@ -19,19 +19,21 @@ func isArtifactContract(kind string) bool {
 }
 
 type productionResources struct {
-	Source          string
-	OutputRoot      string
-	RuntimeCatalog  string
-	GameImage       string
-	ASRPython       string
-	ASRModel        string
-	HFExecutable    string
-	HFEntry         string
-	FineAssets      *fineAssetConfig
-	RetakeGate      bool
-	TemplateProfile *artifact.Ref
-	TemplateModel   *decisionProvider
-	ExperienceRoot  string
+	Source            string
+	OutputRoot        string
+	RuntimeCatalog    string
+	GameImage         string
+	ASRPython         string
+	ASRModel          string
+	HFExecutable      string
+	HFEntry           string
+	FineAssets        *fineAssetConfig
+	RetakeGate        bool
+	TemplateProfile   *artifact.Ref
+	TemplateModel     *decisionProvider
+	ExperienceRoot    string
+	CaptionPreflight  *artifact.Ref
+	CaptionResolution *artifact.Ref
 }
 
 func contractField(name, kind string) recipeField {
@@ -352,7 +354,29 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					if measureErr != nil {
 						return nil, measureErr
 					}
-					record, err = buildCaptionDecision(ctx, store, record, resources.TemplateModel, source, hypotheses)
+					var draft captionPreflight
+					var preflightRef artifact.Ref
+					if resources.CaptionPreflight != nil {
+						preflightRef = *resources.CaptionPreflight
+						draft, err = loadCaptionPreflight(ctx, store, record, hypotheses, preflightRef)
+					} else {
+						draft, preflightRef, err = buildCaptionPreflight(ctx, store, resources.TemplateModel, record, hypotheses, source, resources.OutputRoot, resources.ASRPython, resources.ASRModel)
+					}
+					if err == nil {
+						var ref artifact.Ref
+						if resources.CaptionResolution != nil {
+							ref = *resources.CaptionResolution
+						} else {
+							ref, err = resolveCaptionPreflight(ctx, store, resources.TemplateModel, record, hypotheses, preflightRef, resources.OutputRoot)
+						}
+						if err == nil {
+							resolved, loadErr := loadCaptionResolution(ctx, store, record.Plan, draft, preflightRef, ref)
+							if loadErr != nil {
+								return nil, loadErr
+							}
+							record, err = buildCaptionDecisionWithPreflight(ctx, store, record, resources.TemplateModel, source, hypotheses, &draft, &resolved)
+						}
+					}
 				}
 				if err == nil && resources.FineAssets != nil {
 					record, err = buildFineAssetPlan(ctx, store, record, *resources.FineAssets)

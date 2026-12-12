@@ -38,6 +38,8 @@ type localVideoRun struct {
 	Template          *artifact.Ref           `json:"template,omitempty"`
 	TemplateCheck     *artifact.Ref           `json:"template_check,omitempty"`
 	ASRReview         *artifact.Ref           `json:"asr_window_review,omitempty"`
+	CaptionResolution *artifact.Ref           `json:"caption_resolution,omitempty"`
+	CaptionPreflight  *artifact.Ref           `json:"caption_preflight,omitempty"`
 	CaptionHypotheses *artifact.Ref           `json:"caption_hypotheses,omitempty"`
 	ReusedRoughcut    *artifact.Ref           `json:"reused_roughcut_attempt,omitempty"`
 }
@@ -187,6 +189,10 @@ func runVideoProduce(args []string) (retErr error) {
 	retakeGate := fs.Bool("retake-gate", true, "recall adjacent retakes and block finecut on residual retake hypotheses")
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
 	from := fs.String("plan", "", "optional previously prepared immutable plan reference")
+	captionResolutionOnly := fs.Bool("caption-resolution-only", false, "resolve disputed cues from prior measured preflight, without rendering or auditory approval")
+	captionPreflightOnly := fs.Bool("caption-preflight-only", false, "review text and independently recognize disputed captions, without rendering")
+	reuseResolved := fs.String("reuse-caption-resolution", "", "reuse exact focused caption resolution draft in template review")
+	reuseCaption := fs.String("reuse-caption-preflight", "", "reuse exact caption preflight evidence for template planning")
 	captionAuditOnly := fs.Bool("caption-audit-only", false, "stop after actual roughcut checkpoint and aligned caption evidence; no rendering")
 	reuseRough := fs.String("reuse-roughcut-attempt", "", "reverify and reuse an actual clean roughcut attempt")
 	reuseRoot := fs.String("reuse-roughcut-root", "", "private prior roughcut run directory")
@@ -208,7 +214,13 @@ func runVideoProduce(args []string) (retErr error) {
 		(*execute && ((*mode == "reviewed") != (*approvalPath != "") || (*mode == "reviewed" && *from == ""))) {
 		return errors.New("require source, new output, local model and exactly one of -prepare-only or -execute; reviewed mode requires -plan and -approval")
 	}
-	if *captionAuditOnly && *reuseRough == "" {
+	if *reuseResolved != "" && (*reuseCaption == "" || *template == "" || *captionResolutionOnly || *captionPreflightOnly || *captionAuditOnly) {
+		return errors.New("reuse-caption-resolution requires template and reuse-caption-preflight in full production")
+	}
+	if *captionResolutionOnly && (*reuseCaption == "" || *captionPreflightOnly || *captionAuditOnly) {
+		return errors.New("caption-resolution-only requires reuse-caption-preflight and no other caption-only mode")
+	}
+	if (*captionResolutionOnly || *captionAuditOnly || *captionPreflightOnly || *reuseCaption != "") && *reuseRough == "" {
 		return errors.New("caption audit only requires an actual roughcut checkpoint")
 	}
 	if (*reuseRough == "") != (*reuseRoot == "") || (*reuseRough != "" && (!*execute || *mode != "autonomous" || *from != "" || *reuseASR != "" || *reuseASRReview != "" || *reuseReview || *approvalPath != "")) {
@@ -595,7 +607,7 @@ func runVideoProduce(args []string) (retErr error) {
 	if acceptedRough != nil {
 		resources.RetakeGate = false
 	}
-	if *captionAuditOnly {
+	if *captionAuditOnly || *captionPreflightOnly || *captionResolutionOnly {
 		report.Stage = "caption_hypothesis_alignment"
 		m, err := capabilityRef(acceptedRough["roughcut"], "media")
 		if err != nil {
@@ -625,7 +637,38 @@ func runVideoProduce(args []string) (retErr error) {
 		if err := writeLocalVideoJSON(filepath.Join(root, "caption-hypotheses.json"), e); err != nil {
 			return err
 		}
+		if *captionResolutionOnly {
+			report.Stage = "caption_focused_resolution"
+			prior, err := parseRecipeArtifactRef(*reuseCaption)
+			if err != nil || prior == nil {
+				return errors.New("invalid caption preflight reference")
+			}
+			ref, err := resolveCaptionPreflight(ctx, store, retakeModel, record, e, *prior, root)
+			if err != nil {
+				return err
+			}
+			report.CaptionPreflight, report.CaptionResolution = prior, &ref
+			report.Status, report.Stage = "caption_resolution_ready_not_approved", "caption_review_pending"
+			return json.NewEncoder(os.Stdout).Encode(report)
+		}
+		if *captionPreflightOnly {
+			report.Stage = "caption_text_preflight"
+			draft, draftRef, err := buildCaptionPreflight(ctx, store, retakeModel, record, e, video, root, py, absModel)
+			if err != nil {
+				return err
+			}
+			report.CaptionPreflight = &draftRef
+			if err := writeLocalVideoJSON(filepath.Join(root, "caption-preflight.json"), draft); err != nil {
+				return err
+			}
+			if err := writeLocalVideoJSON(filepath.Join(root, "caption-preflight-ref.json"), draftRef); err != nil {
+				return err
+			}
+		}
 		report.Status, report.Stage = "caption_hypotheses_ready_not_approved", "caption_review_pending"
+		if *captionPreflightOnly {
+			report.Status = "caption_preflight_ready_not_approved"
+		}
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	if *template != "" {
@@ -665,6 +708,21 @@ func runVideoProduce(args []string) (retErr error) {
 		if retakeModel.local != nil {
 			retakeModel.local.Timeout = 4 * time.Minute
 		}
+	}
+	if *reuseCaption != "" {
+		ref, err := parseRecipeArtifactRef(*reuseCaption)
+		if err != nil || ref == nil {
+			return errors.New("invalid caption preflight reference")
+		}
+		resources.CaptionPreflight = ref
+	}
+	if *reuseResolved != "" {
+		ref, err := parseRecipeArtifactRef(*reuseResolved)
+		if err != nil || ref == nil {
+			return errors.New("invalid caption resolution reference")
+		}
+		resources.CaptionResolution = ref
+		report.CaptionResolution = ref
 	}
 	resources.TemplateProfile = profileRef
 	handlers := applicationProductionCatalog(store, resources)
