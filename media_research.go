@@ -60,7 +60,7 @@ func runMediaResearch(args []string) error {
 			PromotionAllowed *bool  `json:"promotion_allowed"`
 		}
 		if len(raw) == 0 || len(raw) > 32<<10 || json.Unmarshal(raw, &receipt) != nil ||
-			(receipt.Schema != "agentfactory.research-run/v1") ||
+			receipt.Schema != "agentfactory.research-run/v1" ||
 			receipt.PromotionAllowed == nil || *receipt.PromotionAllowed {
 			return nil, errors.New("invalid research receipt; inspect private output")
 		}
@@ -70,7 +70,7 @@ func runMediaResearch(args []string) error {
 		return productionValues{"receipt": json.RawMessage(raw)}, nil
 	}}
 	gate := productionHandler{Descriptor: productionCapabilityDescriptor{
-		Domain: "research", ID: "media_replay", Version: "v1", Purpose: "Replay optional frozen media observations", Inputs: out, Outputs: verified,
+		Domain: "research", ID: "media_replay", Version: "v1", Purpose: "Replay frozen media observations", Inputs: out, Outputs: verified,
 	}, Execute: func(ctx context.Context, values productionValues) (productionValues, error) {
 		var receipt struct {
 			MediaVerification json.RawMessage `json:"media_verification"`
@@ -79,7 +79,7 @@ func runMediaResearch(args []string) error {
 			return nil, err
 		}
 		if len(receipt.MediaVerification) == 0 {
-			return productionValues{"replay": json.RawMessage(`{"status":"not_requested","promotion_allowed":false}`)}, nil
+			return nil, errors.New("missing required media verification")
 		}
 		cmd := exec.CommandContext(ctx, *python, "-I", *runner, "--request", *request, "--verify-media")
 		cmd.Stdin = bytes.NewReader(values["receipt"])

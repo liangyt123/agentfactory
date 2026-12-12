@@ -25,6 +25,7 @@ class PrepareTest(unittest.TestCase):
         self.assertFalse(r['allow_network'])
         self.assertEqual((Path(r['input'])/'reference.mp4').read_bytes(), self.source.read_bytes())
         self.assertFalse(Path(r['output']).exists())
+        self.assertTrue(Path(r['home']).is_dir())
         self.assertIn('Return declarative findings only', Path(r['task']).read_text())
         with self.assertRaises(FileExistsError):
             self.run_prepare()

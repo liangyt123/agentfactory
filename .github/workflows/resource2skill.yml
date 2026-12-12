@@ -1,0 +1,19 @@
+name: Original Resource2Skill wiki
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wiki:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git clone https://github.com/microsoft/Resource2Skill.git /tmp/r2s
+          git -C /tmp/r2s checkout --detach 1d562f932f65a7fe7ecfc40f946ad97b4b4dc866
+          python3 -m venv /tmp/r2s-venv
+          /tmp/r2s-venv/bin/pip install PyYAML jsonschema
+          /tmp/r2s-venv/bin/python -I tools/research/resource2skill.py --checkout /tmp/r2s --domain web --limit 3 > /tmp/wiki.json
+          python3 -c 'import json; x=json.load(open("/tmp/wiki.json")); assert x["total_entries"]>0 and x["status"]=="candidate_only" and x["promotion_allowed"] is False'

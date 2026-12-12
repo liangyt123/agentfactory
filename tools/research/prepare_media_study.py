@@ -34,7 +34,7 @@ def prepare(source, root, start, end, step, timeout=900):
         task = f'''Research the authorized reference {target} (SHA256 {digest}). Trusted local tools prepare observations for frames [{start}, {end}) step {step}. Review evidence and preview frames. Distinguish observations, candidate editing mechanisms and unknowns. Propose independent reconstruction and holdout experiments. Return declarative findings only. Do not modify source/evidence or claim skill promotion.
 '''
         (root / 'task.txt').write_text(task, encoding='utf-8')
-        request = dict(input=str(root/'input'), work=str(root/'work'), home=str(root/'freehand-home'), task=str(root/'task.txt'), output=str(root/'run1'), timeout_seconds=timeout, media_verification=dict(source=name,start=start,end=end,step=step))
+        request = dict(input=str(root/'input'), work=str(root/'work'), home=str(root/'study-home'), task=str(root/'task.txt'), output=str(root/'run1'), timeout_seconds=timeout, media_verification=dict(source=name,start=start,end=end,step=step))
         request.update(mode)
         (root / 'request.json').write_text(json.dumps(request, indent=2)+'\n', encoding='utf-8')
         return root / 'request.json'
