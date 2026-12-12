@@ -39,6 +39,7 @@ type asrWindowEvidence struct {
 	Hypotheses artifact.Ref       `json:"hypotheses"`
 	Decisions  []asrWindowVerdict `json:"decisions"`
 	Result     artifact.Ref       `json:"result"`
+	Focus      []asrFocusReceipt  `json:"focus,omitempty"`
 }
 
 // Detect suspicious timing on the whole-file ledger. Expand to neighboring
@@ -146,32 +147,8 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		return baseRef, empty, nil
 	}
 	dir := filepath.Join(root, "original-asr-review")
-	if err := os.Mkdir(dir, 0700); err != nil {
-		return empty, empty, err
-	}
-	for name, data := range map[string][]byte{"faster_whisper_asr.py": roughCutASRScript, "window_review.py": asrWindowScript} {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
-			return empty, empty, err
-		}
-	}
-	if err := writeLocalVideoJSON(filepath.Join(dir, "base.json"), base); err != nil {
-		return empty, empty, err
-	}
-	if err := writeLocalVideoJSON(filepath.Join(dir, "windows.json"), windows); err != nil {
-		return empty, empty, err
-	}
-	cmd := exec.CommandContext(ctx, python, filepath.Join(dir, "window_review.py"), "--source", path, "--model-dir", model, "--base", filepath.Join(dir, "base.json"), "--windows", filepath.Join(dir, "windows.json"), "--output", filepath.Join(dir, "alternatives.json"), "--language", base.Language)
-	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1")
-	log, err := os.OpenFile(filepath.Join(dir, "review.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	alternatives, err := recognizeASRWindows(ctx, python, model, path, dir, base, windows)
 	if err != nil {
-		return empty, empty, err
-	}
-	cmd.Stdout, cmd.Stderr = log, log
-	if err := errors.Join(cmd.Run(), log.Close()); err != nil {
-		return empty, empty, fmt.Errorf("independent ASR review failed: %w", err)
-	}
-	var alternatives []asrHypothesis
-	if err := decodeCutFile(filepath.Join(dir, "alternatives.json"), &alternatives); err != nil {
 		return empty, empty, err
 	}
 	if len(alternatives) != len(windows) {
@@ -216,7 +193,32 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		}
 		decisions = append(decisions, r.Items...)
 	}
-	revised, err := applyASRWindowReview(base, source, windows, alternatives, decisions)
+	// Keep measured hypotheses immutable. Fused alternatives are derived only
+	// from explicit source-bound focus decisions.
+	selected := append([]asrHypothesis{}, alternatives...)
+	resolved := append([]asrWindowVerdict{}, decisions...)
+	receipts := []asrFocusReceipt{}
+	for i, d := range decisions {
+		if d.Choice != "uncertain" {
+			continue
+		}
+		probes, err := focusASRWindows(base, windows[i])
+		if err != nil {
+			return empty, empty, err
+		}
+		measured, err := recognizeASRWindows(ctx, python, model, path, filepath.Join(root, fmt.Sprintf("asr-focus-%02d", i)), base, probes)
+		if err != nil {
+			return empty, empty, err
+		}
+		fused, receipt, err := resolveASRFocus(ctx, store, p, base, source, windows[i], i, measured)
+		if err != nil {
+			return empty, empty, err
+		}
+		receipts = append(receipts, receipt)
+		selected[i].Alternative = fused
+		resolved[i].Choice = "replace"
+	}
+	revised, err := applyASRWindowReview(base, source, windows, selected, resolved)
 	if err != nil {
 		return empty, empty, err
 	}
@@ -224,6 +226,38 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 	if err != nil {
 		return empty, empty, err
 	}
-	e, err := saveJSON(ctx, store, asrWindowEvidence{Base: baseRef, Hypotheses: altRef, Decisions: decisions, Result: ref})
+	e, err := saveJSON(ctx, store, asrWindowEvidence{Base: baseRef, Hypotheses: altRef, Decisions: decisions, Result: ref, Focus: receipts})
 	return ref, e, err
+}
+
+func recognizeASRWindows(ctx context.Context, python, model, path, dir string, base videoingest.Speech, windows []asrWindow) ([]asrHypothesis, error) {
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return nil, err
+	}
+	for name, data := range map[string][]byte{"faster_whisper_asr.py": roughCutASRScript, "window_review.py": asrWindowScript} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			return nil, err
+		}
+	}
+	if err := writeLocalVideoJSON(filepath.Join(dir, "base.json"), base); err != nil {
+		return nil, err
+	}
+	if err := writeLocalVideoJSON(filepath.Join(dir, "windows.json"), windows); err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, python, filepath.Join(dir, "window_review.py"), "--source", path, "--model-dir", model, "--base", filepath.Join(dir, "base.json"), "--windows", filepath.Join(dir, "windows.json"), "--output", filepath.Join(dir, "alternatives.json"), "--language", base.Language)
+	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1")
+	log, err := os.OpenFile(filepath.Join(dir, "review.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := errors.Join(cmd.Run(), log.Close()); err != nil {
+		return nil, fmt.Errorf("independent ASR review failed: %w", err)
+	}
+	var alternatives []asrHypothesis
+	if err := decodeCutFile(filepath.Join(dir, "alternatives.json"), &alternatives); err != nil {
+		return nil, err
+	}
+	return alternatives, nil
 }
