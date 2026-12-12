@@ -27,6 +27,7 @@ type productionResources struct {
 	ASRModel       string
 	HFExecutable   string
 	HFEntry        string
+	FineAssets     *fineAssetConfig
 }
 
 func contractField(name, kind string) recipeField {
@@ -337,6 +338,9 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					return nil, err
 				}
 				record, err := compileHFPlan(ctx, store, source, transcript, &media, title, layout)
+				if err == nil && resources.FineAssets != nil {
+					record, err = buildFineAssetPlan(ctx, store, record, *resources.FineAssets)
+				}
 				if err != nil {
 					return nil, err
 				}

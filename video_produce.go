@@ -158,6 +158,12 @@ func runVideoProduce(args []string) (retErr error) {
 	entry := fs.String("hf-entry", "", "absolute installed HyperFrames CLI .mjs entry")
 	title := fs.String("title", "", "optional short title")
 	layout := fs.String("layout", "explain", "full, panel, explain or runtime")
+	autoAssets := fs.Bool("auto-assets", false, "enable source-bound automatic illustration generation")
+	assetLibrary := fs.String("asset-library", "", "optional private asset library reference JSON")
+	assetModel := fs.String("asset-model", "", "optional exact installed local Ollama embedding tag")
+	assetEndpoint := fs.String("asset-endpoint", "http://127.0.0.1:11434", "local Ollama endpoint")
+	assetCalls := fs.Int("asset-max-calls", 0, "explicit local embedding batch budget")
+	assetCommons := fs.String("asset-commons-user-agent", "", "opt in to public-topic Commons search with descriptive user agent/contact")
 	fineCatalogPath := fs.String("finecut-catalog", "data/finecut-runtime.json", "approved finecut runtime catalog")
 	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed or runtime")
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
@@ -179,6 +185,24 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if !fineLayout(*layout) && *layout != "runtime" {
 		return errors.New("invalid local video layout")
+	}
+	var assetConfig *fineAssetConfig
+	if *autoAssets || *assetLibrary != "" || *assetCommons != "" || *assetModel != "" || *assetCalls != 0 {
+		if *prepare || (*layout != "explain-semantic" && *layout != "explain-semantic-large-caption") {
+			return errors.New("assets require explicit semantic layout execution, not approved runtime or prepare mode")
+		}
+		cfg := fineAssetConfig{Model: *assetModel, Endpoint: *assetEndpoint, MaxCalls: *assetCalls, CommonsUserAgent: *assetCommons, Generate: *autoAssets || *assetCommons != ""}
+		if *assetLibrary != "" {
+			r, err := parseRecipeArtifactRef(*assetLibrary)
+			if err != nil || r == nil {
+				return errors.New("invalid asset library reference")
+			}
+			cfg.Library = *r
+		}
+		if err := validateFineAssetConfig(cfg); err != nil {
+			return err
+		}
+		assetConfig = &cfg
 	}
 	absSource, err := filepath.Abs(*source)
 	if err != nil {
@@ -330,7 +354,7 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
-		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry}
+		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig}
 	handlers := applicationProductionCatalog(store, resources)
 	// Emit stage names, not raw transcript contents or local credentials.
 	for i := range handlers {

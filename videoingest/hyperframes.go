@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/liangyt123/agentfactory/fineassets"
 )
 
 const HyperFramesVersion = "0.10.30"
@@ -61,6 +63,8 @@ type EditingPlan struct {
 	Title            string           `json:"title"`
 	Captions         []EditingCaption `json:"captions"`
 	Cards            []EditingCard    `json:"cards,omitempty"`
+
+	Assets []fineassets.Placement `json:"assets,omitempty"`
 }
 
 func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout string) (EditingPlan, error) {
@@ -147,7 +151,7 @@ func (p EditingPlan) Validate() error {
 		}
 		last = c.EndFrame
 	}
-	return nil
+	return validateEditingAssets(p)
 }
 
 func hfSeconds(frames int64) string { return strconv.FormatFloat(float64(frames)/30, 'f', 6, 64) }
@@ -179,6 +183,7 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 		fmt.Fprintf(&b, "<div id=\"quote-%04d\" class=\"clip quote\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\">%s</div>",
 			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
 	}
+	compileEditingAssets(&b, p)
 	for i, c := range p.Captions {
 		fmt.Fprintf(&b, "<div id=\"caption-%04d\" class=\"clip caption\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"2\" data-layout-allow-overlap=\"true\">%s</div>",
 			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
@@ -276,6 +281,8 @@ type HyperFramesReceipt struct {
 	Lint          json.RawMessage `json:"lint"`
 	Check         json.RawMessage `json:"check"`
 	Limitations   []string        `json:"limitations"`
+
+	Assets []fineassets.Observation `json:"assets,omitempty"`
 }
 
 func InspectEditingSource(ctx context.Context, path string, tools FFmpegToolchain) (Source, int64, error) {
@@ -338,6 +345,9 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	if err != nil || hashErr != nil || n != identity.SizeBytes || hash != identity.SHA256 {
 		return out, errors.New("staged source copy differs from original")
 	}
+	if err := stageEditingAssets(assets, p); err != nil {
+		return out, err
+	}
 	pagePath := filepath.Join(output, "index.html")
 	if err := os.WriteFile(pagePath, []byte(page), 0600); err != nil {
 		return out, err
@@ -397,7 +407,19 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	if err != nil || string(actualPage) != page {
 		return out, errors.New("compiled project changed during render")
 	}
+	var assetObservations []fineassets.Observation
+	if len(p.Assets) > 0 {
+		assetObservations, err = verifyEditingAssets(ctx, ffmpeg, output, video, p)
+		if err != nil {
+			return out, err
+		}
+		finalHash, _, err := hashSource(video, defaultMaxSource)
+		if err != nil || finalHash != rendered.SHA256 {
+			return out, errors.New("rendered video changed during asset verification")
+		}
+	}
 	out = HyperFramesReceipt{SchemaVersion: "agentfactory.hyperframes-render/v1", Version: HyperFramesVersion,
+		Assets: assetObservations,
 		Status: "rendered_structural_checks_passed", SourceSHA256: identity.SHA256, HTMLSHA256: pageHash,
 		VideoSHA256: rendered.SHA256, VideoFrames: count, VideoMS: int64(math.Round(vsec * 1000)),
 		AudioMS: int64(math.Round(asec * 1000)), Lint: lint, Check: check,

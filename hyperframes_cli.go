@@ -19,6 +19,8 @@ type hfPlanRecord struct {
 	Media         *artifact.Ref           `json:"media,omitempty"`
 	Transcript    artifact.Ref            `json:"transcript"`
 	Plan          videoingest.EditingPlan `json:"plan"`
+
+	AssetEvidence *artifact.Ref `json:"asset_evidence,omitempty"`
 }
 
 type hfRenderRecord struct {
@@ -45,6 +47,9 @@ func compileHFPlan(ctx context.Context, store artifact.Store, source string, tra
 func renderHFPlan(ctx context.Context, store artifact.Store, ref artifact.Ref, record hfPlanRecord, source, output string, provider videoingest.HyperFrames) (hfRenderRecord, error) {
 	out := hfRenderRecord{SchemaVersion: "agentfactory.hyperframes-export/v1", Plan: ref}
 	rebuilt, err := compileHFPlan(ctx, store, source, record.Transcript, record.Media, record.Plan.Title, record.Plan.Layout)
+	if err == nil && record.AssetEvidence != nil {
+		rebuilt, err = replayFineAssets(ctx, store, rebuilt, *record.AssetEvidence)
+	}
 	if err != nil || !sameRecipeJSON(rebuilt, record) {
 		return out, errors.New("editing plan does not match the original source and transcript")
 	}
