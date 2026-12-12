@@ -16,7 +16,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      AF_CI_ROOT: ${{ runner.temp }}/agentfactory-video
       HF_HUB_DISABLE_TELEMETRY: '1'
       DO_NOT_TRACK: '1'
     steps:
@@ -33,6 +32,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Set runner-local output directory
+        run: echo "AF_CI_ROOT=$RUNNER_TEMP/agentfactory-video" >> "$GITHUB_ENV"
       - name: Install system media tools
         run: |
           sudo apt-get update
