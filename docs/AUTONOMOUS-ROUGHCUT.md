@@ -5,15 +5,14 @@ default and disallows bypass during production. It checks both the actual
 roughcut ASR and final ASR. Lexical detection includes exact word-token
 repeats within one ASR segment. Recall is not evidence of editorial intent.
 
-For explicit autonomous semantic repair, configure a trusted local model
-(AF_ENDPOINT must be HTTP on 127.0.0.1, AF_MODEL exact installed chat tag):
+Autonomous semantic repair defaults to an external host, with no local model required. See [EXTERNAL-DECISIONS.md](EXTERNAL-DECISIONS.md):
 
     agentfactory video-produce -source /private/raw.mp4 -output /private/run -model-dir /private/asr-model -python /absolute/python -hf-executable /absolute/node -hf-entry /absolute/hyperframes-entry.mjs -cuts autonomous -max-retake-repairs 3 -execute
 
 This mode starts with measured pause cuts, then reuses productioncycle.Run
 and the registered roughcut decision/render/re-ASR capabilities. Each
 development attempt renders the immutable original with its cumulative EDL
-and audits all actual output ASR segments with the configured local LLM,
+and audits all actual output ASR segments with the configured decision provider,
 including segments not recalled lexically. Every recalled candidate must also
 receive a grounded retain/repair/uncertain classification; unresolved recall
 blocks acceptance. A separate repair call is limited
@@ -23,7 +22,7 @@ remain authoritative. On success the existing same-input retained-speech
 and acoustic-seam verifier runs in the final cycle phase. This is not a
 held-out-source test or proof of artistic quality. Accepted roughcut
 artifacts are reused by the finecut DAG. Final actual ASR is reviewed again
-before publication. Uncertain audits, invalid candidates, missing model,
+before publication. Uncertain audits, invalid candidates, missing or invalid host response,
 exhausted budget and technical verification failure block publication.
 
 The private output contains roughcut-cycle.json, phase journal, artifacts,

@@ -32,3 +32,7 @@ applicable. Keep its unverified candidates separate from admitted Recipes.
 ## Autonomous production invariant
 
 The production task is complete only when the actual requested artifact passes its independent quality policy; a successful node or technical render is not task acceptance. Domain adapters must use the existing productioncycle/StepHarbor lifecycle for repair, preserve immutable source and review evidence, and report unsupported or uncertain checks as blockers. Task-local creative programs may be invented and composed from trusted primitives; admit them as reusable skills only after independent held-out evidence. Never treat hand-authored demo video or hard-coded timestamps as proof of factory capability. See docs/AUTONOMOUS-VIDEO.md.
+
+## Intelligence provider
+
+For autonomous video production, External Agent is the default decision provider. Do not introduce a mandatory local LLM or API credential. Keep the existing StepHarbor lifecycle, use source-bound decision requests, validate every response, and distinguish live host handoff from durable process resume. Local model execution is explicit opt-in only. See docs/EXTERNAL-DECISIONS.md.

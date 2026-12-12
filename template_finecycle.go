@@ -57,7 +57,7 @@ func templateRepairTargets(p videoingest.SceneProgram, attempt templateFineAttem
 // adapter binds actual renders and localizes quality defects to scene data.
 func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources productionResources, handlers []productionHandler, initial artifact.Ref, repairs int) (productionValues, artifact.Ref, error) {
 	if resources.TemplateProfile == nil || resources.TemplateModel == nil {
-		return nil, artifact.Ref{}, errors.New("template cycle requires measured reference and local planner")
+		return nil, artifact.Ref{}, errors.New("template cycle requires measured reference and authorized planner")
 	}
 	profile, err := artifact.ReadJSON[templateReference](ctx, store, *resources.TemplateProfile, maxArtifact)
 	if err != nil {
@@ -213,7 +213,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		if len(targets) == 0 {
 			return artifact.Ref{}, errors.New("no actionable scene interval")
 		}
-		updated, err := reviseTemplateScenes(ctx, store, record, *resources.TemplateProfile, *resources.TemplateModel, targets,
+		updated, err := reviseTemplateScenes(ctx, store, record, *resources.TemplateProfile, resources.TemplateModel, targets,
 			map[string]any{"rhythm": a.Rhythm, "visual": a.Visual})
 		if err != nil {
 			return artifact.Ref{}, err

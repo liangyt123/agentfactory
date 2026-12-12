@@ -4,7 +4,7 @@ One entry point, experimental quality mode:
 
     agentfactory video-produce -source /private/original.mp4 -template /private/reference.mp4 -output /private/run -model-dir /private/asr -python /absolute/python -hf-executable /absolute/node -hf-entry /absolute/hyperframes.mjs -layout explain-semantic -cuts autonomous -max-retake-repairs 3 -max-scene-repairs 3 -execute
 
-Set AF_ENDPOINT to the exact trusted local OpenAI-compatible chat-completions URL and AF_MODEL to its model alias. No remote model or private-media upload is implicit.
+The default `-decision-provider external` uses the host agent (for example ChatGPT), not a local model or API key. See [EXTERNAL-DECISIONS.md](EXTERNAL-DECISIONS.md). Explicit `-decision-provider local` is optional. No private-media upload is implicit.
 
 The original source and independent template are bound by hashes. The template
 uses original HyperFrames cut measurements (including detected flashes) and

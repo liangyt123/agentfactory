@@ -16,7 +16,6 @@ import (
 	"github.com/liangyt123/agentfactory/finevisual"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
-	"github.com/liangyt123/stepharbor/plugins/llm"
 )
 
 type localVideoRun struct {
@@ -177,6 +176,8 @@ func runVideoProduce(args []string) (retErr error) {
 	imageLocal := fs.Bool("asset-image-local-captions", false, "allow private caption excerpts only to trusted loopback generator")
 	fineCatalogPath := fs.String("finecut-catalog", "data/finecut-runtime.json", "approved finecut runtime catalog")
 	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed, runtime or autonomous")
+	decisionKind := fs.String("decision-provider", "external", "external host (default) or explicitly configured local model")
+	decisionWait := fs.Duration("decision-wait", 10*time.Minute, "per external decision deadline, bounded by production phase deadline")
 	repairs := fs.Int("max-retake-repairs", 3, "autonomous roughcut repair budget 1..3")
 	fineRepairs := fs.Int("max-scene-repairs", 3, "template finecut repair budget 0..3")
 	retakeGate := fs.Bool("retake-gate", true, "recall adjacent retakes and block finecut on residual retake hypotheses")
@@ -209,10 +210,10 @@ func runVideoProduce(args []string) (retErr error) {
 	if *template != "" && (!*execute || *mode != "autonomous" || !filepath.IsAbs(*entry)) {
 		return errors.New("template production requires autonomous execution and pinned HyperFrames entry")
 	}
-	var retakeModel llm.ChatConfig
+	var retakeModel *decisionProvider
 	if *execute && *mode == "autonomous" {
 		var err error
-		retakeModel, err = localRetakeModel()
+		retakeModel, err = newDecisionProvider(*decisionKind, *decisionWait)
 		if err != nil {
 			return err
 		}
@@ -282,9 +283,17 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	report := localVideoRun{SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", Stage: "prepare"}
+	if retakeModel != nil {
+		if err := retakeModel.bind(root); err != nil {
+			return err
+		}
+	}
 	defer func() {
 		if retErr != nil {
 			report.Failure = retErr.Error()
+			if retakeModel != nil && retakeModel.pending.Load() {
+				report.Status = "external_decision_incomplete"
+			}
 		}
 		retErr = errors.Join(retErr, writeLocalVideoJSON(filepath.Join(root, "run.json"), report))
 		fmt.Fprintln(os.Stderr, "Local run report:", filepath.Join(root, "run.json"))
@@ -405,12 +414,14 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		profileRef, report.Template = &ref, &ref
-		// Scene planning produces more structured tokens than a retake review.
-		retakeModel.Timeout = 4 * time.Minute
+		// Local mode is optional; the external host uses the phase deadline.
+		if retakeModel.local != nil {
+			retakeModel.local.Timeout = 4 * time.Minute
+		}
 	}
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
 		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
-		TemplateProfile: profileRef, TemplateModel: &retakeModel}
+		TemplateProfile: profileRef, TemplateModel: retakeModel}
 	var acceptedRough map[string]productionValues
 	if *mode == "autonomous" {
 		report.Stage = "autonomous_roughcut"
@@ -576,7 +587,7 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return err
 		}
-		audit, _, err := auditAutoRetakes(ctx, retakeModel, tokens)
+		audit, _, err := auditAutoRetakes(ctx, retakeModel, "final-retake-audit", tokens)
 		if err != nil {
 			return err
 		}
