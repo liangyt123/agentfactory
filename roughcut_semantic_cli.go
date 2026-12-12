@@ -109,8 +109,26 @@ func (e *localCutEmbedder) embed(ctx context.Context, model string, texts []stri
 // extension from the immutable vector ledger. No model call during render.
 func rebuildRoughCutPlan(ctx context.Context, store artifact.Store, source string, tools videoingest.FFmpegToolchain, speech videoingest.Speech, plan videoingest.RoughCutPlan) (videoingest.RoughCutPlan, error) {
 	base, err := videoingest.PlanRoughCut(ctx, source, tools, speech, plan.Transcript, plan.Policy)
-	if err != nil || plan.Semantic == nil {
+	if err != nil {
 		return base, err
+	}
+	if plan.SourceReview != nil {
+		e, err := artifact.ReadJSON[sourceReviewEvidence](ctx, store, *plan.SourceReview, maxArtifact)
+		if err != nil {
+			return base, err
+		}
+		prior, err := artifact.ReadJSON[videoingest.RoughCutPlan](ctx, store, e.Base, maxArtifact)
+		if err != nil || prior.SourceReview != nil || e.ReviewedTokens != len(base.Tokens) || e.Proposals == nil {
+			return base, errors.New("invalid source review evidence")
+		}
+		rebuilt, err := rebuildRoughCutPlan(ctx, store, source, tools, speech, prior)
+		if err != nil || !sameRecipeJSON(rebuilt, prior) {
+			return base, errors.New("source review base differs from original evidence")
+		}
+		return videoingest.ApplySourceReview(ctx, source, tools, rebuilt, e.Proposals, *plan.SourceReview)
+	}
+	if plan.Semantic == nil {
+		return base, nil
 	}
 	evidence, err := artifact.ReadJSON[videoingest.SemanticEvidence](ctx, store, *plan.Semantic, maxArtifact)
 	if err != nil {

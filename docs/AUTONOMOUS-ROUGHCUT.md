@@ -34,3 +34,9 @@ ASR hallucinations and changed facts remain failure cases. Existing
 roughcut-semantic can supply a prepared vector-augmented plan. Full
 automatic finecut repair, subtitle correction and skill promotion remain
 separate work. No private media is uploaded to CI.
+
+## Original-ledger review before the first render
+
+Autonomous mode now reviews the original ASR ledger in overlapping context windows before choosing cuts. The host may propose previously unrecognized original-word spans, including a contiguous series of abandoned takes with a surviving later take. The host must quote exact token text and cover every core window. The producer reconstructs candidates from the original ledger, remeasures permitted quiet-edge repairs and checks the existing EDL constraints. Prefer complete restart spans over conflicting fragments; record every rejected proposal in source-cut-blocked.json. Only accepted IDs reach rendering. The actual rendered output still undergoes independent re-ASR and semantic review. A rejected proposal is not proof of a clean result. No duration target overrides retained-word protection.
+
+Use -reuse-asr-plan with an existing original source-bound plan reference to rebuild current candidates without rerunning original ASR. This is not a complete process resume. The original media identity and stored transcript are checked; previous EDL and approvals are not reused.

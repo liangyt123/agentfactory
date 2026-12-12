@@ -183,6 +183,7 @@ func runVideoProduce(args []string) (retErr error) {
 	retakeGate := fs.Bool("retake-gate", true, "recall adjacent retakes and block finecut on residual retake hypotheses")
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
 	from := fs.String("plan", "", "optional previously prepared immutable plan reference")
+	reuseASR := fs.String("reuse-asr-plan", "", "reuse original source-bound ASR from an older plan, remeasure current candidates")
 	approvalPath := fs.String("approval", "", "explicit reviewed approval JSON")
 	prepare := fs.Bool("prepare-only", false, "run original ASR and prepare reviewable plan only")
 	execute := fs.Bool("execute", false, "authorize local production")
@@ -197,6 +198,9 @@ func runVideoProduce(args []string) (retErr error) {
 		(*mode != "pauses" && *mode != "keep" && *mode != "reviewed" && *mode != "runtime" && *mode != "autonomous") ||
 		(*execute && ((*mode == "reviewed") != (*approvalPath != "") || (*mode == "reviewed" && *from == ""))) {
 		return errors.New("require source, new output, local model and exactly one of -prepare-only or -execute; reviewed mode requires -plan and -approval")
+	}
+	if *reuseASR != "" && (!*execute || *mode != "autonomous" || *from != "") {
+		return errors.New("reuse-asr-plan requires autonomous execution without -plan")
 	}
 	if !*retakeGate && *execute {
 		return errors.New("production cannot disable the residual retake gate")
@@ -315,9 +319,28 @@ func runVideoProduce(args []string) (retErr error) {
 	var planRef artifact.Ref
 	if *from == "" {
 		fmt.Fprintln(os.Stderr, "Stage: original offline ASR")
-		ref, speech, err := localVideoASR(ctx, store, py, absModel, absSource, root, "original", *language)
-		if err != nil {
-			return err
+		var ref artifact.Ref
+		var speech videoingest.Speech
+		if *reuseASR != "" {
+			priorRef, err := parseRecipeArtifactRef(*reuseASR)
+			if err != nil || priorRef == nil {
+				return errors.New("invalid original ASR plan reference")
+			}
+			prior, err := artifact.ReadJSON[videoingest.RoughCutPlan](ctx, store, *priorRef, maxArtifact)
+			if err != nil || prior.Source != identity {
+				return errors.New("original ASR plan source mismatch")
+			}
+			ref = prior.Transcript
+			speech, err = artifact.ReadJSON[videoingest.Speech](ctx, store, ref, maxArtifact)
+			if err != nil {
+				return err
+			}
+		} else {
+			var err error
+			ref, speech, err = localVideoASR(ctx, store, py, absModel, absSource, root, "original", *language)
+			if err != nil {
+				return err
+			}
 		}
 		policy := videoingest.DefaultRoughCutPolicy()
 		policy.RecallRetakeSequences = *retakeGate
@@ -348,6 +371,17 @@ func runVideoProduce(args []string) (retErr error) {
 			return errors.New("prepared plan differs from freshly measured source")
 		}
 	}
+	if *execute && *mode == "autonomous" {
+		report.Stage = "source_retake_review"
+		// Preserve the remeasured base even when the external review stops.
+		if err := writeLocalVideoJSON(filepath.Join(root, "base-plan-ref.json"), planRef); err != nil {
+			return err
+		}
+		plan, planRef, err = reviewOriginalSpeech(ctx, store, retakeModel, absSource, tools, plan, planRef)
+		if err != nil {
+			return err
+		}
+	}
 	report.Plan = &planRef
 	if err := writeLocalVideoJSON(filepath.Join(root, "plan-ref.json"), planRef); err != nil {
 		return err
@@ -362,9 +396,25 @@ func runVideoProduce(args []string) (retErr error) {
 	report.Stage = "approval"
 	approved := videoingest.CutApproval{Plan: planRef, IDs: []string{}}
 	switch *mode {
-	case "pauses", "autonomous":
+	case "pauses":
 		approved, report.SkippedCuts, err = localPauseApproval(plan, planRef)
 		if err != nil {
+			return err
+		}
+	case "autonomous":
+		if plan.SourceReview == nil {
+			return errors.New("missing original speech review")
+		}
+		evidence, err := artifact.ReadJSON[sourceReviewEvidence](ctx, store, *plan.SourceReview, maxArtifact)
+		if err != nil {
+			return err
+		}
+		var blocked []sourceCutBlocked
+		approved, blocked, err = initialSourceApproval(plan, planRef, len(evidence.Proposals))
+		if err != nil {
+			return err
+		}
+		if err := writeLocalVideoJSON(filepath.Join(root, "source-cut-blocked.json"), blocked); err != nil {
 			return err
 		}
 	case "reviewed":
