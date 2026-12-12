@@ -1,0 +1,35 @@
+# Autonomous roughcut P0
+
+The original local video producer now enables the residual retake gate by
+default and disallows bypass during production. It checks both the actual
+roughcut ASR and final ASR. Lexical detection includes exact word-token
+repeats within one ASR segment. Recall is not evidence of editorial intent.
+
+For explicit autonomous semantic repair, configure a trusted local model
+(AF_ENDPOINT must be HTTP on 127.0.0.1, AF_MODEL exact installed chat tag):
+
+    agentfactory video-produce -source /private/raw.mp4 -output /private/run -model-dir /private/asr-model -python /absolute/python -hf-executable /absolute/node -hf-entry /absolute/hyperframes-entry.mjs -cuts autonomous -max-retake-repairs 3 -execute
+
+This mode starts with measured pause cuts, then reuses productioncycle.Run
+and the registered roughcut decision/render/re-ASR capabilities. Each
+development attempt renders the immutable original with its cumulative EDL
+and audits all actual output ASR segments with the configured local LLM,
+including segments not recalled lexically. A separate repair call is limited
+to original-source candidates overlapping observed issues. It cannot invent
+timestamps or remove retained comparison tokens. The original EDL validators
+remain authoritative. On success the existing same-input retained-speech
+and acoustic-seam verifier runs in the final cycle phase. This is not a
+held-out-source test or proof of artistic quality. Accepted roughcut
+artifacts are reused by the finecut DAG. Final actual ASR is reviewed again
+before publication. Uncertain audits, invalid candidates, missing model,
+exhausted budget and technical verification failure block publication.
+
+The private output contains roughcut-cycle.json, phase journal, artifacts,
+and final-retake-audit.json. A committed phase journal is not yet a complete
+CLI-level resume implementation; new runs still require a new output
+directory. Do not claim automatic semantic recall is exhaustive; same-token
+repeats with no word timestamp, paraphrases without a source candidate,
+ASR hallucinations and changed facts remain failure cases. Existing
+roughcut-semantic can supply a prepared vector-augmented plan. Full
+automatic finecut repair, subtitle correction and skill promotion remain
+separate work. No private media is uploaded to CI.

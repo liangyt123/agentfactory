@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/liangyt123/agentfactory/videoingest"
+	"github.com/liangyt123/stepharbor/plugins/llm"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
@@ -171,8 +172,9 @@ func runVideoProduce(args []string) (retErr error) {
 	imageCalls := fs.Int("asset-image-max-calls", 0, "explicit image generation budget 1..8")
 	imageLocal := fs.Bool("asset-image-local-captions", false, "allow private caption excerpts only to trusted loopback generator")
 	fineCatalogPath := fs.String("finecut-catalog", "data/finecut-runtime.json", "approved finecut runtime catalog")
-	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed or runtime")
-	retakeGate := fs.Bool("retake-gate", false, "recall adjacent retakes and block finecut on residual retake hypotheses")
+	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed, runtime or autonomous")
+	repairs := fs.Int("max-retake-repairs", 3, "autonomous roughcut repair budget 1..3")
+	retakeGate := fs.Bool("retake-gate", true, "recall adjacent retakes and block finecut on residual retake hypotheses")
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
 	from := fs.String("plan", "", "optional previously prepared immutable plan reference")
 	approvalPath := fs.String("approval", "", "explicit reviewed approval JSON")
@@ -186,9 +188,23 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if fs.NArg() != 0 || *source == "" || *output == "" || *model == "" || *prepare == *execute ||
 		(*prepare && (*from != "" || *approvalPath != "")) ||
-		(*mode != "pauses" && *mode != "keep" && *mode != "reviewed" && *mode != "runtime") ||
+		(*mode != "pauses" && *mode != "keep" && *mode != "reviewed" && *mode != "runtime" && *mode != "autonomous") ||
 		(*execute && ((*mode == "reviewed") != (*approvalPath != "") || (*mode == "reviewed" && *from == ""))) {
 		return errors.New("require source, new output, local model and exactly one of -prepare-only or -execute; reviewed mode requires -plan and -approval")
+	}
+	if !*retakeGate && *execute {
+		return errors.New("production cannot disable the residual retake gate")
+	}
+	if *repairs < 1 || *repairs > 3 {
+		return errors.New("max-retake-repairs must be 1..3")
+	}
+	var retakeModel llm.ChatConfig
+	if *execute && *mode == "autonomous" {
+		var err error
+		retakeModel, err = localRetakeModel()
+		if err != nil {
+			return err
+		}
 	}
 	if !fineLayout(*layout) && *layout != "runtime" {
 		return errors.New("invalid local video layout")
@@ -326,7 +342,7 @@ func runVideoProduce(args []string) (retErr error) {
 	report.Stage = "approval"
 	approved := videoingest.CutApproval{Plan: planRef, IDs: []string{}}
 	switch *mode {
-	case "pauses":
+	case "pauses", "autonomous":
 		approved, report.SkippedCuts, err = localPauseApproval(plan, planRef)
 		if err != nil {
 			return err
@@ -365,6 +381,21 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
 		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate}
+	var acceptedRough map[string]productionValues
+	if *mode == "autonomous" {
+		report.Stage = "autonomous_roughcut"
+		cycle, selected, review, err := runAutoRoughcut(ctx, store, resources, planRef, approvalRef, retakeModel, *repairs)
+		if err != nil {
+			return err
+		}
+		approvalRef = cycle.Current
+		report.Approval = &approvalRef
+		report.RoughReview = &review
+		acceptedRough = selected
+		// The cycle reviewed the entire actual transcript, including intentional
+		// repetitions. The final output is independently audited again below.
+		resources.RetakeGate = false
+	}
 	handlers := applicationProductionCatalog(store, resources)
 	// Emit stage names, not raw transcript contents or local credentials.
 	for i := range handlers {
@@ -386,10 +417,23 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		in[key] = raw
 	}
+	if acceptedRough != nil {
+		graph, err = localVideoFineGraph(handlers)
+		if err != nil {
+			return err
+		}
+		delete(in, "plan")
+		delete(in, "approval")
+		in["media"] = acceptedRough["roughcut"]["media"]
+		in["transcript"] = acceptedRough["reasr"]["transcript"]
+	}
 	report.Stage = "production_dag"
 	results, versions, err := executeBoundProduction(ctx, graph, "video", in, handlers)
 	if err != nil {
 		return err
+	}
+	for id, value := range acceptedRough {
+		results[id] = value
 	}
 	report.Versions, report.Steps = versions, map[string]artifact.Ref{}
 	for id, values := range results {
@@ -454,6 +498,26 @@ func runVideoProduce(args []string) (retErr error) {
 	report.FinalReview = &finalReviewRef
 	if review.Status != "retained_text_agrees_with_output_asr" {
 		return errors.New("final speech differs from roughcut ASR; candidate retained for review")
+	}
+	if *mode == "autonomous" {
+		tokens, err := actualRetakeTokens(ctx, store, video, finalSpeechRef)
+		if err != nil {
+			return err
+		}
+		audit, _, err := auditAutoRetakes(ctx, retakeModel, tokens)
+		if err != nil {
+			return err
+		}
+		if err := writeLocalVideoJSON(filepath.Join(root, "final-retake-audit.json"), audit); err != nil {
+			return err
+		}
+		if audit.Status != "clean" {
+			return errors.New("final semantic retake audit blocked publication; candidate retained")
+		}
+	} else {
+		if err := gateResidualRetakes(ctx, store, root, video, finalSpeechRef); err != nil {
+			return err
+		}
 	}
 	if report.FineCatalog != nil || *layout == "explain-semantic" || *layout == "explain-semantic-large-caption" {
 		editing, err := artifact.ReadJSON[hfPlanRecord](ctx, store, render.Plan, maxArtifact)

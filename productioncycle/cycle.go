@@ -60,6 +60,7 @@ type Options struct {
 	Development    Suite
 	Holdout        Suite
 	MaxRepairs     int
+	PhaseTimeout   time.Duration
 	CheckCandidate func(context.Context, artifact.Ref) error
 	CheckRevision  func(context.Context, artifact.Ref, artifact.Ref) error
 	Verify         func(context.Context, artifact.Ref, artifact.Ref) (Verification, error)
@@ -122,6 +123,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 		Status: "awaiting_development", Attempts: []Verification{}}
 	if opt.Initial.Validate() != nil || opt.CheckCandidate == nil || opt.Verify == nil ||
 		opt.MaxRepairs < 0 || opt.MaxRepairs > MaxRepairs ||
+		opt.PhaseTimeout < 0 || opt.PhaseTimeout > 45*time.Minute ||
 		(opt.MaxRepairs > 0 && (opt.Repair == nil || opt.CheckRevision == nil)) {
 		return state, errors.New("invalid production cycle configuration")
 	}
@@ -316,6 +318,9 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 		Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: 1,
 		ConfigureWorker: func(_ stepharbor.WorkerInfo, cfg *worker.Config) error {
 			cfg.Timeout = 7 * time.Minute
+			if opt.PhaseTimeout != 0 {
+				cfg.Timeout = opt.PhaseTimeout
+			}
 			return nil
 		},
 	})

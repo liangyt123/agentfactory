@@ -92,7 +92,7 @@ func recallAdjacentRetakes(tokens []CutToken, existing []CutCandidate) ([]CutCan
 			covered[[2]int{a.first, a.last}] = true
 		}
 	}
-	return out, nil
+	return recallTokenRetakes(tokens, out)
 }
 
 func adjacentRetakeScore(a, b []rune) float64 {
