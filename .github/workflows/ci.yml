@@ -36,5 +36,9 @@ jobs:
           node --test studio/model.test.mjs
       - name: Validate offline ASR adapter contract
         run: python3 -m unittest discover -s tools/asr -p 'test_*.py'
+      - name: Validate director cache and sampled evidence contract
+        run: |
+          command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python3 -m unittest discover -s tools/video -p 'test_director_cache.py' -v
       - run: go vet ./...
       - run: go test -race ./...
