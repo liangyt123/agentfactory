@@ -17,7 +17,7 @@ type retakeFrameBounds struct {
 
 func retakeRepairBounds(c CutCandidate, tokens []CutToken, sourceFrames int64) (retakeFrameBounds, bool) {
 	var out retakeFrameBounds
-	if c.Kind != "retake" || len(c.Tokens) < 2 || len(c.Compare) == 0 {
+	if c.Kind != "retake" || len(c.Tokens) < 1 || len(c.Compare) == 0 {
 		return out, false
 	}
 	first, last := c.Tokens[0], c.Tokens[len(c.Tokens)-1]
@@ -80,6 +80,46 @@ func quietRetakeFrame(pcm []byte, frame int64) bool {
 	return true
 }
 
+// Verify precisely the portion of the deleted word which remains in a
+// frame shared with retained speech. A full 120ms quiet neighborhood is
+// not required if the omitted fraction itself is quiet. Retained speech
+// is never cropped. The rendered splice still requires independent review.
+func quietOmittedSamples(pcm []byte, start, end int64) bool {
+	if start < 0 || end < start || end > int64(len(pcm)/2) || len(pcm)%2 != 0 {
+		return false
+	}
+	rmsLimit := math.Pow(10, -45.0/20)
+	peakLimit := math.Pow(10, -35.0/20)
+	for a := start; a < end; a += 160 {
+		b := min(a+160, end)
+		var sum float64
+		for i := a; i < b; i++ {
+			x := float64(int16(binary.LittleEndian.Uint16(pcm[i*2:i*2+2]))) / 32768
+			if math.Abs(x) > peakLimit {
+				return false
+			}
+			sum += x * x
+		}
+		if math.Sqrt(sum/float64(b-a)) > rmsLimit {
+			return false
+		}
+	}
+	return true
+}
+
+func quietSharedFrameEdges(pcm []byte, c CutCandidate, b retakeFrameBounds) bool {
+	// Floor/ceil cover every sample that intersects the omitted fraction.
+	start := c.Range.StartMS * 16
+	end := c.Range.EndMS * 16
+	if b.core.Start > b.nominal.Start && !quietOmittedSamples(pcm, start, min(end, (b.core.Start*16000+29)/30)) {
+		return false
+	}
+	if b.core.End < b.nominal.End && !quietOmittedSamples(pcm, max(start, b.core.End*16000/30), end) {
+		return false
+	}
+	return true
+}
+
 func deriveRetakeRepair(pcm []byte, c CutCandidate, tokens []CutToken, frames int64) (FrameRange, bool) {
 	b, ok := retakeRepairBounds(c, tokens, frames)
 	if !ok {
@@ -93,6 +133,9 @@ func deriveRetakeRepair(pcm []byte, c CutCandidate, tokens []CutToken, frames in
 		end++
 	}
 	if start < b.left || end > b.right || start >= end {
+		if quietSharedFrameEdges(pcm, c, b) {
+			return b.core, true
+		}
 		return FrameRange{}, false
 	}
 	return FrameRange{Start: start, End: end}, true

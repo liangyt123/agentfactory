@@ -125,6 +125,12 @@ func rebuildRoughCutPlan(ctx context.Context, store artifact.Store, source strin
 		if err != nil || !sameRecipeJSON(rebuilt, prior) {
 			return base, errors.New("source review base differs from original evidence")
 		}
+		if e.ReusedFrom != nil {
+			old, err := loadReusableSourceReview(ctx, store, rebuilt, *e.ReusedFrom)
+			if err != nil || !sameRecipeJSON(old.Proposals, e.Proposals) {
+				return base, errors.New("reused source review differs from prior decisions")
+			}
+		}
 		return videoingest.ApplySourceReview(ctx, source, tools, rebuilt, e.Proposals, *plan.SourceReview)
 	}
 	if plan.Semantic == nil {

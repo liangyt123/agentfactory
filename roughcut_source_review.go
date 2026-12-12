@@ -12,6 +12,7 @@ import (
 )
 
 type sourceReviewEvidence struct {
+	ReusedFrom     *artifact.Ref                      `json:"reused_from,omitempty"`
 	Base           artifact.Ref                       `json:"base"`
 	ReviewedTokens int                                `json:"reviewed_tokens"`
 	Proposals      []videoingest.SourceRetakeProposal `json:"proposals"`
@@ -73,6 +74,44 @@ func reviewOriginalSpeech(ctx context.Context, store artifact.Store, provider *d
 		}
 		e.Proposals = append(e.Proposals, r.Proposals...)
 	}
+	ref, err := saveJSON(ctx, store, e)
+	if err != nil {
+		return base, baseRef, err
+	}
+	updated, err := videoingest.ApplySourceReview(ctx, source, tools, base, e.Proposals, ref)
+	if err != nil {
+		return base, baseRef, err
+	}
+	out, err := saveJSON(ctx, store, updated)
+	return updated, out, err
+}
+
+// Reuse only the semantic decisions for the exact original source and word
+// ledger. The old EDL and acoustic repairs are deliberately not reused.
+func loadReusableSourceReview(ctx context.Context, store artifact.Store, base videoingest.RoughCutPlan, ref artifact.Ref) (sourceReviewEvidence, error) {
+	e, err := artifact.ReadJSON[sourceReviewEvidence](ctx, store, ref, maxArtifact)
+	if err != nil {
+		return e, err
+	}
+	old, err := artifact.ReadJSON[videoingest.RoughCutPlan](ctx, store, e.Base, maxArtifact)
+	if err != nil || old.SourceReview != nil || old.Source != base.Source || old.Transcript != base.Transcript ||
+		!sameRecipeJSON(old.Tokens, base.Tokens) || e.ReviewedTokens != len(base.Tokens) || e.Proposals == nil {
+		return e, errors.New("source review cannot be reused on a different word ledger")
+	}
+	_, err = videoingest.SourceReviewCandidates(base, e.Proposals)
+	return e, err
+}
+
+func reuseOriginalSpeechReview(ctx context.Context, store artifact.Store, source string, tools videoingest.FFmpegToolchain, base videoingest.RoughCutPlan, baseRef, priorPlanRef artifact.Ref) (videoingest.RoughCutPlan, artifact.Ref, error) {
+	prior, err := artifact.ReadJSON[videoingest.RoughCutPlan](ctx, store, priorPlanRef, maxArtifact)
+	if err != nil || prior.SourceReview == nil || prior.Source != base.Source || prior.Transcript != base.Transcript || !sameRecipeJSON(prior.Tokens, base.Tokens) {
+		return base, baseRef, errors.New("prior reviewed plan does not match original source ledger")
+	}
+	e, err := loadReusableSourceReview(ctx, store, base, *prior.SourceReview)
+	if err != nil {
+		return base, baseRef, err
+	}
+	e.Base, e.ReusedFrom = baseRef, prior.SourceReview
 	ref, err := saveJSON(ctx, store, e)
 	if err != nil {
 		return base, baseRef, err

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"testing"
 
 	"github.com/liangyt123/agentfactory/videoingest"
@@ -21,5 +22,29 @@ func TestInitialSourceApprovalPrefersWholeRestart(t *testing.T) {
 	a, blocked, err := initialSourceApproval(p, artifact.Ref{}, 2)
 	if err != nil || len(a.IDs) != 1 || a.IDs[0] != "whole" || len(blocked) != 1 || blocked[0].ID != "short" {
 		t.Fatal(a, blocked, err)
+	}
+}
+
+func TestReuseSourceReviewRejectsChangedLedger(t *testing.T) {
+	ctx := context.Background()
+	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := videoingest.RoughCutPlan{Source: videoingest.Source{DurationMS: 3000}, Tokens: []videoingest.CutToken{{Text: "first", StartMS: 0, EndMS: 1000}, {Text: "second", StartMS: 1500, EndMS: 2000}}}
+	ref, err := saveJSON(ctx, store, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := saveJSON(ctx, store, sourceReviewEvidence{Base: ref, ReviewedTokens: len(base.Tokens), Proposals: []videoingest.SourceRetakeProposal{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadReusableSourceReview(ctx, store, base, evidence); err != nil {
+		t.Fatal(err)
+	}
+	base.Tokens[0].EndMS++
+	if _, err := loadReusableSourceReview(ctx, store, base, evidence); err == nil {
+		t.Fatal("changed ledger accepted")
 	}
 }

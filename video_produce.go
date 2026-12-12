@@ -185,6 +185,7 @@ func runVideoProduce(args []string) (retErr error) {
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
 	from := fs.String("plan", "", "optional previously prepared immutable plan reference")
 	reuseASR := fs.String("reuse-asr-plan", "", "reuse original source-bound ASR from an older plan, remeasure current candidates")
+	reuseReview := fs.Bool("reuse-source-review", false, "reuse the exact source review from -reuse-asr-plan, remeasure candidate boundaries")
 	approvalPath := fs.String("approval", "", "explicit reviewed approval JSON")
 	prepare := fs.Bool("prepare-only", false, "run original ASR and prepare reviewable plan only")
 	execute := fs.Bool("execute", false, "authorize local production")
@@ -202,6 +203,9 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if *reuseASR != "" && (!*execute || *mode != "autonomous" || *from != "") {
 		return errors.New("reuse-asr-plan requires autonomous execution without -plan")
+	}
+	if *reuseReview && *reuseASR == "" {
+		return errors.New("reuse-source-review requires -reuse-asr-plan")
 	}
 	if !*retakeGate && *execute {
 		return errors.New("production cannot disable the residual retake gate")
@@ -378,7 +382,18 @@ func runVideoProduce(args []string) (retErr error) {
 		if err := writeLocalVideoJSON(filepath.Join(root, "base-plan-ref.json"), planRef); err != nil {
 			return err
 		}
-		plan, planRef, err = reviewOriginalSpeech(ctx, store, retakeModel, absSource, tools, plan, planRef)
+		if *reuseReview {
+			prior, err := parseRecipeArtifactRef(*reuseASR)
+			if err != nil || prior == nil {
+				return errors.New("invalid prior source review plan reference")
+			}
+			plan, planRef, err = reuseOriginalSpeechReview(ctx, store, absSource, tools, plan, planRef, *prior)
+			if err != nil {
+				return err
+			}
+		} else {
+			plan, planRef, err = reviewOriginalSpeech(ctx, store, retakeModel, absSource, tools, plan, planRef)
+		}
 		if err != nil {
 			return err
 		}
@@ -459,6 +474,31 @@ func runVideoProduce(args []string) (retErr error) {
 		experienceRoot = filepath.Join(absArtifacts, "scene-experience")
 	}
 	var profileRef *artifact.Ref
+	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
+		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
+		TemplateProfile: profileRef, TemplateModel: retakeModel, ExperienceRoot: experienceRoot}
+	var acceptedRough map[string]productionValues
+	if *mode == "autonomous" {
+		report.Stage = "autonomous_roughcut"
+		cycle, selected, review, err := runAutoRoughcut(ctx, store, resources, planRef, approvalRef, retakeModel, *repairs)
+		if err != nil {
+			return err
+		}
+		approvalRef = cycle.Current
+		acceptedApproval, err := artifact.ReadJSON[videoingest.CutApproval](ctx, store, approvalRef, maxArtifact)
+		if err != nil {
+			return err
+		}
+		if err := writeLocalVideoJSON(filepath.Join(root, "approval-final.json"), acceptedApproval); err != nil {
+			return err
+		}
+		report.Approval = &approvalRef
+		report.RoughReview = &review
+		acceptedRough = selected
+		// The cycle reviewed the entire actual transcript, including intentional
+		// repetitions. The final output is independently audited again below.
+		resources.RetakeGate = false
+	}
 	if *template != "" {
 		report.Stage = "template_measurement"
 		profile, err := measureTemplateReference(ctx, videoingest.HyperFrames{Executable: *executable, Entry: *entry}, *template)
@@ -497,31 +537,7 @@ func runVideoProduce(args []string) (retErr error) {
 			retakeModel.local.Timeout = 4 * time.Minute
 		}
 	}
-	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
-		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
-		TemplateProfile: profileRef, TemplateModel: retakeModel, ExperienceRoot: experienceRoot}
-	var acceptedRough map[string]productionValues
-	if *mode == "autonomous" {
-		report.Stage = "autonomous_roughcut"
-		cycle, selected, review, err := runAutoRoughcut(ctx, store, resources, planRef, approvalRef, retakeModel, *repairs)
-		if err != nil {
-			return err
-		}
-		approvalRef = cycle.Current
-		acceptedApproval, err := artifact.ReadJSON[videoingest.CutApproval](ctx, store, approvalRef, maxArtifact)
-		if err != nil {
-			return err
-		}
-		if err := writeLocalVideoJSON(filepath.Join(root, "approval-final.json"), acceptedApproval); err != nil {
-			return err
-		}
-		report.Approval = &approvalRef
-		report.RoughReview = &review
-		acceptedRough = selected
-		// The cycle reviewed the entire actual transcript, including intentional
-		// repetitions. The final output is independently audited again below.
-		resources.RetakeGate = false
-	}
+	resources.TemplateProfile = profileRef
 	handlers := applicationProductionCatalog(store, resources)
 	// Emit stage names, not raw transcript contents or local credentials.
 	for i := range handlers {

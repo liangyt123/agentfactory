@@ -55,3 +55,41 @@ func TestQuietRetakeRepairRejectsSpeechAndTampering(t *testing.T) {
 		t.Fatal("retained comparison collision accepted")
 	}
 }
+
+func TestQuietSharedFrameRetainsNeighborSpeech(t *testing.T) {
+	p, pcm := repairFixture()
+	// Loud retained speech defeats the old neighborhood check. The
+	// omitted deleted fraction [2490,2500) remains quiet.
+	for i := 2440 * 16; i < 2490*16; i++ {
+		binary.LittleEndian.PutUint16(pcm[i*2:i*2+2], 12000)
+	}
+	if quietRetakeFrame(pcm, 75) {
+		t.Fatal("fixture must contain nearby retained speech")
+	}
+	refineRetakeRepairs(pcm, p.Candidates, p.Tokens, 300)
+	c := p.Candidates[0]
+	if c.AcousticFrames == nil || *c.AcousticFrames != (FrameRange{75, 114}) {
+		t.Fatal(c)
+	}
+	if _, err := BuildRoughCutEDL(p, []string{"retake"}); err != nil {
+		t.Fatal(err)
+	}
+	// Even a very short loud deleted fraction is not a quiet edge.
+	binary.LittleEndian.PutUint16(pcm[2495*32:2495*32+2], 12000)
+	if _, ok := deriveRetakeRepair(pcm, c, p.Tokens, 300); ok {
+		t.Fatal("audible omitted fraction accepted")
+	}
+}
+
+func TestQuietSharedFrameSingleWordRetake(t *testing.T) {
+	p, pcm := repairFixture()
+	p.Candidates[0].Tokens = []int{1}
+	p.Candidates[0].Range.EndMS = 2700
+	refineRetakeRepairs(pcm, p.Candidates, p.Tokens, 300)
+	if p.Candidates[0].AcousticFrames == nil {
+		t.Fatal("single-token repair not recalled")
+	}
+	if _, err := BuildRoughCutEDL(p, []string{"retake"}); err != nil {
+		t.Fatal(err)
+	}
+}
