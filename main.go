@@ -313,6 +313,9 @@ func run() error {
 // fresh FlagSet for each invocation instead of mutating the process-global
 // default set permanently.
 func runArgs(args []string) error {
+	if len(args) > 0 && strings.HasPrefix(args[0], "finecut-runtime-") {
+		return runFineCutRuntime(args[0], args[1:])
+	}
 	if len(args) > 0 && args[0] == "video-produce" {
 		return runVideoProduce(args[1:])
 	}

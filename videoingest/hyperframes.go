@@ -20,6 +20,20 @@ const HyperFramesVersion = "0.10.30"
 const EditingPlanSchema = "agentfactory.editing-plan/v1"
 const editingMaxFrames = int64(30 * 60 * 30)
 
+// Named profiles are bounded and deterministic; no arbitrary model code.
+func editingBaseLayout(layout string) string {
+	base := strings.TrimSuffix(layout, "-large-caption")
+	if base == "explain-semantic" {
+		return "explain"
+	}
+	return base
+}
+
+func EditingLayoutValid(layout string) bool {
+	base := editingBaseLayout(layout)
+	return base == "full" || base == "panel" || base == "explain"
+}
+
 // Initial, renderer-independent contract: one continuous presenter track,
 // source-bound captions, and three controlled layouts. No arbitrary HTML,
 // CSS, JavaScript, paths, URLs or commands in the plan.
@@ -78,7 +92,12 @@ func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout 
 		p.Captions = append(p.Captions, EditingCaption{StartFrame: a, EndFrame: z, Text: strings.TrimSpace(b.String())})
 		i = j
 	}
-	if layout == "explain" {
+	if editingSemantic(layout) {
+		p.Cards, err = semanticEditingCards(p)
+		if err != nil {
+			return p, err
+		}
+	} else if editingBaseLayout(layout) == "explain" {
 		// Select verbatim caption excerpts at bounded intervals. No new
 		// financial claims, generated data or remote assets.
 		var next int64
@@ -97,7 +116,7 @@ func (p EditingPlan) Validate() error {
 	if p.SchemaVersion != EditingPlanSchema || !validSemanticDigest(p.SourceSHA256) ||
 		p.Frames < 30 || p.Frames > editingMaxFrames || p.FPS != 30 || p.Width != 720 || p.Height != 1280 ||
 		p.SourceDurationMS <= 0 || math.Abs(float64(p.SourceDurationMS)-float64(p.Frames)*1000/30) > 100 ||
-		(p.Layout != "full" && p.Layout != "panel" && p.Layout != "explain") || !utf8.ValidString(p.Title) ||
+		!EditingLayoutValid(p.Layout) || !utf8.ValidString(p.Title) ||
 		utf8.RuneCountInString(p.Title) > 20 || strings.ContainsAny(p.Title, "\r\n") ||
 		len(p.Captions) == 0 || len(p.Captions) > 6000 {
 		return errors.New("invalid editing plan: profile supports 1..1800 seconds at 720x1280/30fps")
@@ -111,8 +130,11 @@ func (p EditingPlan) Validate() error {
 		}
 		last = c.EndFrame
 	}
-	if len(p.Cards) > 300 || (p.Layout != "explain" && len(p.Cards) != 0) {
+	if len(p.Cards) > 300 || (editingBaseLayout(p.Layout) != "explain" && len(p.Cards) != 0) {
 		return errors.New("invalid editing card count or layout")
+	}
+	if editingSemantic(p.Layout) && !validateSemanticEditingCards(p) {
+		return errors.New("semantic cards differ from source-bound deterministic plan")
 	}
 	last = 0
 	captionText := map[string]bool{}
@@ -139,9 +161,9 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	var b strings.Builder
 	b.WriteString("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><style>")
 	b.WriteString("html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#101722;color:#fff;font-family:Arial,Microsoft YaHei,Noto Sans CJK SC,sans-serif}#root{position:relative;width:720px;height:1280px;overflow:hidden;background:#101722}.clip{position:absolute;box-sizing:border-box}#presenter{object-fit:contain;z-index:0}#title{left:72px;top:112px;width:576px;padding:18px 24px;background:#101722;color:#fff;font-size:32px;line-height:1.3;text-align:center;z-index:2;overflow-wrap:anywhere}.caption{left:72px;bottom:140px;width:576px;padding:14px 20px;background:#101722;color:white;font-size:34px;line-height:1.3;text-align:center;overflow-wrap:anywhere;z-index:3}")
-	if p.Layout == "full" {
+	if editingBaseLayout(p.Layout) == "full" {
 		b.WriteString("#presenter{left:0;top:0;width:720px;height:1280px}")
-	} else if p.Layout == "panel" {
+	} else if editingBaseLayout(p.Layout) == "panel" {
 		b.WriteString("#presenter{left:72px;top:288px;width:576px;height:600px;border:2px solid #526579;border-radius:24px;background:#080c12}")
 	} else {
 		b.WriteString("#presenter{left:216px;top:654px;width:288px;height:288px;object-fit:cover;border-radius:50%;border:5px solid #5dd2bd;background:#080c12}.quote{left:72px;top:300px;width:576px;min-height:180px;padding:32px;background:#1b3042;border-left:8px solid #5dd2bd;border-radius:18px;font-size:42px;line-height:1.45;text-align:left;overflow-wrap:anywhere;z-index:2}.caption{bottom:140px}")
@@ -162,7 +184,11 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
 	}
 	b.WriteString("</div></body></html>\n")
-	return b.String(), nil
+	page := b.String()
+	if strings.HasSuffix(p.Layout, "-large-caption") {
+		page = strings.Replace(page, "font-size:34px;", "font-size:40px;", 1)
+	}
+	return page, nil
 }
 
 // Trusted local launcher; Entry optionally identifies the installed CLI

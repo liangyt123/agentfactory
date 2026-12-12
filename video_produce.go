@@ -30,6 +30,10 @@ type localVideoRun struct {
 	Final         string                  `json:"final,omitempty"`
 	FinalReview   *artifact.Ref           `json:"final_review,omitempty"`
 	RoughReview   *artifact.Ref           `json:"roughcut_review,omitempty"`
+	FineCatalog   *artifact.Ref           `json:"finecut_catalog,omitempty"`
+	FineVersion   *int                    `json:"finecut_version,omitempty"`
+	FineLayout    string                  `json:"finecut_layout,omitempty"`
+	FineVisual    *artifact.Ref           `json:"finecut_visual,omitempty"`
 	Failure       string                  `json:"failure,omitempty"`
 }
 
@@ -153,7 +157,8 @@ func runVideoProduce(args []string) (retErr error) {
 	executable := fs.String("hf-executable", "", "absolute trusted Node or HyperFrames CLI executable")
 	entry := fs.String("hf-entry", "", "absolute installed HyperFrames CLI .mjs entry")
 	title := fs.String("title", "", "optional short title")
-	layout := fs.String("layout", "explain", "full, panel or explain")
+	layout := fs.String("layout", "explain", "full, panel, explain or runtime")
+	fineCatalogPath := fs.String("finecut-catalog", "data/finecut-runtime.json", "approved finecut runtime catalog")
 	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed or runtime")
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
 	from := fs.String("plan", "", "optional previously prepared immutable plan reference")
@@ -172,7 +177,7 @@ func runVideoProduce(args []string) (retErr error) {
 		(*execute && ((*mode == "reviewed") != (*approvalPath != "") || (*mode == "reviewed" && *from == ""))) {
 		return errors.New("require source, new output, local model and exactly one of -prepare-only or -execute; reviewed mode requires -plan and -approval")
 	}
-	if *layout != "full" && *layout != "panel" && *layout != "explain" {
+	if !fineLayout(*layout) && *layout != "runtime" {
 		return errors.New("invalid local video layout")
 	}
 	absSource, err := filepath.Abs(*source)
@@ -228,6 +233,15 @@ func runVideoProduce(args []string) (retErr error) {
 	store, err := artifact.NewFilesystem(*artifacts, maxArtifact)
 	if err != nil {
 		return err
+	}
+	if *execute && *layout == "runtime" {
+		catalog, head, err := loadFineCatalog(ctx, store, *fineCatalogPath)
+		if err != nil || head == nil {
+			return errors.New("initialize the finecut runtime catalog first")
+		}
+		version := catalog.Active
+		*layout = catalog.Versions[version].Layout
+		report.FineCatalog, report.FineVersion, report.FineLayout = head, &version, *layout
 	}
 	var plan videoingest.RoughCutPlan
 	var planRef artifact.Ref
@@ -406,6 +420,36 @@ func runVideoProduce(args []string) (retErr error) {
 	report.FinalReview = &finalReviewRef
 	if review.Status != "retained_text_agrees_with_output_asr" {
 		return errors.New("final speech differs from roughcut ASR; candidate retained for review")
+	}
+	if report.FineCatalog != nil || *layout == "explain-semantic" || *layout == "explain-semantic-large-caption" {
+		editing, err := artifact.ReadJSON[hfPlanRecord](ctx, store, render.Plan, maxArtifact)
+		if err != nil {
+			return err
+		}
+		measured, err := measureFinePlan(ctx, editing.Plan, clean, video, render.Receipt.VideoSHA256)
+		if err != nil {
+			return fmt.Errorf("finecut visual verification incomplete: %w", err)
+		}
+		measuredRef, err := saveJSON(ctx, store, measured)
+		if err != nil {
+			return err
+		}
+		report.FineVisual = &measuredRef
+		if !measured.Passed {
+			return errors.New("finecut visual gate failed; candidate retained")
+		}
+	}
+	if report.FineCatalog != nil {
+		lock, err := os.OpenFile(*fineCatalogPath+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return fmt.Errorf("finecut publication lock: %w", err)
+		}
+		defer os.Remove(*fineCatalogPath + ".lock")
+		defer lock.Close()
+		_, current, err := loadFineCatalog(ctx, store, *fineCatalogPath)
+		if err != nil || current == nil || *current != *report.FineCatalog {
+			return errors.New("finecut runtime head changed; candidate retained, rerun with current policy")
+		}
 	}
 	dest := filepath.Join(root, "final.mp4")
 	if err := copyAcceptedVideo(video, dest); err != nil {

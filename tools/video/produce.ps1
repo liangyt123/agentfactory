@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Source,
     [string]$Output,
     [string]$Title = "",
-    [ValidateSet("full","panel","explain")][string]$Layout = "explain",
+    [ValidateSet("full","panel","explain","full-large-caption","panel-large-caption","explain-large-caption","explain-semantic","explain-semantic-large-caption","runtime")][string]$Layout = "explain",
     [ValidateSet("pauses","keep","reviewed","runtime")][string]$Cuts = "pauses",
     [string]$ModelDir,
     [string]$Python,
