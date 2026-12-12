@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -174,18 +175,21 @@ func runComposition(command string, args []string) error {
 	runtimeCatalog := fs.String("runtime-catalog", "data/roughcut-runtime.json", "local runtime approval catalog")
 	asrModel := fs.String("asr-model", "", "operator-authorized local faster-whisper model directory")
 	python := fs.String("python", "python3", "trusted Python executable")
+	hfExecutable := fs.String("hf-executable", "", "absolute trusted HyperFrames executable or Node path")
+	hfEntry := fs.String("hf-entry", "", "absolute installed HyperFrames CLI .mjs entry (optional)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	if fs.NArg() != 0 || (*source == "") != (*output == "") ||
+	if fs.NArg() != 0 || (*source != "" && *output == "") || (*output != "" && *source == "" && *hfExecutable == "") ||
 		(*image != "" && !verifierImagePattern.MatchString(*image)) ||
-		((*source != "" || *image != "" || *asrModel != "") && !*effects) || (*asrModel != "" && *source == "") {
+		((*source != "" || *output != "" || *image != "" || *asrModel != "" || *hfExecutable != "") && !*effects) ||
+		(*hfExecutable != "" && !filepath.IsAbs(*hfExecutable)) || (*hfEntry != "" && (*hfExecutable == "" || !filepath.IsAbs(*hfEntry))) || (*asrModel != "" && *source == "") {
 		return errors.New("invalid or unauthorized composition resources")
 	}
-	resources := productionResources{Source: *source, OutputRoot: *output, RuntimeCatalog: *runtimeCatalog, GameImage: *image, ASRModel: *asrModel, ASRPython: *python}
+	resources := productionResources{Source: *source, OutputRoot: *output, RuntimeCatalog: *runtimeCatalog, GameImage: *image, ASRModel: *asrModel, ASRPython: *python, HFExecutable: *hfExecutable, HFEntry: *hfEntry}
 	store, err := artifact.NewFilesystem(*dir, maxArtifact)
 	if err != nil {
 		return err

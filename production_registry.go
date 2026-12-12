@@ -25,6 +25,8 @@ type productionResources struct {
 	GameImage      string
 	ASRPython      string
 	ASRModel       string
+	HFExecutable   string
+	HFEntry        string
 }
 
 func contractField(name, kind string) recipeField {
@@ -311,6 +313,90 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					return nil, errors.New("independent browser suite failed; receipt " + result.SHA256)
 				}
 				return capabilityOutput("receipt", result)
+			})
+	}
+	if resources.OutputRoot != "" {
+		add("video", "hyperframes_plan", "Compile source-bound captions and a controlled vertical presentation layout",
+			[]recipeField{contractField("media", "artifact-rendered-media"), contractField("transcript", "artifact-speech"), contractField("title", "string"), contractField("layout", "string")},
+			[]recipeField{contractField("editing_plan", "artifact-editing-plan")}, false, false,
+			func(ctx context.Context, in productionValues) (productionValues, error) {
+				media, err := capabilityRef(in, "media")
+				if err != nil {
+					return nil, err
+				}
+				transcript, err := capabilityRef(in, "transcript")
+				if err != nil {
+					return nil, err
+				}
+				var title, layout string
+				if json.Unmarshal(in["title"], &title) != nil || json.Unmarshal(in["layout"], &layout) != nil {
+					return nil, errors.New("invalid editing layout or title")
+				}
+				_, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, media)
+				if err != nil {
+					return nil, err
+				}
+				record, err := compileHFPlan(ctx, store, source, transcript, &media, title, layout)
+				if err != nil {
+					return nil, err
+				}
+				result, err := saveJSON(ctx, store, record)
+				if err != nil {
+					return nil, err
+				}
+				return capabilityOutput("editing_plan", result)
+			})
+		if resources.HFExecutable != "" {
+			add("video", "hyperframes_render", "Render a controlled local HyperFrames composition and inspect the actual MP4",
+				[]recipeField{contractField("editing_plan", "artifact-editing-plan")},
+				[]recipeField{contractField("render", "artifact-hyperframes-render")}, false, false,
+				func(ctx context.Context, in productionValues) (productionValues, error) {
+					plan, err := capabilityRef(in, "editing_plan")
+					if err != nil {
+						return nil, err
+					}
+					record, err := artifact.ReadJSON[hfPlanRecord](ctx, store, plan, maxArtifact)
+					if err != nil || record.Media == nil {
+						return nil, errors.New("composition requires an editing plan bound to rendered media")
+					}
+					_, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, *record.Media)
+					if err != nil {
+						return nil, err
+					}
+					dir, err := os.MkdirTemp(resources.OutputRoot, "hyperframes-")
+					if err != nil {
+						return nil, err
+					}
+					receipt, err := renderHFPlan(ctx, store, plan, record, source, filepath.Join(dir, "project"), videoingest.HyperFrames{Executable: resources.HFExecutable, Entry: resources.HFEntry})
+					if err != nil {
+						return nil, err
+					}
+					receipt.Directory = filepath.ToSlash(filepath.Join(filepath.Base(dir), "project"))
+					result, err := saveJSON(ctx, store, receipt)
+					if err != nil {
+						return nil, err
+					}
+					return capabilityOutput("render", result)
+				})
+		}
+	}
+	if resources.Source != "" && resources.HFExecutable != "" {
+		add("video", "hyperframes_measure", "Collect a source-bound HyperFrames probe, cuts or look observation",
+			[]recipeField{contractField("kind", "string")}, []recipeField{contractField("measurement", "artifact-hyperframes-measurement")}, false, false,
+			func(ctx context.Context, in productionValues) (productionValues, error) {
+				var kind string
+				if json.Unmarshal(in["kind"], &kind) != nil {
+					return nil, errors.New("invalid measurement kind")
+				}
+				m, err := videoingest.MeasureHyperFrames(ctx, videoingest.HyperFrames{Executable: resources.HFExecutable, Entry: resources.HFEntry}, resources.Source, kind)
+				if err != nil {
+					return nil, err
+				}
+				ref, err := saveJSON(ctx, store, m)
+				if err != nil {
+					return nil, err
+				}
+				return capabilityOutput("measurement", ref)
 			})
 	}
 	return out

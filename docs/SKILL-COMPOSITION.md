@@ -102,3 +102,5 @@ The existing StepHarbor execution binding remains in-memory and serial.
 Do not claim distributed resume, arbitrary agent execution, complete
 video generation, full autonomous runtime certification, or production
 quality for the rabbit video template until those are actually verified.
+
+Optional HyperFrames capabilities and configuration: [HYPERFRAMES.md](HYPERFRAMES.md).
