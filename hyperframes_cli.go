@@ -1,0 +1,165 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/liangyt123/agentfactory/videoingest"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+type hfPlanRecord struct {
+	SchemaVersion string                  `json:"schema_version"`
+	Media         *artifact.Ref           `json:"media,omitempty"`
+	Transcript    artifact.Ref            `json:"transcript"`
+	Plan          videoingest.EditingPlan `json:"plan"`
+
+	CaptionEvidence *artifact.Ref `json:"caption_evidence,omitempty"`
+	AssetEvidence   *artifact.Ref `json:"asset_evidence,omitempty"`
+	SceneEvidence   *artifact.Ref `json:"scene_evidence,omitempty"`
+}
+
+type hfRenderRecord struct {
+	SchemaVersion string                         `json:"schema_version"`
+	Plan          artifact.Ref                   `json:"plan"`
+	Directory     string                         `json:"relative_directory,omitempty"`
+	Receipt       videoingest.HyperFramesReceipt `json:"receipt"`
+}
+
+func compileHFPlan(ctx context.Context, store artifact.Store, source string, transcript artifact.Ref, media *artifact.Ref, title, layout string) (hfPlanRecord, error) {
+	out := hfPlanRecord{SchemaVersion: "agentfactory.hyperframes-plan/v1", Media: media, Transcript: transcript}
+	speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, transcript, maxArtifact)
+	if err != nil {
+		return out, err
+	}
+	identity, frames, err := videoingest.InspectEditingSource(ctx, source, videoingest.FFmpegToolchain{})
+	if err != nil {
+		return out, err
+	}
+	out.Plan, err = videoingest.BuildEditingPlan(identity, speech, frames, title, layout)
+	return out, err
+}
+
+func renderHFPlan(ctx context.Context, store artifact.Store, ref artifact.Ref, record hfPlanRecord, source, output string, provider videoingest.HyperFrames) (hfRenderRecord, error) {
+	out := hfRenderRecord{SchemaVersion: "agentfactory.hyperframes-export/v1", Plan: ref}
+	rebuilt, err := compileHFPlan(ctx, store, source, record.Transcript, record.Media, record.Plan.Title, record.Plan.Layout)
+	if err == nil && record.CaptionEvidence != nil {
+		rebuilt, err = replayCaptionDecision(ctx, store, rebuilt, *record.CaptionEvidence)
+	}
+	if err == nil && record.AssetEvidence != nil {
+		rebuilt, err = replayFineAssets(ctx, store, rebuilt, *record.AssetEvidence)
+	}
+	if err == nil && record.SceneEvidence != nil {
+		rebuilt, err = replayTemplateScenes(ctx, store, rebuilt, *record.SceneEvidence)
+	}
+	if err != nil || !sameRecipeJSON(rebuilt, record) {
+		return out, errors.New("editing plan does not match the original source and transcript")
+	}
+	out.Receipt, err = videoingest.RenderHyperFrames(ctx, provider, videoingest.FFmpegToolchain{}, record.Plan, source, output)
+	return out, err
+}
+
+func runHyperFrames(command string, args []string) error {
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	source := fs.String("source", "", "private normalized local MP4 (or measurement source)")
+	asr := fs.String("asr", "", "source-bound ASR JSON")
+	from := fs.String("from", "", "immutable editing plan reference")
+	title := fs.String("title", "", "short title, at most 20 characters")
+	layout := fs.String("layout", "panel", "full or panel")
+	kind := fs.String("kind", "probe", "probe, cuts or look")
+	output := fs.String("output", "", "new local project directory")
+	executable := fs.String("hf-executable", "", "absolute trusted CLI or Node executable")
+	entry := fs.String("hf-entry", "", "absolute installed HyperFrames CLI .mjs entry")
+	dir := fs.String("artifacts", "data/artifacts", "private artifact store")
+	execute := fs.Bool("execute", false, "explicitly authorize local HyperFrames execution")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("unexpected HyperFrames arguments")
+	}
+	store, err := artifact.NewFilesystem(*dir, maxArtifact)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	emit := func(value any) error {
+		ref, err := saveJSON(ctx, store, value)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(ref)
+	}
+	provider := videoingest.HyperFrames{Executable: *executable, Entry: *entry}
+	switch command {
+	case "hyperframes-compile":
+		if *source == "" || *asr == "" || *execute {
+			return errors.New("compile requires source and ASR; does not execute HyperFrames")
+		}
+		var speech videoingest.Speech
+		if err := decodeCutFile(*asr, &speech); err != nil {
+			return err
+		}
+		ref, err := saveJSON(ctx, store, speech)
+		if err != nil {
+			return err
+		}
+		record, err := compileHFPlan(ctx, store, *source, ref, nil, *title, *layout)
+		if err != nil {
+			return err
+		}
+		return emit(record)
+	case "hyperframes-measure":
+		if !*execute || *source == "" || !filepath.IsAbs(*executable) {
+			return errors.New("measurement requires an authorized local CLI and source")
+		}
+		m, err := videoingest.MeasureHyperFrames(ctx, provider, *source, *kind)
+		if err != nil {
+			return err
+		}
+		return emit(m)
+	case "hyperframes-inspect", "hyperframes-render":
+		ref, err := parseRecipeArtifactRef(*from)
+		if err != nil || ref == nil {
+			return errors.New("editing plan reference required")
+		}
+		record, err := artifact.ReadJSON[hfPlanRecord](ctx, store, *ref, maxArtifact)
+		if err != nil || record.SchemaVersion != "agentfactory.hyperframes-plan/v1" {
+			return errors.New("invalid editing plan artifact")
+		}
+		if command == "hyperframes-inspect" {
+			if *execute {
+				return errors.New("inspection does not execute renderer")
+			}
+			page, err := videoingest.CompileHyperFrames(record.Plan)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprint(os.Stdout, page)
+			return err
+		}
+		if !*execute || *source == "" || *output == "" || !filepath.IsAbs(*executable) || record.Media != nil {
+			return errors.New("render requires direct source-bound plan, new output, authorized local CLI; composition-bound plans run via composition-run")
+		}
+		if err := os.MkdirAll(filepath.Dir(*output), 0700); err != nil {
+			return err
+		}
+		result, err := renderHFPlan(ctx, store, *ref, record, *source, *output, provider)
+		if err != nil {
+			return err
+		}
+		return emit(result)
+	default:
+		return errors.New("unknown HyperFrames command")
+	}
+}

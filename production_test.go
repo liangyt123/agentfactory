@@ -321,46 +321,9 @@ func TestCompileProductionPlanFromImmutableRecipe(t *testing.T) {
 	recipeRef := productionRecipeArtifact(t, store)
 	request := []byte("# Product\nBuild a browser game.\n")
 	called := false
-	plan, err := compileProductionPlan(ctx, store, recipeRef, request, "fixture", func(_ context.Context, input productionModelInput) (productionProposal, error) {
+	plan, err := compileProductionPlan(ctx, store, recipeRef, request, "fixture", func(ctx context.Context, input productionModelInput) (productionProposal, error) {
 		called = true
-		compileInput := recipeCompileInput{
-			Facts: append(append([]recipeFact(nil), input.Recipe.Facts...), input.RequestFact),
-			Gaps:  input.Recipe.Gaps,
-		}
-		proposal := recipeFixture(compileInput)
-		proposal.GoalFactIDs = []string{input.RequestFact.ID}
-		proposal.Requirements[0].FactIDs = []string{input.RequestFact.ID}
-		proposal.Capabilities = proposal.Capabilities[:1]
-		proposal.Capabilities[0].FactIDs = []string{input.RequestFact.ID}
-		proposal.Steps = proposal.Steps[:1]
-		proposal.Steps[0].FactIDs = []string{input.RequestFact.ID}
-		for i := range proposal.Verification {
-			proposal.Verification[i].Targets = []string{"plan"}
-		}
-		var sourceCoverage []productionSourceCoverage
-		for _, object := range input.RequestInventory.Objects {
-			if object.Kind == "heading" {
-				sourceCoverage = append(sourceCoverage, productionSourceCoverage{
-					ObjectID: object.ID, Disposition: "context", Reason: "Section heading.",
-				})
-			} else {
-				sourceCoverage = append(sourceCoverage, productionSourceCoverage{
-					ObjectID: object.ID, Disposition: "requirement", RequirementIDs: []string{proposal.Requirements[0].ID},
-				})
-			}
-		}
-		return productionProposal{
-			Proposal: proposal, SourceCoverage: sourceCoverage,
-			RequirementCoverage: []productionRequirementCoverage{{
-				RequirementID: proposal.Requirements[0].ID, Status: "covered",
-				RecipeRequirementIDs: []string{input.Recipe.Requirements[0].ID},
-				Rationale:            "The learned Recipe covers this browser requirement.",
-			}},
-			StepCoverage: []productionStepCoverage{{
-				StepID: proposal.Steps[0].ID, RequirementIDs: []string{proposal.Requirements[0].ID},
-			}},
-			NewGaps: []recipeGap{},
-		}, nil
+		return fixtureProductionPlanner(ctx, input)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -382,4 +345,45 @@ func TestCompileProductionPlanFromImmutableRecipe(t *testing.T) {
 	if err != nil || loaded.ID != plan.ID || loaded.Request != plan.Request {
 		t.Fatalf("production plan artifact did not round-trip: %+v %v", loaded, err)
 	}
+}
+
+func fixtureProductionPlanner(_ context.Context, input productionModelInput) (productionProposal, error) {
+	compileInput := recipeCompileInput{
+		Facts: append(append([]recipeFact(nil), input.Recipe.Facts...), input.RequestFact),
+		Gaps:  input.Recipe.Gaps,
+	}
+	proposal := recipeFixture(compileInput)
+	proposal.GoalFactIDs = []string{input.RequestFact.ID}
+	proposal.Requirements[0].FactIDs = []string{input.RequestFact.ID}
+	proposal.Capabilities = proposal.Capabilities[:1]
+	proposal.Capabilities[0].FactIDs = []string{input.RequestFact.ID}
+	proposal.Steps = proposal.Steps[:1]
+	proposal.Steps[0].FactIDs = []string{input.RequestFact.ID}
+	for i := range proposal.Verification {
+		proposal.Verification[i].Targets = []string{"plan"}
+	}
+	var sourceCoverage []productionSourceCoverage
+	for _, object := range input.RequestInventory.Objects {
+		if object.Kind == "heading" {
+			sourceCoverage = append(sourceCoverage, productionSourceCoverage{
+				ObjectID: object.ID, Disposition: "context", Reason: "Section heading.",
+			})
+		} else {
+			sourceCoverage = append(sourceCoverage, productionSourceCoverage{
+				ObjectID: object.ID, Disposition: "requirement", RequirementIDs: []string{proposal.Requirements[0].ID},
+			})
+		}
+	}
+	return productionProposal{
+		Proposal: proposal, SourceCoverage: sourceCoverage,
+		RequirementCoverage: []productionRequirementCoverage{{
+			RequirementID: proposal.Requirements[0].ID, Status: "covered",
+			RecipeRequirementIDs: []string{input.Recipe.Requirements[0].ID},
+			Rationale:            "The learned Recipe covers this browser requirement.",
+		}},
+		StepCoverage: []productionStepCoverage{{
+			StepID: proposal.Steps[0].ID, RequirementIDs: []string{proposal.Requirements[0].ID},
+		}},
+		NewGaps: []recipeGap{},
+	}, nil
 }

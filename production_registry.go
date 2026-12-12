@@ -1,0 +1,475 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/liangyt123/agentfactory/videoingest"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+// Nominal artifact contracts distinguish domain objects with the same JSON
+// representation. Registration and domain validators remain authoritative.
+func isArtifactContract(kind string) bool {
+	return strings.HasPrefix(kind, "artifact-") && recipeIdentifier.MatchString(kind) && len(kind) > len("artifact-")
+}
+
+type productionResources struct {
+	Source            string
+	OutputRoot        string
+	RuntimeCatalog    string
+	GameImage         string
+	ASRPython         string
+	ASRModel          string
+	HFExecutable      string
+	HFEntry           string
+	FineAssets        *fineAssetConfig
+	RetakeGate        bool
+	TemplateProfile   *artifact.Ref
+	TemplateModel     *decisionProvider
+	ExperienceRoot    string
+	CaptionPreflight  *artifact.Ref
+	CaptionResolution *artifact.Ref
+}
+
+func contractField(name, kind string) recipeField {
+	return recipeField{Name: name, Type: kind, Required: true, Description: name}
+}
+
+func capabilityRef(in productionValues, key string) (artifact.Ref, error) {
+	var ref artifact.Ref
+	if json.Unmarshal(in[key], &ref) != nil || ref.Validate() != nil || ref.MediaType != "application/json" {
+		return ref, errors.New("invalid artifact input: " + key)
+	}
+	return ref, nil
+}
+
+func capabilityOutput(key string, ref artifact.Ref) (productionValues, error) {
+	if err := ref.Validate(); err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(ref)
+	if err != nil {
+		return nil, err
+	}
+	return productionValues{key: raw}, nil
+}
+
+type cutDecisionArtifact struct {
+	SchemaVersion string                  `json:"schema_version"`
+	Plan          artifact.Ref            `json:"plan"`
+	Approval      artifact.Ref            `json:"approval"`
+	EDL           videoingest.RoughCutEDL `json:"edl"`
+}
+
+func loadCutDecision(ctx context.Context, store artifact.Store, ref artifact.Ref) (cutDecisionArtifact, videoingest.RoughCutPlan, videoingest.CutApproval, error) {
+	var plan videoingest.RoughCutPlan
+	var approval videoingest.CutApproval
+	out, err := artifact.ReadJSON[cutDecisionArtifact](ctx, store, ref, maxArtifact)
+	if err != nil {
+		return out, plan, approval, err
+	}
+	if out.SchemaVersion != "agentfactory.cut-decision/v1" {
+		return out, plan, approval, errors.New("invalid cut decision schema")
+	}
+	plan, approval, err = loadCutDecisionInputs(ctx, store, out.Plan, out.Approval)
+	if err != nil {
+		return out, plan, approval, err
+	}
+	edl, err := videoingest.BuildRoughCutEDL(plan, approval.IDs)
+	if err != nil || !sameRecipeJSON(edl, out.EDL) {
+		return out, plan, approval, errors.New("cut decision differs from approved EDL")
+	}
+	return out, plan, approval, nil
+}
+
+func loadCutDecisionInputs(ctx context.Context, store artifact.Store, planRef, approvalRef artifact.Ref) (videoingest.RoughCutPlan, videoingest.CutApproval, error) {
+	var approval videoingest.CutApproval
+	plan, err := artifact.ReadJSON[videoingest.RoughCutPlan](ctx, store, planRef, maxArtifact)
+	if err != nil {
+		return plan, approval, err
+	}
+	approval, err = artifact.ReadJSON[videoingest.CutApproval](ctx, store, approvalRef, maxArtifact)
+	if err != nil || approval.Plan != planRef || approval.IDs == nil {
+		return plan, approval, errors.New("approval is not bound to cut plan")
+	}
+	speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, plan.Transcript, maxArtifact)
+	if err != nil {
+		return plan, approval, err
+	}
+	tokens, err := videoingest.CutTokens(speech, plan.Source)
+	if err != nil || !sameRecipeJSON(tokens, plan.Tokens) {
+		return plan, approval, errors.New("cut plan differs from original token ledger")
+	}
+	return plan, approval, nil
+}
+
+// Trusted registrations are assembled by the host, not by model output.
+// Pure artifact transformations are available without a local media path.
+// Effectful capabilities require explicit operator configuration.
+func applicationProductionCatalog(store artifact.Store, resources productionResources) []productionHandler {
+	out := builtinProductionCatalog()
+	add := func(domain, id, purpose string, in, result []recipeField, replay, reuse bool, fn func(context.Context, productionValues) (productionValues, error)) {
+		out = append(out, productionHandler{
+			ReplaySafe: replay, Reusable: reuse,
+			Descriptor: productionCapabilityDescriptor{Domain: domain, ID: id, Version: "v1", Purpose: purpose, Inputs: in, Outputs: result},
+			Execute: func(ctx context.Context, values productionValues) (productionValues, error) {
+				if store == nil {
+					return nil, errors.New("artifact store required")
+				}
+				return fn(ctx, values)
+			},
+		})
+	}
+	decision := contractField("decision", "artifact-cut-decision")
+	add("video", "roughcut_decision", "Compile an explicit approved roughcut EDL; structural only",
+		[]recipeField{contractField("plan", "artifact-roughcut-plan"), contractField("approval", "artifact-cut-approval")}, []recipeField{decision}, true, true,
+		func(ctx context.Context, in productionValues) (productionValues, error) {
+			p, err := capabilityRef(in, "plan")
+			if err != nil {
+				return nil, err
+			}
+			a, err := capabilityRef(in, "approval")
+			if err != nil {
+				return nil, err
+			}
+			plan, approval, err := loadCutDecisionInputs(ctx, store, p, a)
+			if err != nil {
+				return nil, err
+			}
+			edl, err := videoingest.BuildRoughCutEDL(plan, approval.IDs)
+			if err != nil {
+				return nil, err
+			}
+			ref, err := saveJSON(ctx, store, cutDecisionArtifact{"agentfactory.cut-decision/v1", p, a, edl})
+			if err != nil {
+				return nil, err
+			}
+			return capabilityOutput("decision", ref)
+		})
+	add("video", "roughcut_subtitles", "Map approved retained tokens onto the output timeline",
+		[]recipeField{decision}, []recipeField{contractField("subtitles", "artifact-subtitle-plan")}, true, true,
+		func(ctx context.Context, in productionValues) (productionValues, error) {
+			ref, err := capabilityRef(in, "decision")
+			if err != nil {
+				return nil, err
+			}
+			d, plan, _, err := loadCutDecision(ctx, store, ref)
+			if err != nil {
+				return nil, err
+			}
+			srt, err := videoingest.RoughCutSubtitles(plan, d.EDL)
+			if err != nil {
+				return nil, err
+			}
+			result, err := saveJSON(ctx, store, map[string]any{"schema_version": "agentfactory.subtitle-plan/v1", "decision": ref, "srt": srt})
+			if err != nil {
+				return nil, err
+			}
+			return capabilityOutput("subtitles", result)
+		})
+	add("video", "template_compile", "Derive a candidate template profile from evidence-linked video analysis",
+		[]recipeField{contractField("report", "artifact-video-report"), contractField("topic", "string")}, []recipeField{contractField("template", "artifact-video-template")}, true, true,
+		func(ctx context.Context, in productionValues) (productionValues, error) {
+			ref, err := capabilityRef(in, "report")
+			if err != nil {
+				return nil, err
+			}
+			var topic string
+			if err := json.Unmarshal(in["topic"], &topic); err != nil {
+				return nil, err
+			}
+			t, err := videoingest.CompileTemplate(ctx, store, ref, topic)
+			if err != nil {
+				return nil, err
+			}
+			result, err := saveJSON(ctx, store, t)
+			if err != nil {
+				return nil, err
+			}
+			return capabilityOutput("template", result)
+		})
+	add("game", "game_inspect", "Validate immutable browser-game candidate files without executing them",
+		[]recipeField{contractField("candidate", "artifact-game-candidate")}, []recipeField{contractField("manifest", "artifact-game-manifest")}, true, true,
+		func(ctx context.Context, in productionValues) (productionValues, error) {
+			ref, err := capabilityRef(in, "candidate")
+			if err != nil {
+				return nil, err
+			}
+			files, err := loadGameCandidateFiles(ctx, store, ref)
+			if err != nil {
+				return nil, err
+			}
+			hashes := map[string]string{}
+			for name, raw := range files {
+				hashes[name] = digest(raw)
+			}
+			result, err := saveJSON(ctx, store, map[string]any{"schema_version": "agentfactory.game-manifest/v1", "candidate": ref, "files": hashes})
+			if err != nil {
+				return nil, err
+			}
+			return capabilityOutput("manifest", result)
+		})
+	if resources.Source != "" && resources.OutputRoot != "" {
+		add("video", "roughcut_render", "Render a source-bound approved EDL using operator-authorized local media",
+			[]recipeField{decision}, []recipeField{contractField("export", "artifact-roughcut-export"), contractField("media", "artifact-rendered-media")}, false, false,
+			func(ctx context.Context, in productionValues) (productionValues, error) {
+				ref, err := capabilityRef(in, "decision")
+				if err != nil {
+					return nil, err
+				}
+				d, plan, approval, err := loadCutDecision(ctx, store, ref)
+				if err != nil {
+					return nil, err
+				}
+				speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, plan.Transcript, maxArtifact)
+				if err != nil {
+					return nil, err
+				}
+				tools := videoingest.FFmpegToolchain{}
+				fresh, err := rebuildRoughCutPlan(ctx, store, resources.Source, tools, speech, plan)
+				if err != nil || !sameRecipeJSON(fresh, plan) {
+					return nil, errors.New("roughcut plan does not match authorized source")
+				}
+				if err := checkRuntimeApproval(ctx, store, resources.RuntimeCatalog, approval, plan); err != nil {
+					return nil, err
+				}
+				dir, err := os.MkdirTemp(resources.OutputRoot, "roughcut-")
+				if err != nil {
+					return nil, err
+				}
+				receipt, err := videoingest.RenderRoughCut(ctx, resources.Source, filepath.Join(dir, "export"), tools, plan, approval.IDs)
+				if err != nil {
+					return nil, err
+				}
+				result, err := saveJSON(ctx, store, roughCutExport{Plan: d.Plan, Approval: d.Approval, Receipt: receipt})
+				if err != nil {
+					return nil, err
+				}
+				media, err := saveJSON(ctx, store, compositionMedia{
+					SchemaVersion: "agentfactory.rendered-media/v1", Export: result,
+					Directory:   filepath.ToSlash(filepath.Join(filepath.Base(dir), "export")),
+					VideoSHA256: receipt.VideoSHA256, SubtitleSHA256: receipt.SubtitleSHA256,
+				})
+				if err != nil {
+					return nil, err
+				}
+				values, err := capabilityOutput("export", result)
+				if err != nil {
+					return nil, err
+				}
+				m, err := capabilityOutput("media", media)
+				if err != nil {
+					return nil, err
+				}
+				values["media"] = m["media"]
+				return values, nil
+			})
+		add("video", "roughcut_verify", "Check rendered media, independent output ASR and acoustic splices",
+			[]recipeField{contractField("media", "artifact-rendered-media"), contractField("transcript", "artifact-speech")},
+			[]recipeField{contractField("receipt", "artifact-roughcut-verification")}, false, false,
+			func(ctx context.Context, in productionValues) (productionValues, error) {
+				m, err := capabilityRef(in, "media")
+				if err != nil {
+					return nil, err
+				}
+				s, err := capabilityRef(in, "transcript")
+				if err != nil {
+					return nil, err
+				}
+				return verifyCompositionMedia(ctx, store, resources.OutputRoot, resources.Source, m, s, nil)
+			})
+		if resources.ASRModel != "" && resources.ASRPython != "" {
+			add("video", "roughcut_reasr", "Transcribe the rendered video using the explicitly configured offline ASR",
+				[]recipeField{contractField("media", "artifact-rendered-media")}, []recipeField{contractField("transcript", "artifact-speech")}, false, false,
+				func(ctx context.Context, in productionValues) (productionValues, error) {
+					m, err := capabilityRef(in, "media")
+					if err != nil {
+						return nil, err
+					}
+					return transcribeCompositionMedia(ctx, store, resources, m)
+				})
+		}
+	}
+	if verifierImagePattern.MatchString(resources.GameImage) {
+		add("game", "game_verify", "Run an independently supplied browser suite in the authorized verifier image",
+			[]recipeField{contractField("candidate", "artifact-game-candidate"), contractField("suite", "artifact-runtime-suite")},
+			[]recipeField{contractField("receipt", "artifact-game-runtime-receipt")}, false, false,
+			func(ctx context.Context, in productionValues) (productionValues, error) {
+				c, err := capabilityRef(in, "candidate")
+				if err != nil {
+					return nil, err
+				}
+				s, err := capabilityRef(in, "suite")
+				if err != nil {
+					return nil, err
+				}
+				suite, err := artifact.ReadJSON[runtimeSuite](ctx, store, s, 128<<10)
+				if err != nil {
+					return nil, err
+				}
+				result, _, status, err := verifyGameCandidate(ctx, store, c, s, suite, resources.GameImage, runIsolatedBrowser)
+				if err != nil {
+					return nil, err
+				}
+				if status != "passed" {
+					return nil, errors.New("independent browser suite failed; receipt " + result.SHA256)
+				}
+				return capabilityOutput("receipt", result)
+			})
+	}
+	if resources.OutputRoot != "" {
+		add("video", "hyperframes_plan", "Compile source-bound captions and a controlled vertical presentation layout",
+			[]recipeField{contractField("media", "artifact-rendered-media"), contractField("transcript", "artifact-speech"), contractField("title", "string"), contractField("layout", "string")},
+			[]recipeField{contractField("editing_plan", "artifact-editing-plan")}, false, false,
+			func(ctx context.Context, in productionValues) (productionValues, error) {
+				media, err := capabilityRef(in, "media")
+				if err != nil {
+					return nil, err
+				}
+				transcript, err := capabilityRef(in, "transcript")
+				if err != nil {
+					return nil, err
+				}
+				var title, layout string
+				if json.Unmarshal(in["title"], &title) != nil || json.Unmarshal(in["layout"], &layout) != nil {
+					return nil, errors.New("invalid editing layout or title")
+				}
+				export, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, media)
+				if err != nil {
+					return nil, err
+				}
+				if resources.RetakeGate {
+					if err := gateResidualRetakes(ctx, store, resources.OutputRoot, source, transcript); err != nil {
+						return nil, err
+					}
+				}
+				record, err := compileHFPlan(ctx, store, source, transcript, &media, title, layout)
+				if err == nil && resources.TemplateProfile != nil {
+					hypotheses, measureErr := measureCaptionHypotheses(ctx, store, record, export)
+					if measureErr != nil {
+						return nil, measureErr
+					}
+					var draft captionPreflight
+					var preflightRef artifact.Ref
+					if resources.CaptionPreflight != nil {
+						preflightRef = *resources.CaptionPreflight
+						draft, err = loadCaptionPreflight(ctx, store, record, hypotheses, preflightRef)
+					} else {
+						draft, preflightRef, err = buildCaptionPreflight(ctx, store, resources.TemplateModel, record, hypotheses, source, resources.OutputRoot, resources.ASRPython, resources.ASRModel)
+					}
+					if err == nil {
+						var ref artifact.Ref
+						if resources.CaptionResolution != nil {
+							ref = *resources.CaptionResolution
+						} else {
+							ref, err = resolveCaptionPreflight(ctx, store, resources.TemplateModel, record, hypotheses, preflightRef, resources.OutputRoot)
+						}
+						if err == nil {
+							resolved, loadErr := loadCaptionResolution(ctx, store, record.Plan, draft, preflightRef, ref)
+							if loadErr != nil {
+								return nil, loadErr
+							}
+							record, err = buildCaptionDecisionWithPreflight(ctx, store, record, resources.TemplateModel, source, hypotheses, &draft, &resolved)
+						}
+					}
+				}
+				if err == nil && resources.FineAssets != nil {
+					record, err = buildFineAssetPlan(ctx, store, record, *resources.FineAssets)
+				}
+				if err == nil && resources.TemplateProfile != nil {
+					if resources.TemplateModel == nil {
+						return nil, errors.New("template planning requires an authorized decision provider")
+					}
+					record, err = buildTemplateScenes(ctx, store, record, *resources.TemplateProfile, resources.TemplateModel)
+				}
+				if err != nil {
+					return nil, err
+				}
+				result, err := saveJSON(ctx, store, record)
+				if err != nil {
+					return nil, err
+				}
+				return capabilityOutput("editing_plan", result)
+			})
+		if resources.HFExecutable != "" {
+			add("video", "hyperframes_render", "Render a controlled local HyperFrames composition and inspect the actual MP4",
+				[]recipeField{contractField("editing_plan", "artifact-editing-plan")},
+				[]recipeField{contractField("render", "artifact-hyperframes-render")}, false, false,
+				func(ctx context.Context, in productionValues) (productionValues, error) {
+					plan, err := capabilityRef(in, "editing_plan")
+					if err != nil {
+						return nil, err
+					}
+					record, err := artifact.ReadJSON[hfPlanRecord](ctx, store, plan, maxArtifact)
+					if err != nil || record.Media == nil {
+						return nil, errors.New("composition requires an editing plan bound to rendered media")
+					}
+					_, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, *record.Media)
+					if err != nil {
+						return nil, err
+					}
+					dir, err := os.MkdirTemp(resources.OutputRoot, "hyperframes-")
+					if err != nil {
+						return nil, err
+					}
+					receipt, err := renderHFPlan(ctx, store, plan, record, source, filepath.Join(dir, "project"), videoingest.HyperFrames{Executable: resources.HFExecutable, Entry: resources.HFEntry})
+					if err != nil {
+						return nil, err
+					}
+					receipt.Directory = filepath.ToSlash(filepath.Join(filepath.Base(dir), "project"))
+					result, err := saveJSON(ctx, store, receipt)
+					if err != nil {
+						return nil, err
+					}
+					return capabilityOutput("render", result)
+				})
+		}
+	}
+	if resources.Source != "" && resources.HFExecutable != "" {
+		add("video", "hyperframes_measure", "Collect a source-bound HyperFrames probe, cuts or look observation",
+			[]recipeField{contractField("kind", "string")}, []recipeField{contractField("measurement", "artifact-hyperframes-measurement")}, false, false,
+			func(ctx context.Context, in productionValues) (productionValues, error) {
+				var kind string
+				if json.Unmarshal(in["kind"], &kind) != nil {
+					return nil, errors.New("invalid measurement kind")
+				}
+				m, err := videoingest.MeasureHyperFrames(ctx, videoingest.HyperFrames{Executable: resources.HFExecutable, Entry: resources.HFEntry}, resources.Source, kind)
+				if err != nil {
+					return nil, err
+				}
+				ref, err := saveJSON(ctx, store, m)
+				if err != nil {
+					return nil, err
+				}
+				return capabilityOutput("measurement", ref)
+			})
+	}
+	return out
+}
+
+func checkRuntimeApproval(ctx context.Context, store artifact.Store, path string, approval videoingest.CutApproval, plan videoingest.RoughCutPlan) error {
+	if approval.RuntimePolicy == nil && approval.RuntimeCatalog == nil {
+		return nil
+	}
+	if plan.Policy.RecallRetakeSequences {
+		return errors.New("experimental adjacent retake recall requires explicit review, not a legacy runtime approval")
+	}
+	if path == "" {
+		return errors.New("runtime catalog required for runtime-bound approval")
+	}
+	catalog, head, err := loadCutRuntimeCatalog(ctx, store, path)
+	if err != nil || head == nil || approval.RuntimePolicy == nil || approval.RuntimeCatalog == nil ||
+		*head != *approval.RuntimeCatalog || catalog.Active != *approval.RuntimePolicy {
+		return errors.New("runtime approval is stale or does not bind the active policy")
+	}
+	p, err := loadCutRuntimePolicy(ctx, store, catalog.Active)
+	if err != nil || !sameRecipeJSON(approval.IDs, selectRuntimeCuts(plan, p)) {
+		return errors.New("runtime approval differs from active policy selection")
+	}
+	return nil
+}

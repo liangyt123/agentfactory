@@ -1,0 +1,18 @@
+{
+  "domain": "video_editing",
+  "verbs": [
+    "render_director_candidate"
+  ],
+  "tier_to_verbs": {
+    "T1": [],
+    "T2": [],
+    "T3": [
+      "render_director_candidate"
+    ],
+    "T4": [],
+    "T5": []
+  },
+  "reference_only_supported": true,
+  "execution_mode": "hybrid",
+  "notes": "Only the exact built-in director capability with operator-bound target may execute. All results remain candidates."
+}

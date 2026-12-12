@@ -1,0 +1,42 @@
+[
+  {
+    "id": "server-aisle",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Front_of_server_racks_at_NERSC.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/5/51/Front_of_server_racks_at_NERSC.jpg",
+    "author": "Derrick Coetzee",
+    "license": "CC0-1.0",
+    "description": "Historical server aisle, not a current named-company facility"
+  },
+  {
+    "id": "wafer-display",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Silicon_wafers.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/2/27/Silicon_wafers.jpg",
+    "author": "ArticCynda",
+    "license": "CC0-1.0",
+    "description": "Museum display of silicon wafers and electronics"
+  },
+  {
+    "id": "cleanroom",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Clean_room.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/5/50/Clean_room.jpg",
+    "author": "NASA Glenn Research Center",
+    "license": "PD-USGov-NASA",
+    "description": "Historical NASA microfabrication cleanroom"
+  },
+  {
+    "id": "hbm-macro",
+    "source_page": "https://commons.wikimedia.org/wiki/File:AMD%4014nm%40GCN_5th_gen%40Vega10%40Radeon_RX_Vega_64%40HBM_DRAM_Die%40_Stack-DSC08974-DSC09078_-_ZS-retouched.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/4/48/AMD%4014nm%40GCN_5th_gen%40Vega10%40Radeon_RX_Vega_64%40HBM_DRAM_Die%40_Stack-DSC08974-DSC09078_-_ZS-retouched.jpg",
+    "author": "Fritzchens Fritz",
+    "license": "CC0-1.0",
+    "description": "Historical HBM die micrograph, not a current product"
+  },
+  {
+    "id": "server-detail",
+    "source_page": "https://commons.wikimedia.org/wiki/File:NOIRLab_HQ_Server_Racks_(6V6A0404-CC).jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/5/5a/NOIRLab_HQ_Server_Racks_%286V6A0404-CC%29.jpg",
+    "author": "NOIRLab/NSF/AURA/T. Slovinský",
+    "license": "CC-BY-4.0",
+    "description": "Historical server racks; display credit and no implied endorsement"
+  }
+]

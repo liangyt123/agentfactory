@@ -1,0 +1,5 @@
+# Runtime tested in private Linux sandbox, CPython 3.13.
+# Install into a trusted isolated environment; FFmpeg and font are separate.
+opencv-python-headless==4.13.0.92
+numpy==2.3.5
+Pillow==12.3.0

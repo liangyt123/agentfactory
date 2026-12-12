@@ -1,0 +1,53 @@
+name: Scene mechanism render regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths:
+      - 'videoingest/scene_*.go'
+      - 'videoingest/hyperframes.go'
+      - '.github/workflows/scene-effects-smoke.yml'
+permissions:
+  contents: read
+concurrency:
+  group: scene-effects-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOWORK: 'off'
+      HYPERFRAMES_NO_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/af-hf
+            ~/.cache/hyperframes
+          key: scene-effects-hf-0.10.30-${{ runner.os }}-${{ runner.arch }}
+      - name: Prepare pinned renderer and run actual compiler regression
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-liberation fonts-noto-cjk
+          if [[ ! -f "$RUNNER_TEMP/af-hf/node_modules/hyperframes/package.json" ]]; then
+            npm install --prefix "$RUNNER_TEMP/af-hf" hyperframes@0.10.30
+          fi
+          pkg="$RUNNER_TEMP/af-hf/node_modules/hyperframes/package.json"
+          export AF_HF_NODE="$(command -v node)"
+          export AF_HF_ENTRY="$(node -e 'const p=require(process.argv[1]); if(p.version!=="0.10.30")process.exit(1); console.log(require("path").resolve(require("path").dirname(process.argv[1]),typeof p.bin==="string"?p.bin:p.bin.hyperframes))' "$pkg")"
+          "$AF_HF_NODE" "$AF_HF_ENTRY" browser ensure
+          go test ./videoingest -run '^TestSceneEffectsActualHyperFrames$' -count=1 -v

@@ -1,0 +1,22 @@
+name: Local media research
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths: ['tools/research/**', 'media_research.go', '.github/workflows/media-research.yml']
+permissions:
+  contents: read
+jobs:
+  local:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m venv /tmp/af-research-venv
+          /tmp/af-research-venv/bin/pip install numpy Pillow
+          /tmp/af-research-venv/bin/python -m unittest discover -s tools/research -p 'test_*media*.py' -v
+          /tmp/af-research-venv/bin/python -m unittest discover -s tools/research -p 'test_research_backend.py' -v

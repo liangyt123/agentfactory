@@ -1,0 +1,267 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sort"
+	"time"
+
+	"github.com/liangyt123/agentfactory/finevisual"
+	"github.com/liangyt123/agentfactory/productioncycle"
+	"github.com/liangyt123/agentfactory/videoingest"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+type templateFineAttempt struct {
+	Plan      artifact.Ref         `json:"plan"`
+	Render    artifact.Ref         `json:"render"`
+	Rhythm    finevisual.Rhythm    `json:"rhythm"`
+	Visual    finevisual.Report    `json:"visual"`
+	Editorial []sceneVisualVerdict `json:"editorial"`
+}
+
+// Select scene batches using actual measured failed windows or pixel
+// observations. Do not replace unrelated scene data or raw speech.
+func templateRepairTargets(p videoingest.SceneProgram, attempt templateFineAttempt, ref finevisual.Rhythm) map[int]bool {
+	out := map[int]bool{}
+	mark := func(start, end int64) {
+		for i, s := range p.Scenes {
+			if s.StartFrame < end && s.EndFrame > start {
+				out[i] = true
+			}
+		}
+	}
+	for _, v := range attempt.Editorial {
+		if v.Scene >= 0 && v.Scene < len(p.Scenes) && !v.passed() {
+			out[v.Scene] = true
+		}
+	}
+	for _, o := range attempt.Visual.Observations {
+		if len(o.Issues) != 0 {
+			mark(o.Frame, o.Frame+1)
+		}
+	}
+	for _, o := range attempt.Visual.Cards {
+		if len(o.Issues) != 0 {
+			mark(o.Frame, o.Frame+1)
+		}
+	}
+	if !finevisual.RhythmScreen(ref, attempt.Rhythm) {
+		windows := append([]finevisual.RhythmWindow{}, attempt.Rhythm.Windows...)
+		sort.SliceStable(windows, func(i, j int) bool { return windows[i].LowPermille > windows[j].LowPermille })
+		for _, w := range windows[:min(4, len(windows))] {
+			mark(int64(w.StartMS)*30/1000, (int64(w.EndMS)*30+999)/1000)
+		}
+	}
+	return out
+}
+
+// The shared production cycle owns scheduling and repair budget. This
+// adapter binds actual renders and localizes quality defects to scene data.
+func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources productionResources, handlers []productionHandler, initial artifact.Ref, repairs int) (productionValues, artifact.Ref, error) {
+	if resources.TemplateProfile == nil || resources.TemplateModel == nil {
+		return nil, artifact.Ref{}, errors.New("template cycle requires measured reference and authorized planner")
+	}
+	profile, err := artifact.ReadJSON[templateReference](ctx, store, *resources.TemplateProfile, maxArtifact)
+	if err != nil {
+		return nil, artifact.Ref{}, err
+	}
+	ref := profile.Rhythm
+	original, err := artifact.ReadJSON[hfPlanRecord](ctx, store, initial, maxArtifact)
+	if err != nil || original.SceneEvidence == nil || original.Plan.SceneProgram == nil || original.Media == nil {
+		return nil, artifact.Ref{}, errors.New("template cycle requires a source-bound initial program")
+	}
+	base, err := sceneBaseDigest(original)
+	if err != nil {
+		return nil, artifact.Ref{}, err
+	}
+	load := func(ctx context.Context, r artifact.Ref) (hfPlanRecord, error) {
+		record, err := artifact.ReadJSON[hfPlanRecord](ctx, store, r, maxArtifact)
+		if err != nil || record.SceneEvidence == nil || record.Plan.SceneProgram == nil {
+			return record, errors.New("invalid template scene candidate")
+		}
+		actual, err := sceneBaseDigest(record)
+		if err != nil || actual != base {
+			return record, errors.New("scene repair changed immutable base plan")
+		}
+		e, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *record.SceneEvidence, maxArtifact)
+		if err != nil || e.Reference != *resources.TemplateProfile || e.Base != base {
+			return record, errors.New("scene repair changed reference evidence")
+		}
+		if !sameRecipeJSON(e.Program, *record.Plan.SceneProgram) {
+			return record, errors.New("scene program differs from evidence")
+		}
+		return record, record.Plan.Validate()
+	}
+	var renderer productionHandler
+	for _, h := range handlers {
+		if h.Descriptor.Domain == "video" && h.Descriptor.ID == "hyperframes_render" {
+			renderer = h
+			break
+		}
+	}
+	if renderer.Execute == nil {
+		return nil, artifact.Ref{}, errors.New("trusted HyperFrames capability unavailable")
+	}
+	dev, err := saveJSON(ctx, store, map[string]any{"scope": "template-rhythm-and-sampled-pixels", "base": base, "reference": *resources.TemplateProfile})
+	if err != nil {
+		return nil, artifact.Ref{}, err
+	}
+	hold, err := saveJSON(ctx, store, map[string]any{"scope": "same-input-render-identity", "base": base})
+	if err != nil {
+		return nil, artifact.Ref{}, err
+	}
+	attempts := map[artifact.Ref]artifact.Ref{}
+	var selected productionValues
+	var selectedEvidence artifact.Ref
+	opt := productioncycle.Options{
+		Initial: initial, MaxRepairs: repairs, PhaseTimeout: 45 * time.Minute,
+		Development: productioncycle.Suite{Ref: dev, CaseIDs: []string{"rhythm_screen", "sampled_visual", "editorial_av"}},
+		Holdout:     productioncycle.Suite{Ref: hold, CaseIDs: []string{"actual_render_identity", "editorial_holdout_av"}},
+		CheckCandidate: func(ctx context.Context, r artifact.Ref) error {
+			_, err := load(ctx, r)
+			return err
+		},
+		CheckRevision: func(ctx context.Context, a, b artifact.Ref) error {
+			_, err := load(ctx, b)
+			return err
+		},
+	}
+	opt.Verify = func(ctx context.Context, candidate, suite artifact.Ref) (productioncycle.Verification, error) {
+		v := productioncycle.Verification{Candidate: candidate, Suite: suite}
+		record, err := load(ctx, candidate)
+		if err != nil {
+			return v, err
+		}
+		if suite == hold {
+			evidence, ok := attempts[candidate]
+			if !ok {
+				return v, errors.New("no actual render for candidate")
+			}
+			a, err := artifact.ReadJSON[templateFineAttempt](ctx, store, evidence, maxArtifact)
+			if err != nil || a.Plan != candidate {
+				return v, errors.New("unbound render evidence")
+			}
+			r, err := artifact.ReadJSON[hfRenderRecord](ctx, store, a.Render, maxArtifact)
+			if err != nil || r.Plan != candidate || r.Receipt.Status != "rendered_structural_checks_passed" {
+				return v, errors.New("unbound render receipt")
+			}
+			path, err := containedMediaPath(resources.OutputRoot, filepath.Join(filepath.FromSlash(r.Directory), "final.mp4"))
+			if err != nil {
+				return v, err
+			}
+			identity, err := videoingest.RoughCutSource(ctx, path, videoingest.FFmpegToolchain{})
+			if err != nil {
+				return v, err
+			}
+			passed := identity.SHA256 == r.Receipt.VideoSHA256 && identity.SHA256 == a.Rhythm.SourceSHA
+			items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, true)
+			if err != nil {
+				return v, err
+			}
+			editorialPassed := visualVerdictsPassed(items, len(record.Plan.SceneProgram.Scenes))
+			v.Receipt, err = saveJSON(ctx, store, templateAcceptance{Reference: *resources.TemplateProfile, Development: evidence, Candidate: candidate, VideoSHA: r.Receipt.VideoSHA256, Editorial: items})
+			if err != nil {
+				return v, err
+			}
+			v.Cases = []productioncycle.CaseResult{{ID: "actual_render_identity", Passed: passed}, {ID: "editorial_holdout_av", Passed: editorialPassed}}
+			if passed && editorialPassed {
+				selected, err = capabilityOutput("render", a.Render)
+				selectedEvidence = v.Receipt
+			}
+			return v, err
+		}
+		if suite != dev {
+			return v, errors.New("unknown template evaluation suite")
+		}
+		p, _ := json.Marshal(candidate)
+		out, err := renderer.Execute(ctx, productionValues{"editing_plan": p})
+		if err != nil {
+			return v, err
+		}
+		rref, err := capabilityRef(out, "render")
+		if err != nil {
+			return v, err
+		}
+		r, err := artifact.ReadJSON[hfRenderRecord](ctx, store, rref, maxArtifact)
+		if err != nil || r.Plan != candidate {
+			return v, errors.New("render differs from scene candidate")
+		}
+		path, err := containedMediaPath(resources.OutputRoot, filepath.Join(filepath.FromSlash(r.Directory), "final.mp4"))
+		if err != nil {
+			return v, err
+		}
+		_, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, *record.Media)
+		if err != nil {
+			return v, err
+		}
+		rhythm, err := finevisual.MeasureRhythm(ctx, path)
+		if err != nil || rhythm.SourceSHA != r.Receipt.VideoSHA256 {
+			return v, errors.New("unbound candidate rhythm evidence")
+		}
+		visual, err := measureFinePlan(ctx, record.Plan, source, path, r.Receipt.VideoSHA256)
+		if err != nil {
+			return v, err
+		}
+		items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, false)
+		if err != nil {
+			return v, err
+		}
+		a := templateFineAttempt{Plan: candidate, Render: rref, Rhythm: rhythm, Visual: visual, Editorial: items}
+		v.Receipt, err = saveJSON(ctx, store, a)
+		if err != nil {
+			return v, err
+		}
+		attempts[candidate] = v.Receipt
+		v.Cases = []productioncycle.CaseResult{{ID: "rhythm_screen", Passed: finevisual.RhythmScreen(ref, rhythm)}, {ID: "sampled_visual", Passed: visual.Passed}, {ID: "editorial_av", Passed: visualVerdictsPassed(items, len(record.Plan.SceneProgram.Scenes))}}
+		return v, nil
+	}
+	opt.Repair = func(ctx context.Context, candidate, suite artifact.Ref, last productioncycle.Verification) (artifact.Ref, error) {
+		record, err := load(ctx, candidate)
+		if err != nil {
+			return artifact.Ref{}, err
+		}
+		a, err := artifact.ReadJSON[templateFineAttempt](ctx, store, last.Receipt, maxArtifact)
+		if err != nil || a.Plan != candidate {
+			return artifact.Ref{}, errors.New("repair requires actual candidate evidence")
+		}
+		for _, v := range a.Editorial {
+			if v.Sound != "pass" {
+				return artifact.Ref{}, fmt.Errorf("scene %d requires audio capability or review: %s", v.Scene, v.Reason)
+			}
+		}
+		targets := templateRepairTargets(*record.Plan.SceneProgram, a, ref)
+		if len(targets) == 0 {
+			return artifact.Ref{}, errors.New("no actionable scene interval")
+		}
+		updated, err := reviseTemplateScenes(ctx, store, record, *resources.TemplateProfile, resources.TemplateModel, targets,
+			map[string]any{"rhythm": a.Rhythm, "visual": a.Visual, "editorial": a.Editorial})
+		if err != nil {
+			return artifact.Ref{}, err
+		}
+		return saveJSON(ctx, store, updated)
+	}
+	report, err := productioncycle.Run(ctx, opt)
+	if experienceErr := recordSceneExperience(ctx, store, resources.ExperienceRoot, profile.Rhythm.SourceSHA, report); experienceErr != nil {
+		err = errors.Join(err, experienceErr)
+	}
+	if saveErr := writeLocalVideoJSON(filepath.Join(resources.OutputRoot, "template-finecycle.json"), report); saveErr != nil {
+		return nil, artifact.Ref{}, errors.Join(err, saveErr)
+	}
+	if err != nil {
+		return nil, artifact.Ref{}, err
+	}
+	if report.Status != "holdout_passed" || selected == nil {
+		return nil, artifact.Ref{}, fmt.Errorf("template finecut screening blocked: %s (%s)", report.Status, report.FailureStage)
+	}
+	// Return the accepted scene plan together with its actual rendered video.
+	p, err := capabilityOutput("editing_plan", report.Current)
+	if err != nil {
+		return nil, artifact.Ref{}, err
+	}
+	selected["editing_plan"] = p["editing_plan"]
+	return selected, selectedEvidence, nil
+}

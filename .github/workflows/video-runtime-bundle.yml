@@ -1,0 +1,84 @@
+name: Offline video runtime bundle
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths:
+      - '.github/workflows/video-runtime-bundle.yml'
+      - 'tools/video/ci-runtime-bundle.sh'
+permissions:
+  contents: read
+concurrency:
+  group: offline-video-runtime-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - name: Test ASR timestamp normalization
+        run: python -m unittest discover -s tools/asr -p 'test_*.py'
+      - name: Prepare offline runtime bundles and verify ASR
+        run: bash tools/video/ci-runtime-bundle.sh
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-bin-${{ github.sha }}
+          path: ${{ runner.temp }}/af-runtime-bundle/bin.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - name: Upload offline Python wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-wheels-${{ github.sha }}
+          path: ${{ runner.temp }}/af-runtime-bundle/wheels.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - name: Upload multilingual ASR model
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-asr-${{ github.sha }}
+          path: ${{ runner.temp }}/af-runtime-bundle/asr.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - name: Upload HyperFrames dependency tree
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-hyperframes-${{ github.sha }}
+          path: ${{ runner.temp }}/af-runtime-bundle/hyperframes.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - name: Upload browser cache
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-browser-${{ github.sha }}
+          path: ${{ runner.temp }}/af-runtime-bundle/browser.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - name: Upload checksums and version manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-manifest-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/af-runtime-bundle/SHA256SUMS
+            ${{ runner.temp }}/af-runtime-bundle/environment.txt
+          retention-days: 3
+          if-no-files-found: error

@@ -1,0 +1,145 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+
+	"github.com/liangyt123/agentfactory/videoingest"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+// Text reconciliation is a draft, not proof of listening or permission to
+// render. The actual editorial audio gate remains independent.
+type captionPreflight struct {
+	Schema     string           `json:"schema_version"`
+	Base       string           `json:"base_plan_sha256"`
+	Hypotheses artifact.Ref     `json:"hypotheses"`
+	Draft      []captionVerdict `json:"draft"`
+	Probes     []asrHypothesis  `json:"focused_asr"`
+}
+
+func captionProbeWindows(plan videoingest.EditingPlan, items []captionVerdict) ([]asrWindow, error) {
+	if err := validateCaptionVerdicts(plan.Captions, 0, items); err != nil {
+		return nil, err
+	}
+	windows := []asrWindow{}
+	texts := make([]string, len(items))
+	for i, v := range items {
+		texts[i] = v.After
+		if v.Status == "uncertain" {
+			c := plan.Captions[i]
+			a := max(int64(0), c.StartFrame*1000/30-800)
+			b := min(plan.SourceDurationMS, (c.EndFrame*1000+29)/30+800)
+			if b <= a || b-a > 30000 || len(windows) >= 64 {
+				return nil, errors.New("caption focus budget exceeded")
+			}
+			windows = append(windows, asrWindow{First: i, End: i + 1, StartMS: a, EndMS: b})
+		}
+	}
+	if _, err := videoingest.ApplyCaptionText(plan, texts); err != nil {
+		return nil, err
+	}
+	return windows, nil
+}
+
+func validateCaptionPreflight(record hfPlanRecord, h captionHypotheses, e captionPreflight) error {
+	base, err := captionBaseDigest(record)
+	if err != nil || e.Schema != "agentfactory.caption-preflight/v1" || e.Base != base || h.Base != base || h.Transcript != record.Transcript || len(h.Items) != len(record.Plan.Captions) {
+		return errors.New("caption preflight base mismatch")
+	}
+	windows, err := captionProbeWindows(record.Plan, e.Draft)
+	if err != nil || len(windows) != len(e.Probes) {
+		return errors.New("caption preflight focus coverage mismatch")
+	}
+	for i, p := range e.Probes {
+		w := windows[i]
+		if p.Window != w {
+			return errors.New("caption focus window differs")
+		}
+		last := float64(w.StartMS) / 1000
+		for _, s := range p.Alternative {
+			if s.Start < last || s.End <= s.Start || s.End*1000 > float64(w.EndMS)+.001 {
+				return errors.New("caption focus segment outside measured window")
+			}
+			last = s.End
+			for _, word := range s.Words {
+				if word.Start*1000 < float64(w.StartMS)-.001 || word.End*1000 > float64(w.EndMS)+.001 || word.End <= word.Start {
+					return errors.New("caption focus word outside measured window")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func loadCaptionPreflight(ctx context.Context, store artifact.Store, record hfPlanRecord, h captionHypotheses, ref artifact.Ref) (captionPreflight, error) {
+	e, err := artifact.ReadJSON[captionPreflight](ctx, store, ref, maxArtifact)
+	if err != nil {
+		return e, err
+	}
+	prior, err := artifact.ReadJSON[captionHypotheses](ctx, store, e.Hypotheses, maxArtifact)
+	if err != nil || !sameRecipeJSON(prior, h) {
+		return e, errors.New("caption preflight hypotheses changed")
+	}
+	return e, validateCaptionPreflight(record, h, e)
+}
+
+func buildCaptionPreflight(ctx context.Context, store artifact.Store, p *decisionProvider, record hfPlanRecord, h captionHypotheses, source, root, python, model string) (captionPreflight, artifact.Ref, error) {
+	var empty artifact.Ref
+	e := captionPreflight{Schema: "agentfactory.caption-preflight/v1", Base: h.Base, Draft: []captionVerdict{}, Probes: []asrHypothesis{}}
+	base, err := captionBaseDigest(record)
+	if err != nil || base != h.Base || h.Transcript != record.Transcript || len(h.Items) != len(record.Plan.Captions) {
+		return e, empty, errors.New("caption preflight input mismatch")
+	}
+	identity, err := videoingest.RoughCutSource(ctx, source, videoingest.FFmpegToolchain{})
+	if err != nil || identity.SHA256 != record.Plan.SourceSHA256 {
+		return e, empty, errors.New("caption preflight source changed")
+	}
+	e.Hypotheses, err = saveJSON(ctx, store, h)
+	if err != nil {
+		return e, empty, err
+	}
+	// Review even agreeing ASR hypotheses: both can misrecognize domain terms.
+	cues := record.Plan.Captions
+	for i := 0; i < len(cues); i += 24 {
+		end := min(i+24, len(cues))
+		input, err := json.Marshal(map[string]any{"first": i, "end_exclusive": end, "context": h.Items[max(0, i-5):min(len(cues), end+5)]})
+		if err != nil || len(input) > 180<<10 {
+			return e, empty, errors.New("caption preflight prompt exceeds budget")
+		}
+		type result struct {
+			Items []captionVerdict `json:"items"`
+		}
+		prompt := "Text-only caption preflight: inspect every cue, including agreeing ASR hypotheses. Propose obvious contextual spelling and domain terminology corrections, not rewriting or fact-checking the speaker. Keep numbers, negations and meaning unchanged. If a word is ambiguous, numeric or meaning-changing, or the original/output cue boundary makes it unclear, mark uncertain and keep before unchanged; the workflow will request focused ASR. Retain means no obvious text issue, NOT verified audio. Correct is a draft only. Do not claim to have heard speech. Output JSON {items:[{cue,before,after,status:retain|correct|uncertain,reason}]} for every cue in [first,end_exclusive), ordered; before is exact output_asr, after at most 28 characters. INPUT:\n" + string(input)
+		r, err := decideJSON[result](ctx, p, "caption-text-preflight", prompt, func(r result) error { return validateCaptionVerdicts(cues[i:end], i, r.Items) })
+		if err != nil {
+			return e, empty, err
+		}
+		e.Draft = append(e.Draft, r.Items...)
+	}
+	windows, err := captionProbeWindows(record.Plan, e.Draft)
+	if err != nil {
+		return e, empty, err
+	}
+	if len(windows) > 0 {
+		speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, record.Transcript, maxArtifact)
+		if err != nil {
+			return e, empty, err
+		}
+		e.Probes, err = recognizeASRWindows(ctx, python, model, source, filepath.Join(root, "caption-focused-asr"), speech, windows)
+		if err != nil {
+			return e, empty, err
+		}
+	}
+	if err := validateCaptionPreflight(record, h, e); err != nil {
+		return e, empty, err
+	}
+	after, err := videoingest.RoughCutSource(ctx, source, videoingest.FFmpegToolchain{})
+	if err != nil || after != identity {
+		return e, empty, errors.New("caption preflight source changed")
+	}
+	ref, err := saveJSON(ctx, store, e)
+	return e, ref, err
+}

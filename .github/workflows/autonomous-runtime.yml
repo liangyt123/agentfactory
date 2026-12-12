@@ -1,0 +1,121 @@
+name: Offline ASR runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths:
+      - 'tools/video/ci-asr-offline.sh'
+permissions:
+  contents: read
+concurrency:
+  group: offline-asr-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  asr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install public speech fixture generator
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends espeak-ng
+      - name: Build and test offline multilingual ASR
+        run: bash tools/video/ci-asr-offline.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: af-asr-wheels-${{ github.sha }}
+          path: ${{ runner.temp }}/af-asr-offline/archives/wheels.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - name: Validate actual model part count
+        id: asr_parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          parts=("$RUNNER_TEMP/af-asr-offline/archives/asr.part-"*)
+          (( ${#parts[@]} > 0 && ${#parts[@]} <= 8 ))
+          for ((i=0; i<${#parts[@]}; i++)); do
+            printf -v suffix '%02d' "$i"
+            [[ "${parts[i]}" == "$RUNNER_TEMP/af-asr-offline/archives/asr.part-$suffix" ]]
+          done
+          echo "count=${#parts[@]}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.asr_parts.outputs.count) > 0 }}
+        with:
+          name: af-asr-00-${{ github.sha }}
+          path: ${{ runner.temp }}/af-asr-offline/archives/asr.part-00
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.asr_parts.outputs.count) > 1 }}
+        with:
+          name: af-asr-01-${{ github.sha }}
+          path: ${{ runner.temp }}/af-asr-offline/archives/asr.part-01
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.asr_parts.outputs.count) > 2 }}
+        with:
+          name: af-asr-02-${{ github.sha }}
+          path: ${{ runner.temp }}/af-asr-offline/archives/asr.part-02
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.asr_parts.outputs.count) > 3 }}
+        with:
+          name: af-asr-03-${{ github.sha }}
+          path: ${{ runner.temp }}/af-asr-offline/archives/asr.part-03
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.asr_parts.outputs.count) > 4 }}
+        with:
+          name: af-asr-04-${{ github.sha }}
+          path: ${{ runner.temp }}/af-asr-offline/archives/asr.part-04
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.asr_parts.outputs.count) > 5 }}
+        with:
+          name: af-asr-05-${{ github.sha }}
+          path: ${{ runner.temp }}/af-asr-offline/archives/asr.part-05
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.asr_parts.outputs.count) > 6 }}
+        with:
+          name: af-asr-06-${{ github.sha }}
+          path: ${{ runner.temp }}/af-asr-offline/archives/asr.part-06
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.asr_parts.outputs.count) > 7 }}
+        with:
+          name: af-asr-07-${{ github.sha }}
+          path: ${{ runner.temp }}/af-asr-offline/archives/asr.part-07
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: af-asr-manifest-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/af-asr-offline/archives/SHA256SUMS
+            ${{ runner.temp }}/af-asr-offline/archives/model-revision.txt
+            ${{ runner.temp }}/af-asr-offline/archives/environment.txt
+            ${{ runner.temp }}/af-asr-offline/archives/asr-smoke.json
+          if-no-files-found: error
+          retention-days: 7

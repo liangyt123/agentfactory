@@ -1,0 +1,18 @@
+name: Original REA integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths: ['tools/research/rea.Dockerfile', 'tools/research/rea_smoke.py', '.github/workflows/rea.yml']
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t agentfactory-rea -f tools/research/rea.Dockerfile .
+      - run: docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev,size=1g --env HOME=/tmp --mount "type=bind,src=$PWD/tools/research,dst=/tests,readonly" --entrypoint python agentfactory-rea /tests/rea_smoke.py

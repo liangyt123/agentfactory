@@ -43,11 +43,13 @@ type reviewedGap struct {
 }
 
 type evidenceReviewReport struct {
-	Research artifact.Ref  `json:"research"`
-	Model    string        `json:"model"`
-	Calls    int           `json:"model_calls"`
-	Status   string        `json:"status"`
-	Items    []reviewedGap `json:"items"`
+	Research      artifact.Ref   `json:"research"`
+	Model         string         `json:"model"`
+	Calls         int            `json:"model_calls"`
+	Status        string         `json:"status"`
+	Items         []reviewedGap  `json:"items"`
+	LocalReview   []artifact.Ref `json:"local_review_required,omitempty"`
+	LocalUnknowns []artifact.Ref `json:"local_unknowns,omitempty"`
 }
 
 type evidenceReviewer func(context.Context, string, evidenceReviewInput) (evidenceAssessment, error)
@@ -123,10 +125,7 @@ func assessmentStatus(a, b evidenceAssessment) string {
 }
 
 func reviewResearch(ctx context.Context, store artifact.Store, ref artifact.Ref, modelName string, budget int, review evidenceReviewer) (evidenceReviewReport, error) {
-	out := evidenceReviewReport{Research: ref, Model: modelName, Status: "unverified", Items: []reviewedGap{}}
-	if budget < 2 || budget > maxReviewCalls || modelName == "" || review == nil {
-		return out, errors.New("review requires a model and 2..200 call budget")
-	}
+	out := evidenceReviewReport{Research: ref, Model: modelName, Status: "unverified", Items: []reviewedGap{}, LocalReview: []artifact.Ref{}, LocalUnknowns: []artifact.Ref{}}
 	report, err := artifact.ReadJSON[researchReport](ctx, store, ref, maxArtifact)
 	if err != nil {
 		return out, err
@@ -143,8 +142,31 @@ func reviewResearch(ctx context.Context, store artifact.Store, ref artifact.Ref,
 	if err != nil || digest(encoded) != report.Plan.SHA256 || int64(len(encoded)) != report.Plan.Size {
 		return out, errors.New("research plan does not match original learning receipts")
 	}
-	if report.Status != "external_unverified" || len(report.Results) > min(maxResearchCalls, len(plan.Items)) || report.Pending != len(plan.Items)-len(report.Results) {
+	hasLocalReview := len(plan.LocalReview) > 0 || len(plan.LocalUnknowns) > 0
+	expectedStatus := "no_researchable_gaps"
+	if len(plan.Items) > 0 {
+		expectedStatus = "external_unverified"
+		if hasLocalReview {
+			expectedStatus = "external_unverified_with_local_review"
+		}
+	} else if hasLocalReview {
+		expectedStatus = "local_review_required"
+	}
+	if report.Status != expectedStatus || len(report.Results) > min(maxResearchCalls, len(plan.Items)) ||
+		report.Pending != len(plan.Items)-len(report.Results) {
 		return out, errors.New("invalid research report coverage")
+	}
+	out.LocalReview = append(out.LocalReview, plan.LocalReview...)
+	out.LocalUnknowns = append(out.LocalUnknowns, plan.LocalUnknowns...)
+	if len(plan.Items) == 0 {
+		out.Status = expectedStatus
+		return out, nil
+	}
+	if budget < 2 || budget > maxReviewCalls || modelName == "" || review == nil {
+		return out, errors.New("review requires a model and 2..200 call budget")
+	}
+	if hasLocalReview {
+		out.Status = "unverified_with_local_review"
 	}
 	for i, r := range report.Results {
 		if r.ID != plan.Items[i].ID || (r.Status != "failed" && r.Status != "external_unverified") || (r.Status == "external_unverified") != (r.Response != nil) {

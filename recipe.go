@@ -460,19 +460,28 @@ func collectRecipeKnowledge(ctx context.Context, store artifact.Store, learningR
 	if len(chunkCoverage) != len(inv.Objects) {
 		return input, provenance, errors.New("chunk reviews do not cover the full source inventory")
 	}
-	facts, receiptGaps, receipts, err := collectReceiptFacts(ctx, store, inv, learning.Reconciliations)
+	var facts []recipeFact
+	var receiptGaps []recipeGap
+	var receipts []artifact.Ref
+	if learning.Domain != nil {
+		facts, receiptGaps, receipts, err = collectDomainRecipeKnowledge(ctx, store, *learning.Domain)
+	} else {
+		facts, receiptGaps, receipts, err = collectReceiptFacts(ctx, store, inv, learning.Reconciliations)
+	}
 	if err != nil {
 		return input, provenance, err
 	}
 	input.Facts = append(input.Facts, facts...)
-	input.Gaps = append(input.Gaps, receiptGaps...)
+	for _, gap := range receiptGaps {
+		appendRecipeGap(&input.Gaps, gap)
+	}
 	provenance.Receipts = receipts
 	plan, err := collectResearchPlan(ctx, store, learningRef)
 	if err != nil {
 		return input, provenance, err
 	}
 	for _, item := range plan.Items {
-		input.Gaps = append(input.Gaps, recipeGap{ID: item.ID, Kind: item.Gap.Kind, Question: item.Gap.Question, Status: "not_researched", Objects: item.Gap.Objects, Receipts: item.Receipts})
+		appendRecipeGap(&input.Gaps, recipeGap{ID: item.ID, Kind: item.Gap.Kind, Question: item.Gap.Question, Status: "not_researched", Objects: item.Gap.Objects, Receipts: item.Receipts})
 	}
 	for _, ref := range plan.LocalReview {
 		appendRecipeGap(&input.Gaps, recipeGap{ID: "gap-" + digest([]byte(ref.SHA256 + "\x00local-review"))[:16], Kind: "local_review", Question: "Review unresolved local reconciliation receipt.", Status: "unresolved", Receipts: []artifact.Ref{ref}})
@@ -528,7 +537,9 @@ func validateRecipeFields(fields []recipeField) error {
 		switch field.Type {
 		case "string", "number", "integer", "boolean", "object", "array":
 		default:
-			return errors.New("invalid contract field type")
+			if !isArtifactContract(field.Type) {
+				return errors.New("invalid contract field type")
+			}
 		}
 	}
 	return nil

@@ -56,6 +56,20 @@ A matching quote does not prove that a claim is semantically supported.
 Unknown/conflict and irrelevant dispositions are not acceptance certificates.
 There is no promotion to a certified knowledge base.
 
+### Video source ingestion
+
+The first video-ingestion stage uses local FFmpeg tools; install `ffmpeg` and `ffprobe` and keep the original clip private. Extract a bounded set of timestamped JPEG samples and immutable Evidence records:
+
+    go run . -ingest-video tutorial.mp4 -video-interval-ms 2500 -video-max-frames 120 -artifacts data/artifacts > data/video-ref.json
+
+The command hashes the original file, records container/stream metadata and tool versions, verifies that the source did not change during extraction, and writes frame artifacts plus Evidence IDs to the private artifact store. Audio presence creates an open transcription Unknown. Reaching the frame cap creates an open Unknown for the unsampled tail. The original video is not modified or embedded in Evidence Bundles; the report retains only its logical source URI and SHA-256. Override tool locations with `-ffmpeg` and `-ffprobe` when they are not on `PATH`.
+
+This stage does **not** transcribe speech or interpret the visual content of frames. A sampled frame proves only that a frame was decoded at that timestamp; it does not prove movement or the intervening sequence. Attach the resulting report to a text-learning run with `-video-report`:
+
+    go run . -srt tutorial.srt -json tutorial.json -doc companion.md -learn -max-calls 100 -video-report data/video-ref.json -artifacts data/artifacts > data/learning-ref.json
+
+Replace the illustrative call budget with the bound reported by `-learn-plan`. The video metadata, frame Evidence and pending Unknowns are merged into the learning run's `domain_snapshot`; the text model still receives text sources only. Audio-transcription and unsampled-tail Unknowns are retained in `local_unknowns` during research planning and are not sent to an unrelated external MCP search tool. `-learn-plan` deliberately rejects `-video-report` because it does not inspect visual evidence. See [the video validation plan](docs/VIDEO-VALIDATION.md).
+
 ## Framework boundary
 
 StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
@@ -63,9 +77,24 @@ StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.
-Next: persistent run recovery, independent external source authentication,
-Recipe-to-request generalization, project execution and independent
-experimental validation.
+Next: persistent learning-run recovery, multimodal visual interpretation and
+transcript/frame temporal alignment, independent external source authentication, Recipe-to-request generalization,
+project execution and independent experimental validation.
+
+### MCP-connected StepHarbor execution
+
+AgentFactory includes a reusable MCP client for stdio and Streamable HTTP,
+plus an optional service that registers explicitly allowlisted tools as typed
+StepHarbor capabilities through `workflow.BindDAG` and
+`service.RegisterGraph`. Non-read-only tools require explicit approval,
+`idempotentHint`, and a non-destructive effect annotation; open-world access
+requires a separate approval. Destructive and non-idempotent tools remain
+rejected. Use the StepHarbor MCP bridge for interactive workflow discovery,
+validation, submission and progress inspection. See the
+[full integration guide](docs/MCP-INTEGRATION.md) and
+[example service configuration](examples/agentfactory-mcp.config.example.json).
+REA can connect as a stdio provider, but its session lifecycle and Evidence
+Bundle import/export are the next specialized integration layer.
 
 ### Candidate learning
 
@@ -130,6 +159,46 @@ resume across a process restart. The optional MCP research stage below collects 
 it does not certify or automatically merge knowledge.
 The offline fixture model tests execution, not AI understanding.
 
+### Evidence, Knowledge and Unknown domain snapshot
+
+Each completed learning run now writes a `domain_snapshot` artifact:
+
+- **Evidence** records preserve source hashes, logical source identity, exact
+  locations, normalized source objects and limitations.
+- **Knowledge** facts reference Evidence IDs and exact quotes. They remain
+  `candidate_only` or `unresolved`; promotion requires a separate runtime,
+  automated-test, human or differential verification receipt.
+- **Unknown** records track research gaps through explicit lifecycle events.
+  A gap cannot be resolved by model confidence or an MCP call alone.
+
+The research planner consumes this Unknown ledger, and Recipe compilation
+consumes the candidate Knowledge facts and their source links. Video reports
+can be attached to a text-learning run with `-video-report`; their metadata and
+frame Evidence are included in the same domain snapshot. If subtitles are also
+supplied, the audio-transcription gap becomes `partially_resolved`, never
+`resolved`, until an independent audio-to-transcript alignment check exists. The portable
+Evidence Bundle API exports/imports records and their referenced artifacts
+with digest verification:
+
+~~~go
+bundle, err := evidence.ExportBundle(ctx, store, recordRefs)
+if err != nil { return err }
+restoredRefs, err := evidence.ImportBundle(ctx, anotherStore, bundle)
+~~~
+
+The bundle includes referenced raw/normalized artifacts and requires parent
+Evidence records for derived records, but does not silently embed a large
+original video or binary; the source URI and SHA-256 remain in the record. It
+does not yet package Knowledge and Unknown ledgers as one cross-store archive.
+See [the domain contracts](docs/EVIDENCE-KNOWLEDGE-UNKNOWN.md).
+
+The next architecture acceptance input will be a short edited video supplied
+separately. Bounded metadata/frame ingestion and Evidence attachment to a text
+learning snapshot are implemented; speech recognition, visual semantic analysis,
+transcript/frame temporal alignment and real game-runtime verification are not
+yet claimed as implemented. The acceptance procedure is
+defined in [the video validation plan](docs/VIDEO-VALIDATION.md).
+
 ### Optional gap-driven MCP research
 
 Save the learning command's JSON artifact reference in a private file under
@@ -140,8 +209,12 @@ data/ (the directory is ignored by Git). Preview the research plan offline:
 This traverses the root and child reconciliation receipts and merges exact
 duplicate gap questions of the same kind, retaining every referenced original
 object and receipt. Unresolved receipts remain in local_review_required even
-if they contain no explicit question. The original learning report is never
-modified.
+if they contain no explicit question. Modality-specific gaps such as audio
+transcription and unsampled video tails are preserved in `local_unknowns`; they
+are not sent to an unrelated external search tool. Running `-research` when
+only local Unknowns remain writes a `local_review_required` report without
+opening an MCP session; mixed runs are marked `external_unverified_with_local_review`.
+The original learning report is never modified.
 
 To execute, configure a trusted, separately permission-restricted MCP server:
 AF_MCP_ENDPOINT is the exact HTTPS Streamable HTTP endpoint (HTTP is allowed
@@ -160,8 +233,9 @@ or receipt references. No tool or endpoint is chosen by a model.
 
     go run . -research-from data/learning-ref.json -research -research-max-calls 10 -artifacts data/artifacts > data/research-ref.json
 
-The explicit call budget is 1..100; the bounded sequential batch is separate
-from the learning DAG and its model budget. Results are immutable artifacts
+The explicit call budget is 1..100; selected questions execute as independent
+StepHarbor DAG nodes (maximum parallelism 4), separate from the learning DAG
+and its model budget. Results are immutable artifacts
 marked external_unverified, with failures and the count of unattempted items
 recorded separately. Responses are capped at 1 MiB, redirects are disabled,
 and no returned commands or links are executed. The report is not a verified
@@ -313,3 +387,38 @@ The authoritative Go contract is `GameProject` in `gameproject.go`. `DecodeGameP
 **Editor provenance:** no editor walkthrough video was supplied. The Studio UI and authoring workflow are an explicit AgentFactory design decision based on the required game output. They are not presented as tutorial-derived facts. Unknown game behavior remains an evidence gap; the editor is a tool to author and validate the chosen implementation, not a substitute for reference evidence.
 
 **Important current boundary:** this is the authoring/data-contract layer. It does not yet generate game source code, import and hash real assets automatically, run the generated game, or perform browser acceptance/repair loops. Those are the next AgentFactory production-execution capabilities. Schema validation alone is not a playable-game acceptance result.
+
+### Candidate game production and acceptance
+
+- [Recipe skill comparison](docs/SKILL-EVALUATION.md)
+- [Game candidate generation and export](docs/GAME-GENERATION.md)
+- [Independent runtime verification and bounded repair](docs/RUNTIME-VERIFICATION.md)
+- [Short-video end-to-end acceptance](docs/VIDEO-VALIDATION.md)
+
+Generation, structural validation, runtime scenario results and final
+video fidelity are distinct acceptance scopes.
+
+The shared [production lifecycle](docs/PRODUCTION-CYCLE.md) supports both the browser game adapter and an executable algorithm example.
+
+[Registered production execution](docs/PRODUCTION-EXECUTION.md) binds trusted typed capabilities to a validated production plan.
+
+[Experience-driven skill optimization](docs/SKILL-EXPERIENCE.md) derives scoped development evidence and proposes immutable Recipe revisions.
+
+[Skill catalog and planning promotion](docs/SKILL-CATALOG.md) support durable local search, validated admission and rollback.
+
+[Skill composition](docs/SKILL-COMPOSITION.md) supports registered cross-domain capabilities, semantic discovery, pinned DAG execution and scoped replay-based reuse.
+
+[Video speech and shot timeline](docs/VIDEO-TIMELINE.md) supports offline ASR and source-bound timestamp joins.
+
+[RoughCut](docs/ROUGH-CUT.md) produces source-bound reviewable oral-presentation cut plans and structurally checked video exports.
+
+[HyperFrames local provider](docs/HYPERFRAMES.md) adds experimental source-bound fine-editing and rendering capabilities.
+
+[Local raw-video production](docs/HYPERFRAMES.md#local-raw-video-production) accepts an original oral presentation and runs the typed production graph.
+
+### External research and Resource2Skill
+
+Use [the Resource2Skill integration guide](docs/RESOURCE2SKILL.md) for the pinned
+original skill wiki audit/inspection adapter and offline external media research.
+No nested agent harness, Docker or separate model API is required for external
+research; upstream model-driven distillation is a separate optional capability.

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "presenter_circle_entry",
+    "status": "mechanism_observed",
+    "mechanism": "A brief occluding flash, blurred same-source background, and circular presenter with lateral rotation entry. Preserve independent speech clock.",
+    "tags": "presenter circle flash blur transition rotation"
+  },
+  {
+    "id": "persistent_anchor_layers",
+    "status": "mechanism_observed",
+    "mechanism": "Keep a stable explanatory object while independently timed foreground objects, document layers and labels enter or move; maintain visual hierarchy.",
+    "tags": "layers anchor document foreground depth motion"
+  },
+  {
+    "id": "depth_and_stack",
+    "status": "candidate_only",
+    "mechanism": "Use independently animated generic plates, 3-axis rotation and staggered keyframes for spatial relationships. Label schematics; do not imply vendor-specific factual design.",
+    "tags": "plate 3d perspective depth stack keyframes"
+  },
+  {
+    "id": "cue_level_timing",
+    "status": "mechanism_observed",
+    "mechanism": "Align visual changes with the actual clause or keyword rather than arbitrary fixed intervals; avoid repeated full-screen layouts.",
+    "tags": "caption cue timing speech rhythm"
+  },
+  {
+    "id": "motion_metric_regression",
+    "status": "negative_experience",
+    "mechanism": "Prior experiments reduced the longest low-motion interval but increased overall low-change fraction. Do not certify style with motion metrics or introduce irrelevant motion. Review actual content, motion and sound.",
+    "tags": "evaluation rhythm motion regression failure"
+  },
+  {
+    "id": "no_manual_product_patch",
+    "status": "negative_experience",
+    "mechanism": "One-off hand-authored scene renders did not prove reusable production. Keep changes in typed scene programs and verify actual workflow output.",
+    "tags": "production evaluation workflow regression"
+  }
+]
