@@ -188,7 +188,7 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 		b.WriteString("#presenter{left:216px;top:654px;width:288px;height:288px;object-fit:cover;border-radius:50%;border:5px solid #5dd2bd;background:#080c12}.quote{left:72px;top:300px;width:576px;min-height:180px;padding:32px;background:#1b3042;border-left:8px solid #5dd2bd;border-radius:18px;font-size:42px;line-height:1.45;text-align:left;overflow-wrap:anywhere;z-index:2}.caption{bottom:140px}")
 	}
 	if p.SceneProgram != nil {
-		b.WriteString("#presenter-wrap{position:absolute;left:0;top:0;width:720px;height:1280px;overflow:hidden;z-index:0}#presenter-wrap #presenter{left:0;top:0;width:100%;height:100%;border:0;border-radius:0;object-fit:cover}")
+		b.WriteString("#presenter-wrap{position:absolute;left:0;top:0;width:720px;height:1280px;overflow:hidden;z-index:10}#presenter-wrap #presenter{left:0;top:0;width:100%;height:100%;border:0;border-radius:0;object-fit:cover}#root>.caption{z-index:100}#root>#title{z-index:90}#root>.quote{z-index:65}#root>img[id^=illustration-]{z-index:64!important}#root>div[id^=illustration-label-]{z-index:66!important}")
 	}
 	b.WriteString("</style></head><body>")
 	duration := hfSeconds(p.Frames)
