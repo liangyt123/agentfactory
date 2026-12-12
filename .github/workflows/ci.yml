@@ -42,5 +42,9 @@ jobs:
           python3 -m unittest discover -s tools/video -p 'test_director_cache.py' -v
           python3 -m unittest discover -s tools/video -p 'test_external_agent.py' -v
           python3 -m py_compile tools/video/director_cycle.py tools/video/director_runtime.py tools/video/director_render.py tools/video/director_audit.py tools/video/external_agent.py
+      - name: Validate reverse-research experiment contract
+        run: |
+          python3 -m unittest discover -s tools/research -p 'test_experiment_protocol.py' -v
+          python3 -m py_compile tools/research/circle_motion_research.py
       - run: go vet ./...
       - run: go test -race ./...
