@@ -173,7 +173,7 @@ func ApplySemanticEvidence(base RoughCutPlan, evidence SemanticEvidence, ref art
 		}
 		b := utterances[best]
 		c := CutCandidate{ID: fmt.Sprintf("cut-%04d", len(out.Candidates)+1), Kind: "semantic_retake",
-			Range: CutRange{StartMS: base.Tokens[a.First].StartMS, EndMS: base.Tokens[a.Last].EndMS},
+			Range:  CutRange{StartMS: base.Tokens[a.First].StartMS, EndMS: base.Tokens[a.Last].EndMS},
 			Reason: fmt.Sprintf("Embedding cosine %.4f; possible paraphrased retake, not verified equivalent. Check facts, negation, numbers and intent.", bestScore)}
 		for k := a.First; k <= a.Last; k++ {
 			c.Tokens = append(c.Tokens, k)
