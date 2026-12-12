@@ -409,3 +409,5 @@ The shared [production lifecycle](docs/PRODUCTION-CYCLE.md) supports both the br
 [Skill composition](docs/SKILL-COMPOSITION.md) binds selected skills and typed cross-skill dependencies.
 
 [Video speech and shot timeline](docs/VIDEO-TIMELINE.md) supports offline ASR and source-bound timestamp joins.
+
+[RoughCut](docs/ROUGH-CUT.md) produces source-bound reviewable oral-presentation cut plans and structurally checked video exports.

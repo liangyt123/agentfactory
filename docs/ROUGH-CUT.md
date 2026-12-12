@@ -1,0 +1,71 @@
+# RoughCut: original oral presentation to reviewed base video
+
+This is a conservative first implementation, separate from visual packaging
+and template learning. The upstream project
+[auto-videocut](https://github.com/domyweb666/auto-videocut) inspired the
+separation of raw timestamp evidence, content selection, cut boundaries,
+source/output mapping and export checks. Our implementation is independent;
+no upstream program or private footage is imported. Reference source blobs:
+
+- detect_retakes.js: 95068cdf4005b3005998ced83edc439d95836f2a
+- refine_segments.js: bbe2e890b50dac322d6364277583efd3bb2c0a40
+- build_timeline_map.js: 32c2c04c5e0087f780325bd6d64354c349a91e5d
+- verify_export.js: e0756b8ca60d4cf70d012675e338483ad8bbf1f3
+
+## Workflow
+
+Run the offline ASR adapter first (see VIDEO-TIMELINE.md). Supply the raw
+unpolished transcript; correcting away repeated words before analyzing the
+video destroys retake evidence. The planner validates source SHA-256 and
+complete word coverage. It measures real 10ms PCM RMS windows, proposes
+shortening quiet gaps with protected word margins, and finds exact adjacent
+utterance-prefix retakes. It does not invent character-level timestamps from
+multi-character tokens. It rejects overlapping word timings for manual review.
+The initial thresholds (-35 dBFS, 1200ms minimum quiet gap, 450/800ms pause,
+80ms guard) are engineering defaults, not learned or upstream calibration.
+
+```sh
+go run . roughcut-plan -source raw.mp4 -asr data/asr/transcript.json > data/roughcut-plan.json
+```
+
+The result includes the immutable ref and candidate list. Save the ref field
+as data/roughcut-ref.json. Inspect every proposed cut in the original video.
+Prepare data/approval.json with the same ref and an explicit list of approved
+candidate IDs: {"plan": <ref object>, "approved_candidate_ids":["cut-0001"]}.
+An empty list retains all original speech. Nothing is deleted implicitly.
+
+```sh
+go run . roughcut-render -source raw.mp4 -from data/roughcut-ref.json -approval data/approval.json -output data/roughcut
+```
+
+The renderer remeasures the plan from its original transcript and media.
+It rounds quiet cuts inward, rounds approved retakes outward only when no
+retained token is touched, rejects conflicting retakes and caps removed time
+at 25%. It supports local clips up to 30 minutes / 512 MiB with near-zero
+stream starts and closely matching stream durations. It normalizes to 30fps
+and 48kHz, trims both streams on a shared frame/sample grid, encodes once,
+and derives subtitles directly from retained tokens. The output directory
+must be new. It includes roughcut.mp4, roughcut.srt and receipt.json.
+The planned frame-grid map is not a measured per-packet timestamp map.
+
+The export is decoded and checked for frame count, audio/video durations
+and residual long quiet intervals. The receipt binds hashes, EDL, and the
+actual media measurements; the artifact receipt also binds the plan and
+explicit approval. The output is **structural_checks_passed_not_semantically_verified**.
+It does not establish that real speech is correctly transcribed or that
+local lip motion is synchronized. Re-ASR, independent seam listening,
+fuzzy/semantic retake detection, waveform
+valley search, protected expressions, variable-frame-rate preservation,
+visual review UI and runtime SkillOpt promotion remain follow-up work.
+
+Tests cover measured silence, review-only retakes, protected token boundaries,
+subtitle mapping, and a real FFmpeg synthetic tone/video fixture. The fixture
+does not test ASR accuracy or real human speech.
+
+## Optional model advisory review
+
+```sh
+go run . roughcut-review -from data/roughcut-ref.json -max-calls 8
+```
+
+Uses AF_ENDPOINT / AF_MODEL with explicit bounded calls, at most 16 retake candidates per batch. The model sees original token IDs and surrounding context. It may recommend keep, suggest_delete, or uncertain, but cannot add candidates or grant approval. This is advisory rather than independent semantic verification. The operator still supplies the explicit approval list.
