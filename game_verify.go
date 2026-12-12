@@ -255,6 +255,48 @@ func runIsolatedBrowser(ctx context.Context, image string, files map[string][]by
 	return out, nil
 }
 
+type gameRuntimeVerifier func(context.Context, string, map[string][]byte, runtimeSuite) (runtimeOutput, error)
+
+func verifyGameCandidate(ctx context.Context, store artifact.Store, candidate, suiteRef artifact.Ref, suite runtimeSuite, image string, verify gameRuntimeVerifier) (artifact.Ref, runtimeOutput, string, error) {
+	var result runtimeOutput
+	files, err := loadGameCandidateFiles(ctx, store, candidate)
+	if err != nil {
+		return artifact.Ref{}, result, "", err
+	}
+	result, err = verify(ctx, image, files, suite)
+	if err != nil {
+		return artifact.Ref{}, result, "", err
+	}
+	status, err := validateRuntimeOutput(suite, result)
+	if err != nil {
+		return artifact.Ref{}, result, "", err
+	}
+	receipt := runtimeReceipt{SchemaVersion: "agentfactory.runtime-receipt/v1", Candidate: candidate, Suite: suiteRef,
+		Image: image, HarnessSHA256: digest([]byte(trustedBrowserVerifier)), Status: status, Results: result}
+	ref, err := saveJSON(ctx, store, receipt)
+	return ref, result, status, err
+}
+
+func readRuntimeSuite(path string) (runtimeSuite, error) {
+	var suite runtimeSuite
+	raw, err := readSource(path)
+	if err != nil {
+		return suite, err
+	}
+	if len(raw) > 128<<10 {
+		return suite, errors.New("runtime suite exceeds size limit")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&suite); err != nil {
+		return suite, err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return suite, errors.New("trailing runtime suite data")
+	}
+	return suite, validateRuntimeSuite(suite)
+}
+
 func runGameVerify(args []string) error {
 	fs := flag.NewFlagSet("game-verify", flag.ContinueOnError)
 	from := fs.String("from", "", "game candidate reference")
@@ -274,23 +316,8 @@ func runGameVerify(args []string) error {
 	if err != nil || ref == nil {
 		return errors.New("invalid game candidate reference")
 	}
-	raw, err := readSource(*suitePath)
+	suite, err := readRuntimeSuite(*suitePath)
 	if err != nil {
-		return err
-	}
-	if len(raw) > 128<<10 {
-		return errors.New("runtime suite exceeds size limit")
-	}
-	var suite runtimeSuite
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&suite); err != nil {
-		return err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return errors.New("trailing runtime suite data")
-	}
-	if err := validateRuntimeSuite(suite); err != nil {
 		return err
 	}
 	store, err := artifact.NewFilesystem(*artifactDir, maxArtifact)
@@ -299,25 +326,11 @@ func runGameVerify(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	files, err := loadGameCandidateFiles(ctx, store, *ref)
-	if err != nil {
-		return err
-	}
 	suiteRef, err := saveJSON(ctx, store, suite)
 	if err != nil {
 		return err
 	}
-	result, err := runIsolatedBrowser(ctx, *image, files, suite)
-	if err != nil {
-		return err
-	}
-	status, err := validateRuntimeOutput(suite, result)
-	if err != nil {
-		return err
-	}
-	receipt := runtimeReceipt{SchemaVersion: "agentfactory.runtime-receipt/v1", Candidate: *ref, Suite: suiteRef,
-		Image: *image, HarnessSHA256: digest([]byte(trustedBrowserVerifier)), Status: status, Results: result}
-	report, err := saveJSON(ctx, store, receipt)
+	report, _, status, err := verifyGameCandidate(ctx, store, *ref, suiteRef, suite, *image, runIsolatedBrowser)
 	if err != nil {
 		return err
 	}

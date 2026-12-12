@@ -387,3 +387,13 @@ The authoritative Go contract is `GameProject` in `gameproject.go`. `DecodeGameP
 **Editor provenance:** no editor walkthrough video was supplied. The Studio UI and authoring workflow are an explicit AgentFactory design decision based on the required game output. They are not presented as tutorial-derived facts. Unknown game behavior remains an evidence gap; the editor is a tool to author and validate the chosen implementation, not a substitute for reference evidence.
 
 **Important current boundary:** this is the authoring/data-contract layer. It does not yet generate game source code, import and hash real assets automatically, run the generated game, or perform browser acceptance/repair loops. Those are the next AgentFactory production-execution capabilities. Schema validation alone is not a playable-game acceptance result.
+
+### Candidate game production and acceptance
+
+- [Recipe skill comparison](docs/SKILL-EVALUATION.md)
+- [Game candidate generation and export](docs/GAME-GENERATION.md)
+- [Independent runtime verification and bounded repair](docs/RUNTIME-VERIFICATION.md)
+- [Short-video end-to-end acceptance](docs/VIDEO-VALIDATION.md)
+
+Generation, structural validation, runtime scenario results and final
+video fidelity are distinct acceptance scopes.

@@ -34,3 +34,21 @@ or protection against all browser/container vulnerabilities. Use a trusted
 Docker host, patched image and independently designed behavioral tests.
 A candidate could implement misleading visible labels; behavioral and
 visual review still matter. No automatic skill promotion follows a pass.
+
+## Bounded repair and independent holdout
+
+```sh
+go run . game-cycle -from data/game-ref.json -suite data/development.json -holdout data/holdout.json -image local/verifier@sha256:<actual-digest> -max-repairs 2 -artifacts data/artifacts > data/cycle-ref.json
+```
+
+StepHarbor executes a fixed, bounded sequence of development verification,
+repair, repeated regression verification, and one final holdout run. The
+repair model sees only the development observations and test contract. It
+cannot replace assets, the project contract, the harness or either suite.
+Every attempt and receipt is immutable. A regression stops the run; the
+last non-regressing candidate is retained as `best`. Exhausted budgets and
+infrastructure errors are not passes. Holdout failures are not sent back
+to the repair model. A holdout pass is scoped to the supplied scenarios,
+not a full fidelity certificate or skill promotion. Suites must be created
+independently; duplicate scenario sequences are rejected, but that check
+cannot establish semantic independence.

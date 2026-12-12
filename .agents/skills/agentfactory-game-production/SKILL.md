@@ -63,7 +63,7 @@ Do not imply that these controls replicate an unseen tutorial editor.
 
 ## Current capability boundary
 
-The GameProject contract and Studio authoring layer are implemented first. Autonomous source generation, safe workspace execution, browser-driven acceptance, evidence-based repair and final fidelity certification remain separate production capabilities. Do not mark them implemented until code and end-to-end tests prove them.
+The GameProject contract and Studio authoring layer are implemented. Use the immutable Recipe and held-out planning comparison in docs/SKILL-EVALUATION.md, candidate generation in docs/GAME-GENERATION.md, and bounded independent browser verification and repair in docs/RUNTIME-VERIFICATION.md. These are initial implementations; actual video, provider, browser and fidelity acceptance must be demonstrated before claiming completion. Do not introduce a second workflow scheduler or duplicate skill schema.
 
 ## Evidence -> Knowledge -> Unknown
 

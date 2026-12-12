@@ -3,9 +3,7 @@
 This document defines the end-to-end acceptance run for the short edited video
 that will be supplied as a real test input. Bounded metadata probing, periodic
 frame extraction and attachment of video Evidence to a text-learning domain
-snapshot are implemented. Speech recognition, visual semantic interpretation,
-transcript/frame temporal alignment and game-runtime verification remain
-separate capabilities.
+snapshot are implemented. Speech recognition, visual semantic interpretation and transcript/frame temporal alignment remain separate capabilities. Candidate game generation and scoped browser verification/repair now have initial implementations; the real clip end-to-end run remains unverified.
 
 ## Input contract
 
@@ -77,11 +75,10 @@ frames. Record coverage and sampling limitations explicitly.
    held-out evaluation can establish an improvement. Keep baseline and
    candidate versions immutable; report task success, regressions, cost and
    unresolved cases.
-7. **Produce** — AgentFactory uses the accepted Skill to create a game project.
+7. **Produce** — use the [candidate generation](GAME-GENERATION.md) implementation to turn a validated production plan into a game project. A candidate Recipe is not an accepted Skill.
    Keep the project schema, asset hashes, collision configuration and source
    provenance.
-8. **Verify** — run real browser/gameplay scenarios using visible input and
-   observable state. Verify save/reload behavior, movement, collision,
+8. **Verify** — use [independent runtime verification and bounded repair](RUNTIME-VERIFICATION.md) to run real browser/gameplay scenarios using visible input and observable state. Verify save/reload behavior, movement, collision,
    animation and any behavior claimed from the clip. Do not use test-only
    teleportation or hidden state mutation to manufacture success.
 9. **Bundle** — export the relevant Evidence Bundle, import it into a fresh
