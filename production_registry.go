@@ -346,6 +346,9 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					}
 				}
 				record, err := compileHFPlan(ctx, store, source, transcript, &media, title, layout)
+				if err == nil && resources.TemplateProfile != nil {
+					record, err = buildCaptionDecision(ctx, store, record, resources.TemplateModel, source)
+				}
 				if err == nil && resources.FineAssets != nil {
 					record, err = buildFineAssetPlan(ctx, store, record, *resources.FineAssets)
 				}

@@ -51,7 +51,15 @@ Optional offline local review runtime workflow is manual-only. ASR and
 binary builds remain independent.
 
 Current handoffs: actual-output roughcut retake audit, source-bound repair
-selection, scene planning/repair and final retake audit. Independent
-visual-semantic review, template object research, subtitle correction and
-whole-job resume are not yet connected to this contract. No release gate
+selection, sampled reference research, audio-bound caption review, scene
+planning/repair, actual candidate still review and final retake audit.
+Media attachments are private numbered JPEG/WAV files. Their role, filename
+and exact SHA256 are in request.json; the host must inspect the specified
+files. The producer rechecks bytes before accepting a response. Never claim
+to hear or see an attachment if the host cannot access or interpret it.
+No direct edits to video, only typed responses.
+
+Sampled reference research and two scene still review passes do not certify
+continuous motion, audio, or general aesthetic quality. Whole-job resume
+and independent comprehensive acceptance remain unresolved. No release gate
 is relaxed by changing the decision provider.

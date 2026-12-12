@@ -97,12 +97,21 @@ func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout 
 		p.Captions = append(p.Captions, EditingCaption{StartFrame: a, EndFrame: z, Text: strings.TrimSpace(b.String())})
 		i = j
 	}
-	if editingSemantic(layout) {
-		p.Cards, err = semanticEditingCards(p)
+	if err := deriveEditingCards(&p); err != nil {
+		return p, err
+	}
+	return p, p.Validate()
+}
+
+func deriveEditingCards(p *EditingPlan) error {
+	p.Cards = nil
+	if editingSemantic(p.Layout) {
+		cards, err := semanticEditingCards(*p)
 		if err != nil {
-			return p, err
+			return err
 		}
-	} else if editingBaseLayout(layout) == "explain" {
+		p.Cards = cards
+	} else if editingBaseLayout(p.Layout) == "explain" {
 		// Select verbatim caption excerpts at bounded intervals. No new
 		// financial claims, generated data or remote assets.
 		var next int64
@@ -114,7 +123,7 @@ func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout 
 			next = c.StartFrame + 180
 		}
 	}
-	return p, p.Validate()
+	return nil
 }
 
 func (p EditingPlan) Validate() error {
