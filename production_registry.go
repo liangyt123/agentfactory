@@ -279,7 +279,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				if err != nil {
 					return nil, err
 				}
-				return verifyCompositionMedia(ctx, store, resources.OutputRoot, m, s)
+				return verifyCompositionMedia(ctx, store, resources.OutputRoot, resources.Source, m, s, nil)
 			})
 		if resources.ASRModel != "" && resources.ASRPython != "" {
 			add("video", "roughcut_reasr", "Transcribe the rendered video using the explicitly configured offline ASR",
@@ -337,7 +337,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				if json.Unmarshal(in["title"], &title) != nil || json.Unmarshal(in["layout"], &layout) != nil {
 					return nil, errors.New("invalid editing layout or title")
 				}
-				_, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, media)
+				export, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, media)
 				if err != nil {
 					return nil, err
 				}
@@ -348,7 +348,11 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				}
 				record, err := compileHFPlan(ctx, store, source, transcript, &media, title, layout)
 				if err == nil && resources.TemplateProfile != nil {
-					record, err = buildCaptionDecision(ctx, store, record, resources.TemplateModel, source)
+					hypotheses, measureErr := measureCaptionHypotheses(ctx, store, record, export)
+					if measureErr != nil {
+						return nil, measureErr
+					}
+					record, err = buildCaptionDecision(ctx, store, record, resources.TemplateModel, source, hypotheses)
 				}
 				if err == nil && resources.FineAssets != nil {
 					record, err = buildFineAssetPlan(ctx, store, record, *resources.FineAssets)

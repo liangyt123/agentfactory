@@ -382,7 +382,7 @@ func runAutoRoughcut(ctx context.Context, store artifact.Store, resources produc
 			if err != nil {
 				return v, err
 			}
-			result, err := verifyCompositionMedia(ctx, store, resources.OutputRoot, m, s)
+			result, err := verifyCompositionMedia(ctx, store, resources.OutputRoot, resources.Source, m, s, &attemptRef)
 			if err != nil {
 				return v, err
 			}

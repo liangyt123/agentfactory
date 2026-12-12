@@ -18,26 +18,28 @@ import (
 )
 
 type localVideoRun struct {
-	SchemaVersion string                  `json:"schema_version"`
-	Status        string                  `json:"status"`
-	Stage         string                  `json:"stage"`
-	Plan          *artifact.Ref           `json:"plan,omitempty"`
-	Approval      *artifact.Ref           `json:"approval,omitempty"`
-	SkippedCuts   []string                `json:"skipped_pause_candidates,omitempty"`
-	Steps         map[string]artifact.Ref `json:"step_outputs,omitempty"`
-	Versions      map[string]string       `json:"capability_versions,omitempty"`
-	Candidate     string                  `json:"candidate,omitempty"`
-	Final         string                  `json:"final,omitempty"`
-	FinalReview   *artifact.Ref           `json:"final_review,omitempty"`
-	RoughReview   *artifact.Ref           `json:"roughcut_review,omitempty"`
-	FineCatalog   *artifact.Ref           `json:"finecut_catalog,omitempty"`
-	FineVersion   *int                    `json:"finecut_version,omitempty"`
-	FineLayout    string                  `json:"finecut_layout,omitempty"`
-	FineVisual    *artifact.Ref           `json:"finecut_visual,omitempty"`
-	Failure       string                  `json:"failure,omitempty"`
-	Template      *artifact.Ref           `json:"template,omitempty"`
-	TemplateCheck *artifact.Ref           `json:"template_check,omitempty"`
-	ASRReview     *artifact.Ref           `json:"asr_window_review,omitempty"`
+	SchemaVersion     string                  `json:"schema_version"`
+	Status            string                  `json:"status"`
+	Stage             string                  `json:"stage"`
+	Plan              *artifact.Ref           `json:"plan,omitempty"`
+	Approval          *artifact.Ref           `json:"approval,omitempty"`
+	SkippedCuts       []string                `json:"skipped_pause_candidates,omitempty"`
+	Steps             map[string]artifact.Ref `json:"step_outputs,omitempty"`
+	Versions          map[string]string       `json:"capability_versions,omitempty"`
+	Candidate         string                  `json:"candidate,omitempty"`
+	Final             string                  `json:"final,omitempty"`
+	FinalReview       *artifact.Ref           `json:"final_review,omitempty"`
+	RoughReview       *artifact.Ref           `json:"roughcut_review,omitempty"`
+	FineCatalog       *artifact.Ref           `json:"finecut_catalog,omitempty"`
+	FineVersion       *int                    `json:"finecut_version,omitempty"`
+	FineLayout        string                  `json:"finecut_layout,omitempty"`
+	FineVisual        *artifact.Ref           `json:"finecut_visual,omitempty"`
+	Failure           string                  `json:"failure,omitempty"`
+	Template          *artifact.Ref           `json:"template,omitempty"`
+	TemplateCheck     *artifact.Ref           `json:"template_check,omitempty"`
+	ASRReview         *artifact.Ref           `json:"asr_window_review,omitempty"`
+	CaptionHypotheses *artifact.Ref           `json:"caption_hypotheses,omitempty"`
+	ReusedRoughcut    *artifact.Ref           `json:"reused_roughcut_attempt,omitempty"`
 }
 
 func writeLocalVideoJSON(path string, value any) error {
@@ -185,6 +187,9 @@ func runVideoProduce(args []string) (retErr error) {
 	retakeGate := fs.Bool("retake-gate", true, "recall adjacent retakes and block finecut on residual retake hypotheses")
 	catalogPath := fs.String("runtime-catalog", "data/roughcut-runtime.json", "approved runtime policy catalog")
 	from := fs.String("plan", "", "optional previously prepared immutable plan reference")
+	captionAuditOnly := fs.Bool("caption-audit-only", false, "stop after actual roughcut checkpoint and aligned caption evidence; no rendering")
+	reuseRough := fs.String("reuse-roughcut-attempt", "", "reverify and reuse an actual clean roughcut attempt")
+	reuseRoot := fs.String("reuse-roughcut-root", "", "private prior roughcut run directory")
 	reuseASR := fs.String("reuse-asr-plan", "", "reuse original source-bound ASR from an older plan, remeasure current candidates")
 	reuseASRReview := fs.String("reuse-asr-review", "", "replay completed original ASR review evidence against the exact base transcript")
 	reuseReview := fs.Bool("reuse-source-review", false, "reuse the exact source review from -reuse-asr-plan, remeasure candidate boundaries")
@@ -202,6 +207,12 @@ func runVideoProduce(args []string) (retErr error) {
 		(*mode != "pauses" && *mode != "keep" && *mode != "reviewed" && *mode != "runtime" && *mode != "autonomous") ||
 		(*execute && ((*mode == "reviewed") != (*approvalPath != "") || (*mode == "reviewed" && *from == ""))) {
 		return errors.New("require source, new output, local model and exactly one of -prepare-only or -execute; reviewed mode requires -plan and -approval")
+	}
+	if *captionAuditOnly && *reuseRough == "" {
+		return errors.New("caption audit only requires an actual roughcut checkpoint")
+	}
+	if (*reuseRough == "") != (*reuseRoot == "") || (*reuseRough != "" && (!*execute || *mode != "autonomous" || *from != "" || *reuseASR != "" || *reuseASRReview != "" || *reuseReview || *approvalPath != "")) {
+		return errors.New("roughcut reuse requires autonomous execution, both reuse flags and no competing source plan or approval")
 	}
 	if *reuseASR != "" && (!*execute || *mode != "autonomous" || *from != "") {
 		return errors.New("reuse-asr-plan requires autonomous execution without -plan")
@@ -326,92 +337,51 @@ func runVideoProduce(args []string) (retErr error) {
 		report.FineCatalog, report.FineVersion, report.FineLayout = head, &version, *layout
 	}
 	var plan videoingest.RoughCutPlan
-	var planRef artifact.Ref
-	if *from == "" {
-		fmt.Fprintln(os.Stderr, "Stage: original offline ASR")
-		var ref artifact.Ref
-		var speech videoingest.Speech
-		if *reuseASR != "" {
-			priorRef, err := parseRecipeArtifactRef(*reuseASR)
-			if err != nil || priorRef == nil {
-				return errors.New("invalid original ASR plan reference")
-			}
-			prior, err := artifact.ReadJSON[videoingest.RoughCutPlan](ctx, store, *priorRef, maxArtifact)
-			if err != nil || prior.Source != identity {
-				return errors.New("original ASR plan source mismatch")
-			}
-			ref = prior.Transcript
-			speech, err = artifact.ReadJSON[videoingest.Speech](ctx, store, ref, maxArtifact)
-			if err != nil {
-				return err
-			}
-		} else {
-			var err error
-			ref, speech, err = localVideoASR(ctx, store, py, absModel, absSource, root, "original", *language)
-			if err != nil {
-				return err
-			}
+	var planRef, approvalRef artifact.Ref
+	var acceptedRough map[string]productionValues
+	var acceptedRetakeAttempt *artifact.Ref
+	if *reuseRough != "" {
+		report.Stage = "roughcut_checkpoint_verify"
+		r, err := parseRecipeArtifactRef(*reuseRough)
+		if err != nil || r == nil {
+			return errors.New("invalid roughcut attempt reference")
 		}
-		policy := videoingest.DefaultRoughCutPolicy()
-		policy.RecallRetakeSequences = *retakeGate
-		plan, err = videoingest.PlanRoughCut(ctx, absSource, tools, speech, ref, policy)
+		a, export, review, err := reuseRoughcutAttempt(ctx, store, *reuseRoot, root, absSource, *r)
 		if err != nil {
 			return err
 		}
-		planRef, err = saveJSON(ctx, store, plan)
-		if err != nil {
-			return err
-		}
+		planRef, approvalRef = export.Plan, export.Approval
+		acceptedRough, acceptedRetakeAttempt = a.Results, r
+		report.Plan, report.Approval, report.RoughReview, report.ReusedRoughcut = &planRef, &approvalRef, &review, r
 	} else {
-		ref, err := parseRecipeArtifactRef(*from)
-		if err != nil || ref == nil {
-			return errors.New("invalid prepared plan reference")
-		}
-		planRef = *ref
-		plan, err = artifact.ReadJSON[videoingest.RoughCutPlan](ctx, store, planRef, maxArtifact)
-		if err != nil || plan.Source != identity {
-			return errors.New("prepared plan is not bound to this source")
-		}
-		speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, plan.Transcript, maxArtifact)
-		if err != nil {
-			return err
-		}
-		rebuilt, err := rebuildRoughCutPlan(ctx, store, absSource, tools, speech, plan)
-		if err != nil || !sameRecipeJSON(rebuilt, plan) {
-			return errors.New("prepared plan differs from freshly measured source")
-		}
-	}
-	if *execute && *mode == "autonomous" {
-		report.Stage = "source_asr_window_review"
-		var revised, evidence artifact.Ref
-		if *reuseASRReview != "" {
-			r, parseErr := parseRecipeArtifactRef(*reuseASRReview)
-			if parseErr != nil || r == nil {
-				return errors.New("invalid ASR review reference")
+		if *from == "" {
+			fmt.Fprintln(os.Stderr, "Stage: original offline ASR")
+			var ref artifact.Ref
+			var speech videoingest.Speech
+			if *reuseASR != "" {
+				priorRef, err := parseRecipeArtifactRef(*reuseASR)
+				if err != nil || priorRef == nil {
+					return errors.New("invalid original ASR plan reference")
+				}
+				prior, err := artifact.ReadJSON[videoingest.RoughCutPlan](ctx, store, *priorRef, maxArtifact)
+				if err != nil || prior.Source != identity {
+					return errors.New("original ASR plan source mismatch")
+				}
+				ref = prior.Transcript
+				speech, err = artifact.ReadJSON[videoingest.Speech](ctx, store, ref, maxArtifact)
+				if err != nil {
+					return err
+				}
+			} else {
+				var err error
+				ref, speech, err = localVideoASR(ctx, store, py, absModel, absSource, root, "original", *language)
+				if err != nil {
+					return err
+				}
 			}
-			evidence = *r
-			revised, err = replayASRWindowReview(ctx, store, identity, plan.Transcript, evidence)
-		} else {
-			revised, evidence, err = reviewOriginalASR(ctx, store, retakeModel, py, absModel, absSource, root, identity, plan.Transcript)
-		}
-		if err != nil {
-			return err
-		}
-		if evidence.SHA256 != "" {
-			report.ASRReview = &evidence
-			if err := writeLocalVideoJSON(filepath.Join(root, "asr-review-ref.json"), evidence); err != nil {
-				return err
-			}
-		}
-		if revised != plan.Transcript {
-			if *reuseReview {
-				return errors.New("ASR review changed word ledger; rerun without -reuse-source-review")
-			}
-			speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, revised, maxArtifact)
-			if err != nil {
-				return err
-			}
-			plan, err = videoingest.PlanRoughCut(ctx, absSource, tools, speech, revised, plan.Policy)
+			policy := videoingest.DefaultRoughCutPolicy()
+			policy.RecallRetakeSequences = *retakeGate
+			plan, err = videoingest.PlanRoughCut(ctx, absSource, tools, speech, ref, policy)
 			if err != nil {
 				return err
 			}
@@ -419,86 +389,84 @@ func runVideoProduce(args []string) (retErr error) {
 			if err != nil {
 				return err
 			}
-		}
-		report.Stage = "source_retake_review"
-		// Preserve the remeasured base even when the external review stops.
-		if err := writeLocalVideoJSON(filepath.Join(root, "base-plan-ref.json"), planRef); err != nil {
-			return err
-		}
-		if *reuseReview {
-			prior, err := parseRecipeArtifactRef(*reuseASR)
-			if err != nil || prior == nil {
-				return errors.New("invalid prior source review plan reference")
+		} else {
+			ref, err := parseRecipeArtifactRef(*from)
+			if err != nil || ref == nil {
+				return errors.New("invalid prepared plan reference")
 			}
-			plan, planRef, err = reuseOriginalSpeechReview(ctx, store, absSource, tools, plan, planRef, *prior)
+			planRef = *ref
+			plan, err = artifact.ReadJSON[videoingest.RoughCutPlan](ctx, store, planRef, maxArtifact)
+			if err != nil || plan.Source != identity {
+				return errors.New("prepared plan is not bound to this source")
+			}
+			speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, plan.Transcript, maxArtifact)
 			if err != nil {
 				return err
 			}
-		} else {
-			plan, planRef, err = reviewOriginalSpeech(ctx, store, retakeModel, absSource, tools, plan, planRef)
+			rebuilt, err := rebuildRoughCutPlan(ctx, store, absSource, tools, speech, plan)
+			if err != nil || !sameRecipeJSON(rebuilt, plan) {
+				return errors.New("prepared plan differs from freshly measured source")
+			}
 		}
-		if err != nil {
-			return err
-		}
-	}
-	report.Plan = &planRef
-	if err := writeLocalVideoJSON(filepath.Join(root, "plan-ref.json"), planRef); err != nil {
-		return err
-	}
-	if err := writeLocalVideoJSON(filepath.Join(root, "plan.json"), plan); err != nil {
-		return err
-	}
-	if *prepare {
-		report.Status, report.Stage = "prepared_for_review", "prepared"
-		return json.NewEncoder(os.Stdout).Encode(planRef)
-	}
-	report.Stage = "approval"
-	approved := videoingest.CutApproval{Plan: planRef, IDs: []string{}}
-	switch *mode {
-	case "pauses":
-		approved, report.SkippedCuts, err = localPauseApproval(plan, planRef)
-		if err != nil {
-			return err
-		}
-	case "autonomous":
-		if plan.SourceReview == nil {
-			return errors.New("missing original speech review")
-		}
-		evidence, err := artifact.ReadJSON[sourceReviewEvidence](ctx, store, *plan.SourceReview, maxArtifact)
-		if err != nil {
-			return err
-		}
-		var blocked []sourceCutBlocked
-		approved, blocked, err = initialSourceApproval(plan, planRef, len(evidence.Proposals))
-		if err != nil {
-			return err
-		}
-		if err := writeLocalVideoJSON(filepath.Join(root, "source-cut-blocked.json"), blocked); err != nil {
-			return err
-		}
-	case "reviewed":
-		if err := decodeCutFile(*approvalPath, &approved); err != nil {
-			return err
-		}
-		if approved.Plan != planRef || approved.IDs == nil {
-			return errors.New("reviewed approval must bind the prepared plan")
-		}
-	case "runtime":
-		catalog, head, err := loadCutRuntimeCatalog(ctx, store, *catalogPath)
-		if err != nil || head == nil {
-			return errors.New("initialize and evaluate the runtime catalog first")
-		}
-		active, err := loadCutRuntimePolicy(ctx, store, catalog.Active)
-		if err != nil {
-			return err
-		}
-		approved = videoingest.CutApproval{Plan: planRef, IDs: selectRuntimeCuts(plan, active), RuntimePolicy: &catalog.Active, RuntimeCatalog: head}
-	}
-	if *execute && *mode == "autonomous" {
-		report.Stage = "roughcut_projected_preflight"
-		plan, planRef, approved, err = preflightRoughcut(ctx, store, retakeModel, absSource, root, tools, plan, planRef, approved)
-		if err != nil {
-			return err
+		if *execute && *mode == "autonomous" {
+			report.Stage = "source_asr_window_review"
+			var revised, evidence artifact.Ref
+			if *reuseASRReview != "" {
+				r, parseErr := parseRecipeArtifactRef(*reuseASRReview)
+				if parseErr != nil || r == nil {
+					return errors.New("invalid ASR review reference")
+				}
+				evidence = *r
+				revised, err = replayASRWindowReview(ctx, store, identity, plan.Transcript, evidence)
+			} else {
+				revised, evidence, err = reviewOriginalASR(ctx, store, retakeModel, py, absModel, absSource, root, identity, plan.Transcript)
+			}
+			if err != nil {
+				return err
+			}
+			if evidence.SHA256 != "" {
+				report.ASRReview = &evidence
+				if err := writeLocalVideoJSON(filepath.Join(root, "asr-review-ref.json"), evidence); err != nil {
+					return err
+				}
+			}
+			if revised != plan.Transcript {
+				if *reuseReview {
+					return errors.New("ASR review changed word ledger; rerun without -reuse-source-review")
+				}
+				speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, revised, maxArtifact)
+				if err != nil {
+					return err
+				}
+				plan, err = videoingest.PlanRoughCut(ctx, absSource, tools, speech, revised, plan.Policy)
+				if err != nil {
+					return err
+				}
+				planRef, err = saveJSON(ctx, store, plan)
+				if err != nil {
+					return err
+				}
+			}
+			report.Stage = "source_retake_review"
+			// Preserve the remeasured base even when the external review stops.
+			if err := writeLocalVideoJSON(filepath.Join(root, "base-plan-ref.json"), planRef); err != nil {
+				return err
+			}
+			if *reuseReview {
+				prior, err := parseRecipeArtifactRef(*reuseASR)
+				if err != nil || prior == nil {
+					return errors.New("invalid prior source review plan reference")
+				}
+				plan, planRef, err = reuseOriginalSpeechReview(ctx, store, absSource, tools, plan, planRef, *prior)
+				if err != nil {
+					return err
+				}
+			} else {
+				plan, planRef, err = reviewOriginalSpeech(ctx, store, retakeModel, absSource, tools, plan, planRef)
+			}
+			if err != nil {
+				return err
+			}
 		}
 		report.Plan = &planRef
 		if err := writeLocalVideoJSON(filepath.Join(root, "plan-ref.json"), planRef); err != nil {
@@ -507,20 +475,80 @@ func runVideoProduce(args []string) (retErr error) {
 		if err := writeLocalVideoJSON(filepath.Join(root, "plan.json"), plan); err != nil {
 			return err
 		}
-	}
-	if _, err := videoingest.BuildRoughCutEDL(plan, approved.IDs); err != nil {
-		return err
-	}
-	if err := checkRuntimeApproval(ctx, store, *catalogPath, approved, plan); err != nil {
-		return err
-	}
-	approvalRef, err := saveJSON(ctx, store, approved)
-	if err != nil {
-		return err
-	}
-	report.Approval = &approvalRef
-	if err := writeLocalVideoJSON(filepath.Join(root, "approval.json"), approved); err != nil {
-		return err
+		if *prepare {
+			report.Status, report.Stage = "prepared_for_review", "prepared"
+			return json.NewEncoder(os.Stdout).Encode(planRef)
+		}
+		report.Stage = "approval"
+		approved := videoingest.CutApproval{Plan: planRef, IDs: []string{}}
+		switch *mode {
+		case "pauses":
+			approved, report.SkippedCuts, err = localPauseApproval(plan, planRef)
+			if err != nil {
+				return err
+			}
+		case "autonomous":
+			if plan.SourceReview == nil {
+				return errors.New("missing original speech review")
+			}
+			evidence, err := artifact.ReadJSON[sourceReviewEvidence](ctx, store, *plan.SourceReview, maxArtifact)
+			if err != nil {
+				return err
+			}
+			var blocked []sourceCutBlocked
+			approved, blocked, err = initialSourceApproval(plan, planRef, len(evidence.Proposals))
+			if err != nil {
+				return err
+			}
+			if err := writeLocalVideoJSON(filepath.Join(root, "source-cut-blocked.json"), blocked); err != nil {
+				return err
+			}
+		case "reviewed":
+			if err := decodeCutFile(*approvalPath, &approved); err != nil {
+				return err
+			}
+			if approved.Plan != planRef || approved.IDs == nil {
+				return errors.New("reviewed approval must bind the prepared plan")
+			}
+		case "runtime":
+			catalog, head, err := loadCutRuntimeCatalog(ctx, store, *catalogPath)
+			if err != nil || head == nil {
+				return errors.New("initialize and evaluate the runtime catalog first")
+			}
+			active, err := loadCutRuntimePolicy(ctx, store, catalog.Active)
+			if err != nil {
+				return err
+			}
+			approved = videoingest.CutApproval{Plan: planRef, IDs: selectRuntimeCuts(plan, active), RuntimePolicy: &catalog.Active, RuntimeCatalog: head}
+		}
+		if *execute && *mode == "autonomous" {
+			report.Stage = "roughcut_projected_preflight"
+			plan, planRef, approved, err = preflightRoughcut(ctx, store, retakeModel, absSource, root, tools, plan, planRef, approved)
+			if err != nil {
+				return err
+			}
+			report.Plan = &planRef
+			if err := writeLocalVideoJSON(filepath.Join(root, "plan-ref.json"), planRef); err != nil {
+				return err
+			}
+			if err := writeLocalVideoJSON(filepath.Join(root, "plan.json"), plan); err != nil {
+				return err
+			}
+		}
+		if _, err := videoingest.BuildRoughCutEDL(plan, approved.IDs); err != nil {
+			return err
+		}
+		if err := checkRuntimeApproval(ctx, store, *catalogPath, approved, plan); err != nil {
+			return err
+		}
+		approvalRef, err = saveJSON(ctx, store, approved)
+		if err != nil {
+			return err
+		}
+		report.Approval = &approvalRef
+		if err := writeLocalVideoJSON(filepath.Join(root, "approval.json"), approved); err != nil {
+			return err
+		}
 	}
 	experienceRoot := ""
 	if *template != "" {
@@ -534,8 +562,7 @@ func runVideoProduce(args []string) (retErr error) {
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
 		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
 		TemplateProfile: profileRef, TemplateModel: retakeModel, ExperienceRoot: experienceRoot}
-	var acceptedRough map[string]productionValues
-	if *mode == "autonomous" {
+	if *mode == "autonomous" && acceptedRough == nil {
 		report.Stage = "autonomous_roughcut"
 		cycle, selected, review, err := runAutoRoughcut(ctx, store, resources, planRef, approvalRef, retakeModel, *repairs)
 		if err != nil {
@@ -552,9 +579,54 @@ func runVideoProduce(args []string) (retErr error) {
 		report.Approval = &approvalRef
 		report.RoughReview = &review
 		acceptedRough = selected
+		for _, attempt := range cycle.Attempts {
+			if attempt.Candidate == cycle.Current {
+				ref := attempt.Receipt
+				acceptedRetakeAttempt = &ref
+			}
+		}
+		if acceptedRetakeAttempt == nil {
+			return errors.New("accepted roughcut lacks actual retake audit")
+		}
 		// The cycle reviewed the entire actual transcript, including intentional
 		// repetitions. The final output is independently audited again below.
 		resources.RetakeGate = false
+	}
+	if acceptedRough != nil {
+		resources.RetakeGate = false
+	}
+	if *captionAuditOnly {
+		report.Stage = "caption_hypothesis_alignment"
+		m, err := capabilityRef(acceptedRough["roughcut"], "media")
+		if err != nil {
+			return err
+		}
+		t, err := capabilityRef(acceptedRough["reasr"], "transcript")
+		if err != nil {
+			return err
+		}
+		export, video, _, err := loadCompositionMedia(ctx, store, root, m)
+		if err != nil {
+			return err
+		}
+		record, err := compileHFPlan(ctx, store, video, t, &m, *title, *layout)
+		if err != nil {
+			return err
+		}
+		e, err := measureCaptionHypotheses(ctx, store, record, export)
+		if err != nil {
+			return err
+		}
+		ref, err := saveJSON(ctx, store, e)
+		if err != nil {
+			return err
+		}
+		report.CaptionHypotheses = &ref
+		if err := writeLocalVideoJSON(filepath.Join(root, "caption-hypotheses.json"), e); err != nil {
+			return err
+		}
+		report.Status, report.Stage = "caption_hypotheses_ready_not_approved", "caption_review_pending"
+		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	if *template != "" {
 		report.Stage = "template_measurement"
@@ -700,7 +772,12 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	// Never publish an unverified candidate as final. Keep the render
 	// available for inspection even if exact ASR agreement is too strict.
-	verified, err := verifyCompositionMedia(ctx, store, root, mediaRef, transcript)
+	// Non-template publication still requires exact ASR agreement, since
+	// that path does not have a source-bound caption editorial gate.
+	if profileRef == nil {
+		acceptedRetakeAttempt = nil
+	}
+	verified, err := verifyCompositionMedia(ctx, store, root, absSource, mediaRef, transcript, acceptedRetakeAttempt)
 	if err != nil {
 		return fmt.Errorf("roughcut acceptance blocked; candidate retained: %w", err)
 	}

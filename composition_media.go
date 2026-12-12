@@ -117,7 +117,7 @@ func transcribeCompositionMedia(ctx context.Context, store artifact.Store, resou
 	return capabilityOutput("transcript", result)
 }
 
-func verifyCompositionMedia(ctx context.Context, store artifact.Store, root string, media, transcript artifact.Ref) (productionValues, error) {
+func verifyCompositionMedia(ctx context.Context, store artifact.Store, root, source string, media, transcript artifact.Ref, attemptRef *artifact.Ref) (productionValues, error) {
 	export, video, srt, err := loadCompositionMedia(ctx, store, root, media)
 	if err != nil {
 		return nil, err
@@ -139,12 +139,31 @@ func verifyCompositionMedia(ctx context.Context, store artifact.Store, root stri
 	if err != nil {
 		return nil, err
 	}
-	passed := review.Status == "retained_text_agrees_with_output_asr"
+	retention, err := videoingest.VerifyRetainedAudio(ctx, source, video, tools, plan, approval.IDs, export.Receipt)
+	if err != nil {
+		return nil, err
+	}
+	scope := "exact_asr_agreement_and_retained_audio"
+	textAgrees := review.Status == "retained_text_agrees_with_output_asr"
+	passed := retention.Passed && textAgrees
+	if attemptRef != nil {
+		// The autonomous cycle has independently audited the actual ASR for
+		// retakes. Physical retention is not equivalent to spelling agreement.
+		// Preserve the text mismatch for later caption/publication review.
+		if err := validateActualRetakeAttempt(ctx, store, *attemptRef, export.Approval, media, transcript, video); err != nil {
+			return nil, err
+		}
+		if plan.SourceReview == nil {
+			return nil, errors.New("scoped audio acceptance requires original source review")
+		}
+		scope = "reviewed_retakes_and_original_audio_retention_not_caption_accuracy"
+		passed = retention.Passed
+	}
 	for _, seam := range seams {
 		passed = passed && seam.Passed
 	}
 	ref, err := saveJSON(ctx, store, map[string]any{"schema_version": "agentfactory.roughcut-composition-verification/v1",
-		"media": media, "transcript": transcript, "speech": review, "seams": seams, "passed": passed})
+		"media": media, "transcript": transcript, "speech": review, "seams": seams, "audio_retention": retention, "scope": scope, "caption_review_required": !textAgrees, "actual_retake_attempt": attemptRef, "passed": passed})
 	if err != nil {
 		return nil, err
 	}
