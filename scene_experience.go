@@ -7,6 +7,7 @@ import (
 
 // Shared with the original Resource2Skill adapter. Observations and failures
 // remain reference-only until a real independent skill evaluation admits them.
+//
 //go:embed tools/research/video_experience.json
 var sceneExperienceJSON []byte
 

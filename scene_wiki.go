@@ -17,6 +17,7 @@ import (
 
 // Embed the trusted bridge shipped with this exact binary, not a script
 // supplied by a model. Original Resource2Skill checkout is operator-bound.
+//
 //go:embed tools/research/video_wiki.py tools/research/video_wiki_adapter.py tools/research/video_capabilities.json tools/research/resource2skill.py tools/research/video_experience.json
 var sceneWikiBridge embed.FS
 

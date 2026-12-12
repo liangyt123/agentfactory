@@ -9,7 +9,7 @@ import (
 func TestUsedSceneMechanismsDerivedFromPlan(t *testing.T) {
 	p := videoingest.SceneProgram{Scenes: []videoingest.Scene{{BackdropBlur: 8, FlashFrames: 6,
 		Presenter: videoingest.SceneBox{W: 300, H: 300, Radius: 150},
-		Layers: []videoingest.SceneLayer{{Kind: "plate", Keyframes: []videoingest.SceneKey{{RotateY: 25}}}}}}}
+		Layers:    []videoingest.SceneLayer{{Kind: "plate", Keyframes: []videoingest.SceneKey{{RotateY: 25}}}}}}}
 	want := []string{"circular_presenter", "blurred_backdrop", "flash_transition", "layer_plate", "object_keyframes", "perspective_motion"}
 	if !sameRecipeJSON(usedSceneMechanisms(p), want) {
 		t.Fatal(usedSceneMechanisms(p))
