@@ -105,9 +105,43 @@ try{
   // Give the browser timing margin because screenshots/CI can pause animation frames
   // while a key is held; the original tightly timed route intermittently missed range.
   const walkFor=async(key,duration)=>{await page.keyboard.down(key);await page.waitForTimeout(duration);await page.keyboard.up(key);await page.waitForTimeout(120);};
-  await walkFor("ArrowUp",650);
-  await walkFor("ArrowRight",1550);
-  await walkFor("ArrowDown",180);
+  // Plan using the production collision resolver and execute only keyboard input.
+  const target=world.locations.residents.find(person=>person.id==="resident-liuqing");
+  assert.ok(target,"resident must exist");
+  const position=()=>page.locator("#game").evaluate(element=>({x:Number(element.dataset.playerX),y:Number(element.dataset.playerY)}));
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const goalRadius=target.interactionRadius-12;
+  for(let attempt=0;attempt<6;attempt++){
+    const start=await position();
+    assert.ok(Number.isFinite(start.x)&&Number.isFinite(start.y),"renderer must publish position");
+    if(distance(start,target)<=goalRadius)break;
+    const route=world.findPath(start,target,goalRadius-6);
+    assert.ok(route?.length>1,"no collision-safe route to resident from "+JSON.stringify(start));
+    let blocked=false;
+    for(const waypoint of route.slice(1)){
+      for(let correction=0;correction<10;correction++){
+        const current=await position();
+        if(distance(current,waypoint)<=5)break;
+        const dx=waypoint.x-current.x,dy=waypoint.y-current.y;
+        const held=[];
+        if(Math.abs(dx)>3)held.push(dx>0?"ArrowRight":"ArrowLeft");
+        if(Math.abs(dy)>3)held.push(dy>0?"ArrowDown":"ArrowUp");
+        if(!held.length)break;
+        try{
+          for(const key of held)await page.keyboard.down(key);
+          await page.waitForTimeout(Math.max(20,Math.min(55,distance(current,waypoint)/168*1000)));
+        }finally{
+          for(const key of held)await page.keyboard.up(key);
+        }
+        await page.waitForTimeout(40);
+        const next=await position();
+        if(distance(current,next)<.5){blocked=true;break;}
+      }
+      if(blocked||distance(await position(),waypoint)>8)break;
+    }
+  }
+  const arrival=await position();
+  assert.ok(distance(arrival,target)<=goalRadius,"keyboard navigation did not reach resident: "+JSON.stringify(arrival));
   await page.keyboard.press("e");
   await page.locator("#dialogue").waitFor({state:"visible",timeout:5000});
   assert.equal(await page.locator("#dialogueName").textContent(),"柳青");

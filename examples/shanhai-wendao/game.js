@@ -1027,6 +1027,7 @@ function renderBattle(){
 }
 const battleBackground=new Image();battleBackground.src="./assets/qinglan-valley-opening.jpg";
 function render(){
+ canvas.dataset.playerX=String(player.x);canvas.dataset.playerY=String(player.y);
  if(mode==="combat"){renderBattle();return;}
  ctx.clearRect(0,0,W,H);updateCamera();ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();ctx.translate(-camera.x,-camera.y);drawGround();
  // Painter-order all world props and actors by their ground-contact Y.
