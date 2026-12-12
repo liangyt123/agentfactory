@@ -242,11 +242,10 @@ func eligibleAutoCuts(plan videoingest.RoughCutPlan, approval videoingest.CutApp
 			continue
 		}
 		for _, span := range edl.Keep {
-			if c.Range.StartMS*30 < span.Source.Start*1000 || c.Range.EndMS*30 > span.Source.End*1000 {
+			start, end, ok := span.MapSourceRange(c.Range.StartMS, c.Range.EndMS)
+			if !ok {
 				continue
 			}
-			shift := (span.Output.Start - span.Source.Start) * 1000 / 30
-			start, end := c.Range.StartMS+shift, c.Range.EndMS+shift
 			for _, issue := range attempt.Audit.Issues {
 				if start < attempt.Segments[issue.Last].EndMS && end > attempt.Segments[issue.First].StartMS {
 					out = append(out, autoCutOption{ID: c.ID, Earlier: a, Later: b, StartMS: start, EndMS: end})

@@ -96,18 +96,19 @@ func RoughCutSubtitles(plan RoughCutPlan, edl RoughCutEDL) (string, error) {
 		if deleted[i] {
 			continue
 		}
-		for j < len(edl.Keep) && edl.Keep[j].Source.End <= frameFloor(token.StartMS) {
+		var start, end int64
+		found := false
+		for j < len(edl.Keep) {
+			start, end, found = edl.Keep[j].MapSourceRange(token.StartMS, token.EndMS)
+			if found {
+				break
+			}
 			j++
 		}
-		if j >= len(edl.Keep) {
-			return "", errors.New("retained token has no output interval")
+		if !found {
+			return "", errors.New("retained token crosses removed audio interval")
 		}
 		span := edl.Keep[j]
-		if span.Source.Start > frameFloor(token.StartMS) || span.Source.End < frameCeil(token.EndMS) {
-			return "", errors.New("retained token crosses removed interval")
-		}
-		shift := frameMS(span.Output.Start) - frameMS(span.Source.Start)
-		start, end := token.StartMS+shift, token.EndMS+shift
 		if start < frameMS(span.Output.Start) || end > frameMS(span.Output.End) || end <= start {
 			return "", errors.New("invalid mapped subtitle timestamp")
 		}
@@ -154,7 +155,19 @@ func RoughCutFilter(edl RoughCutEDL) (string, error) {
 	}
 	for i, span := range edl.Keep {
 		fmt.Fprintf(&graph, ";[v%d]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[vout%d]", i, span.Source.Start, span.Source.End, i)
-		fmt.Fprintf(&graph, ";[a%d]atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS[aout%d]", i, span.Source.Start*1600, span.Source.End*1600, i)
+		a, b := span.Source.Start*samplesPerFrame, span.Source.End*samplesPerFrame
+		if span.AudioSource != nil {
+			a, b = span.AudioSource.Start, span.AudioSource.End
+		}
+		pad := (span.Output.End-span.Output.Start)*samplesPerFrame - (b - a)
+		if a < 0 || b <= a || b > edl.SourceFrames*samplesPerFrame || pad < 0 || pad >= samplesPerFrame {
+			return "", errors.New("invalid sample span")
+		}
+		fmt.Fprintf(&graph, ";[a%d]atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", i, a, b)
+		if pad > 0 {
+			fmt.Fprintf(&graph, ",apad=pad_len=%d", pad)
+		}
+		fmt.Fprintf(&graph, "[aout%d]", i)
 	}
 	graph.WriteString(";")
 	for i := range edl.Keep {

@@ -377,12 +377,19 @@ type FrameRange struct {
 	End   int64 `json:"end_frame"`
 }
 
+type SampleRange struct {
+	Start int64 `json:"start_sample"`
+	End   int64 `json:"end_sample"`
+}
+
 type TimelineSpan struct {
-	Source FrameRange `json:"source_frames"`
-	Output FrameRange `json:"output_frames"`
+	AudioSource *SampleRange `json:"source_audio_48000,omitempty"`
+	Source      FrameRange   `json:"source_frames"`
+	Output      FrameRange   `json:"output_frames"`
 }
 
 type RoughCutEDL struct {
+	DeleteAudio  []SampleRange  `json:"delete_audio_48000,omitempty"`
 	FPS          int64          `json:"fps"`
 	SourceFrames int64          `json:"source_frames"`
 	Delete       []FrameRange   `json:"delete_frames"`
@@ -396,7 +403,16 @@ func frameCeil(ms int64) int64  { return (ms*roughCutFPS + 999) / 1000 }
 
 // Convert content approval to frame-grid cuts. Pause cuts round inward;
 // retakes round outward only if every other word remains intact.
+var errFrameClipsRetained = errors.New("frame quantization would clip a retained word")
+
 func BuildRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
+	out, err := buildFrameRoughCutEDL(plan, ids)
+	if errors.Is(err, errFrameClipsRetained) && plan.SourceReview != nil && plan.Policy.RepairRetakeBoundaries {
+		return buildSampleRoughCutEDL(plan, ids)
+	}
+	return out, err
+}
+func buildFrameRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
 	out := RoughCutEDL{FPS: roughCutFPS, SourceFrames: frameCeil(plan.Source.DurationMS), Delete: []FrameRange{}, Keep: []TimelineSpan{}, DeletedWords: []int{}}
 	if plan.SchemaVersion != roughCutSchema || plan.Source.DurationMS <= 0 || plan.Source.DurationMS > roughCutMaxDuration || len(ids) > 128 {
 		return out, errors.New("invalid rough cut plan or approval budget")
@@ -499,7 +515,7 @@ func BuildRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
 			}
 			out.DeletedWords = append(out.DeletedWords, i)
 		} else if touched {
-			return out, errors.New("frame quantization would clip a retained word")
+			return out, errFrameClipsRetained
 		}
 	}
 	if len(out.DeletedWords) == len(plan.Tokens) {

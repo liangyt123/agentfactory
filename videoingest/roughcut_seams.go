@@ -47,8 +47,22 @@ func measureSeams(raw []byte, edl RoughCutEDL) ([]SeamObservation, error) {
 		return float64(int16(binary.LittleEndian.Uint16(raw[i*2:i*2+2]))) / 32768
 	}
 	n := int64(len(raw) / 2)
-	for _, span := range edl.Keep[1:] {
+	centers := []int64{}
+	for i, span := range edl.Keep[1:] {
 		center := (span.Output.Start*16000 + 15) / 30
+		previous := edl.Keep[i]
+		if previous.AudioSource != nil {
+			pad := (previous.Output.End-previous.Output.Start)*samplesPerFrame - (previous.AudioSource.End - previous.AudioSource.Start)
+			if pad < 0 || pad >= samplesPerFrame {
+				return nil, errors.New("invalid splice padding")
+			}
+			if pad > 0 {
+				centers = append(centers, center-(pad+1)/3)
+			}
+		}
+		centers = append(centers, center)
+	}
+	for _, center := range centers {
 		if center < 320 || center+320 >= n {
 			return out, errors.New("insufficient audio around splice")
 		}
@@ -62,7 +76,7 @@ func measureSeams(raw []byte, edl RoughCutEDL) ([]SeamObservation, error) {
 		}
 		rms := math.Sqrt(sum / 640)
 		// Initial fixed engineering guard, not a perceptual quality score.
-		out = append(out, SeamObservation{OutputFrame: span.Output.Start, PeakJump: jump,
+		out = append(out, SeamObservation{OutputFrame: (center*30 + 8000) / 16000, PeakJump: jump,
 			NeighborRMS: rms, Passed: jump <= max(0.15, 4*rms)})
 	}
 	return out, nil
