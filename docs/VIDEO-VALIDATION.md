@@ -3,7 +3,7 @@
 This document defines the end-to-end acceptance run for the short edited video
 that will be supplied as a real test input. Bounded metadata probing, periodic
 frame extraction and attachment of video Evidence to a text-learning domain
-snapshot are implemented. Speech recognition, visual semantic interpretation and transcript/frame temporal alignment remain separate capabilities. Candidate game generation and scoped browser verification/repair now have initial implementations; the real clip end-to-end run remains unverified.
+snapshot are implemented. An offline ASR adapter and normalized-PTS scene/speech timeline are available in [VIDEO-TIMELINE.md](VIDEO-TIMELINE.md). Visual semantics and independent alignment verification remain separate capabilities. Candidate game generation and scoped browser verification/repair now have initial implementations; the real clip end-to-end run remains unverified.
 
 ## Input contract
 
