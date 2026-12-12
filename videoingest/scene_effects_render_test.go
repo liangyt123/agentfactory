@@ -42,7 +42,7 @@ func TestSceneEffectsActualHyperFrames(t *testing.T) {
 		Layers: []SceneLayer{
 			{Kind: "shape", Color: "#ff0000", Box: SceneBox{X: 40, Y: 110, W: 140, H: 100}, Keyframes: keys, Depth: 4},
 			{Kind: "plate", Color: "#7ba6a7", Box: SceneBox{X: 80, Y: 320, W: 320, H: 125}, Keyframes: flip, Shadow: true},
-			{Kind: "document", Color: "#102030", Text: "Mechanism", Box: SceneBox{X: 410, Y: 430, W: 250, H: 160}, Delay: 30},
+			{Kind: "document", Color: "#102030", Text: "Mechanism", Box: SceneBox{X: 450, Y: 480, W: 230, H: 160}, Delay: 30},
 		}}}}
 	project := filepath.Join(root, "project")
 	receipt, err := RenderHyperFrames(ctx, HyperFrames{Executable: node, Entry: entry}, FFmpegToolchain{}, plan, source, project)

@@ -179,7 +179,7 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><style>")
-	b.WriteString("html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#101722;color:#fff;font-family:Arial,Microsoft YaHei,Noto Sans CJK SC,sans-serif}#root{position:relative;width:720px;height:1280px;overflow:hidden;background:#101722}.clip{position:absolute;box-sizing:border-box}#presenter{object-fit:contain;z-index:0}#title{left:72px;top:112px;width:576px;padding:18px 24px;background:#101722;color:#fff;font-size:32px;line-height:1.3;text-align:center;z-index:2;overflow-wrap:anywhere}.caption{left:72px;bottom:140px;width:576px;padding:14px 20px;background:#101722;color:white;font-size:34px;line-height:1.3;text-align:center;overflow-wrap:anywhere;z-index:3}")
+	b.WriteString("@font-face{font-family:AFCaption;src:url('assets/caption-font.ttc')}html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#101722;color:#fff;font-family:AFCaption,sans-serif}#root{position:relative;width:720px;height:1280px;overflow:hidden;background:#101722}.clip{position:absolute;box-sizing:border-box}#presenter{object-fit:contain;z-index:0}#title{left:72px;top:112px;width:576px;padding:18px 24px;background:#101722;color:#fff;font-size:32px;line-height:1.3;text-align:center;z-index:2;overflow-wrap:anywhere}.caption{left:72px;bottom:140px;width:576px;padding:14px 20px;background:#101722;color:white;font-size:34px;line-height:1.3;text-align:center;overflow-wrap:anywhere;z-index:3}")
 	if editingBaseLayout(p.Layout) == "full" {
 		b.WriteString("#presenter{left:0;top:0;width:720px;height:1280px}")
 	} else if editingBaseLayout(p.Layout) == "panel" {
@@ -244,7 +244,7 @@ func (h HyperFrames) run(ctx context.Context, dir string, args ...string) ([]byt
 	cmd.Dir = dir
 	// Opt out of telemetry and do not pass ambient API tokens/proxies.
 	// This is a trusted native process, not an OS network sandbox.
-	for _, name := range []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA", "XDG_CACHE_HOME", "FONTCONFIG_PATH"} {
+	for _, name := range []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA", "XDG_CACHE_HOME", "FONTCONFIG_PATH", "HYPERFRAMES_CACHE_DIR"} {
 		if v, ok := os.LookupEnv(name); ok {
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}
@@ -321,6 +321,7 @@ type HyperFramesReceipt struct {
 	Version       string          `json:"hyperframes_version"`
 	Status        string          `json:"status"`
 	SourceSHA256  string          `json:"source_sha256"`
+	FontSHA256    string          `json:"font_sha256"`
 	HTMLSHA256    string          `json:"html_sha256"`
 	VideoSHA256   string          `json:"video_sha256"`
 	VideoFrames   int64           `json:"video_frames"`
@@ -393,6 +394,10 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	if err != nil || hashErr != nil || n != identity.SizeBytes || hash != identity.SHA256 {
 		return out, errors.New("staged source copy differs from original")
 	}
+	fontHash, err := stageEditingFont(assets)
+	if err != nil {
+		return out, err
+	}
 	if err := stageEditingAssets(assets, p); err != nil {
 		return out, err
 	}
@@ -452,6 +457,10 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	if err != nil || copyErr != nil || after != identity.SHA256 || copyAfter != identity.SHA256 {
 		return out, errors.New("source changed during render")
 	}
+	fontAfter, _, err := hashSource(filepath.Join(assets, "caption-font.ttc"), 64<<20)
+	if err != nil || fontAfter != fontHash {
+		return out, errors.New("staged font changed during render")
+	}
 	pageHash, _, err := hashSource(pagePath, 8<<20)
 	if err != nil {
 		return out, err
@@ -473,7 +482,7 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	}
 	out = HyperFramesReceipt{SchemaVersion: "agentfactory.hyperframes-render/v1", Version: HyperFramesVersion,
 		Assets: assetObservations,
-		Status: "rendered_structural_checks_passed", SourceSHA256: identity.SHA256, HTMLSHA256: pageHash,
+		Status: "rendered_structural_checks_passed", SourceSHA256: identity.SHA256, HTMLSHA256: pageHash, FontSHA256: fontHash,
 		VideoSHA256: rendered.SHA256, VideoFrames: count, VideoMS: int64(math.Round(vsec * 1000)),
 		AudioMS: int64(math.Round(asec * 1000)), Lint: lint, Check: check,
 		Limitations: []string{"Provider checks and output stream checks do not establish caption accuracy, semantic fidelity or perceptual lip sync.", "Draft quality, bounded layouts and transcript excerpts; long renders and visual fidelity require local acceptance."}}

@@ -110,9 +110,9 @@ func compileSceneLayerBody(b *strings.Builder, l SceneLayer) {
 		fmt.Fprintf(b, "background:linear-gradient(110deg,transparent,%s,transparent);filter:blur(2px)\"></div></div>", l.Color)
 	case "plate":
 		// Generic isometric plate, not a vendor or technical design.
-		fmt.Fprintf(b, "\"><svg viewBox=\"0 0 320 125\" width=\"100%%\" height=\"100%%\"><polygon points=\"4,62 218,9 316,51 102,104\" fill=\"%s\" stroke=\"#b4cdd3\"/><polygon points=\"4,62 102,104 102,117 4,75\" fill=\"#263e42\"/><polygon points=\"102,104 316,51 316,64 102,117\" fill=\"#263a49\"/></svg><small style=\"position:absolute;right:2px;bottom:0;color:white;background:#101722;font-size:13px\">示意图</small></div></div>", l.Color)
+		fmt.Fprintf(b, "\"><svg viewBox=\"0 0 320 125\" width=\"100%%\" height=\"100%%\"><polygon points=\"4,62 218,9 316,51 102,104\" fill=\"%s\" stroke=\"#b4cdd3\"/><polygon points=\"4,62 102,104 102,117 4,75\" fill=\"#263e42\"/><polygon points=\"102,104 316,51 316,64 102,117\" fill=\"#263a49\"/></svg><small style=\"position:absolute;right:2px;bottom:0;color:white;background:#101722;font-size:20px\">示意图</small></div></div>", l.Color)
 	case "document":
-		fmt.Fprintf(b, "background:#f1f5f9;color:%s;padding:16px;box-sizing:border-box;font-size:28px;font-weight:700;border:2px solid #9ca3af;overflow:hidden\"><div>%s</div><div style=\"height:4px;background:#9ca3af;margin-top:12px\"></div><div style=\"height:4px;background:#cbd5e1;margin-top:10px;width:70%%\"></div><small style=\"font-size:15px\">示意</small></div></div>", l.Color, html.EscapeString(l.Text))
+		fmt.Fprintf(b, "background:#f1f5f9;color:%s;padding:16px;box-sizing:border-box;font-size:28px;font-weight:700;border:2px solid #9ca3af;overflow:hidden\"><div>%s</div><div style=\"height:4px;background:#9ca3af;margin-top:12px\"></div><div style=\"height:4px;background:#cbd5e1;margin-top:10px;width:70%%\"></div><small style=\"font-size:20px\">示意</small></div></div>", l.Color, html.EscapeString(l.Text))
 	case "image":
 		fmt.Fprintf(b, "overflow:hidden\"><img src=\"assets/%s\" style=\"width:100%%;height:100%%;object-fit:cover\" alt=\"示意图\"><small style=\"position:absolute;bottom:2px;right:4px;background:#101722;color:white\">示意图</small></div></div>", editingAssetFilename(l.Asset-1))
 	default:
