@@ -97,3 +97,41 @@ is scoped transcript agreement, not proof of semantic fidelity or lip sync.
 The initial gate is intentionally conservative and can reject harmless ASR
 differences; no threshold is relaxed automatically. Review currently uses
 the same 512 MiB media bound as planning.
+
+## Local review editor and preference feedback
+
+```sh
+go run . roughcut-editor -from data/roughcut-ref.json -source raw.mp4
+```
+
+Open the printed loopback URL. The server has a random session path and serves
+only the current plan and original MP4 using HTTP Range support. It does not
+write edits or execute render requests. Review candidate and comparison
+clips, inspect the original word ledger, explicitly mark keep/delete for
+every candidate, and download approval.json and feedback.json. This first
+editor is candidate-level selection with word highlighting/seeking, not
+arbitrary word editing. All cut constraints are still checked by the renderer.
+Use Ctrl+C to stop the server; do not share the local URL.
+
+```sh
+go run . roughcut-feedback -feedback data/feedback.json > data/feedback-ref.json
+go run . roughcut-preference-evaluate -training data/train-refs.json -holdout data/holdout-refs.json > data/preference-eval-ref.json
+```
+
+Feedback stores complete explicit human judgments, including retained
+candidates, and the validated EDL. It is a human preference label, not a
+runtime receipt or evidence that the original ASR is correct. The evaluator
+requires at least two distinct training and two distinct held-out media
+hashes. A kind is suggested only if at least five positive training labels
+across two sources and no negative labels support it; every suggested kind
+needs held-out coverage across two sources. A candidate must reduce missed
+recommendations versus keep-all with no false deletes. This is a narrow
+deterministic preference experiment, not LLM training or runtime
+certification. No automatic activation, policy modification or edit approval.
+Exact source hash separation does not detect near-duplicate media.
+
+An evaluated advisory preference can be shown in the editor with
+`-preferences data/preference-eval-ref.json`. The loader recomputes the
+comparison, rejects non-improving reports and rejects the current source
+if it was used for fitting or evaluation. Recommendations are labels only;
+all candidates remain unselected until reviewed.

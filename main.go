@@ -313,6 +313,12 @@ func run() error {
 // fresh FlagSet for each invocation instead of mutating the process-global
 // default set permanently.
 func runArgs(args []string) error {
+	if len(args) > 0 && args[0] == "roughcut-editor" {
+		return runRoughCutEditor(args[1:])
+	}
+	if len(args) > 0 && (args[0] == "roughcut-feedback" || args[0] == "roughcut-preference-evaluate") {
+		return runRoughCutFeedback(args[0], args[1:])
+	}
 	if len(args) > 0 && args[0] == "roughcut-verify" {
 		return runRoughCutVerify(args[1:])
 	}
