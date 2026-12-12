@@ -12,7 +12,7 @@ else
   formatter="$(go env GOROOT)/bin/gofmt"
 fi
 [[ -x "$formatter" ]]
-mapfile -d '' -t sources < <(git ls-files -z --cached --others --exclude-standard -- '*.go')
+mapfile -d '' -t sources < <(git ls-files -z --cached --others --exclude-standard -- '*.go' ':(exclude)vendor/**')
 for source in "${sources[@]}"; do
   if [[ -f "$source" ]]; then
     "$formatter" -w "$source"
