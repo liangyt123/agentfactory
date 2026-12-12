@@ -55,6 +55,7 @@ type Report struct {
 }
 
 type Options struct {
+	Journal        *Journal
 	Initial        artifact.Ref
 	Development    Suite
 	Holdout        Suite
@@ -109,11 +110,12 @@ func HasRegression(previous, current []CaseResult) bool {
 
 type phaseInput struct {
 	Phase string `json:"phase"`
+	Index int    `json:"index"`
 }
 
-// Run uses an in-memory StepHarbor application for a bounded, one-shot run.
-// It does not claim process-crash recovery. The adapter owns immutable
-// artifacts; the caller is responsible for saving the returned report.
+// Run uses StepHarbor for scheduling. An optional local journal resumes
+// committed phases without replaying an ambiguous external effect. The adapter
+// owns immutable artifacts; the caller saves the final report.
 func Run(ctx context.Context, opt Options) (Report, error) {
 	state := Report{SchemaVersion: "agentfactory.production-cycle/v1", Initial: opt.Initial, Current: opt.Initial,
 		Development: opt.Development.Ref, Holdout: opt.Holdout.Ref,
@@ -142,6 +144,9 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 		if err := json.Unmarshal(raw, &phase); err != nil {
 			return phase, err
 		}
+		if phase.Index < 0 || phase.Index > 2*opt.MaxRepairs+1 {
+			return phase, errors.New("invalid production phase index")
+		}
 		switch phase.Phase {
 		case "development", "repair", "holdout":
 			return phase, nil
@@ -159,7 +164,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	if err := registry.Register(workflow.Capability{
 		Name: "agentfactory.production-cycle", Version: "1",
 		Description: "Run a bounded domain-independent production and acceptance phase.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"phase":{"type":"string"}},"required":["phase"],"additionalProperties":false}`),
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"phase":{"type":"string"},"index":{"type":"integer"}},"required":["phase","index"],"additionalProperties":false}`),
 		Validate: func(raw json.RawMessage) error {
 			_, err := decode(raw)
 			return err
@@ -177,10 +182,47 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 			} else if len(parents) != 0 || phase.Phase != "development" {
 				return nil, errors.New("invalid production cycle dependencies")
 			}
+			if current.Status == "incomplete" && len(current.FailureStage) >= 8 && current.FailureStage[:8] == "journal_" {
+				return json.Marshal(current)
+			}
+			var before Report
+			// Marshal before mutation to avoid aliasing slices shared by the
+			// current state and the checkpoint's input digest.
+			snapshot, err := json.Marshal(current)
+			if err != nil {
+				return nil, err
+			}
+			if err := json.Unmarshal(snapshot, &before); err != nil {
+				return nil, err
+			}
+			cached, err := opt.Journal.begin(phase.Index, before)
+			if err != nil {
+				current.Status = "incomplete"
+				current.FailureStage = "journal_" + phase.Phase
+				return json.Marshal(current)
+			}
+			if cached != nil {
+				if cached.RepairCalls < current.RepairCalls || cached.RepairCalls > opt.MaxRepairs ||
+					cached.Initial != current.Initial || cached.Development != current.Development || cached.Holdout != current.Holdout {
+					return nil, errors.New("invalid journal result identity or repair budget")
+				}
+				if err := opt.CheckCandidate(ctx, cached.Current); err != nil {
+					return nil, err
+				}
+				calls.Store(int32(cached.RepairCalls))
+				return json.Marshal(*cached)
+			}
+			finish := func() (json.RawMessage, error) {
+				if err := opt.Journal.complete(phase.Index, before, current); err != nil {
+					current.Status = "incomplete"
+					current.FailureStage = "journal_" + phase.Phase
+				}
+				return json.Marshal(current)
+			}
 			incomplete := func() (json.RawMessage, error) {
 				current.Status = "incomplete"
 				current.FailureStage = phase.Phase
-				return json.Marshal(current)
+				return finish()
 			}
 			switch phase.Phase {
 			case "development":
@@ -248,7 +290,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 					current.Status = "holdout_passed"
 				}
 			}
-			return json.Marshal(current)
+			return finish()
 		},
 	}); err != nil {
 		return state, err
@@ -256,7 +298,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	var nodes []workflow.Node
 	add := func(phase string) {
 		id := fmt.Sprintf("phase-%02d", len(nodes))
-		raw, _ := json.Marshal(phaseInput{Phase: phase})
+		raw, _ := json.Marshal(phaseInput{Phase: phase, Index: len(nodes)})
 		node := workflow.Node{ID: id, Capability: "agentfactory.production-cycle", CapabilityVersion: "1", Input: raw}
 		if len(nodes) > 0 {
 			node.DependsOn = []string{nodes[len(nodes)-1].ID}

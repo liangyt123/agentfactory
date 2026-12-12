@@ -230,13 +230,15 @@ func runSkillEvaluate(args []string) error {
 	suitePath := fs.String("suite", "", "operator-authored held-out suite JSON")
 	artifactDir := fs.String("artifacts", "data/artifacts", "private artifact store")
 	budget := fs.Int("max-calls", 0, "exact model call budget: twice the case count")
+	reconcile := fs.String("reconcile-catalog", "", "explicitly authorize planning-only automatic promotion or rollback in this local catalog")
+	optimization := fs.String("optimization", "", "optimization report for training-request leakage check")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	if fs.NArg() != 0 || *suitePath == "" {
+	if fs.NArg() != 0 || *suitePath == "" || (*optimization != "" && *reconcile == "") {
 		return errors.New("skill-evaluate requires baseline, candidate and suite flags")
 	}
 	baseline, err := parseRecipeArtifactRef(*baselinePath)
@@ -290,5 +292,22 @@ func runSkillEvaluate(args []string) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(ref)
+	if err := json.NewEncoder(os.Stdout).Encode(ref); err != nil {
+		return err
+	}
+	if *reconcile != "" {
+		opt, err := parseRecipeArtifactRef(*optimization)
+		if err != nil {
+			return err
+		}
+		// A tie or incomplete evaluation leaves the catalog untouched.
+		if report.Decision != "candidate_preferred_for_planning" && len(report.Regressions) == 0 {
+			return nil
+		}
+		_, err = mutateSkillCatalog(ctx, store, *reconcile, func(catalog *skillCatalog) error {
+			return reconcileCatalogSkill(ctx, store, catalog, ref, opt)
+		})
+		return err
+	}
+	return nil
 }

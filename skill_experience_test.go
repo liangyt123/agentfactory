@@ -113,7 +113,7 @@ func TestExperienceFeedbackPreservesRecipeAndExcludesHoldout(t *testing.T) {
 		}
 		c := productionContext(baseline)
 		return recipeProposal{Title: baseline.Title + " revised", Goal: c.Goal, Platform: c.Platform,
-			GoalFactIDs: baseline.GoalFactIDs, Inputs: c.Inputs, Requirements: c.Requirements,
+			GoalFactIDs: baseline.GoalFactIDs, Inputs: baseline.Inputs, Requirements: c.Requirements,
 			Capabilities: c.Capabilities, Steps: c.Steps, Verification: c.Verification}, nil
 	}
 	result, err := optimizeSkillFromExperience(ctx, store, base, []artifact.Ref{expRef}, "fixture", optimizer)

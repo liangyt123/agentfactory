@@ -313,6 +313,12 @@ func run() error {
 // fresh FlagSet for each invocation instead of mutating the process-global
 // default set permanently.
 func runArgs(args []string) error {
+	if len(args) > 0 && args[0] == "skill-compose" {
+		return runSkillCompose(args[1:])
+	}
+	if len(args) > 0 && (args[0] == "skill-register" || args[0] == "skill-search" || args[0] == "skill-promote" || args[0] == "skill-rollback" || args[0] == "skill-reconcile") {
+		return runSkillCatalog(args[0], args[1:])
+	}
 	if len(args) > 0 && (args[0] == "skill-experience" || args[0] == "skill-optimize") {
 		return runSkillExperience(args[0], args[1:])
 	}

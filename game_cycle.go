@@ -193,6 +193,10 @@ func checkGameRevision(ctx context.Context, store artifact.Store, previous, next
 }
 
 func executeGameCycle(ctx context.Context, store artifact.Store, initial artifact.Ref, development, holdout runtimeSuite, image string, repairs int, verify gameRuntimeVerifier, repair gameCycleRepairer) (gameCycleReport, error) {
+	return executeGameCycleJournal(ctx, store, initial, development, holdout, image, repairs, verify, repair, nil)
+}
+
+func executeGameCycleJournal(ctx context.Context, store artifact.Store, initial artifact.Ref, development, holdout runtimeSuite, image string, repairs int, verify gameRuntimeVerifier, repair gameCycleRepairer, journal *productioncycle.Journal) (gameCycleReport, error) {
 	state := gameCycleReport{SchemaVersion: "agentfactory.game-cycle/v1", Initial: initial, Current: initial,
 		Image: image, Status: "awaiting_development", Attempts: []gameCycleAttempt{}}
 	if store == nil || verify == nil || repairs < 0 || repairs > maxGameRepairs ||
@@ -220,7 +224,7 @@ func executeGameCycle(ctx context.Context, store artifact.Store, initial artifac
 	}
 	suites := map[artifact.Ref]runtimeSuite{dev.Ref: development, held.Ref: holdout}
 	opt := productioncycle.Options{
-		Initial: initial, Development: dev, Holdout: held, MaxRepairs: repairs,
+		Initial: initial, Development: dev, Holdout: held, MaxRepairs: repairs, Journal: journal,
 		CheckCandidate: func(ctx context.Context, ref artifact.Ref) error {
 			_, err := loadGameCandidateFiles(ctx, store, ref)
 			return err
@@ -272,6 +276,7 @@ func runGameCycle(args []string) error {
 	image := fs.String("image", "", "trusted local verifier image pinned by digest")
 	artifactDir := fs.String("artifacts", "data/artifacts", "private artifact store")
 	repairs := fs.Int("max-repairs", 0, "explicit repair model call budget (0..3)")
+	journalDir := fs.String("journal", "", "private local phase recovery directory")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -312,7 +317,21 @@ func runGameCycle(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 	defer cancel()
-	report, err := executeGameCycle(ctx, store, *ref, development, holdout, *image, *repairs, runIsolatedBrowser, repair)
+	var journal *productioncycle.Journal
+	if *journalDir != "" {
+		identity := map[string]any{
+			"schema": "agentfactory.game-cycle-journal/v1", "initial": *ref,
+			"development": development, "holdout": holdout, "image": *image, "repairs": *repairs,
+			"harness": digest([]byte(trustedBrowserVerifier)), "model": os.Getenv("AF_MODEL"),
+			"endpoint": os.Getenv("AF_ENDPOINT"),
+		}
+		journal, err = productioncycle.OpenJournal(*journalDir, identity)
+		if err != nil {
+			return err
+		}
+		defer journal.Close()
+	}
+	report, err := executeGameCycleJournal(ctx, store, *ref, development, holdout, *image, *repairs, runIsolatedBrowser, repair, journal)
 	if err != nil {
 		return err
 	}

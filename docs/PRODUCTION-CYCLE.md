@@ -10,7 +10,7 @@ and a domain evidence receipt, and an optional repair callback. The engine
 enforces the repair budget, immutable attempts, no regression and a final
 separate holdout. The repair callback receives only development evidence.
 The adapter is responsible for evidence integrity and semantic independence
-of suites. This one-shot in-memory run does not provide crash recovery.
+of suites. The optional local phase journal recovers committed phase results while failing closed on ambiguous external effects. StepHarbor still owns execution scheduling.
 
 - Browser games retain their existing CLI and report schema; the game adapter
   handles GameProject, source files, PNGs, Docker and Playwright.
@@ -28,3 +28,15 @@ The algorithm example is an executable cross-domain contract test, not an
 LLM-generated algorithm benchmark. Arbitrary model-generated programs must
 use a separately authorized isolated execution adapter. Do not add
 game-specific fields to the common lifecycle or implement another scheduler.
+
+## Local phase recovery
+
+Use `game-cycle -journal data/cycle-journal` with otherwise identical arguments.
+The journal binds the initial candidate, suites, image, harness and repair
+configuration. Committed phases are reused without issuing new model calls.
+A start fence without a matching result stops as incomplete; never replay
+an ambiguous external effect automatically. After a crash verify that no
+writer remains before removing the stale writer lock. Partial or corrupt
+files fail closed. The journal is local trusted state, not a distributed
+queue or full StepHarbor durable-storage recovery. Keep artifacts and the
+journal together. Do not delete ambiguous phase markers to force a retry.

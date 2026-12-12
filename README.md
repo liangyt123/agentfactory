@@ -403,3 +403,7 @@ The shared [production lifecycle](docs/PRODUCTION-CYCLE.md) supports both the br
 [Registered production execution](docs/PRODUCTION-EXECUTION.md) binds trusted typed capabilities to a validated production plan.
 
 [Experience-driven skill optimization](docs/SKILL-EXPERIENCE.md) derives scoped development evidence and proposes immutable Recipe revisions.
+
+[Skill catalog and planning promotion](docs/SKILL-CATALOG.md) support durable local search, validated admission and rollback.
+
+[Skill composition](docs/SKILL-COMPOSITION.md) binds selected skills and typed cross-skill dependencies.
