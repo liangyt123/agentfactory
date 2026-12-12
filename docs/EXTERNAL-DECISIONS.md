@@ -46,7 +46,9 @@ resume that run. Full process-level resume is separate work.
 For explicitly requested standalone local testing only, use
 -decision-provider local and set AF_ENDPOINT (exact local HTTP
 chat-completions URL at 127.0.0.1) and AF_MODEL. Local model artifacts
-remain optional and are not a prerequisite for external production.
+remain optional and are not a prerequisite for external production. The
+Optional offline local review runtime workflow is manual-only. ASR and
+binary builds remain independent.
 
 Current handoffs: actual-output roughcut retake audit, source-bound repair
 selection, scene planning/repair and final retake audit. Independent

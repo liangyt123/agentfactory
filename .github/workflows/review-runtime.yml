@@ -1,11 +1,6 @@
-name: Offline review runtime
+name: Optional offline local review runtime
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/step-harbor-mcp-orchestration]
-    paths:
-      - '.github/workflows/review-runtime.yml'
-      - 'tools/video/ci-review-runtime-v2.sh'
 permissions:
   contents: read
 concurrency:

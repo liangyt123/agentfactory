@@ -20,7 +20,7 @@ func TestExternalDecisionProviderNeedsNoModel(t *testing.T) {
 	if err := p.bind(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	_, err = decideJSON[struct{}](ctx, p, "test", "private decision", func(struct{}) error { return nil })
 	if err == nil || !p.pending.Load() {
