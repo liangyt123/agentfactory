@@ -66,3 +66,5 @@ checkout, only embedded reference hints are used; no claim of Resource2Skill
 retrieval is made. Neither path promotes skills from same-input renders.
 Continuous audio/visual verification, source-bound new asset production,
 selective rendering, and automatic cross-source admission remain unresolved.
+
+Continuous review now supplies bounded actual reference and per-scene A/V clips, including scene boundaries, through the external host. Motion, sound and continuity must pass along with composition, relevance, legibility and style. An unavailable audio/video review capability must block acceptance. The publication gate consumes both independent review receipts and the matching actual render; it never accepts merely because a renderer completed. This is not a held-out-source skill test. The scene program cannot yet repair sound defects, so they block the cycle explicitly. No native provider segment-resume claim is made for changed scene plans.

@@ -47,7 +47,7 @@ func TestSceneEffectsActualHyperFrames(t *testing.T) {
 	project := filepath.Join(root, "project")
 	receipt, err := RenderHyperFrames(ctx, HyperFrames{Executable: node, Entry: entry}, FFmpegToolchain{}, plan, source, project)
 	if err != nil {
-		for _, name := range []string{"lint.json", "check.json"} {
+		for _, name := range []string{"lint.json", "check.json", "lint-failed.stdout", "lint-failed.stderr", "check-failed.stdout", "check-failed.stderr", "render-failed.stdout", "render-failed.stderr", "version-failed.stdout", "version-failed.stderr"} {
 			if b, e := os.ReadFile(filepath.Join(project, name)); e == nil {
 				t.Log(name, string(b))
 			}
@@ -80,7 +80,7 @@ func TestSceneEffectsActualHyperFrames(t *testing.T) {
 		}
 		var sum float64
 		for i := 0; i < len(raw); i += 2 {
-			v := float64(int16(binary.LittleEndian.Uint16(raw[i:i+2])))
+			v := float64(int16(binary.LittleEndian.Uint16(raw[i : i+2])))
 			sum += v * v
 		}
 		return math.Sqrt(sum / float64(len(raw)/2))

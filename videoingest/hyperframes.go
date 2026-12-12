@@ -254,7 +254,25 @@ func (h HyperFrames) run(ctx context.Context, dir string, args ...string) ([]byt
 	stdout.limit, stderr.limit = 4<<20, 1<<20
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil || stdout.overflow || stderr.overflow {
-		return nil, fmt.Errorf("HyperFrames local command failed: %s", firstLine(stderr.buffer.String()))
+		// Keep bounded private diagnostics. A nonzero lint/check exit often
+		// reports the actual findings in JSON stdout rather than stderr.
+		command := "provider"
+		for _, arg := range args {
+			switch arg {
+			case "--version", "lint", "check", "render", "measure":
+				command = strings.TrimPrefix(arg, "--")
+			}
+		}
+		_ = os.WriteFile(filepath.Join(dir, command+"-failed.stdout"), stdout.buffer.Bytes(), 0600)
+		_ = os.WriteFile(filepath.Join(dir, command+"-failed.stderr"), stderr.buffer.Bytes(), 0600)
+		detail := strings.TrimSpace(stderr.buffer.String())
+		if detail == "" {
+			detail = strings.TrimSpace(stdout.buffer.String())
+		}
+		if len(detail) > 4096 {
+			detail = detail[:4096]
+		}
+		return nil, fmt.Errorf("HyperFrames %s failed (process: %v, output overflow: %t): %s", command, err, stdout.overflow || stderr.overflow, detail)
 	}
 	return stdout.buffer.Bytes(), nil
 }

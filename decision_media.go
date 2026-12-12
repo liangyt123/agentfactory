@@ -37,6 +37,8 @@ func stageDecisionMedia(dir string, media []decisionMedia) ([]decisionAttachment
 			ext = "jpg"
 		case "audio/wav":
 			ext = "wav"
+		case "video/mp4":
+			ext = "mp4"
 		default:
 			return nil, errors.New("unknown decision attachment type")
 		}

@@ -80,7 +80,7 @@ func compileSceneBackdrop(b, js *strings.Builder, p EditingPlan) {
 	}
 	// A single muted copy of the same continuous source, not a second
 	// speech track. Its clock is the composition clock.
-	fmt.Fprintf(b, "<video id=\"scene-backdrop\" class=\"clip\" src=\"assets/presenter.mp4\" muted playsinline data-has-audio=\"false\" data-start=\"0\" data-duration=\"%s\" data-track-index=\"30\" data-layout-allow-overlap=\"true\" style=\"left:0;top:0;width:720px;height:1280px;object-fit:cover;z-index:0;opacity:0\"></video>", hfSeconds(p.Frames))
+	fmt.Fprintf(b, "<video id=\"scene-backdrop\" class=\"clip\" src=\"assets/presenter.mp4\" muted playsinline data-has-audio=\"false\" data-volume=\"0\" data-start=\"0\" data-duration=\"%s\" data-track-index=\"30\" data-layout-allow-overlap=\"true\" style=\"left:0;top:0;width:720px;height:1280px;object-fit:cover;z-index:0;opacity:0\"></video>", hfSeconds(p.Frames))
 	for _, s := range p.SceneProgram.Scenes {
 		opacity := 0
 		if s.BackdropBlur > 0 {

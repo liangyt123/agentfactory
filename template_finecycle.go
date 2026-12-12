@@ -119,8 +119,8 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 	var selectedEvidence artifact.Ref
 	opt := productioncycle.Options{
 		Initial: initial, MaxRepairs: repairs, PhaseTimeout: 45 * time.Minute,
-		Development: productioncycle.Suite{Ref: dev, CaseIDs: []string{"rhythm_screen", "sampled_visual", "editorial_stills"}},
-		Holdout:     productioncycle.Suite{Ref: hold, CaseIDs: []string{"actual_render_identity", "editorial_holdout_stills"}},
+		Development: productioncycle.Suite{Ref: dev, CaseIDs: []string{"rhythm_screen", "sampled_visual", "editorial_av"}},
+		Holdout:     productioncycle.Suite{Ref: hold, CaseIDs: []string{"actual_render_identity", "editorial_holdout_av"}},
 		CheckCandidate: func(ctx context.Context, r artifact.Ref) error {
 			_, err := load(ctx, r)
 			return err
@@ -163,11 +163,11 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 				return v, err
 			}
 			editorialPassed := visualVerdictsPassed(items, len(record.Plan.SceneProgram.Scenes))
-			v.Receipt, err = saveJSON(ctx, store, map[string]any{"development": evidence, "candidate": candidate, "video_sha256": r.Receipt.VideoSHA256, "editorial": items})
+			v.Receipt, err = saveJSON(ctx, store, templateAcceptance{Reference: *resources.TemplateProfile, Development: evidence, Candidate: candidate, VideoSHA: r.Receipt.VideoSHA256, Editorial: items})
 			if err != nil {
 				return v, err
 			}
-			v.Cases = []productioncycle.CaseResult{{ID: "actual_render_identity", Passed: passed}, {ID: "editorial_holdout_stills", Passed: editorialPassed}}
+			v.Cases = []productioncycle.CaseResult{{ID: "actual_render_identity", Passed: passed}, {ID: "editorial_holdout_av", Passed: editorialPassed}}
 			if passed && editorialPassed {
 				selected, err = capabilityOutput("render", a.Render)
 				selectedEvidence = v.Receipt
@@ -216,7 +216,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			return v, err
 		}
 		attempts[candidate] = v.Receipt
-		v.Cases = []productioncycle.CaseResult{{ID: "rhythm_screen", Passed: finevisual.RhythmScreen(ref, rhythm)}, {ID: "sampled_visual", Passed: visual.Passed}, {ID: "editorial_stills", Passed: visualVerdictsPassed(items, len(record.Plan.SceneProgram.Scenes))}}
+		v.Cases = []productioncycle.CaseResult{{ID: "rhythm_screen", Passed: finevisual.RhythmScreen(ref, rhythm)}, {ID: "sampled_visual", Passed: visual.Passed}, {ID: "editorial_av", Passed: visualVerdictsPassed(items, len(record.Plan.SceneProgram.Scenes))}}
 		return v, nil
 	}
 	opt.Repair = func(ctx context.Context, candidate, suite artifact.Ref, last productioncycle.Verification) (artifact.Ref, error) {
@@ -227,6 +227,11 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		a, err := artifact.ReadJSON[templateFineAttempt](ctx, store, last.Receipt, maxArtifact)
 		if err != nil || a.Plan != candidate {
 			return artifact.Ref{}, errors.New("repair requires actual candidate evidence")
+		}
+		for _, v := range a.Editorial {
+			if v.Sound != "pass" {
+				return artifact.Ref{}, fmt.Errorf("scene %d requires audio capability or review: %s", v.Scene, v.Reason)
+			}
 		}
 		targets := templateRepairTargets(*record.Plan.SceneProgram, a, ref)
 		if len(targets) == 0 {

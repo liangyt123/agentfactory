@@ -20,6 +20,7 @@ type templateReference struct {
 	FlashCount int                                `json:"observed_flashes"`
 	Visual     *templateVisualStudy               `json:"visual,omitempty"`
 	Wiki       *artifact.Ref                      `json:"wiki_context,omitempty"`
+	Motion     *templateMotionStudy               `json:"motion,omitempty"`
 }
 
 func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, path string) (templateReference, error) {
@@ -173,6 +174,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		}
 		if profile.Visual != nil {
 			input["reference_visual_findings"] = profile.Visual.Findings
+		}
+		if profile.Motion != nil {
+			input["reference_motion_findings"] = profile.Motion.Findings
 		}
 		if affected != nil {
 			changed := false

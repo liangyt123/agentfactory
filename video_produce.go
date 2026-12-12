@@ -13,7 +13,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/liangyt123/agentfactory/finevisual"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
@@ -466,6 +465,11 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return err
 		}
+		report.Stage = "template_motion_study"
+		profile.Motion, err = studyTemplateMotion(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
+		if err != nil {
+			return err
+		}
 		report.Stage = "template_skill_discovery"
 		profile.Wiki, err = loadSceneWiki(ctx, store, py, *wikiCheckout, *wikiRoot, root)
 		if err != nil {
@@ -683,25 +687,13 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	if profileRef != nil {
-		reference, err := artifact.ReadJSON[templateReference](ctx, store, *profileRef, maxArtifact)
-		if err != nil {
-			return err
-		}
-		candidate, err := finevisual.MeasureRhythm(ctx, video)
-		if err != nil || candidate.SourceSHA != render.Receipt.VideoSHA256 {
-			return errors.New("template rhythm measurement not bound to candidate")
-		}
-		passed := finevisual.RhythmScreen(reference.Rhythm, candidate)
-		ref, err := saveJSON(ctx, store, map[string]any{"reference": reference, "candidate": candidate, "rhythm_screen_passed": passed, "semantic_visual_verified": false})
-		if err != nil {
-			return err
-		}
-		report.TemplateCheck = &ref
 		report.Stage = "template_quality_review"
-		if !passed {
-			return errors.New("template rhythm screening failed; candidate retained")
+		if report.TemplateCheck == nil {
+			return errors.New("template acceptance receipt missing")
 		}
-		return errors.New("template semantic and visual acceptance not established; candidate retained, not published")
+		if err := verifyTemplateAcceptance(ctx, store, *report.TemplateCheck, *profileRef, renderRef, render); err != nil {
+			return err
+		}
 	}
 	if report.FineCatalog != nil {
 		lock, err := os.OpenFile(*fineCatalogPath+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -725,6 +717,9 @@ func runVideoProduce(args []string) (retErr error) {
 		return errors.New("published video hash mismatch")
 	}
 	report.Final, report.Stage, report.Status = dest, "complete", "scoped_checks_passed"
+	if profileRef != nil {
+		report.Status = "template_editorial_checks_passed"
+	}
 	return json.NewEncoder(os.Stdout).Encode(report)
 }
 
