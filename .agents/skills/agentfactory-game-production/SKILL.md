@@ -75,3 +75,5 @@ The application packages `evidence`, `knowledge` and `unknown` define the canoni
 - Unknown gaps must remain visible until evidence-backed resolution. Unknown is never pass.
 - Preserve video frame timestamps, transcript time ranges, asset hashes and test receipts. Never infer editor controls or runtime behavior from absent frames.
 - For the short-video acceptance workflow, follow `docs/VIDEO-VALIDATION.md` and report source-supported, inferred, runtime-verified and unresolved claims separately.
+
+Use the shared `productioncycle` lifecycle for scheduling-independent acceptance and repair policy; keep game schemas, tests and browser execution in the game adapter. See docs/PRODUCTION-CYCLE.md.

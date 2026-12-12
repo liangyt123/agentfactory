@@ -8,21 +8,15 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
-	"github.com/liangyt123/stepharbor"
+	"github.com/liangyt123/agentfactory/productioncycle"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
-	"github.com/liangyt123/stepharbor/plugins/codec/record"
 	"github.com/liangyt123/stepharbor/plugins/llm"
-	"github.com/liangyt123/stepharbor/plugins/storage/memory"
-	"github.com/liangyt123/stepharbor/plugins/workflow"
-	"github.com/liangyt123/stepharbor/src/dag"
-	"github.com/liangyt123/stepharbor/src/worker"
 )
 
-const maxGameRepairs = 3
+const maxGameRepairs = productioncycle.MaxRepairs
 
 type gameRepairOutput struct {
 	Files []gameGenerationFile `json:"files" schema:"required"`
@@ -46,10 +40,6 @@ type gameCycleReport struct {
 	ModelCalls    int                `json:"model_calls"`
 	Status        string             `json:"status"`
 	FailureStage  string             `json:"failure_stage,omitempty"`
-}
-
-type gameCyclePhase struct {
-	Phase string `json:"phase"`
 }
 
 type gameCycleRepairer func(context.Context, artifact.Ref, runtimeSuite, runtimeOutput) (artifact.Ref, error)
@@ -81,17 +71,16 @@ func validateCycleSuites(development, holdout runtimeSuite) error {
 	return nil
 }
 
+func runtimeCases(output runtimeOutput) []productioncycle.CaseResult {
+	results := make([]productioncycle.CaseResult, 0, len(output.Results))
+	for _, item := range output.Results {
+		results = append(results, productioncycle.CaseResult{ID: item.ID, Passed: item.Status == "passed"})
+	}
+	return results
+}
+
 func hasRuntimeRegression(previous, current runtimeOutput) bool {
-	passed := map[string]bool{}
-	for _, result := range current.Results {
-		passed[result.ID] = result.Status == "passed"
-	}
-	for _, result := range previous.Results {
-		if result.Status == "passed" && !passed[result.ID] {
-			return true
-		}
-	}
-	return false
+	return productioncycle.HasRegression(runtimeCases(previous), runtimeCases(current))
 }
 
 func repairSourceFiles(files map[string][]byte, patch gameRepairOutput) (map[string][]byte, error) {
@@ -180,8 +169,29 @@ func newGameCycleRepairer(store artifact.Store, cfg llm.ChatConfig) gameCycleRep
 	}
 }
 
-// StepHarbor owns the bounded DAG. Terminal business states make remaining
-// nodes no-ops; a failed holdout is never fed back into the optimizer.
+// The adapter enforces domain-specific immutability independently of the
+// repair callback. The generic lifecycle has no GameProject dependency.
+func checkGameRevision(ctx context.Context, store artifact.Store, previous, next artifact.Ref) error {
+	old, err := artifact.ReadJSON[gameCandidate](ctx, store, previous, maxArtifact)
+	if err != nil {
+		return err
+	}
+	child, err := artifact.ReadJSON[gameCandidate](ctx, store, next, maxArtifact)
+	if err != nil {
+		return err
+	}
+	if old.Plan != child.Plan || old.Project != child.Project || len(old.Files) != len(child.Files) {
+		return errors.New("repair changed the immutable project or plan")
+	}
+	for i, file := range old.Files {
+		newFile := child.Files[i]
+		if file.Path != newFile.Path || (generatedMediaType(file.Path) == "image/png" && file.Artifact != newFile.Artifact) {
+			return errors.New("repair changed the file manifest or an immutable asset")
+		}
+	}
+	return nil
+}
+
 func executeGameCycle(ctx context.Context, store artifact.Store, initial artifact.Ref, development, holdout runtimeSuite, image string, repairs int, verify gameRuntimeVerifier, repair gameCycleRepairer) (gameCycleReport, error) {
 	state := gameCycleReport{SchemaVersion: "agentfactory.game-cycle/v1", Initial: initial, Current: initial,
 		Image: image, Status: "awaiting_development", Attempts: []gameCycleAttempt{}}
@@ -192,180 +202,66 @@ func executeGameCycle(ctx context.Context, store artifact.Store, initial artifac
 	if err := validateCycleSuites(development, holdout); err != nil {
 		return state, err
 	}
-	if _, err := loadGameCandidateFiles(ctx, store, initial); err != nil {
-		return state, err
+	makeSuite := func(suite runtimeSuite) (productioncycle.Suite, error) {
+		ref, err := saveJSON(ctx, store, suite)
+		out := productioncycle.Suite{Ref: ref}
+		for _, item := range suite.Cases {
+			out.CaseIDs = append(out.CaseIDs, item.ID)
+		}
+		return out, err
 	}
-	var err error
-	state.Development, err = saveJSON(ctx, store, development)
+	dev, err := makeSuite(development)
 	if err != nil {
 		return state, err
 	}
-	state.Holdout, err = saveJSON(ctx, store, holdout)
+	held, err := makeSuite(holdout)
 	if err != nil {
 		return state, err
 	}
-
-	var calls atomic.Int32
-	registry := workflow.NewRegistry()
-	decode := func(raw json.RawMessage) (gameCyclePhase, error) {
-		var phase gameCyclePhase
-		if err := json.Unmarshal(raw, &phase); err != nil {
-			return phase, err
-		}
-		switch phase.Phase {
-		case "development", "repair", "holdout":
-			return phase, nil
-		}
-		return phase, errors.New("unregistered game cycle phase")
-	}
-	if err := registry.Register(workflow.Capability{
-		Name: "agentfactory.game-cycle", Version: "1",
-		Description: "Run one bounded game production and acceptance phase.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"phase":{"type":"string"}},"required":["phase"],"additionalProperties":false}`),
-		Validate: func(raw json.RawMessage) error {
-			_, err := decode(raw)
+	suites := map[artifact.Ref]runtimeSuite{dev.Ref: development, held.Ref: holdout}
+	opt := productioncycle.Options{
+		Initial: initial, Development: dev, Holdout: held, MaxRepairs: repairs,
+		CheckCandidate: func(ctx context.Context, ref artifact.Ref) error {
+			_, err := loadGameCandidateFiles(ctx, store, ref)
 			return err
 		},
-		Execute: func(ctx context.Context, raw json.RawMessage, parents []dag.Parent[workflow.Result]) (json.RawMessage, error) {
-			phase, err := decode(raw)
+		CheckRevision: func(ctx context.Context, old, next artifact.Ref) error {
+			return checkGameRevision(ctx, store, old, next)
+		},
+		Verify: func(ctx context.Context, candidate, suiteRef artifact.Ref) (productioncycle.Verification, error) {
+			suite, ok := suites[suiteRef]
+			if !ok {
+				return productioncycle.Verification{}, errors.New("unknown runtime suite")
+			}
+			ref, observed, _, err := verifyGameCandidate(ctx, store, candidate, suiteRef, suite, image, verify)
+			return productioncycle.Verification{Candidate: candidate, Suite: suiteRef, Receipt: ref, Cases: runtimeCases(observed)}, err
+		},
+		Repair: func(ctx context.Context, candidate, suiteRef artifact.Ref, observed productioncycle.Verification) (artifact.Ref, error) {
+			if suiteRef != dev.Ref || repair == nil {
+				return artifact.Ref{}, errors.New("repair only accepts development evidence")
+			}
+			last, err := artifact.ReadJSON[runtimeReceipt](ctx, store, observed.Receipt, maxArtifact)
 			if err != nil {
-				return nil, err
+				return artifact.Ref{}, err
 			}
-			current := state
-			if len(parents) == 1 {
-				if err := json.Unmarshal(parents[0].Value.Output, &current); err != nil {
-					return nil, err
-				}
-			} else if len(parents) != 0 || phase.Phase != "development" {
-				return nil, errors.New("invalid game cycle dependencies")
+			if last.Candidate != candidate || last.Suite != dev.Ref {
+				return artifact.Ref{}, errors.New("runtime receipt lineage mismatch")
 			}
-			incomplete := func() (json.RawMessage, error) {
-				current.Status = "incomplete"
-				current.FailureStage = phase.Phase
-				return json.Marshal(current)
-			}
-			switch phase.Phase {
-			case "development":
-				if current.Status != "awaiting_development" {
-					break
-				}
-				ref, observed, status, err := verifyGameCandidate(ctx, store, current.Current, current.Development, development, image, verify)
-				if err != nil {
-					return incomplete()
-				}
-				prior := current.Attempts
-				current.Attempts = append(current.Attempts, gameCycleAttempt{Candidate: current.Current, Receipt: ref})
-				if len(prior) != 0 {
-					last, err := artifact.ReadJSON[runtimeReceipt](ctx, store, prior[len(prior)-1].Receipt, maxArtifact)
-					if err != nil {
-						return incomplete()
-					}
-					if hasRuntimeRegression(last.Results, observed) {
-						current.Status = "regression"
-						break
-					}
-				}
-				best := current.Current
-				current.Best = &best
-				if status == "passed" {
-					current.Status = "development_passed"
-				} else {
-					current.Status = "repair_required"
-				}
-			case "repair":
-				if current.Status != "repair_required" {
-					break
-				}
-				if calls.Load() >= int32(repairs) {
-					current.Status = "budget_exhausted"
-					break
-				}
-				last, err := artifact.ReadJSON[runtimeReceipt](ctx, store, current.Attempts[len(current.Attempts)-1].Receipt, maxArtifact)
-				if err != nil {
-					return incomplete()
-				}
-				n := calls.Add(1)
-				if n > int32(repairs) {
-					return incomplete()
-				}
-				current.ModelCalls = int(n)
-				next, err := repair(ctx, current.Current, development, last.Results)
-				if err != nil || next == current.Current {
-					return incomplete()
-				}
-				current.Current = next
-				current.Status = "awaiting_development"
-			case "holdout":
-				if current.Status == "repair_required" {
-					current.Status = "budget_exhausted"
-					break
-				}
-				if current.Status != "development_passed" {
-					break
-				}
-				ref, _, status, err := verifyGameCandidate(ctx, store, current.Current, current.Holdout, holdout, image, verify)
-				if err != nil {
-					return incomplete()
-				}
-				current.HoldoutResult = &ref
-				current.Status = "holdout_" + status
-			}
-			return json.Marshal(current)
+			return repair(ctx, candidate, development, last.Results)
 		},
-	}); err != nil {
-		return state, err
 	}
-	var nodes []workflow.Node
-	add := func(phase string) {
-		id := fmt.Sprintf("phase-%02d", len(nodes))
-		raw, _ := json.Marshal(gameCyclePhase{Phase: phase})
-		node := workflow.Node{ID: id, Capability: "agentfactory.game-cycle", CapabilityVersion: "1", Input: raw}
-		if len(nodes) > 0 {
-			node.DependsOn = []string{nodes[len(nodes)-1].ID}
-		}
-		nodes = append(nodes, node)
+	result, err := productioncycle.Run(ctx, opt)
+	state.Current, state.Best = result.Current, result.Best
+	state.Development, state.Holdout = result.Development, result.Holdout
+	state.ModelCalls, state.Status, state.FailureStage = result.RepairCalls, result.Status, result.FailureStage
+	for _, item := range result.Attempts {
+		state.Attempts = append(state.Attempts, gameCycleAttempt{Candidate: item.Candidate, Receipt: item.Receipt})
 	}
-	add("development")
-	for i := 0; i < repairs; i++ {
-		add("repair")
-		add("development")
+	if result.HoldoutResult != nil {
+		ref := result.HoldoutResult.Receipt
+		state.HoldoutResult = &ref
 	}
-	add("holdout")
-
-	app, err := stepharbor.Open(ctx, stepharbor.Config{
-		Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: 1,
-		ConfigureWorker: func(_ stepharbor.WorkerInfo, cfg *worker.Config) error {
-			cfg.Timeout = 7 * time.Minute
-			return nil
-		},
-	})
-	if err != nil {
-		return state, err
-	}
-	defer func() { _ = app.Close() }()
-	binding, err := workflow.BindDAG(app, record.RecordOptions{}, "game-cycle", "1", dag.Limits{MaxNodes: len(nodes), MaxParallel: 1}, registry)
-	if err != nil {
-		return state, err
-	}
-	compiled, err := binding.Compile(workflow.Definition{ID: "game-cycle", Version: "1", Nodes: nodes})
-	if err != nil {
-		return state, err
-	}
-	if err := app.Start(ctx); err != nil {
-		return state, err
-	}
-	graph, err := binding.Handle.Run(ctx, "game-cycle-run", compiled.Nodes)
-	if err != nil {
-		return state, err
-	}
-	value, ok := graph.Values[nodes[len(nodes)-1].ID]
-	if !ok || value.Capability != "agentfactory.game-cycle" {
-		return state, errors.New("game cycle has no terminal receipt")
-	}
-	if err := json.Unmarshal(value.Output, &state); err != nil {
-		return state, err
-	}
-	return state, nil
+	return state, err
 }
 
 func runGameCycle(args []string) error {

@@ -397,3 +397,5 @@ The authoritative Go contract is `GameProject` in `gameproject.go`. `DecodeGameP
 
 Generation, structural validation, runtime scenario results and final
 video fidelity are distinct acceptance scopes.
+
+The shared [production lifecycle](docs/PRODUCTION-CYCLE.md) supports both the browser game adapter and an executable algorithm example.
