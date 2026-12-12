@@ -29,7 +29,7 @@ func TestQuietRefinementOnlyShrinks(t *testing.T) {
 		binary.LittleEndian.PutUint16(pcm[i:i+2], 500)
 	}
 	for _, ms := range []int{1100, 1890} {
-		for i := ms*32; i < (ms+10)*32; i++ {
+		for i := ms * 32; i < (ms+10)*32; i++ {
 			pcm[i] = 0
 		}
 	}

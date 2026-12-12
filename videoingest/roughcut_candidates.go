@@ -93,7 +93,7 @@ func refineQuietCandidates(pcm []byte, candidates []CutCandidate, tokens []CutTo
 		}
 		safe := true
 		for _, t := range tokens {
-			if overlap(CutRange{bestA, bestB}, CutRange{max(0, t.StartMS-p.GuardMS), t.EndMS+p.GuardMS}) {
+			if overlap(CutRange{bestA, bestB}, CutRange{max(0, t.StartMS-p.GuardMS), t.EndMS + p.GuardMS}) {
 				safe = false
 				break
 			}
