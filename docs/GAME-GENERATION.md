@@ -21,5 +21,4 @@ for the next attempt. Generated JavaScript is untrusted. Do not open it in
 a normal browser session with private credentials or run it on the host.
 The current command does not execute source, certify runtime behavior,
 automatically resolve Unknowns, or dispatch arbitrary model-generated DAG
-steps. Independent isolated browser execution and repair are separate
-production capabilities. This is not yet the short-video acceptance run.
+steps. Independent isolated browser verification is described in [RUNTIME-VERIFICATION.md](RUNTIME-VERIFICATION.md); automatic repair is still pending. This is not yet the short-video acceptance run.

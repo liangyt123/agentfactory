@@ -313,6 +313,9 @@ func run() error {
 // fresh FlagSet for each invocation instead of mutating the process-global
 // default set permanently.
 func runArgs(args []string) error {
+	if len(args) > 0 && args[0] == "game-verify" {
+		return runGameVerify(args[1:])
+	}
 	if len(args) > 0 && (args[0] == "game-generate" || args[0] == "game-export") {
 		return runGameGeneration(args[0], args[1:])
 	}
