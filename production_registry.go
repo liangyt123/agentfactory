@@ -31,6 +31,7 @@ type productionResources struct {
 	RetakeGate      bool
 	TemplateProfile *artifact.Ref
 	TemplateModel   *decisionProvider
+	ExperienceRoot  string
 }
 
 func contractField(name, kind string) recipeField {

@@ -245,6 +245,9 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		return saveJSON(ctx, store, updated)
 	}
 	report, err := productioncycle.Run(ctx, opt)
+	if experienceErr := recordSceneExperience(ctx, store, resources.ExperienceRoot, profile.Rhythm.SourceSHA, report); experienceErr != nil {
+		err = errors.Join(err, experienceErr)
+	}
 	if saveErr := writeLocalVideoJSON(filepath.Join(resources.OutputRoot, "template-finecycle.json"), report); saveErr != nil {
 		return nil, artifact.Ref{}, errors.Join(err, saveErr)
 	}

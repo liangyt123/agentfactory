@@ -450,6 +450,14 @@ func runVideoProduce(args []string) (retErr error) {
 	if err := writeLocalVideoJSON(filepath.Join(root, "approval.json"), approved); err != nil {
 		return err
 	}
+	experienceRoot := ""
+	if *template != "" {
+		absArtifacts, err := filepath.Abs(*artifacts)
+		if err != nil {
+			return err
+		}
+		experienceRoot = filepath.Join(absArtifacts, "scene-experience")
+	}
 	var profileRef *artifact.Ref
 	if *template != "" {
 		report.Stage = "template_measurement"
@@ -459,6 +467,10 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		if profile.Rhythm.SourceSHA == identity.SHA256 {
 			return errors.New("template must be independent of raw input")
+		}
+		profile.Failures, err = loadSceneExperience(ctx, store, experienceRoot, profile.Rhythm.SourceSHA)
+		if err != nil {
+			return err
 		}
 		report.Stage = "template_visual_study"
 		profile.Visual, err = studyTemplateVisual(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
@@ -487,7 +499,7 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
 		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
-		TemplateProfile: profileRef, TemplateModel: retakeModel}
+		TemplateProfile: profileRef, TemplateModel: retakeModel, ExperienceRoot: experienceRoot}
 	var acceptedRough map[string]productionValues
 	if *mode == "autonomous" {
 		report.Stage = "autonomous_roughcut"

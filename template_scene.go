@@ -21,6 +21,7 @@ type templateReference struct {
 	Visual     *templateVisualStudy               `json:"visual,omitempty"`
 	Wiki       *artifact.Ref                      `json:"wiki_context,omitempty"`
 	Motion     *templateMotionStudy               `json:"motion,omitempty"`
+	Failures   []sceneFailureHint                 `json:"prior_development_failures,omitempty"`
 }
 
 func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, path string) (templateReference, error) {
@@ -165,6 +166,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			assets = append(assets, map[string]any{"asset_index": j + 1, "description": asset.Text, "start_frame": asset.Start, "end_frame": asset.End})
 		}
 		input["staged_assets"] = assets
+		if len(profile.Failures) > 0 {
+			input["prior_development_failures"] = profile.Failures
+		}
 		if profile.Wiki != nil {
 			context, err := artifact.ReadJSON[sceneWikiContext](ctx, store, *profile.Wiki, maxArtifact)
 			if err != nil || !context.valid() {
