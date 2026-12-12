@@ -20,15 +20,15 @@ func isArtifactContract(kind string) bool {
 }
 
 type productionResources struct {
-	Source         string
-	OutputRoot     string
-	RuntimeCatalog string
-	GameImage      string
-	ASRPython      string
-	ASRModel       string
-	HFExecutable   string
-	HFEntry        string
-	FineAssets     *fineAssetConfig
+	Source          string
+	OutputRoot      string
+	RuntimeCatalog  string
+	GameImage       string
+	ASRPython       string
+	ASRModel        string
+	HFExecutable    string
+	HFEntry         string
+	FineAssets      *fineAssetConfig
 	RetakeGate      bool
 	TemplateProfile *artifact.Ref
 	TemplateModel   *llm.ChatConfig

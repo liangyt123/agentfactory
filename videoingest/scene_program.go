@@ -24,13 +24,13 @@ type Scene struct {
 }
 
 type SceneBox struct {
-	X         int `json:"x"`
-	Y         int `json:"y"`
-	W         int `json:"width"`
-	H         int `json:"height"`
-	Radius    int `json:"radius"`
-	Rotation  int `json:"entry_rotation"`
-	Entry     int `json:"entry_frames"`
+	X        int `json:"x"`
+	Y        int `json:"y"`
+	W        int `json:"width"`
+	H        int `json:"height"`
+	Radius   int `json:"radius"`
+	Rotation int `json:"entry_rotation"`
+	Entry    int `json:"entry_frames"`
 }
 
 type SceneLayer struct {

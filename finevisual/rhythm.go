@@ -12,11 +12,11 @@ import (
 // Rhythm is a full-duration, low-resolution decoded change observation.
 // It deliberately does not assert that motion is meaningful or aesthetically good.
 type Rhythm struct {
-	SourceSHA    string `json:"source_sha256"`
-	Samples      int    `json:"samples"`
-	MedianDelta  int    `json:"median_delta_x100"`
-	P90Delta     int    `json:"p90_delta_x100"`
-	LowPermille  int    `json:"low_change_permille"`
+	SourceSHA    string         `json:"source_sha256"`
+	Samples      int            `json:"samples"`
+	MedianDelta  int            `json:"median_delta_x100"`
+	P90Delta     int            `json:"p90_delta_x100"`
+	LowPermille  int            `json:"low_change_permille"`
 	LongestLowMS int            `json:"longest_low_ms"`
 	Windows      []RhythmWindow `json:"windows,omitempty"`
 }

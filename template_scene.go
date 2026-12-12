@@ -15,10 +15,10 @@ import (
 )
 
 type templateReference struct {
-	Rhythm      finevisual.Rhythm                 `json:"rhythm"`
-	Cuts        videoingest.HyperFramesMeasurement `json:"cuts"`
-	ShotFrames  int64                             `json:"median_sustained_shot_frames"`
-	FlashCount  int                               `json:"observed_flashes"`
+	Rhythm     finevisual.Rhythm                  `json:"rhythm"`
+	Cuts       videoingest.HyperFramesMeasurement `json:"cuts"`
+	ShotFrames int64                              `json:"median_sustained_shot_frames"`
+	FlashCount int                                `json:"observed_flashes"`
 }
 
 func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, path string) (templateReference, error) {
@@ -69,8 +69,8 @@ type templateSceneEvidence struct {
 }
 
 type sceneSlot struct {
-	StartFrame int64                       `json:"start_frame"`
-	EndFrame   int64                       `json:"end_frame"`
+	StartFrame int64                        `json:"start_frame"`
+	EndFrame   int64                        `json:"end_frame"`
 	Captions   []videoingest.EditingCaption `json:"captions"`
 }
 
