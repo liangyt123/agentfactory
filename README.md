@@ -399,3 +399,5 @@ Generation, structural validation, runtime scenario results and final
 video fidelity are distinct acceptance scopes.
 
 The shared [production lifecycle](docs/PRODUCTION-CYCLE.md) supports both the browser game adapter and an executable algorithm example.
+
+[Registered production execution](docs/PRODUCTION-EXECUTION.md) binds trusted typed capabilities to a validated production plan.

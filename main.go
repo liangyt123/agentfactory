@@ -313,6 +313,9 @@ func run() error {
 // fresh FlagSet for each invocation instead of mutating the process-global
 // default set permanently.
 func runArgs(args []string) error {
+	if len(args) > 0 && (args[0] == "production-capabilities" || args[0] == "production-execute") {
+		return runProductionExecution(args[0], args[1:])
+	}
 	if len(args) > 0 && args[0] == "game-cycle" {
 		return runGameCycle(args[1:])
 	}

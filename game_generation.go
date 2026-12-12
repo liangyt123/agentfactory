@@ -73,79 +73,14 @@ func generatedMediaType(name string) string {
 	}
 }
 
-func readGenerationBlob(ctx context.Context, store artifact.Store, ref artifact.Ref, limit int64) ([]byte, error) {
-	if ref.Validate() != nil || ref.Size <= 0 || ref.Size > limit {
-		return nil, errors.New("invalid or oversized generation artifact")
-	}
-	reader, err := store.Open(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
-	defer reader.Close()
-	raw, err := io.ReadAll(io.LimitReader(reader, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(raw)) != ref.Size || digest(raw) != ref.SHA256 {
-		return nil, errors.New("generation artifact digest or size mismatch")
-	}
-	return raw, nil
-}
-
 // A stored plan is not an execution authorization. Reconstruct its input and
 // validate the evidence and requirements rather than trusting its status field.
 func loadGenerationPlan(ctx context.Context, store artifact.Store, ref artifact.Ref) (ProductionPlan, Recipe, []byte, error) {
-	var plan ProductionPlan
-	var recipe Recipe
-	raw, err := readGenerationBlob(ctx, store, ref, maxArtifact)
-	if err != nil {
-		return plan, recipe, nil, err
+	plan, recipe, request, err := loadProductionPlan(ctx, store, ref)
+	if err == nil && len(plan.Blockers) != 0 {
+		err = errors.New("production plan has unresolved mandatory blockers")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&plan); err != nil {
-		return plan, recipe, nil, err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return plan, recipe, nil, errors.New("trailing production plan data")
-	}
-	recipe, err = artifact.ReadJSON[Recipe](ctx, store, plan.Recipe, maxArtifact)
-	if err != nil {
-		return plan, recipe, nil, err
-	}
-	if err := validateRecipeLineage(ctx, store, plan.Recipe, recipe); err != nil {
-		return plan, recipe, nil, err
-	}
-	request, err := readGenerationBlob(ctx, store, plan.Request, maxProductionRequest)
-	if err != nil {
-		return plan, recipe, nil, err
-	}
-	if plan.SchemaVersion != productionSchemaVersion || plan.RecipeID != recipe.ID ||
-		plan.RecipeVersion != recipe.Version || plan.RequestSHA256 != plan.Request.SHA256 ||
-		plan.ID != "production-"+digest([]byte(plan.Recipe.SHA256 + ":" + plan.Request.SHA256))[:16] ||
-		plan.Validation != "structural_only" || plan.Execution != "not_executable" ||
-		plan.Status != "candidate_only" || strings.TrimSpace(plan.Model) == "" || len(plan.Blockers) != 0 {
-		return plan, recipe, nil, errors.New("production plan is blocked or has inconsistent provenance")
-	}
-	inv, err := inventory(nil, nil, request)
-	if err != nil {
-		return plan, recipe, nil, err
-	}
-	input := productionModelInput{
-		RequestText: string(request), RequestRef: plan.Request, RequestInventory: inv,
-		RequestFact: productionRequestFact(inv, plan.Request, request), Recipe: productionContext(recipe),
-	}
-	proposal := productionProposal{
-		Proposal: plan.Proposal, SourceCoverage: plan.SourceCoverage,
-		RequirementCoverage: plan.RequirementCoverage, StepCoverage: plan.StepCoverage, NewGaps: plan.NewGaps,
-	}
-	if err := validateProductionProposal(input, recipe, proposal); err != nil {
-		return plan, recipe, nil, err
-	}
-	if len(productionBlockers(proposal)) != 0 {
-		return plan, recipe, nil, errors.New("production plan has unresolved mandatory blockers")
-	}
-	return plan, recipe, request, nil
+	return plan, recipe, request, err
 }
 
 func validateGeneratedPNG(raw []byte, width, height int) error {
@@ -288,7 +223,7 @@ func generateGameCandidate(ctx context.Context, store artifact.Store, planRef ar
 // to the artifact store, secrets, or the host filesystem.
 func loadGameCandidateFiles(ctx context.Context, store artifact.Store, ref artifact.Ref) (map[string][]byte, error) {
 	var candidate gameCandidate
-	raw, err := readGenerationBlob(ctx, store, ref, maxArtifact)
+	raw, err := readProductionBlob(ctx, store, ref, maxArtifact)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +243,7 @@ func loadGameCandidateFiles(ctx context.Context, store artifact.Store, ref artif
 	if _, _, _, err := loadGenerationPlan(ctx, store, candidate.Plan); err != nil {
 		return nil, err
 	}
-	projectRaw, err := readGenerationBlob(ctx, store, candidate.Project, maxGameProjectBytes)
+	projectRaw, err := readProductionBlob(ctx, store, candidate.Project, maxGameProjectBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +253,7 @@ func loadGameCandidateFiles(ctx context.Context, store artifact.Store, ref artif
 		if media == "" || file.Artifact.MediaType != media {
 			return nil, errors.New("invalid game candidate file path or media type")
 		}
-		raw, err := readGenerationBlob(ctx, store, file.Artifact, maxGeneratedFile)
+		raw, err := readProductionBlob(ctx, store, file.Artifact, maxGeneratedFile)
 		if err != nil {
 			return nil, err
 		}
