@@ -42,3 +42,20 @@ func TestLocalFineGraphReusesAcceptedMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAutoRetakeAuditCannotIgnoreRecall(t *testing.T) {
+	segments := []retakeSegment{{ID: 0, Text: "产业真相产业真相", StartMS: 0, EndMS: 1500}}
+	recall := []autoCutOption{{ID: "cut-0001", Earlier: "产业真相", Later: "产业真相", StartMS: 0, EndMS: 700}}
+	audit := retakeAudit{Status: "clean", Issues: []retakeIssue{}, Reviews: []retakeRecallReview{}}
+	if validateRecallCoverage(audit, recall, segments) == nil {
+		t.Fatal("skipped lexical recall")
+	}
+	audit.Reviews = []retakeRecallReview{{ID: "cut-0001", Disposition: "uncertain", Why: "unknown"}}
+	if validateRecallCoverage(audit, recall, segments) == nil {
+		t.Fatal("unresolved recall accepted")
+	}
+	audit.Reviews[0] = retakeRecallReview{ID: "cut-0001", Disposition: "retain", Why: "intentional emphasis"}
+	if err := validateRecallCoverage(audit, recall, segments); err != nil {
+		t.Fatal(err)
+	}
+}

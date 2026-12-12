@@ -14,7 +14,9 @@ This mode starts with measured pause cuts, then reuses productioncycle.Run
 and the registered roughcut decision/render/re-ASR capabilities. Each
 development attempt renders the immutable original with its cumulative EDL
 and audits all actual output ASR segments with the configured local LLM,
-including segments not recalled lexically. A separate repair call is limited
+including segments not recalled lexically. Every recalled candidate must also
+receive a grounded retain/repair/uncertain classification; unresolved recall
+blocks acceptance. A separate repair call is limited
 to original-source candidates overlapping observed issues. It cannot invent
 timestamps or remove retained comparison tokens. The original EDL validators
 remain authoritative. On success the existing same-input retained-speech

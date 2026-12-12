@@ -389,6 +389,13 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		approvalRef = cycle.Current
+		acceptedApproval, err := artifact.ReadJSON[videoingest.CutApproval](ctx, store, approvalRef, maxArtifact)
+		if err != nil {
+			return err
+		}
+		if err := writeLocalVideoJSON(filepath.Join(root, "approval-final.json"), acceptedApproval); err != nil {
+			return err
+		}
 		report.Approval = &approvalRef
 		report.RoughReview = &review
 		acceptedRough = selected
@@ -434,6 +441,16 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	for id, value := range acceptedRough {
 		results[id] = value
+	}
+	if acceptedRough != nil {
+		roughCapabilities := map[string]string{"decision": "roughcut_decision", "roughcut": "roughcut_render", "reasr": "roughcut_reasr"}
+		for id, capability := range roughCapabilities {
+			for _, h := range handlers {
+				if h.Descriptor.Domain == "video" && h.Descriptor.ID == capability {
+					versions[id] = h.Descriptor.Domain + "/" + h.Descriptor.ID + "@" + h.Descriptor.Version
+				}
+			}
+		}
 	}
 	report.Versions, report.Steps = versions, map[string]artifact.Ref{}
 	for id, values := range results {

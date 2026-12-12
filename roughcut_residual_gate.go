@@ -10,7 +10,7 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
-// The optional fail-closed pre-finecut gate inspects the actual roughcut
+// The fail-closed pre-finecut and publication gate inspects the actual
 // output's independently generated ASR. A recall hit requires further
 // review, not automatic deletion or a claim that the repeat is unintended.
 func gateResidualRetakes(ctx context.Context, store artifact.Store, root, source string, transcript artifact.Ref) error {
@@ -55,11 +55,11 @@ func gateResidualRetakes(ctx context.Context, store artifact.Store, root, source
 		return err
 	}
 	report["artifact"] = ref
-	if err := writeLocalVideoJSON(filepath.Join(root, "retake-gate.json"), report); err != nil {
+	if err := writeLocalVideoJSON(filepath.Join(root, "retake-gate-"+identity.SHA256+".json"), report); err != nil {
 		return err
 	}
 	if len(residual) != 0 {
-		return fmt.Errorf("residual retake gate requires review of %d candidate(s); see retake-gate.json", len(residual))
+		return fmt.Errorf("residual retake gate requires review of %d candidate(s); see retake-gate-<source hash>.json", len(residual))
 	}
 	return nil
 }
