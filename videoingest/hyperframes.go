@@ -64,7 +64,8 @@ type EditingPlan struct {
 	Captions         []EditingCaption `json:"captions"`
 	Cards            []EditingCard    `json:"cards,omitempty"`
 
-	Assets []fineassets.Placement `json:"assets,omitempty"`
+	Assets       []fineassets.Placement `json:"assets,omitempty"`
+	SceneProgram *SceneProgram          `json:"scene_program,omitempty"`
 }
 
 func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout string) (EditingPlan, error) {
@@ -151,6 +152,11 @@ func (p EditingPlan) Validate() error {
 		}
 		last = c.EndFrame
 	}
+	if p.SceneProgram != nil {
+		if err := p.SceneProgram.Validate(p); err != nil {
+			return err
+		}
+	}
 	return validateEditingAssets(p)
 }
 
@@ -172,10 +178,19 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	} else {
 		b.WriteString("#presenter{left:216px;top:654px;width:288px;height:288px;object-fit:cover;border-radius:50%;border:5px solid #5dd2bd;background:#080c12}.quote{left:72px;top:300px;width:576px;min-height:180px;padding:32px;background:#1b3042;border-left:8px solid #5dd2bd;border-radius:18px;font-size:42px;line-height:1.45;text-align:left;overflow-wrap:anywhere;z-index:2}.caption{bottom:140px}")
 	}
+	if p.SceneProgram != nil {
+		b.WriteString("#presenter-wrap{position:absolute;left:0;top:0;width:720px;height:1280px;overflow:hidden;z-index:0}#presenter-wrap #presenter{left:0;top:0;width:100%;height:100%;border:0;border-radius:0;object-fit:cover}")
+	}
 	b.WriteString("</style></head><body>")
 	duration := hfSeconds(p.Frames)
 	fmt.Fprintf(&b, "<div id=\"root\" data-composition-id=\"root\" data-start=\"0\" data-duration=\"%s\" data-width=\"720\" data-height=\"1280\" data-fps=\"30\" data-no-timeline=\"true\">", duration)
+	if p.SceneProgram != nil {
+		b.WriteString("<div id=\"presenter-wrap\">")
+	}
 	fmt.Fprintf(&b, "<video id=\"presenter\" class=\"clip\" src=\"assets/presenter.mp4\" data-start=\"0\" data-duration=\"%s\" data-track-index=\"0\" data-has-audio=\"true\" playsinline></video>", duration)
+	if p.SceneProgram != nil {
+		b.WriteString("</div>")
+	}
 	if p.Title != "" {
 		fmt.Fprintf(&b, "<div id=\"title\" class=\"clip\" data-start=\"0\" data-duration=\"%s\" data-track-index=\"1\" data-layout-allow-overlap=\"true\">%s</div>", duration, html.EscapeString(p.Title))
 	}
@@ -188,8 +203,14 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 		fmt.Fprintf(&b, "<div id=\"caption-%04d\" class=\"clip caption\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"2\" data-layout-allow-overlap=\"true\">%s</div>",
 			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
 	}
+	if p.SceneProgram != nil {
+		compileSceneProgram(&b, p)
+	}
 	b.WriteString("</div></body></html>\n")
 	page := b.String()
+	if p.SceneProgram != nil {
+		page = strings.Replace(page, " data-no-timeline=\"true\"", "", 1)
+	}
 	if strings.HasSuffix(p.Layout, "-large-caption") {
 		page = strings.Replace(page, "font-size:34px;", "font-size:40px;", 1)
 	}
@@ -347,6 +368,11 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	}
 	if err := stageEditingAssets(assets, p); err != nil {
 		return out, err
+	}
+	if p.SceneProgram != nil {
+		if err := stageSceneRuntime(h, assets); err != nil {
+			return out, err
+		}
 	}
 	pagePath := filepath.Join(output, "index.html")
 	if err := os.WriteFile(pagePath, []byte(page), 0600); err != nil {
