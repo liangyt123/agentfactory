@@ -313,6 +313,9 @@ func run() error {
 // fresh FlagSet for each invocation instead of mutating the process-global
 // default set permanently.
 func runArgs(args []string) error {
+	if len(args) > 0 && args[0] == "skill-evaluate" {
+		return runSkillEvaluate(args[1:])
+	}
 	previous := flag.CommandLine
 	fs := flag.NewFlagSet("agentfactory", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
