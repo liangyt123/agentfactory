@@ -243,7 +243,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				}
 				media, err := saveJSON(ctx, store, compositionMedia{
 					SchemaVersion: "agentfactory.rendered-media/v1", Export: result,
-					Directory: filepath.ToSlash(filepath.Join(filepath.Base(dir), "export")),
+					Directory:   filepath.ToSlash(filepath.Join(filepath.Base(dir), "export")),
 					VideoSHA256: receipt.VideoSHA256, SubtitleSHA256: receipt.SubtitleSHA256,
 				})
 				if err != nil {

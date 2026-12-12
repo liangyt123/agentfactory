@@ -95,9 +95,9 @@ func decideRuntimeComparison(report cutRuntimeComparison, expected int, activeCh
 			return "incomplete"
 		}
 		pairs = append(pairs, productioncycle.RuntimePair{ID: b.SourceSHA256,
-			BaselinePassed: b.Passed && b.Score.FalsePositive == 0,
+			BaselinePassed:  b.Passed && b.Score.FalsePositive == 0,
 			CandidatePassed: c.Passed && c.Score.FalsePositive == 0,
-			BaselineLoss: b.Score.FalseNegative, CandidateLoss: c.Score.FalseNegative})
+			BaselineLoss:    b.Score.FalseNegative, CandidateLoss: c.Score.FalseNegative})
 	}
 	return productioncycle.DecideRuntimePairs(pairs, expected, activeChild)
 }
