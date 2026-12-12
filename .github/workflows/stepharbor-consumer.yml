@@ -3,11 +3,19 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: "Choose full repository checks explicitly"
+        required: true
+        type: choice
+        options: [main, full]
+        default: main
 permissions:
   contents: read
 jobs:
   quality:
-    uses: liangyt123/stepharbor/.github/workflows/consumer-ci.yml@d03af54007cc8809ce0c22abe1924f322ee511e3
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') || (github.head_ref != 'feat/shanhai-wendao-first-playable' && github.ref_name != 'feat/shanhai-wendao-first-playable') }}
+    uses: liangyt123/stepharbor/.github/workflows/consumer-ci.yml@10e4dfa3dadca28e13bcbea7af423b0e9839138f
     with:
       cgo: false
       race: false

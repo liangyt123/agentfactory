@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+ <defs>
+  <linearGradient id="jade" x2=".8" y2="1"><stop stop-color="#e7d48b"/><stop offset=".22" stop-color="#89986a"/><stop offset=".6" stop-color="#304b43"/><stop offset="1" stop-color="#151e1b"/></linearGradient>
+  <linearGradient id="leather" x2=".7" y2="1"><stop stop-color="#c59a54"/><stop offset=".35" stop-color="#6d4529"/><stop offset=".75" stop-color="#32231d"/><stop offset="1" stop-color="#b27e3d"/></linearGradient>
+  <linearGradient id="paper" x2="0" y2="1"><stop stop-color="#fff0c3"/><stop offset=".5" stop-color="#ceaa69"/><stop offset="1" stop-color="#765338"/></linearGradient>
+  <linearGradient id="steel" x2="1" y2=".7"><stop stop-color="#f9e9ae"/><stop offset=".25" stop-color="#8ea69a"/><stop offset=".52" stop-color="#eff0c8"/><stop offset=".8" stop-color="#687b70"/><stop offset="1" stop-color="#f5d68c"/></linearGradient>
+  <radialGradient id="glow"><stop stop-color="#fff6be"/><stop offset=".28" stop-color="#f9c65a"/><stop offset="1" stop-color="#ac542d"/></radialGradient>
+  <filter id="shadow" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="2.5"/></filter>
+  <symbol id="pouch" viewBox="0 0 96 96">
+   <ellipse cx="48" cy="82" rx="28" ry="6" fill="#000" opacity=".6" filter="url(#shadow)"/><path d="M33 22q-1-9 7-11l16 0q8 2 7 12l7 8q12 11 10 27l-5 26q-2 8-12 8H33q-10 0-12-8l-5-26q-2-17 10-27z" fill="url(#leather)" stroke="#e1bd70" stroke-width="2"/><path d="M29 33q19 7 38 0l-3 38q-16 9-32 0z" fill="url(#jade)" stroke="#c5a45f" stroke-width="2"/><path d="M31 36q17 6 34 0M29 67q18 8 37 0" fill="none" stroke="#ebd18c" stroke-width="2"/><path d="M40 25q-3-13 8-14 10 1 8 14" fill="none" stroke="#ecd18a" stroke-width="4"/><path d="m48 43 7 7-7 12-7-12z" fill="#d2b263" stroke="#fff0b7"/><circle cx="48" cy="50" r="3" fill="#58795f"/><g fill="#e7ca84"><circle cx="25" cy="49" r="2"/><circle cx="71" cy="49" r="2"/><circle cx="27" cy="63" r="2"/><circle cx="69" cy="63" r="2"/></g>
+  </symbol>
+  <symbol id="spell" viewBox="0 0 96 96">
+   <ellipse cx="48" cy="82" rx="29" ry="5" fill="#000" opacity=".55" filter="url(#shadow)"/><path d="m23 21 43-8q9-2 11 7l8 47q2 9-7 11l-43 8q-9 2-11-8l-8-46q-2-9 7-11z" fill="url(#paper)" stroke="#e4cc8c" stroke-width="2"/><path d="m28 26 40-7 7 42-39 7z" fill="#263832" stroke="#b98b4a" stroke-width="3"/><path d="m42 31 21-4M39 39l24-4M41 47l19-4" stroke="#d8c38e" stroke-width="2"/><circle cx="52" cy="48" r="8" fill="url(#glow)" stroke="#fff1b8"/><path d="M49 48q3-7 6 0-3 7-6 0M31 68l4 8m28-18 6 6" stroke="#f0d38c" stroke-width="2" fill="none"/><path d="m71 15 7 7-8 2" fill="#edcf83" stroke="#77502d"/>
+  </symbol>
+  <symbol id="technique" viewBox="0 0 96 96">
+   <ellipse cx="48" cy="82" rx="29" ry="5" fill="#000" opacity=".55" filter="url(#shadow)"/><path d="m17 25 28-12 13 8 20-5 5 51-24 12-18-7-22 9z" fill="url(#leather)" stroke="#e7c778" stroke-width="2"/><path d="m26 30 20-8v42l-18 8z" fill="url(#paper)" stroke="#aa7c44"/><path d="m50 23 21-5 4 41-24 8z" fill="#243b37" stroke="#d8b96e" stroke-width="2"/><path d="m35 34 8-3m-8 9 8-3m12-7 14-3m-14 11 14-3" stroke="#79543a" stroke-width="2"/><path d="M58 51q7-11 10 0t-9 12q-7-2-1-8" fill="none" stroke="#efb84b" stroke-width="3"/><path d="M48 21v50" stroke="#f0d394" stroke-width="2"/><circle cx="47" cy="46" r="4" fill="#d8b567"/>
+  </symbol>
+  <symbol id="artifact" viewBox="0 0 96 96">
+   <ellipse cx="48" cy="82" rx="24" ry="5" fill="#000" opacity=".6" filter="url(#shadow)"/><path d="M48 10c-3 16-12 24-15 39l15 28 15-28C60 34 51 26 48 10Z" fill="url(#steel)" stroke="#e3c578" stroke-width="2"/><path d="M48 17v52" stroke="#f8edc4" stroke-width="2"/><path d="M35 46 23 38q-7 10-1 18l25 8 25-8q6-8-1-18l-12 8" fill="url(#leather)" stroke="#f1d287" stroke-width="2"/><path d="M40 61q8-6 16 0l-2 10h-12z" fill="#b18346" stroke="#f7dd95" stroke-width="2"/><circle cx="48" cy="59" r="7" fill="url(#glow)" stroke="#fff1bd" stroke-width="2"/><path d="m40 12 8-7 8 7-8 8z" fill="#fff0ad" stroke="#b89048" stroke-width="2"/>
+  </symbol>
+  <symbol id="save" viewBox="0 0 96 96">
+   <ellipse cx="48" cy="82" rx="27" ry="5" fill="#000" opacity=".55" filter="url(#shadow)"/><path d="M27 20q21-9 42 0v57q-21-10-42 0z" fill="url(#paper)" stroke="#e7ce8d" stroke-width="2"/><path d="M48 20v56" stroke="#694a30" stroke-width="4"/><path d="M32 29q8-3 12-1m-12 8q8-3 12-1m8-6q8-3 12-1m-12 8q8-3 12-1" stroke="#775a3d" stroke-width="2"/><circle cx="48" cy="48" r="12" fill="url(#leather)" stroke="#e4cd8b" stroke-width="2"/><circle cx="48" cy="48" r="7" fill="#718b70" stroke="#f2d98c"/><path d="m47 41 2 6 5 2-6 2-2 5-2-6-5-2 6-2z" fill="#f4e4aa"/><path d="m24 18 6-6m42 6-6-6" stroke="#f1d995" stroke-width="3"/>
+  </symbol>
+  <symbol id="settings" viewBox="0 0 96 96">
+   <ellipse cx="48" cy="82" rx="29" ry="5" fill="#000" opacity=".55" filter="url(#shadow)"/><circle cx="48" cy="47" r="30" fill="url(#leather)" stroke="#e2c47b" stroke-width="3"/><circle cx="48" cy="47" r="23" fill="url(#jade)" stroke="#f0d594" stroke-width="2"/><path d="M48 14v10m0 46v10M15 47h10m46 0h10M24 23l7 7m34 34 7 7M72 23l-7 7M31 64l-7 7" stroke="#ebd18a" stroke-width="5" stroke-linecap="round"/><circle cx="48" cy="47" r="15" fill="#171f1b" stroke="#e8d08a" stroke-width="2"/><path d="M41 43q7-10 14-1t0 15q-8 7-14-1" fill="none" stroke="#e7ca82" stroke-width="3"/><circle cx="48" cy="47" r="3" fill="#f3dd9a"/>
+  </symbol>
+ </defs>
+</svg>

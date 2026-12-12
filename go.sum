@@ -39,6 +39,8 @@ github.com/klauspost/compress v1.18.4 h1:RPhnKRAQ4Fh8zU2FY/6ZFDwTVTxgJ/EMydqSTzE
 github.com/klauspost/compress v1.18.4/go.mod h1:R0h/fSBs8DE4ENlcrlib3PsXS61voFxhIs2DeRhCvJ4=
 github.com/liangyt123/stepharbor v0.0.0-20261209135039-d03af54007cc h1:diLuWhfZZonEOaRcIDvzrLAKzWqtqz3UPt502UMlhNo=
 github.com/liangyt123/stepharbor v0.0.0-20261209135039-d03af54007cc/go.mod h1:OWZIam0N2edM1YiH9h+KhnyCMTBRBSemSPdrP12GX1k=
+github.com/liangyt123/stepharbor v0.0.0-20261211035731-10e4dfa3dadc h1:+sGcS9dUCZfUX4RYPKapey+CLaAgSOi+p5jJ0JtCME4=
+github.com/liangyt123/stepharbor v0.0.0-20261211035731-10e4dfa3dadc/go.mod h1:9KI/Tu9cLb1Hf8E6ZsnuwRp4I5uUf8+qqmXbmfE1ssQ=
 github.com/libtnb/sqlite v1.2.2 h1:Ku5hAPP5B3A4kQcDn4Z3qyNMafKzuAbnFZX4oD9wR4I=
 github.com/libtnb/sqlite v1.2.2/go.mod h1:JkAuxM7HHo0tc7dQENjIGpp/yIfrLX5nKr5ME9wuvmI=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=

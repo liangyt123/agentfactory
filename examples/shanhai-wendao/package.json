@@ -1,0 +1,35 @@
+{
+  "name": "shanhai-wendao",
+  "private": true,
+  "version": "0.2.0",
+  "description": "First chapter of a data-driven single-player cultivation RPG",
+  "scripts": {
+    "test:spec": "node --test tests/spec.test.cjs",
+    "test:world": "node --test tests/world.test.cjs",
+    "test:e2e": "node tests/menu-flow.mjs",
+    "test:menu": "node tests/menu-flow.mjs",
+    "test:story": "node --test tests/chapter-story.test.mjs",
+    "test": "npm run test:runtime-state && npm run test:spec && npm run test:progression && npm run test:quests && npm run test:story && npm run test:inventory && npm run test:crafting && npm run test:techniques && npm run test:meditation && npm run test:breakthrough && npm run test:combat && npm run test:assets && npm run test:sprites && npm run test:world && npm run test:editor-model && npm run test:e2e && npm run test:editor && npm run test:content-model",
+    "assets:colliders": "node scripts/build-colliders.mjs",
+    "test:assets": "node --test tests/collider-generator.test.mjs",
+    "test:editor-model": "node --test editor-model.test.mjs",
+    "test:editor": "node tests/real-browser-editor.mjs",
+    "test:content-model": "node --test ../game-editor/tests/content-model.test.mjs ../game-editor/tests/extension-api.test.mjs tests/editor-module.test.mjs",
+    "test:sprites": "node --test tests/sprite-sheet-validator.test.mjs",
+    "validate:sprites": "node scripts/validate-spritesheets.mjs assets/sprite-sheet-manifest.json",
+    "test:scene-assets": "node --test tests/scene-assets.test.mjs",
+    "test:progression": "node --test tests/progression.test.mjs",
+    "test:quests": "node --test tests/quest-model.test.mjs",
+    "test:inventory": "node --test tests/inventory.test.mjs",
+    "test:combat": "node --test tests/combat-model.test.mjs",
+    "test:crafting": "node --test tests/crafting.test.mjs",
+    "test:techniques": "node --test tests/techniques.test.mjs",
+    "test:meditation": "node --test tests/meditation.test.mjs",
+    "test:breakthrough": "node --test tests/breakthrough.test.mjs",
+    "test:runtime-state": "node --test tests/runtime-state.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.54.2",
+    "pngjs": "7.0.0"
+  }
+}

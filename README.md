@@ -58,8 +58,8 @@ There is no promotion to a certified knowledge base.
 
 ## Framework boundary
 
-StepHarbor is pinned in go.mod to v0.0.0-20261209135039-d03af54007cc
-(commit d03af54007cc8809ce0c22abe1924f322ee511e3). The reusable consumer CI
+StepHarbor is pinned in go.mod to v0.0.0-20261211035731-10e4dfa3dadc
+(commit 10e4dfa3dadca28e13bcbea7af423b0e9839138f). The reusable consumer CI
 is pinned to the same commit. Development guidance is installed through the
 official CLI. The learning workflow uses the registered capability DAG, native memory
 storage, artifact and llm plugins. Follow the installed consumer Skill.

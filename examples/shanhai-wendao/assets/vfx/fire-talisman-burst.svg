@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs><radialGradient id="core"><stop stop-color="#fff6d0"/><stop offset=".42" stop-color="#f6c46d"/><stop offset="1" stop-color="#df7049" stop-opacity=".05"/></radialGradient><filter id="glow"><feGaussianBlur stdDeviation="5"/></filter></defs>
+<circle cx="64" cy="64" r="46" fill="#ed9b5b" opacity=".3" filter="url(#glow)"/>
+<path d="M64 12Q83 35 75 48Q97 34 99 63Q100 91 75 106Q51 119 31 94Q13 70 37 48Q39 67 51 66Q43 43 64 12Z" fill="url(#core)" stroke="#f5d28d" stroke-width="2"/>
+<path d="M64 36Q75 52 67 65Q82 57 83 73Q83 91 65 96Q47 98 43 80Q40 66 55 57Q54 72 63 73Q56 55 64 36Z" fill="#fff1c2" opacity=".85"/>
+<path d="M64 22L75 47L64 43L53 47Z" fill="#f8dfaa" stroke="#9b6047" stroke-width="1.5"/>
+<path d="M53 47L75 47L71 81L64 91L57 81Z" fill="#f1d9a2" stroke="#a65c45" stroke-width="2"/>
+<path d="M58 58L70 58M57 66L71 66M59 74L69 74" stroke="#a65c45" stroke-width="2"/>
+<circle cx="64" cy="48" r="3" fill="#8a5946"/>
+</svg>

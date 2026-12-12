@@ -1,0 +1,248 @@
+name: Game quality gates
+on:
+  push:
+    branches:
+      - "feat/shanhai-wendao-first-playable"
+    paths:
+      - "examples/shanhai-wendao/**"
+      - "examples/game-test-platform/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/game-smoke.yml"
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "Choose the test scope"
+        required: true
+        type: choice
+        options: [main, full]
+        default: main
+  pull_request:
+    paths:
+      - "examples/shanhai-wendao/**"
+      - "examples/game-test-platform/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/game-smoke.yml"
+permissions:
+  contents: read
+concurrency:
+  group: shanhai-wendao-${{ github.head_ref || github.ref_name }}-${{ inputs.scope || 'main' }}
+  cancel-in-progress: true
+jobs:
+  static-review:
+    name: "00 · Scripted code checks (agent review pending)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run deterministic checks and prepare code review
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base="${PR_BASE:-HEAD^}"
+          go run ./examples/game-test-platform -prepare -code-base "$base" -output "$RUNNER_TEMP/game-code-review"
+      - name: Test platform module
+        run: go test -race ./examples/game-test-platform
+      - name: Upload code review materials
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shanhai-wendao-code-review-pending
+          path: ${{ runner.temp }}/game-code-review/**
+          if-no-files-found: warn
+
+  spec-contract:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.scope == 'full' }}
+    needs: [static-review]
+    name: "01 · Spec and asset contract"
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax and schema checks
+        run: |
+          node --input-type=module --check < game.js
+          node --check scene-assets.mjs
+          node --check progression.mjs
+          node --check quest-model.mjs
+          node --check tests/quest-model.test.mjs
+          node --check tests/progression.test.mjs
+          node --check world.js
+          node --check scripts/build-colliders.mjs
+          node --check scripts/validate-spritesheets.mjs
+          node --check editor.js
+          node --check editor-model.mjs
+          node --check tests/smoke.mjs
+          node -e "JSON.parse(require('fs').readFileSync('game-spec.json','utf8'))"
+      - name: Install asset-processing dependency
+        run: npm install --no-audit --no-fund
+      - name: Validate source-derived collider generator
+        run: npm run test:assets
+      - name: Rebuild checked-in collision data
+        run: |
+          npm run assets:colliders
+          git -C ../.. diff --exit-code -- examples/shanhai-wendao/assets/collision-data.js examples/shanhai-wendao/assets/collision-debug
+      - name: Validate game specification, editor model and required assets
+        run: |
+          npm run test:spec
+          npm run test:progression
+          npm run test:quests
+          npm run test:scene-assets
+          npm run test:sprites
+          npm run validate:sprites
+          npm run test:editor-model
+          npm run test:content-model
+
+  domain-models:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.scope == 'full' }}
+    needs: [static-review]
+    name: "02 · Domain state machines and resource invariants"
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate independent domain state machines
+        run: |
+          npm run test:runtime-state
+          npm run test:inventory
+          npm run test:crafting
+          npm run test:techniques
+          npm run test:meditation
+          npm run test:breakthrough
+          npm run test:combat
+
+  world-geometry:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.scope == 'full' }}
+    needs: [static-review]
+    name: "03 · Map reachability and collision geometry"
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate map, static colliders and objective paths
+        run: npm run test:world
+
+  editor-browser:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.scope == 'full' }}
+    name: "05 · Scene editor browser acceptance"
+    runs-on: ubuntu-24.04
+    needs: [spec-contract, world-geometry, domain-models]
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install browser test dependency
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Verify scene editor in Chromium
+        run: npm run test:editor
+      - name: Upload editor screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shanhai-wendao-editor-evidence
+          path: examples/shanhai-wendao/artifacts/**
+          if-no-files-found: warn
+
+  browser-playthrough:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.scope == 'full' }}
+    name: "04 · Real-input browser playthrough"
+    runs-on: ubuntu-24.04
+    needs: [spec-contract, world-geometry, domain-models]
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/shanhai-wendao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install browser test dependency
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Package playable game
+        run: |
+          zip -r shanhai-wendao.zip *.html *.css *.js *.mjs assets README.md game-spec.json production-request.md tutorial-evidence.md ACCEPTANCE.md ASSET-COLLISION.md scripts/validate-spritesheets.mjs -x '*.test.mjs'
+          build_dir="$(mktemp -d)"
+          unzip -q shanhai-wendao.zip -d "$build_dir"
+          echo "SHANHAI_BROWSER_ROOT=$build_dir" >> "$GITHUB_ENV"
+      - name: Run real keyboard playthrough against the packaged game
+        run: npm run test:e2e
+      - name: Upload screenshots, trace and playable build
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shanhai-wendao-quality-evidence
+          path: |
+            examples/shanhai-wendao/artifacts/**
+            examples/shanhai-wendao/shanhai-wendao.zip
+          if-no-files-found: warn
+
+  visual-evidence:
+    name: "01 · Main flow evidence capture (reviews pending)"
+    runs-on: ubuntu-24.04
+    needs: [static-review]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install game dependencies
+        working-directory: examples/shanhai-wendao
+        run: npm install --no-audit --no-fund --no-package-lock
+      - name: Install Chromium
+        working-directory: examples/shanhai-wendao
+        run: npx playwright install --with-deps chromium
+      - name: Run StepHarbor checks and capture visual evidence
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base="${PR_BASE:-HEAD^}"
+          go run ./examples/game-test-platform -capture-only -code-base "$base" -output "$RUNNER_TEMP/game-test-evidence"
+      - name: Upload review evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shanhai-wendao-visual-review-pending
+          path: ${{ runner.temp }}/game-test-evidence/**
+          if-no-files-found: warn

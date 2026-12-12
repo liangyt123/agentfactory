@@ -1,0 +1,637 @@
+{
+  "schema_version": "agentfactory.sprite-sheet-manifest/v1",
+  "sheets": [
+    {
+      "id": "linyan-player",
+      "image": "sprites/player-ink-8way.png",
+      "frame_width": 192,
+      "frame_height": 192,
+      "columns": 4,
+      "rows": 4,
+      "alpha_threshold": 0,
+      "safe_inset_px": 2,
+      "require_nonempty_frames": true,
+      "required_clips": [
+        "idle",
+        "walk"
+      ],
+      "clips": {
+        "idle": {
+          "directions": {
+            "up": [
+              8
+            ],
+            "up-right": [
+              6
+            ],
+            "right": [
+              4
+            ],
+            "down-right": [
+              2
+            ],
+            "down": [
+              0
+            ],
+            "down-left": [
+              14
+            ],
+            "left": [
+              12
+            ],
+            "up-left": [
+              10
+            ]
+          }
+        },
+        "walk": {
+          "directions": {
+            "up": [
+              9
+            ],
+            "up-right": [
+              7
+            ],
+            "right": [
+              5
+            ],
+            "down-right": [
+              3
+            ],
+            "down": [
+              1
+            ],
+            "down-left": [
+              15
+            ],
+            "left": [
+              13
+            ],
+            "up-left": [
+              11
+            ]
+          }
+        }
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 11
+        },
+        "scale": {
+          "x": 0.62,
+          "y": 0.24
+        },
+        "opacity": 0.28,
+        "blur": 2
+      },
+      "anchor": {
+        "x": 32,
+        "y": 60
+      },
+      "scale": {
+        "x": 48,
+        "y": 60
+      },
+      "attribution": "Original AI-generated replacement artwork created for this project; not copied from tutorial footage."
+    },
+    {
+      "id": "xuanqing-npc",
+      "image": "sprites/npc-xuanqing-8way.svg",
+      "frame_width": 64,
+      "frame_height": 64,
+      "columns": 4,
+      "rows": 4,
+      "alpha_threshold": 0,
+      "safe_inset_px": 2,
+      "require_nonempty_frames": true,
+      "required_clips": [
+        "idle",
+        "walk"
+      ],
+      "clips": {
+        "idle": {
+          "directions": {
+            "up": [
+              8
+            ],
+            "up-right": [
+              6
+            ],
+            "right": [
+              4
+            ],
+            "down-right": [
+              2
+            ],
+            "down": [
+              0
+            ],
+            "down-left": [
+              14
+            ],
+            "left": [
+              12
+            ],
+            "up-left": [
+              10
+            ]
+          }
+        },
+        "walk": {
+          "directions": {
+            "up": [
+              9
+            ],
+            "up-right": [
+              7
+            ],
+            "right": [
+              5
+            ],
+            "down-right": [
+              3
+            ],
+            "down": [
+              1
+            ],
+            "down-left": [
+              15
+            ],
+            "left": [
+              13
+            ],
+            "up-left": [
+              11
+            ]
+          }
+        }
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 10
+        },
+        "scale": {
+          "x": 0.68,
+          "y": 0.25
+        },
+        "opacity": 0.25,
+        "blur": 2
+      },
+      "anchor": {
+        "x": 32,
+        "y": 60
+      },
+      "scale": {
+        "x": 48,
+        "y": 60
+      },
+      "attribution": "Original AgentFactory-created replacement art; not copied from tutorial footage."
+    },
+    {
+      "id": "mist-fox",
+      "image": "sprites/monster-mist-fox-8way.svg",
+      "frame_width": 64,
+      "frame_height": 64,
+      "columns": 4,
+      "rows": 4,
+      "alpha_threshold": 0,
+      "safe_inset_px": 2,
+      "require_nonempty_frames": true,
+      "required_clips": [
+        "idle",
+        "walk"
+      ],
+      "clips": {
+        "idle": {
+          "directions": {
+            "up": [
+              8
+            ],
+            "up-right": [
+              6
+            ],
+            "right": [
+              4
+            ],
+            "down-right": [
+              2
+            ],
+            "down": [
+              0
+            ],
+            "down-left": [
+              14
+            ],
+            "left": [
+              12
+            ],
+            "up-left": [
+              10
+            ]
+          }
+        },
+        "walk": {
+          "directions": {
+            "up": [
+              9
+            ],
+            "up-right": [
+              7
+            ],
+            "right": [
+              5
+            ],
+            "down-right": [
+              3
+            ],
+            "down": [
+              1
+            ],
+            "down-left": [
+              15
+            ],
+            "left": [
+              13
+            ],
+            "up-left": [
+              11
+            ]
+          }
+        }
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 10
+        },
+        "scale": {
+          "x": 0.72,
+          "y": 0.26
+        },
+        "opacity": 0.25,
+        "blur": 2
+      },
+      "anchor": {
+        "x": 32,
+        "y": 60
+      },
+      "scale": {
+        "x": 52,
+        "y": 52
+      },
+      "attribution": "Original AgentFactory-created replacement art; not copied from tutorial footage."
+    },
+    {
+      "id": "stone-wolf",
+      "image": "sprites/monster-stone-wolf-8way.svg",
+      "frame_width": 64,
+      "frame_height": 64,
+      "columns": 4,
+      "rows": 4,
+      "alpha_threshold": 0,
+      "safe_inset_px": 2,
+      "require_nonempty_frames": true,
+      "required_clips": [
+        "idle",
+        "walk"
+      ],
+      "clips": {
+        "idle": {
+          "directions": {
+            "up": [
+              8
+            ],
+            "up-right": [
+              6
+            ],
+            "right": [
+              4
+            ],
+            "down-right": [
+              2
+            ],
+            "down": [
+              0
+            ],
+            "down-left": [
+              14
+            ],
+            "left": [
+              12
+            ],
+            "up-left": [
+              10
+            ]
+          }
+        },
+        "walk": {
+          "directions": {
+            "up": [
+              9
+            ],
+            "up-right": [
+              7
+            ],
+            "right": [
+              5
+            ],
+            "down-right": [
+              3
+            ],
+            "down": [
+              1
+            ],
+            "down-left": [
+              15
+            ],
+            "left": [
+              13
+            ],
+            "up-left": [
+              11
+            ]
+          }
+        }
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 10
+        },
+        "scale": {
+          "x": 0.72,
+          "y": 0.26
+        },
+        "opacity": 0.3,
+        "blur": 2
+      },
+      "anchor": {
+        "x": 32,
+        "y": 60
+      },
+      "scale": {
+        "x": 52,
+        "y": 52
+      },
+      "attribution": "Original AgentFactory-created replacement art; not copied from tutorial footage."
+    }
+  ],
+  "notes": "Original player, Xuanqing NPC, Mist Fox, Stone Wolf, sword/fire VFX and six environment object families are integrated. Environment props have independent anchors, display scales and collision policy references; opened chest has a distinct visual state.",
+  "effects": [
+    {
+      "id": "sword-crescent",
+      "image": "vfx/sword-crescent.svg",
+      "anchor": {
+        "x": 64,
+        "y": 64
+      },
+      "scale": {
+        "x": 76,
+        "y": 76
+      },
+      "rotation_source": "player.facing",
+      "opacity": "particle.life",
+      "attribution": "Original AgentFactory-created VFX art."
+    },
+    {
+      "id": "fire-talisman-burst",
+      "image": "vfx/fire-talisman-burst.svg",
+      "anchor": {
+        "x": 64,
+        "y": 64
+      },
+      "scale": {
+        "x": 92,
+        "y": 92
+      },
+      "rotation_source": "player.facing",
+      "opacity": "particle.life",
+      "attribution": "Original AgentFactory-created VFX art."
+    }
+  ],
+  "objects": [
+    {
+      "id": "ancient-pine",
+      "image": "objects/mountain-pine.png",
+      "anchor": {
+        "x": 80,
+        "y": 163
+      },
+      "scale": {
+        "x": 146,
+        "y": 176
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": -7,
+          "y": -3.5
+        },
+        "scale": {
+          "x": 0.5375,
+          "y": 0.125
+        },
+        "opacity": 0.32,
+        "blur": 0
+      },
+      "collision_source": "tree-trunk-*",
+      "attribution": "Original watercolor tree illustration created for this project."
+    },
+    {
+      "id": "moss-rock",
+      "image": "objects/moss-rock.png",
+      "anchor": {
+        "x": 56,
+        "y": 76
+      },
+      "scale": {
+        "x": 112,
+        "y": 88
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": -1,
+          "y": -4
+        },
+        "scale": {
+          "x": 0.8571428571428571,
+          "y": 0.25
+        },
+        "opacity": 0.3,
+        "blur": 0
+      },
+      "collision_source": "rock-*",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "mountain-shrine",
+      "image": "objects/mountain-shrine-cutout.png",
+      "anchor": {
+        "x": 100,
+        "y": 118
+      },
+      "scale": {
+        "x": 200,
+        "y": 160
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 25
+        },
+        "scale": {
+          "x": 0.88,
+          "y": 0.1625
+        },
+        "opacity": 0.35,
+        "blur": 0
+      },
+      "collision_source": "shrine",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "spirit-spring",
+      "image": "objects/spirit-spring-cutout.png",
+      "anchor": {
+        "x": 80,
+        "y": 56
+      },
+      "scale": {
+        "x": 160,
+        "y": 112
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 22
+        },
+        "scale": {
+          "x": 0.9,
+          "y": 0.44642857142857145
+        },
+        "opacity": 0.34,
+        "blur": 0
+      },
+      "collision_source": "spring",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "old-wood-chest",
+      "image": "objects/old-wood-chest.png",
+      "opened_image": "objects/old-wood-chest-open.png",
+      "anchor": {
+        "x": 48,
+        "y": 72
+      },
+      "scale": {
+        "x": 96,
+        "y": 80
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": -4
+        },
+        "scale": {
+          "x": 0.8333333333333334,
+          "y": 0.2
+        },
+        "opacity": 0.34,
+        "blur": 0
+      },
+      "collision_source": "chest",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "spirit-herb",
+      "image": "objects/spirit-herb.svg",
+      "anchor": {
+        "x": 36,
+        "y": 78
+      },
+      "scale": {
+        "x": 72,
+        "y": 88
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": 0,
+          "y": 0
+        },
+        "scale": {
+          "x": 0.6111111111111112,
+          "y": 0.13636363636363635
+        },
+        "opacity": 0.3,
+        "blur": 0
+      },
+      "collision_source": "herb-*",
+      "attribution": "Original AgentFactory-created environment art."
+    },
+    {
+      "id": "golden-ginkgo",
+      "image": "objects/golden-ginkgo.png",
+      "anchor": {
+        "x": 80,
+        "y": 163
+      },
+      "scale": {
+        "x": 146,
+        "y": 176
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": -7,
+          "y": -3.5
+        },
+        "scale": {
+          "x": 0.5375,
+          "y": 0.125
+        },
+        "opacity": 0.32,
+        "blur": 0
+      },
+      "collision_source": "tree-trunk-*",
+      "attribution": "Original watercolor tree illustration created for this project."
+    },
+    {
+      "id": "blue-cedar",
+      "image": "objects/blue-cedar.png",
+      "anchor": {
+        "x": 80,
+        "y": 163
+      },
+      "scale": {
+        "x": 146,
+        "y": 176
+      },
+      "shadow": {
+        "enabled": true,
+        "offset": {
+          "x": -7,
+          "y": -3.5
+        },
+        "scale": {
+          "x": 0.5375,
+          "y": 0.125
+        },
+        "opacity": 0.32,
+        "blur": 0
+      },
+      "collision_source": "tree-trunk-*",
+      "attribution": "Original watercolor tree illustration created for this project."
+    }
+  ]
+}
