@@ -37,6 +37,7 @@ type localVideoRun struct {
 	Failure       string                  `json:"failure,omitempty"`
 	Template      *artifact.Ref           `json:"template,omitempty"`
 	TemplateCheck *artifact.Ref           `json:"template_check,omitempty"`
+	ASRReview     *artifact.Ref           `json:"asr_window_review,omitempty"`
 }
 
 func writeLocalVideoJSON(path string, value any) error {
@@ -377,6 +378,31 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	if *execute && *mode == "autonomous" {
+		report.Stage = "source_asr_window_review"
+		revised, evidence, err := reviewOriginalASR(ctx, store, retakeModel, py, absModel, absSource, root, identity, plan.Transcript)
+		if err != nil {
+			return err
+		}
+		if evidence.SHA256 != "" {
+			report.ASRReview = &evidence
+		}
+		if revised != plan.Transcript {
+			if *reuseReview {
+				return errors.New("ASR review changed word ledger; rerun without -reuse-source-review")
+			}
+			speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, revised, maxArtifact)
+			if err != nil {
+				return err
+			}
+			plan, err = videoingest.PlanRoughCut(ctx, absSource, tools, speech, revised, plan.Policy)
+			if err != nil {
+				return err
+			}
+			planRef, err = saveJSON(ctx, store, plan)
+			if err != nil {
+				return err
+			}
+		}
 		report.Stage = "source_retake_review"
 		// Preserve the remeasured base even when the external review stops.
 		if err := writeLocalVideoJSON(filepath.Join(root, "base-plan-ref.json"), planRef); err != nil {
@@ -450,6 +476,20 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		approved = videoingest.CutApproval{Plan: planRef, IDs: selectRuntimeCuts(plan, active), RuntimePolicy: &catalog.Active, RuntimeCatalog: head}
+	}
+	if *execute && *mode == "autonomous" {
+		report.Stage = "roughcut_projected_preflight"
+		plan, planRef, approved, err = preflightRoughcut(ctx, store, retakeModel, absSource, root, tools, plan, planRef, approved)
+		if err != nil {
+			return err
+		}
+		report.Plan = &planRef
+		if err := writeLocalVideoJSON(filepath.Join(root, "plan-ref.json"), planRef); err != nil {
+			return err
+		}
+		if err := writeLocalVideoJSON(filepath.Join(root, "plan.json"), plan); err != nil {
+			return err
+		}
 	}
 	if _, err := videoingest.BuildRoughCutEDL(plan, approved.IDs); err != nil {
 		return err
