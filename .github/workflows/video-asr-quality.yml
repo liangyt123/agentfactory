@@ -1,0 +1,50 @@
+name: Chinese ASR quality model
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths: ['.github/workflows/video-asr-quality.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Download and verify public multilingual small model
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/af-model"
+          python -m pip install faster-whisper==1.2.1 av==15.1.0
+          python - "$RUNNER_TEMP/af-model" <<'PY'
+          import sys
+          from pathlib import Path
+          from huggingface_hub import HfApi,snapshot_download
+          from faster_whisper import WhisperModel
+          root=Path(sys.argv[1])
+          repo="Systran/faster-whisper-small"
+          rev=HfApi().model_info(repo).sha
+          assert len(rev)==40
+          snapshot_download(repo_id=repo,revision=rev,local_dir=str(root/"model"))
+          m=WhisperModel(str(root/"model"),device="cpu",compute_type="int8",local_files_only=True)
+          assert m.model.is_multilingual
+          (root/"revision.txt").write_text(repo+" "+rev+"\n")
+          PY
+          cd "$RUNNER_TEMP/af-model"
+          tar --exclude='model/.cache' -czf small-model.tar.gz model revision.txt
+          sha256sum small-model.tar.gz > SHA256SUMS
+          split -b 80M -d -a 2 small-model.tar.gz small.part-
+          sha256sum small.part-* > parts.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: small-model-parts
+          path: |
+            ${{ runner.temp }}/af-model/small.part-*
+            ${{ runner.temp }}/af-model/SHA256SUMS
+            ${{ runner.temp }}/af-model/parts.sha256
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
