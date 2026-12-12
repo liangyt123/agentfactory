@@ -1,0 +1,30 @@
+# Cloud video acceptance
+
+This is a synthetic-only GitHub Actions production job, not a private-media
+upload service. It uses the existing StepHarbor video-produce DAG and actual
+local ASR and HyperFrames rendering on the GitHub-hosted runner. No LLM or paid
+service is required. No credentials, external user input, or private footage
+are passed to the job. The source is a short eSpeak English narration with
+a geometric stand-in for a presenter, not a real person. Keep-mode exercises
+the rough-cut pipeline without claiming pause removal or retake accuracy.
+The selected layout requests automatic concept assets and motion; the matcher
+may abstain, so inspect the receipt before claiming any assets were displayed.
+
+The workflow runs when its workflow or smoke script changes on the current
+review branch, avoiding an expensive media job on every source edit.
+Workflow dispatch becomes available under GitHub's normal default-branch
+requirements. Existing run/job rerun, logs and artifact retrieval can be used
+by an authorized GitHub integration. A custom AgentFactory MCP production
+server and arbitrary remote job dispatch are not implemented by this workflow.
+
+Provider installation pins the top-level HyperFrames and faster-whisper
+versions, plus the public ASR model revision; transitive npm/pip dependencies,
+runner image and system packages are not yet fully locked. Record the installed
+environment and model digest. Downloads and browser setup need network access.
+Failure does not publish an accepted MP4. Always retain bounded synthetic
+diagnostics for three days. No private input or user keys in Git.
+
+For later private production, use a trusted local runner or a separately
+authorized encrypted input store with immutable source digests, scoped job
+credentials, output access controls and explicit retention. Do not enable
+arbitrary URL, shell or untrusted PR execution on a self-hosted runner.

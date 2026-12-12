@@ -1,0 +1,91 @@
+name: Video production smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths:
+      - '.github/workflows/video-production-smoke.yml'
+      - 'tools/video/ci-smoke.sh'
+permissions:
+  contents: read
+concurrency:
+  group: video-production-smoke-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  synthetic-video:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      AF_CI_ROOT: ${{ runner.temp }}/agentfactory-video
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install system media tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-noto-cjk fonts-liberation
+      - name: Prepare exact top-level provider versions
+        run: |
+          set -euo pipefail
+          mkdir -p "$AF_CI_ROOT"
+          python -m venv "$RUNNER_TEMP/af-venv"
+          py="$RUNNER_TEMP/af-venv/bin/python"
+          "$py" -m pip install faster-whisper==1.2.1
+          model=$("$py" -c 'from huggingface_hub import snapshot_download; print(snapshot_download(repo_id="Systran/faster-whisper-tiny.en", revision="0d3d19a", allow_patterns=["config.json","model.bin","tokenizer.json","vocabulary.json","preprocessor_config.json"]))')
+          npm install --prefix "$RUNNER_TEMP/af-hf" hyperframes@0.10.30
+          pkg="$RUNNER_TEMP/af-hf/node_modules/hyperframes/package.json"
+          entry=$(node -e 'const p=require(process.argv[1]); if(p.version!=="0.10.30")process.exit(1); console.log(require("path").resolve(require("path").dirname(process.argv[1]),typeof p.bin==="string"?p.bin:p.bin.hyperframes))' "$pkg")
+          node "$entry" browser ensure
+          {
+            echo "AF_PYTHON=$py"
+            echo "AF_ASR_MODEL=$model"
+            echo "AF_HF_NODE=$(command -v node)"
+            echo "AF_HF_ENTRY=$entry"
+          } >> "$GITHUB_ENV"
+          {
+            git rev-parse HEAD
+            go version
+            node --version
+            ffmpeg -version | sed -n '1p'
+            echo "ASR snapshot: $(basename "$model")"
+            sha256sum "$model/model.bin"
+            "$py" -m pip freeze
+          } > "$AF_CI_ROOT/environment.txt"
+      - name: Run real raw-to-final production
+        run: bash tools/video/ci-smoke.sh
+      - name: Upload accepted synthetic video
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-final-video-${{ github.sha }}
+          path: ${{ env.AF_CI_ROOT }}/production/final.mp4
+          if-no-files-found: error
+          retention-days: 3
+      - name: Upload synthetic diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-video-diagnostics-${{ github.sha }}
+          path: |
+            ${{ env.AF_CI_ROOT }}/environment.txt
+            ${{ env.AF_CI_ROOT }}/production.log
+            ${{ env.AF_CI_ROOT }}/production/run.json
+            ${{ env.AF_CI_ROOT }}/production/**/*.log
+            ${{ env.AF_CI_ROOT }}/production/**/lint.json
+            ${{ env.AF_CI_ROOT }}/production/**/check.json
+            ${{ env.AF_CI_ROOT }}/production/**/receipt.json
+          if-no-files-found: warn
+          retention-days: 3
