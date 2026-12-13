@@ -319,6 +319,9 @@ func runArgs(args []string) error {
 	if len(args) > 0 && strings.HasPrefix(args[0], "finecut-runtime-") {
 		return runFineCutRuntime(args[0], args[1:])
 	}
+	if len(args) > 0 && args[0] == "rsi-meta-evolve" {
+		return runRSIMetaEvolution(args[1:])
+	}
 	if len(args) > 0 && args[0] == "media-research" {
 		return runMediaResearch(args[1:])
 	}
