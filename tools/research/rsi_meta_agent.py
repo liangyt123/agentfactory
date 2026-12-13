@@ -217,7 +217,10 @@ def prepare(root):
                    distinct_children=len({tuple(x["child"]) for x in rows if x["profile"] == name}))
         for name in PROFILES
     }
-    packet = dict(schema="agentfactory.rsi-meta-agent-request/v1", protocol=PROTOCOL,
+    public_protocol = dict(schema=PROTOCOL["schema"], calibration_family=PROTOCOL["calibration_family"],
+                           researcher_parent=PROTOCOL["researcher_parent"], fixed_candidate_budget=PROTOCOL["fixed_candidate_budget"],
+                           allowed_operators=list(OPERATORS), allowed_selection=["greedy", "beam"])
+    packet = dict(schema="agentfactory.rsi-meta-agent-request/v1", protocol=public_protocol,
                   protocol_sha256=digest(PROTOCOL), source_evidence=rows,
                   source_summary=summaries, allowed_method_schema=dict(
                       operators=list(OPERATORS), selection=["greedy", "beam"], radius=[1, 8],
@@ -229,13 +232,17 @@ def prepare(root):
 
 
 def evaluate(root):
-    request = json.loads((root / "request.json").read_text())
-    proposal = json.loads((root / "proposal.json").read_text())
+    request_raw = (root / "request.json").read_bytes()
+    proposal_raw = (root / "proposal.json").read_bytes()
+    request = json.loads(request_raw)
+    proposal = json.loads(proposal_raw)
+    request_sha = hashlib.sha256(request_raw).hexdigest()
+    proposal_sha = hashlib.sha256(proposal_raw).hexdigest()
     if request.get("schema") != "agentfactory.rsi-meta-agent-request/v1" or request.get("protocol_sha256") != digest(PROTOCOL):
         raise RuntimeError("invalid or changed meta-research request")
     if proposal.get("schema") != "agentfactory.rsi-meta-agent-proposal/v1":
         raise RuntimeError("invalid meta-research proposal schema")
-    if proposal.get("request_sha256") != digest(request):
+    if proposal.get("request_sha256") != request_sha:
         raise RuntimeError("proposal does not bind the source evidence")
     method = validate_method(proposal.get("method"))
     hypothesis = proposal.get("hypothesis")
@@ -272,8 +279,8 @@ def evaluate(root):
                                solves=sum(x["source_solves"] + x["before"]["solves"] + x["after"]["solves"] for x in arm))
     paired = stats([indexed[s, "ai_proposed"]["gain"] - indexed[s, "control"]["gain"] for s in FINAL_SEEDS])
     result = dict(schema="agentfactory.rsi-meta-agent-evaluation/v1",
-                  protocol_sha256=digest(PROTOCOL), request_sha256=digest(request),
-                  proposal_sha256=digest(proposal), method=method, hypothesis=hypothesis,
+                  protocol_sha256=digest(PROTOCOL), request_sha256=request_sha,
+                  proposal_sha256=proposal_sha, method=method, hypothesis=hypothesis,
                   method_changed=method != BASE_METHOD, summary=summary, paired=paired,
                   rows=rows, promotion_allowed=False,
                   conclusion="not_established" if paired["ci95"][0] <= 0 <= paired["ci95"][1] else "requires_independent_replication",
