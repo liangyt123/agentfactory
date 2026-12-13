@@ -9,7 +9,7 @@ import (
 func TestValidateRSIMetaProposal(t *testing.T) {
 	requestSHA := strings.Repeat("a", 64)
 	valid := rsiMetaProposal{
-		Schema: "agentfactory.rsi-meta-agent-proposal/v1",
+		Schema:        "agentfactory.rsi-meta-agent-proposal/v1",
 		RequestSHA256: requestSHA,
 		Method: rsiMetaMethod{Operators: []string{"local_mutation", "frontier_expansion"},
 			Selection: "beam", Radius: 3, BeamWidth: 2, FailureWeight: 25},
