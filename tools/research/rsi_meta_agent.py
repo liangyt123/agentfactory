@@ -203,7 +203,7 @@ def stats(values):
 
 
 def prepare(root):
-    root.mkdir(parents=True, exist_ok=False)
+    root.mkdir(mode=0o700, exist_ok=False)
     rows = []
     for seed in CALIBRATION_SEEDS:
         for name, method in PROFILES.items():
