@@ -115,6 +115,8 @@ def _neighbors(policy, sources, radius, operators):
             radii = [radius]
         else:
             radii = []
+        if "frontier_expansion" in operators:
+            radii.append(radius)
         if "adaptive_radius" in operators:
             radii.append(min(8, radius * 2))
         for r in set(radii):
@@ -153,8 +155,8 @@ def evolve(method, parent, bench, seed):
         if not options:
             # Symmetric frontier fallback. Both the baseline and candidate use
             # the same fixed proposal count and fallback rule.
-            options = set().union(*(_neighbors(p, frontier_sources, method["radius"], method["operators"])
-                                    for _, p in frontier for frontier_sources in ([p],))) - seen
+            options = set().union(*[_neighbors(p, [p], method["radius"], method["operators"])
+                                    for _, p in frontier]) - seen
         if not options:
             options = {p for p in itertools.combinations(core.GRID, len(core.BASE)) if p not in seen}
         if not options:
