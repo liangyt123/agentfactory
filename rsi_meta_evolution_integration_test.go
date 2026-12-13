@@ -37,10 +37,10 @@ func TestRSIMetaEvolutionStepHarborExternalEndToEnd(t *testing.T) {
 				return
 			}
 			proposal := rsiMetaProposal{
-				Schema: "agentfactory.rsi-meta-agent-proposal/v1",
+				Schema:        "agentfactory.rsi-meta-agent-proposal/v1",
 				RequestSHA256: digest(sourceRaw),
-				Method: rsiMetaMethod{Operators: []string{"local_mutation"}, Selection: "greedy", Radius: 1, BeamWidth: 1},
-				Hypothesis: "No-op control: the calibration evidence does not justify changing the researcher method.",
+				Method:        rsiMetaMethod{Operators: []string{"local_mutation"}, Selection: "greedy", Radius: 1, BeamWidth: 1},
+				Hypothesis:    "No-op control: the calibration evidence does not justify changing the researcher method.",
 			}
 			result, err := json.Marshal(proposal)
 			if err != nil {
@@ -48,10 +48,10 @@ func TestRSIMetaEvolutionStepHarborExternalEndToEnd(t *testing.T) {
 				return
 			}
 			envelope := decisionResponse{
-				Schema: "agentfactory.external-decision-response/v1",
+				Schema:        "agentfactory.external-decision-response/v1",
 				RequestSHA256: digest(raw),
-				Reviewer: "ci-test-harness",
-				Result: result,
+				Reviewer:      "ci-test-harness",
+				Result:        result,
 			}
 			responseDone <- writeDecision(filepath.Join(filepath.Dir(requestPath), "response.json"), envelope)
 			return
@@ -78,8 +78,8 @@ func TestRSIMetaEvolutionStepHarborExternalEndToEnd(t *testing.T) {
 		t.Fatalf("experiment directory is not private: %v %v", info, err)
 	}
 	var evaluation struct {
-		MethodChanged bool `json:"method_changed"`
-		PromotionAllowed bool `json:"promotion_allowed"`
+		MethodChanged    bool `json:"method_changed"`
+		PromotionAllowed    bool `json:"promotion_allowed"`
 	}
 	raw, err := readDecision(filepath.Join(out, "evaluation.json"))
 	if err != nil || json.Unmarshal(raw, &evaluation) != nil {
@@ -89,17 +89,17 @@ func TestRSIMetaEvolutionStepHarborExternalEndToEnd(t *testing.T) {
 		t.Fatalf("no-op or promotion gate violated: %+v", evaluation)
 	}
 	var accepted struct {
-		RequestSHA256 string `json:"request_sha256"`
+		RequestSHA256  string `json:"request_sha256"`
 		ResponseSHA256 string `json:"response_sha256"`
-		Reviewer string `json:"reviewer"`
-		Scope string `json:"scope"`
+		Reviewer       string `json:"reviewer"`
+		Scope          string `json:"scope"`
 	}
 	raw, err = readDecision(filepath.Join(out, "decisions", "000001-rsi_meta_evolution", "accepted.json"))
 	if err != nil || decodeDecision(raw, &accepted) != nil || accepted.Reviewer != "ci-test-harness" || accepted.Scope == "" {
 		t.Fatalf("external decision receipt missing: %+v %v", accepted, err)
 	}
 	var campaignReceipt struct {
-		Reviewer string `json:"reviewer"`
+		Reviewer           string `json:"reviewer"`
 		DecisionReceiptSHA string `json:"decision_receipt_sha256"`
 		PromotionAllowed bool `json:"promotion_allowed"`
 	}
