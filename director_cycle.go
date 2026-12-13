@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -78,7 +79,24 @@ func directorSet(s map[string]json.RawMessage, key string, value any) {
 // code; model responses are only input JSON and cannot change these paths.
 func directorProviderDigest(provider string) (string, error) {
 	h := sha256.New()
-	for _, name := range []string{"director_cycle.py", "director_runtime.py", "director_cache.py", "director_render.py", "director_audit.py", "external_agent.py"} {
+	entries, err := os.ReadDir(provider)
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".py") {
+			if !entry.Type().IsRegular() {
+				return "", errors.New("provider module must be a regular file")
+			}
+			names = append(names, entry.Name())
+		}
+	}
+	if len(names) < 6 || len(names) > 128 {
+		return "", errors.New("invalid provider module count")
+	}
+	sort.Strings(names)
+	for _, name := range names {
 		f, err := os.Open(filepath.Join(provider, name))
 		if err != nil {
 			return "", err
@@ -148,18 +166,25 @@ func runDirectorCycle(args []string) error {
 	}
 	status := directorString(s, "status")
 	var stages []string
-	switch status {
-	case "render_pending":
-		stages = []string{"render", "request"}
-	case "request_pending":
-		stages = []string{"request"}
-	case "awaiting_external_review":
-		stages = []string{"apply", "render", "request"}
-		if *response == "" {
-			return errors.New("pending external review requires -response")
+	if strings.HasPrefix(status, "auto_") {
+		stages, err = directorAutoStages(s)
+		if err != nil {
+			return err
 		}
-	default:
-		return errors.New("state is not a resumable production stage")
+	} else {
+		switch status {
+		case "render_pending":
+			stages = []string{"render", "request"}
+		case "request_pending":
+			stages = []string{"request"}
+		case "awaiting_external_review":
+			stages = []string{"apply", "render", "request"}
+			if *response == "" {
+				return errors.New("pending external review requires -response")
+			}
+		default:
+			return errors.New("state is not a resumable production stage")
+		}
 	}
 	if status != "awaiting_external_review" && *response != "" {
 		return errors.New("response is only permitted for a pending external review")
@@ -188,7 +213,27 @@ func runDirectorCycle(args []string) error {
 		if now, err := directorProviderDigest(prov); err != nil || now != digest {
 			return nil, errors.New("trusted director provider changed")
 		}
-		cmd := exec.CommandContext(ctx, *python, "-I", filepath.Join(prov, "director_cycle.py"), stage, "--provider", prov)
+		if strings.HasPrefix(stage, "auto-gaps-") {
+			next, err := directorResearchGapStage(ctx, stage, raw)
+			if err != nil {
+				return nil, err
+			}
+			if len(next) > directorStateLimit {
+				return nil, errors.New("research state exceeds limit")
+			}
+			if err = writeDirectorCheckpoint(filepath.Join(out, "stage-"+stage+".json"), next); err != nil {
+				return nil, err
+			}
+			return next, nil
+		}
+		script := "director_cycle.py"
+		if strings.HasPrefix(stage, "auto-") {
+			script = "director_auto.py"
+		}
+		if strings.HasPrefix(stage, "auto-experiment-") {
+			script = "director_experiment.py"
+		}
+		cmd := exec.CommandContext(ctx, *python, "-I", filepath.Join(prov, script), stage, "--provider", prov)
 		cmd.Stdin = bytes.NewReader(raw)
 		cmd.Stderr = os.Stderr
 		stdout, err := cmd.Output()
@@ -212,7 +257,7 @@ func runDirectorCycle(args []string) error {
 		return json.RawMessage(stdout), nil
 	}
 	p, handlers := directorCycleGraph(stages, invoke)
-	results, _, err := executeBoundProduction(ctx, p, "director", productionValues{"state": initial}, handlers)
+	results, _, err := executeBoundProductionTimed(ctx, p, "director", productionValues{"state": initial}, handlers, 30*time.Minute)
 	if err != nil {
 		return err
 	}

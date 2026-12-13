@@ -19,7 +19,7 @@ class DirectorCacheTest(unittest.TestCase):
                           plan_sha256='d'*64, video_sha256='e'*64,
                           shots=[dict(shot=1,frame=225,mode='a',matches=10,inliers=9,status='matched'),
                                  dict(shot=2,frame=675,mode='person',matches=10,inliers=9,status='matched')],
-                          captions=[dict(cue=1,frame=14,white_pixel_coverage=.95,status='matched')])
+                          captions=[dict(cue=1,frame=14,white_pixel_coverage=.95,status='matched')], transition_captions=[])
 
     def test_cross_chunk_transition_dependency(self):
         a=keys(self.plan,self.runtime)

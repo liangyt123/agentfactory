@@ -322,6 +322,36 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == "media-research" {
 		return runMediaResearch(args[1:])
 	}
+	if len(args) > 0 && args[0] == "director-skill-monitor" {
+		return runDirectorSkillMonitor(args[1:])
+	}
+	if len(args) > 0 && args[0] == "director-joint-cycle" {
+		return runDirectorJoint(args[1:])
+	}
+	if len(args) > 0 && args[0] == "director-skill-cycle" {
+		return runDirectorSkill(args[1:])
+	}
+	if len(args) > 0 && args[0] == "director-research-experiments" {
+		return runDirectorResearchExperiments(args[1:])
+	}
+	if len(args) > 0 && args[0] == "director-route-evolve" {
+		return runDirectorRouteEvolve(args[1:])
+	}
+	if len(args) > 0 && args[0] == "director-route-probe" {
+		return runDirectorRouteProbe(args[1:])
+	}
+	if len(args) > 0 && args[0] == "director-mechanism-study" {
+		return runDirectorMechanismStudy(args[1:])
+	}
+	if len(args) > 0 && args[0] == "director-artistic-review" {
+		return runDirectorArtisticReview(args[1:])
+	}
+	if len(args) > 0 && args[0] == "director-quality-evolve" {
+		return runDirectorQualityEvolution(args[1:])
+	}
+	if len(args) > 0 && args[0] == "director-evolve" {
+		return runDirectorEvolution(args[1:])
+	}
 	if len(args) > 0 && args[0] == "director-cycle" {
 		return runDirectorCycle(args[1:])
 	}

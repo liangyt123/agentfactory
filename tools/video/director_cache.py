@@ -54,6 +54,15 @@ def validated(root, plan_path, source, captions):
     plan_path, source, captions = [inside(root, x) for x in (plan_path, source, captions)]
     p, c = read(plan_path), read(captions)
     require(p['schema'] == 'agentfactory.experimental.director/v4', 'unknown director schema')
+    from spatial_layers import valid_profile
+    require(valid_profile(p.get('wipe_profile','smooth-v1')), 'unknown wipe profile')
+    if 'caption_order' in p.get('technical_skill_pin',{}):
+        from director_skill_cycle import check_routed_plan
+        check_routed_plan(p,p['technical_skill_pin'])
+    if 'wipe_profiles' in p:
+        pin=p.get('technical_skill_pin',{});require(isinstance(p['wipe_profiles'],dict) and pin.get('profiles')==p['wipe_profiles'] and all(valid_profile(x) for x in p['wipe_profiles'].values()),'invalid routed profile map')
+        from director_skill_cycle import check_routed_plan
+        check_routed_plan(p,pin)
     require(p['fps'] == 30 and p['width'] == 540 and p['height'] == 960 and
             integer(p['frames']) and 30 <= p['frames'] <= 54000, 'unsupported rendering profile')
     require(sha(source) == p['source_sha256'] == c['source_sha256'] and
@@ -107,6 +116,7 @@ def keys(plan, runtime):
                     touched.add(i - 1)
         dependencies = [shots[i] for i in sorted(touched)]
         assets = {s['mode'].removesuffix('_pip') for s in dependencies if s['mode'] != 'person'}
+        assets.update(k for s in dependencies for k in s.get('collage', []))
         result[f'{start:05d}-{end:05d}'] = digest(dict(schema='director-cache/v1', start=start, end=end,
             shared=shared, runtime=runtime, shots=dependencies, assets={k: plan['assets'][k] for k in sorted(assets)}))
     return result
@@ -148,6 +158,45 @@ def reusable_chunk(path, receipt, stem, key, ffprobe='ffprobe'):
         return False
 
 
+def transition_caption_windows(plan, cues):
+    """Every active caption frame in a non-cut transition; no sampling gaps."""
+    spans = [(frame(c['start_ms']), frame(c['end_ms'])) for c in cues]
+    windows = {}
+    cursor = 0
+    for i, shot in enumerate(plan['shots']):
+        if not i or shot['transition'] == 'cut':
+            continue
+        n = 9 if shot['transition'] in ('blur', 'wipe') else 7
+        rows = []
+        for f in range(shot['start'], min(shot['end'], shot['start'] + n)):
+            while cursor < len(spans) and spans[cursor][1] <= f:
+                cursor += 1
+            if cursor < len(spans) and spans[cursor][0] <= f < spans[cursor][1]:
+                rows.append((f, cursor + 1))
+        if rows:
+            windows[i + 1] = rows
+    return windows
+
+
+def transition_caption_failures(plan, cues, records):
+    windows = transition_caption_windows(plan, cues)
+    require(type(records) is list and len(records) == len(windows), 'missing transition caption windows')
+    failures = []
+    for (shot, expected), row in zip(windows.items(), records):
+        require(type(row) is dict and row.get('shot') == shot and type(row.get('samples')) is list
+                and len(row['samples']) == len(expected), 'transition window mismatch')
+        worst = None
+        for (f, cue), sample in zip(expected, row['samples']):
+            n = sample.get('white_pixel_coverage')
+            require(sample.get('frame') == f and sample.get('cue') == cue and
+                    type(n) in (int, float) and math.isfinite(n) and 0 <= n <= 1, 'invalid transition caption sample')
+            if n < .85 and (worst is None or n < worst['white_pixel_coverage']):
+                worst = sample
+        if worst is not None:
+            failures.append(dict(kind='transition_caption', id=shot, frame=worst['frame']))
+    return failures
+
+
 def sample_gate(plan, cues, plan_hash, video_hash, audit):
     require(audit['schema'] == 'agentfactory.experimental.actual-frame-audit/v1' and
             audit['plan_sha256'] == plan_hash and audit['video_sha256'] == video_hash, 'audit identity mismatch')
@@ -175,6 +224,7 @@ def sample_gate(plan, cues, plan_hash, video_hash, audit):
             if not passed:
                 failures.append(dict(kind=name, id=i, frame=f))
         require(len(seen) == len(seq), 'missing sample coverage')
+    failures.extend(transition_caption_failures(plan, cues, audit.get('transition_captions')))
     return dict(status='sampled_correspondence_passed' if not failures else 'review_required',
                 failures=failures, shots=len(plan['shots']), captions=len(cues),
                 limitations=['Checks completeness and identity of sampled pixel evidence, not independent VLM/OCR or editorial quality.',

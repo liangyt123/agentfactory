@@ -19,6 +19,7 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/storage/memory"
 	"github.com/liangyt123/stepharbor/plugins/workflow"
 	"github.com/liangyt123/stepharbor/src/dag"
+	"github.com/liangyt123/stepharbor/src/scheduler"
 	"github.com/liangyt123/stepharbor/src/worker"
 )
 
@@ -231,6 +232,17 @@ func executeBoundProduction(ctx context.Context, p recipeProposal, domain string
 }
 
 func executeBoundProductionTimed(ctx context.Context, p recipeProposal, domain string, request productionValues, catalog []productionHandler, timeout time.Duration) (map[string]productionValues, map[string]string, error) {
+	return executeBoundProductionParallel(ctx, p, domain, request, catalog, timeout, 1)
+}
+
+// Explicit bounded parallelism for independent trusted experiments. Existing callers stay serial.
+func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domain string, request productionValues, catalog []productionHandler, timeout time.Duration, parallel int) (map[string]productionValues, map[string]string, error) {
+	if parallel < 1 || parallel > 4 {
+		return nil, nil, errors.New("invalid production parallelism")
+	}
+	if parallel > len(p.Steps) {
+		parallel = len(p.Steps)
+	}
 	if timeout < 0 || timeout > 45*time.Minute {
 		return nil, nil, errors.New("invalid production step timeout")
 	}
@@ -312,7 +324,10 @@ func executeBoundProductionTimed(ctx context.Context, p recipeProposal, domain s
 	}); err != nil {
 		return nil, nil, err
 	}
-	cfg := stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: 1}
+	cfg := stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: parallel}
+	if parallel > 1 {
+		cfg.Resources = scheduler.ResourceConfig{CPUSlots: parallel, LiveSlots: parallel}
+	}
 	if timeout > 0 {
 		cfg.ConfigureWorker = func(_ stepharbor.WorkerInfo, cfg *worker.Config) error {
 			cfg.Timeout = timeout
@@ -324,7 +339,7 @@ func executeBoundProductionTimed(ctx context.Context, p recipeProposal, domain s
 		return nil, nil, err
 	}
 	defer func() { _ = app.Close() }()
-	binding, err := workflow.BindDAG(app, record.RecordOptions{}, "bound-production", "1", dag.Limits{MaxNodes: len(nodes), MaxParallel: 1}, registry)
+	binding, err := workflow.BindDAG(app, record.RecordOptions{}, "bound-production", "1", dag.Limits{MaxNodes: len(nodes), MaxParallel: parallel}, registry)
 	if err != nil {
 		return nil, nil, err
 	}

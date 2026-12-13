@@ -1,3 +1,6 @@
+import layer_program
+import template_migration
+import spatial_layers
 import cv2,numpy as np, pathlib,json,hashlib,math,subprocess,sys,os,re,bisect,concurrent.futures
 from PIL import Image,ImageDraw,ImageFont
 # Explicit configuration; never infer the user's workspace.
@@ -59,13 +62,21 @@ def worker(job):
  start,end=job;stem=f'{start:05d}-{end:05d}';key=KEYS[stem];dest=C/f'{stem}-{key}.mp4';receipt=dest.with_suffix('.json')
  if dest.exists() and receipt.exists() and reusable_chunk(dest,read(receipt),stem,key):return (start,end,'cached')
  tmp=dest.with_suffix('.tmp.mp4');tmp.unlink(missing_ok=True)
- assets={k:cv2.imread(str(R/v['path'])) for k,v in P['assets'].items()};photos={k:photograph(assets[k]) for k,v in P['assets'].items() if v['kind']=='photo'};generated={k:photograph(assets[k]) for k,v in P['assets'].items() if v['kind']=='generated'};shots=P['shots'];starts=[s['start'] for s in shots];titles=[title(s) for s in shots];credits=[photo_overlay(s,P['assets'][s['mode'].removesuffix('_pip')]) if s['mode'].removesuffix('_pip') in photos else None for s in shots]
- c=read(CAPTIONS)['cues'];cues=[((x['start_ms']*30+999)//1000,(x['end_ms']*30+999)//1000,overlay(x['text'])) for x in c if (x['start_ms']*30+999)//1000<end and (x['end_ms']*30+999)//1000>start];cstarts=[x[0] for x in cues]
+ render_range(start,end,tmp)
+ record=chunk_receipt(tmp,stem,key);os.replace(tmp,dest);pending=receipt.with_suffix('.tmp');pending.write_text(json.dumps(record));os.replace(pending,receipt);return (start,end,'rendered')
+
+def render_range(start,end,tmp):
+ require(type(start) is int and type(end) is int and 0<=start<end<=N and end-start<=450,'invalid render range')
+ assets={k:cv2.imread(str(R/v['path'])) for k,v in P['assets'].items()};photos={k:photograph(assets[k]) for k,v in P['assets'].items() if v['kind']=='photo'};generated={k:photograph(assets[k]) for k,v in P['assets'].items() if v['kind']=='generated'};cards={k:spatial_layers.card(assets[k]) for k in generated};shots=P['shots'];starts=[s['start'] for s in shots];titles=[title(s) for s in shots];credits=[photo_overlay(s,P['assets'][s['mode'].removesuffix('_pip')]) if s['mode'].removesuffix('_pip') in photos else None for s in shots]
+ c=read(CAPTIONS)['cues'];brand_labels=template_migration.brand_contract(P,c);brand_overlay=None
+ if brand_labels:
+  brand_img=Image.new('RGBA',(W,42));d=ImageDraw.Draw(brand_img);d.rounded_rectangle((W//2-106,5,W//2+106,36),radius=14,fill=(8,25,29,205));d.ellipse((W//2-96,15,W//2-86,25),fill='#80d2cc');d.text((W//2-79,20),'  ·  '.join(brand_labels),font=font(17),fill='#ecf4f3',anchor='lm');brand_overlay=rgba(brand_img)
+ card_starts=[template_migration.card_contract(s0,s1,c) for s0,s1 in [(P,x) for x in shots]];cues=[((x['start_ms']*30+999)//1000,(x['end_ms']*30+999)//1000,overlay(x['text'])) for x in c if (x['start_ms']*30+999)//1000<end and (x['end_ms']*30+999)//1000>start];cstarts=[x[0] for x in cues]
  rng=np.random.default_rng(6);particles=rng.uniform([10,180,.3],[W-10,735,1.],(25,3));yy,xx=np.ogrid[:H,:W];wipe=(xx/W*.78+yy/H*.22).astype(np.float32);maskcache={}
  pic=Image.new('RGBA',(W,48));d=ImageDraw.Draw(pic);d.text((20,24),'概念示意 · 非实拍',font=font(17),fill='#d0d9df',anchor='lm');concept=rgba(pic)
  pic=Image.new('RGBA',(W,48));d=ImageDraw.Draw(pic);d.rounded_rectangle((12,6,220,43),radius=4,fill=(5,13,20,215));d.text((20,24),'AI 生成 · 概念示意',font=font(17),fill='#e1e8ec',anchor='lm');ai_credit=rgba(pic)
  def draw(i,f,j):
-  s=shots[j];m=s['mode'];t=max(0,i-s['start']);u=t/max(1,s['end']-s['start']);q=smooth(t/15)
+  s=shots[j];m=s['mode'];t=max(0,min(i-s['start'],s['end']-s['start']-1));u=t/max(1,s['end']-s['start']);q=smooth(t/15)
   if m=='person':im=cropzoom(f,1.01+.055*smooth(u))
   else:
    k=m.removesuffix('_pip');photo=k in photos;ai=k in generated
@@ -84,9 +95,15 @@ def worker(job):
      im=cropzoom(full,z,8*math.sin(u*math.pi),-6*v);fade=np.interp(np.arange(H),[0,100,250,620,790,959],[.58,.47,.06,.08,.44,.70]).astype(np.float32)[:,None,None];im=(im*(1-fade)).astype(np.uint8)
     else:
      im=cropzoom(bg,1.04+.04*v,5*math.sin(u*math.pi),-4*v);fh,fw=fg.shape[:2];scale=1.0+.035*math.sin(u*math.pi);nw=min(W-14,int(fw*scale));nh=int(fh*nw/fw);pic=cv2.resize(fg,(nw,nh));x=(W-nw)//2;cy=430 if s.get('pip_position')!='upper' else 500;y=cy-nh//2+int(10*math.sin(u*math.pi));cv2.rectangle(im,(x-2,y-2),(x+nw+1,y+nh+1),(120,152,170),-1);im[y:y+nh,x:x+nw]=pic
+   elif P['assets'][k].get('editorial_card'):
+    im=template_migration.progressive_card(assets[k],card_starts[j],i,P['assets'][k],f,FONT);cv2.line(im,(43,688),(497,688),(71,91,96),3,cv2.LINE_AA);cv2.line(im,(43,688),(43+round(454*smooth(u)),688),(188,209,95),3,cv2.LINE_AA)
    else:
     im=cropzoom(assets[k],1.05+.12*smooth(u),14*math.sin(u*math.pi),-10*smooth(u))
     for x,y,v in particles:cv2.circle(im,(int((x+t*v*.12)%W),int((y-t*v*.35)%620+120)),1+int(v>.86),(135,159,166),-1,cv2.LINE_AA)
+   if s.get('collage'):
+    a,b=s['collage'];(spatial_layers.paper_collage if s.get('collage_style')=='paper' else spatial_layers.collage)(im,cards[a],cards[b],u)
+   if s.get('scene_program') == layer_program.PROGRAM:
+    layer_program.draw(im,t,s['end']-s['start'],FONT)
    if m.endswith('_pip'):
     r=int(85+21*q);size=2*r;pic=cv2.resize(f[220:680,40:500],(size,size));pic=cv2.warpAffine(pic,cv2.getRotationMatrix2D((r,r),-12*(1-q),1),(size,size),borderMode=cv2.BORDER_REFLECT);cv2.circle(pic,(r,r),r-3,(154,184,203),3,cv2.LINE_AA);cx=int(660*(1-q)+(W//2 if s.get('pip_position')=='upper' else 406)*q);cy=222 if s.get('pip_position')=='upper' else 630;L,T=max(0,cx-r),cy-r;rr,B=min(W,cx+r),cy+r
     if rr>L:
@@ -95,7 +112,7 @@ def worker(job):
      a=L-(cx-r);b=rr-(cx-r);sel=maskcache[r][:,a:b]>0;im[T:B,L:rr][sel]=pic[:,a:b][sel]
    if photo:blend(im,credits[j],y=741)
    elif ai:blend(im,ai_credit,y=742)
-   else:blend(im,concept,y=742)
+   elif not P['assets'][k].get('editorial_card'):blend(im,concept,y=742)
   blend(im,titles[j],y=20 if m!='person' else 0)
   return im
  cap=cv2.VideoCapture(str(SOURCE));require(cap.set(cv2.CAP_PROP_POS_FRAMES,start),'source seek failed')
@@ -106,15 +123,15 @@ def worker(job):
    if j and tr!='cut' and t<n:
     q=smooth((t+1)/n);old=draw(i,f,j-1)
     if tr=='blur':im=cv2.blur(cv2.addWeighted(old,1-q,im,q,0),(1+2*int(10*math.sin(math.pi*q)),3))
-    elif tr=='wipe':sel=wipe<=q;band=np.abs(wipe-q)<.022;old[sel]=im[sel];old[band]=np.uint8(np.minimum(old[band].astype(np.int16)+65,255));im=old
+    elif tr=='wipe':im=spatial_layers.reveal(old,im,(t+1)/n,P.get("wipe_profiles",{}).get(s["shot_id"],P.get("wipe_profile","smooth-v1")))
     elif tr=='slide':
      shift=int(W*q);im=np.concatenate((old[:,shift:],im[:,:shift]),axis=1) if shift<W else im
     else:im=cv2.addWeighted(old,1-q,im,q,0)
    k=bisect.bisect_right(cstarts,i)-1
    if k>=0 and cues[k][0]<=i<cues[k][1]:blend(im,cues[k][2],y=810)
+   if brand_overlay is not None:blend(im,brand_overlay,y=918)
    proc.stdin.write(im.tobytes())
   proc.stdin.close();require(proc.wait()==0,'ffmpeg render failed')
  finally:
   cap.release()
   if proc.poll() is None:proc.kill();proc.wait()
- record=chunk_receipt(tmp,stem,key);os.replace(tmp,dest);pending=receipt.with_suffix('.tmp');pending.write_text(json.dumps(record));os.replace(pending,receipt);return (start,end,'rendered')

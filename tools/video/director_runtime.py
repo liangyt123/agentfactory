@@ -21,6 +21,10 @@ import numpy as np
 import PIL
 from director_cache import validated, require, sha, digest, keys, chunk_receipt, reusable_chunk, sample_gate, read, frame, inside
 import director_render as render
+import layer_program
+import spatial_plan
+import verify_layers
+import verify_spatial
 from director_audit import audit
 
 
@@ -41,7 +45,7 @@ def tool(args, timeout=120):
 
 
 def runtime_identity(font):
-    files = ('director_cache.py', 'director_render.py', 'director_audit.py', 'director_runtime.py')
+    files = ('director_cache.py', 'director_render.py', 'director_audit.py', 'director_runtime.py', 'layer_program.py', 'verify_layers.py', 'spatial_layers.py', 'spatial_plan.py', 'verify_spatial.py', 'template_migration.py', 'world_scene.py')
     binaries = {n: {'sha256': sha(shutil.which(n)), 'version': tool([n, '-version']).decode()} for n in ('ffmpeg','ffprobe')}
     return digest({'schema':'director-runtime/v1', 'scripts':{n:sha(Path(__file__).parent/n) for n in files},
         'python':sys.version, 'platform':platform.platform(), 'opencv':cv2.getBuildInformation(),
@@ -64,7 +68,13 @@ def check_source(source, plan):
 
 
 def check_edit_semantics(plan,cues):
+    import template_migration
+    template_migration.brand_contract(plan,cues)
     for s in plan['shots']:
+        template_migration.card_contract(plan,s,cues)
+        require(s.get('collage_style') is None or (s.get('collage') and s['collage_style']=='paper'),'invalid collage style')
+        require(spatial_plan.valid(s,plan['assets']), 'invalid collage evidence')
+        require(layer_program.valid(s), 'invalid source-bound scene program')
         i=s['cue']; require(type(i) is int and 1<=i<=len(cues),'invalid shot cue')
         c=cues[i-1]
         require(s['source_excerpt']==c['text'] and frame(c['start_ms'])<s['end'] and frame(c['end_ms'])>s['start'], 'shot cue is not source-bound')
@@ -123,7 +133,7 @@ def safe_repair(plan, failures):
     for f in failures:
         if f['kind']!='shots':continue
         i=f['id']-1;s=p['shots'][i]
-        if s['mode']=='person':continue
+        if s['mode']=='person' or s.get('scene_program') or s.get('collage'):continue
         fixed={k:s[k] for k in ('start','end','cue','source_excerpt','shot_id')}
         fixed.update(mode='person',label='',number='',transition='cut')
         p['shots'][i]=fixed;changed.append(i+1)
@@ -154,6 +164,22 @@ def run(args):
             technical=finalize(current,source,candidate,cache,runtime)
             observations=audit(current,source,captions,candidate)
             gate=sample_gate(p,cues,sha(current),sha(candidate),observations)
+            if any(s.get('scene_program') for s in p['shots']):
+                lg=verify_layers.verify(current,candidate)
+                atomic(out/f'round-{round_no+1}-layers.json',lg)
+                if lg['status']!='passed':
+                    gate['failures'].extend(dict(kind='scene_program',id=i+1) for i,s in enumerate(p['shots']) if s.get('scene_program') and any(x['shot']==s['shot_id'] and x['status']!='passed' for x in lg['records']))
+                    gate['status']='review_required'
+            if any(s.get('collage') for s in p['shots']):
+                sg=verify_spatial.verify(current,candidate)
+                atomic(out/f'round-{round_no+1}-spatial.json',sg)
+                if sg['status']!='passed':
+                    gate['failures'].append(dict(kind='spatial_layer',id=0))
+                    gate['status']='review_required'
+            if any(s.get('card_timing') for s in p['shots']):
+                import template_migration
+                cg=template_migration.verify_cards(current,candidate,cues,source);atomic(out/f'round-{round_no+1}-cards.json',cg)
+                if cg['status']!='passed':gate['failures'].extend(template_migration.card_failures(cg));gate['status']='review_required'
             atomic(out/f'round-{round_no+1}-technical.json',technical);atomic(out/f'round-{round_no+1}-audit.json',observations)
             record={'round':round_no+1,'plan_sha256':sha(current),'video_sha256':sha(candidate),'gate':gate,'rendered':sum(x[2]=='rendered' for x in results),'reused':sum(x[2]=='cached' for x in results)}
             history.append(record);atomic(out/'history.json',history)
