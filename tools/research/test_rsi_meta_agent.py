@@ -36,6 +36,17 @@ class MetaAgentProtocolTests(unittest.TestCase):
         self.assertEqual(len(child), 3)
         self.assertEqual(len(set(child)), 3)
 
+    def test_all_registered_search_compositions_respect_budget(self):
+        for name, method in agent.PROFILES.items():
+            with self.subTest(method=name):
+                bench = core.Bench("cover", 43, "meta-agent-budget-" + name)
+                child, trace = agent.evolve(method, core.BASE, bench, 43)
+                self.assertEqual(bench.probes, 15)
+                self.assertEqual(bench.solves, 15 * core.CASES)
+                self.assertEqual(len(child), 3)
+                self.assertEqual(len(set(child)), 3)
+                self.assertGreaterEqual(len(trace), agent.PROPOSALS + 1)
+
     def test_request_contains_only_calibration_source_evidence(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(agent, "CALIBRATION_SEEDS", (401,)):
             out = Path(tmp) / "run"
