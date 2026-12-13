@@ -19,6 +19,7 @@ import rsi_meta_experiment as core
 CALIBRATION_SEEDS = tuple(range(400, 408))
 FINAL_SEEDS = tuple(range(500, 532))
 PROPOSALS = 4
+CORE_SHA256 = hashlib.sha256(Path(core.__file__).read_bytes()).hexdigest()
 OPERATORS = ("local_mutation", "frontier_expansion", "adaptive_radius", "coordinate_crossover")
 BASE_METHOD = dict(operators=["local_mutation"], selection="greedy", radius=1,
                    beam_width=1, failure_weight=0)
@@ -33,6 +34,7 @@ PROFILES = {
 }
 PROTOCOL = dict(
     schema="agentfactory.rsi-meta-agent-protocol/v1",
+    solver_sha256=CORE_SHA256,
     calibration_family="knapsack",
     source_family="cover",
     final_transfer_family="independent",
