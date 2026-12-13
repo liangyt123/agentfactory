@@ -20,3 +20,14 @@ docs/REA-MEDIA.md for optional native REA.
 Do not claim upstream video domain support or successful upstream model
 execution from this read-only integration. Do not claim quality from
 synthetic fixtures or screenshots alone. Prefer actual source-video tests.
+
+## P0: mechanism-first research protocol
+
+Follow the mechanism-first P0 rules in root `AGENTS.md`. Do not tune a renderer merely because it is already implemented.
+
+1. Record the dominant defect, source hashes/time windows, actual baseline, frozen acceptance criteria and budget. Separate observed behavior from hypotheses and unknowns.
+2. Inspect relevant original REA evidence tools, Resource2Skill knowledge and existing capabilities. List materially different native, external or hybrid routes (at least three where feasible); record dependencies, falsifier, smallest experiment, likely quality ceiling and cost for each. Acquire external repository sources from pinned, digest-verified CI artifacts. Never upload private media for dependency retrieval.
+3. Perform the cheapest discriminating test first. For video, compare the same representative 3–5 second semantic beat, not unrelated attractive frames. Global motion residuals, image metrics and technical gates are diagnostic evidence only, never proof of art quality or an author's exact software.
+4. Freeze unsuccessful mechanisms and record the evidence. Stop tuning on a structural mismatch or two consecutive rounds without meaningful progress; switch the mechanism, not merely its parameters. Preserve the rejected-route ledger across resumes and new output directories. A diagnostic threshold can stop wasteful search but cannot certify artistic progress.
+5. Run independent actual-artifact comparison before choosing a route, then regression, holdout, integration and full production. Use existing StepHarbor orchestration. If required assets/provider/capability are missing, identify the concrete blocker; a hypothesis list is not an executed competition.
+6. Extract only verified reusable mechanisms through Resource2Skill, preserving applicability, constraints, failed routes, evidence and promotion/rollback policy. Do not equate a single-topic winner with generalization.
