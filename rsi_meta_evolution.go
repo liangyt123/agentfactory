@@ -82,7 +82,7 @@ type rsiMetaRunState struct {
 	ProviderIdentity   string          `json:"provider_identity,omitempty"`
 	Reviewer           string          `json:"reviewer,omitempty"`
 	DecisionScope      string          `json:"decision_scope,omitempty"`
-	DecisionReceiptSHA  string          `json:"decision_receipt_sha256,omitempty"`
+	DecisionReceiptSHA string          `json:"decision_receipt_sha256,omitempty"`
 	EndpointSHA        string          `json:"endpoint_sha256,omitempty"`
 	EvaluationSHA      string          `json:"evaluation_sha256,omitempty"`
 }
