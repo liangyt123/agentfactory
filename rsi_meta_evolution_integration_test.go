@@ -98,4 +98,14 @@ func TestRSIMetaEvolutionStepHarborExternalEndToEnd(t *testing.T) {
 	if err != nil || decodeDecision(raw, &accepted) != nil || accepted.Reviewer != "ci-test-harness" || accepted.Scope == "" {
 		t.Fatalf("external decision receipt missing: %+v %v", accepted, err)
 	}
+	var campaignReceipt struct {
+		Reviewer string `json:"reviewer"`
+		DecisionReceiptSHA string `json:"decision_receipt_sha256"`
+		PromotionAllowed bool `json:"promotion_allowed"`
+	}
+	raw, err = readDecision(filepath.Join(out, "receipt.json"))
+	if err != nil || json.Unmarshal(raw, &campaignReceipt) != nil ||
+		campaignReceipt.Reviewer != "ci-test-harness" || campaignReceipt.DecisionReceiptSHA == "" || campaignReceipt.PromotionAllowed {
+		t.Fatalf("campaign did not bind external reviewer receipt: %+v %v", campaignReceipt, err)
+	}
 }
