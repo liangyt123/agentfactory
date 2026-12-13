@@ -101,7 +101,7 @@ func TestRSIMetaEvolutionStepHarborExternalEndToEnd(t *testing.T) {
 	var campaignReceipt struct {
 		Reviewer           string `json:"reviewer"`
 		DecisionReceiptSHA string `json:"decision_receipt_sha256"`
-		PromotionAllowed bool `json:"promotion_allowed"`
+		PromotionAllowed   bool `json:"promotion_allowed"`
 	}
 	raw, err = readDecision(filepath.Join(out, "receipt.json"))
 	if err != nil || json.Unmarshal(raw, &campaignReceipt) != nil ||
