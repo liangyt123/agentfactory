@@ -30,6 +30,7 @@ type rsiMetaProposal struct {
 
 type rsiMetaRequest struct {
 	Schema            string          `json:"schema"`
+	Protocol           json.RawMessage `json:"protocol"`
 	ProtocolSHA256    string          `json:"protocol_sha256"`
 	SourceEvidence    json.RawMessage `json:"source_evidence"`
 	SourceSummary     json.RawMessage `json:"source_summary"`
@@ -38,7 +39,7 @@ type rsiMetaRequest struct {
 }
 
 func validateRSIMetaProposal(requestSHA string, p rsiMetaProposal) error {
-	if p.Schema != "agentfactory.rsi-meta-agent-proposal/v1" || p.RequestSHA256 != requestSHA || !researchDigest(requestSHA) {
+	if p.Schema != "agentfactory.rsi-meta-agent-proposal/v1" || p.RequestSHA256 != requestSHA || !directorMonitorHash.MatchString(requestSHA) {
 		return errors.New("meta proposal does not bind the source evidence")
 	}
 	if strings.TrimSpace(p.Hypothesis) == "" || len(p.Hypothesis) > 1200 {
@@ -145,7 +146,7 @@ func runRSIMetaEvolution(args []string) error {
 		return err
 	}
 	requestSHA := digest(requestRaw)
-	if request.Schema != "agentfactory.rsi-meta-agent-request/v1" || !researchDigest(request.ProtocolSHA256) ||
+	if request.Schema != "agentfactory.rsi-meta-agent-request/v1" || !directorMonitorHash.MatchString(request.ProtocolSHA256) ||
 		len(request.SourceEvidence) == 0 || len(request.SourceEvidence) > 768<<10 ||
 		len(request.SourceSummary) == 0 || len(request.AllowedMethodSchema) == 0 {
 		return errors.New("invalid or incomplete source-only meta evidence")
