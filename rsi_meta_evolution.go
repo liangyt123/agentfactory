@@ -14,28 +14,28 @@ import (
 )
 
 type rsiMetaMethod struct {
-	Operators      []string `json:"operators"`
-	Selection      string   `json:"selection"`
-	Radius         int      `json:"radius"`
-	BeamWidth      int      `json:"beam_width"`
-	FailureWeight  int      `json:"failure_weight"`
+	Operators     []string `json:"operators"`
+	Selection     string   `json:"selection"`
+	Radius        int      `json:"radius"`
+	BeamWidth     int      `json:"beam_width"`
+	FailureWeight int      `json:"failure_weight"`
 }
 
 type rsiMetaProposal struct {
-	Schema       string        `json:"schema"`
+	Schema        string        `json:"schema"`
 	RequestSHA256 string       `json:"request_sha256"`
-	Method       rsiMetaMethod `json:"method"`
-	Hypothesis   string        `json:"hypothesis"`
+	Method        rsiMetaMethod `json:"method"`
+	Hypothesis    string        `json:"hypothesis"`
 }
 
 type rsiMetaRequest struct {
-	Schema            string          `json:"schema"`
-	Protocol           json.RawMessage `json:"protocol"`
-	ProtocolSHA256    string          `json:"protocol_sha256"`
-	SourceEvidence    json.RawMessage `json:"source_evidence"`
-	SourceSummary     json.RawMessage `json:"source_summary"`
+	Schema              string          `json:"schema"`
+	Protocol            json.RawMessage `json:"protocol"`
+	ProtocolSHA256      string          `json:"protocol_sha256"`
+	SourceEvidence      json.RawMessage `json:"source_evidence"`
+	SourceSummary       json.RawMessage `json:"source_summary"`
 	AllowedMethodSchema json.RawMessage `json:"allowed_method_schema"`
-	Instruction       string          `json:"instruction"`
+	Instruction         string          `json:"instruction"`
 }
 
 func validateRSIMetaProposal(requestSHA string, p rsiMetaProposal) error {
@@ -200,11 +200,11 @@ Exact request SHA256: ` + requestSHA
 		return errors.New("meta evaluation does not match frozen request/proposal or attempted promotion")
 	}
 	receipt := map[string]any{
-		"schema": "agentfactory.rsi-meta-agent-receipt/v1",
-		"provider": provider.identity(),
-		"request_sha256": requestSHA,
-		"proposal_sha256": gotProposal,
-		"script_sha256": scriptSHA,
+		"schema":            "agentfactory.rsi-meta-agent-receipt/v1",
+		"provider":          provider.identity(),
+		"request_sha256":    requestSHA,
+		"proposal_sha256":   gotProposal,
+		"script_sha256":     scriptSHA,
 		"evaluation_sha256": digest(evaluationRaw),
 		"promotion_allowed": false,
 	}
