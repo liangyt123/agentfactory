@@ -79,7 +79,7 @@ func TestRSIMetaEvolutionStepHarborExternalEndToEnd(t *testing.T) {
 	}
 	var evaluation struct {
 		MethodChanged    bool `json:"method_changed"`
-		PromotionAllowed    bool `json:"promotion_allowed"`
+		PromotionAllowed bool `json:"promotion_allowed"`
 	}
 	raw, err := readDecision(filepath.Join(out, "evaluation.json"))
 	if err != nil || json.Unmarshal(raw, &evaluation) != nil {
