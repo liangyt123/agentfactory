@@ -187,10 +187,10 @@ Exact request SHA256: ` + state.RequestSHA
 				return nil, err
 			}
 			var accepted struct {
-				RequestSHA256 string `+"`json:"request_sha256"`"+`
-				ResponseSHA256 string `+"`json:"response_sha256"`"+`
-				Reviewer string `+"`json:"reviewer"`"+`
-				Scope string `+"`json:"scope"`"+`
+				RequestSHA256 string `json:"request_sha256"`
+				ResponseSHA256 string `json:"response_sha256"`
+				Reviewer string `json:"reviewer"`
+				Scope string `json:"scope"`
 			}
 			if err := decodeDecision(acceptedRaw, &accepted); err != nil ||
 				!directorMonitorHash.MatchString(accepted.RequestSHA256) ||
