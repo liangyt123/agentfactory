@@ -47,7 +47,8 @@ class MetaAgentProtocolTests(unittest.TestCase):
             self.assertEqual(len(packet["source_evidence"]), len(agent.PROFILES))
             self.assertNotIn("independent", rendered)
             self.assertNotIn("final_seeds", rendered)
-            self.assertNotIn("500", rendered)
+            self.assertNotIn("final_transfer_family", packet["protocol"])
+            self.assertNotIn("final_seeds", packet["protocol"])
             self.assertTrue(all(x["source_solves"] == 15 * core.CASES for x in packet["source_evidence"]))
 
     def test_noop_proposal_is_executed_and_never_promoted(self):
