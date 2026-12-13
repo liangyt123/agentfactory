@@ -1,0 +1,50 @@
+name: Resource2Skill offline Wiki source
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/upstream-research-source-bundle]
+    paths: ['.github/workflows/resource2skill-source-lite.yml']
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      REV: 1d562f932f65a7fe7ecfc40f946ad97b4b4dc866
+      GIT_LFS_SKIP_SMUDGE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Fetch pinned source needed for original video Wiki
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r2s-lite"
+          mkdir -p "$out/bundle" "$out/resource2skill"
+          git -C "$out/resource2skill" init
+          git -C "$out/resource2skill" remote add origin https://github.com/microsoft/Resource2Skill.git
+          git -C "$out/resource2skill" config remote.origin.promisor true
+          git -C "$out/resource2skill" config remote.origin.partialclonefilter blob:none
+          git -C "$out/resource2skill" fetch --depth=1 --no-tags --filter=blob:none origin "$REV"
+          git -C "$out/resource2skill" sparse-checkout init --cone
+          git -C "$out/resource2skill" sparse-checkout set core domains
+          git -C "$out/resource2skill" -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
+          test "$(git -C "$out/resource2skill" rev-parse HEAD)" = "$REV"
+          test -z "$(GIT_NO_LAZY_FETCH=1 git -C "$out/resource2skill" status --porcelain --untracked-files=all)"
+          test -f "$out/resource2skill/core/skill_wiki/registry.py"
+          test -f "$out/resource2skill/core/skill_wiki/bm25.py"
+          git -C "$out/resource2skill" remote set-url origin https://invalid.invalid/offline-source
+          printf '%s\n' "$REV" > "$out/bundle/revision.txt"
+          printf '%s\n' 'core' 'domains' 'root tracked files (sparse checkout; full upstream Wiki datasets excluded)' > "$out/bundle/scope.txt"
+          git -C "$out/resource2skill" ls-tree -r HEAD -- core domains > "$out/bundle/tree.txt"
+          tar -czf "$out/bundle/source.tar.gz" -C "$out" resource2skill
+          cd "$out/bundle"
+          sha256sum source.tar.gz > archives.sha256
+          test "$(stat -c %s source.tar.gz)" -lt 104857600
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resource2skill-wiki-source-lite-${{ env.REV }}
+          path: ${{ runner.temp }}/r2s-lite/bundle/
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
