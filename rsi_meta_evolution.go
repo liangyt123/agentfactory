@@ -316,6 +316,9 @@ func runRSIMetaEvolution(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(out), 0700); err != nil {
+		return err
+	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(out))
 	if err != nil {
 		return err
