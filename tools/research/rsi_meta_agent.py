@@ -50,6 +50,7 @@ PROTOCOL = dict(
     primary="paired difference in researcher transfer gain",
     no_op_allowed=True,
     final_transfer_visible_to_model=False,
+    common_random_numbers=True,
     automatic_promotion=False,
 )
 
@@ -102,8 +103,9 @@ def _ratios(bench, parameter):
 def _policy_score(policy, bench, failure_weight):
     rows = [_ratios(bench, p) for p in policy]
     per_parameter = [mean(x) for x in rows]
-    overall = max(per_parameter)
-    per_case = [max(rows[j][i] for j in range(len(rows))) for i in range(len(bench.rows))]
+    best_index = max(range(len(rows)), key=lambda j: (per_parameter[j], -j))
+    overall = per_parameter[best_index]
+    per_case = rows[best_index]
     worst = mean(sorted(per_case)[:max(1, len(per_case) // 4)])
     score = (1 - failure_weight / 100) * overall + (failure_weight / 100) * worst
     return score, dict(mean=overall, worst_quartile=worst, objective=score,
@@ -141,14 +143,14 @@ def _neighbors(policy, sources, radius, operators):
 
 def evolve(method, parent, bench, seed):
     validate_method(method)
-    rng = random.Random(f"rsi-meta-agent/v1/{seed}/{digest(method)}/{parent}")
+    rng = random.Random(f"rsi-meta-agent/v1/common/{seed}/{parent}")
     parent = tuple(parent)
     if len(parent) != len(core.BASE) or len(set(parent)) != len(parent) or any(x not in core.GRID for x in parent):
         raise ValueError("invalid parent researcher")
     initial, initial_parts = _policy_score(parent, bench, method["failure_weight"])
     frontier = [(initial, parent)]
     seen = {parent}
-    trace = [dict(policy=parent, score=initial, components=initial_parts, role="incumbent")]
+    trace = [dict(policy=parent, score=initial, components=initial_parts, role="incumbent", radius=method["radius"])]
     incumbent, best = parent, initial
     stale = 0
     for round_index in range(PROPOSALS):
@@ -166,7 +168,7 @@ def evolve(method, parent, bench, seed):
         candidate = rng.choice(sorted(options))
         seen.add(candidate)
         score, parts = _policy_score(candidate, bench, method["failure_weight"])
-        trace.append(dict(policy=candidate, score=score, components=parts, role="proposal"))
+        trace.append(dict(policy=candidate, score=score, components=parts, role="proposal", radius=method["radius"], frontier_size=len(sources)))
         frontier.append((score, candidate))
         frontier.sort(key=lambda x: (-x[0], x[1]))
         frontier = frontier[:method["beam_width"]]
@@ -177,8 +179,12 @@ def evolve(method, parent, bench, seed):
         if "adaptive_radius" in method["operators"] and stale >= 2:
             # The adaptive operator broadens the search only after measured
             # stagnation; the declared budget and number of probes do not move.
+            previous_radius = method["radius"]
             method = dict(method, radius=min(8, method["radius"] * 2))
             validate_method(method)
+            trace.append(dict(role="adaptive_radius", round=round_index + 1,
+                              previous=previous_radius, current=method["radius"],
+                              trigger="two_non_improving_proposals"))
             stale = 0
     if bench.probes != (PROPOSALS + 1) * len(core.BASE):
         raise RuntimeError("unequal evolution probe budget")
