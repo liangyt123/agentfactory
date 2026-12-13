@@ -3,19 +3,20 @@ on:
   pull_request:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feat/rsi-evaluation-contract]
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
       - name: Formatting
         run: |
           unformatted="$(gofmt -l .)"
@@ -48,5 +49,9 @@ jobs:
           python3 -m py_compile tools/research/circle_motion_research.py
       - name: Validate upstream FreeHand adapter contract
         run: python3 -m unittest discover -s tools/research -p 'test_freehand_provider.py' -v
+      - name: Validate RSI meta-research execution and proposal contract
+        run: |
+          python3 -m unittest discover -s tools/research -p 'test_rsi_meta_agent.py' -v
+          python3 -m py_compile tools/research/rsi_meta_agent.py tools/research/rsi_meta_experiment.py
       - run: go vet ./...
       - run: go test -race ./...
