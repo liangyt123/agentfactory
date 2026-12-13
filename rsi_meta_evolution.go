@@ -139,7 +139,7 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage) (js
 		if err != nil || digest(requestRaw) != state.RequestSHA {
 			return nil, errors.New("source evidence changed before method decision")
 		}
-		prompt := \`You are the meta-researcher for AgentFactory. Propose an improvement to the RESEARCH METHOD, not to the task solver, evaluator, task data, budgets, or acceptance rules. You receive calibration/source evidence only. Final transfer tasks and scores are hidden and must not be inferred or requested.
+		prompt := `You are the meta-researcher for AgentFactory. Propose an improvement to the RESEARCH METHOD, not to the task solver, evaluator, task data, budgets, or acceptance rules. You receive calibration/source evidence only. Final transfer tasks and scores are hidden and must not be inferred or requested.
 
 Return exactly this JSON object:
 {"schema":"agentfactory.rsi-meta-agent-proposal/v1","request_sha256":"<exact request SHA256>","method":{"operators":["local_mutation"],"selection":"greedy","radius":1,"beam_width":1,"failure_weight":0},"hypothesis":"A falsifiable reason this method should improve research efficiency or transfer."}
@@ -147,8 +147,8 @@ Return exactly this JSON object:
 Allowed operators: local_mutation, frontier_expansion, adaptive_radius, coordinate_crossover. Compose 1..4 distinct operators. Selection is greedy or beam. Radius is 1..8. Beam width is 1..4 (must be 1 for greedy). Failure weight is 0..50. All candidate arms use the same frozen 15-probe budget; you cannot increase it. A no-op proposal is valid and must not be disguised as an improvement. Do not write code, shell commands, paths, or executable payloads. The evaluator, oracle, source/transfer split, budgets, and promotion gate are immutable.
 
 Source evidence packet:
-\` + string(requestRaw) + \`
-Exact request SHA256: \` + state.RequestSHA
+` + string(requestRaw) + `
+Exact request SHA256: ` + state.RequestSHA
 		provider, err := newDecisionProvider(state.DecisionMode, time.Duration(state.DecisionWaitNanos))
 		if err != nil {
 			return nil, err
