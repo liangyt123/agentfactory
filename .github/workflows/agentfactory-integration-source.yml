@@ -1,0 +1,31 @@
+name: AgentFactory integration source snapshot
+on:
+  push:
+    branches: [ci/upstream-research-source-bundle]
+    paths: ['.github/workflows/agentfactory-integration-source.yml']
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4fb7058bedf48dc34a34e3fcd5abb0e517dc5583
+          persist-credentials: false
+      - name: Export tracked source only
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 4fb7058bedf48dc34a34e3fcd5abb0e517dc5583
+          mkdir -p "$RUNNER_TEMP/integration-source"
+          git archive --format=tar.gz HEAD > "$RUNNER_TEMP/integration-source/source.tar.gz"
+          cd "$RUNNER_TEMP/integration-source"
+          sha256sum source.tar.gz > source.sha256
+          printf '%s\n' 4fb7058bedf48dc34a34e3fcd5abb0e517dc5583 > revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agentfactory-integration-source
+          path: ${{ runner.temp }}/integration-source/
+          retention-days: 3
+          if-no-files-found: error
