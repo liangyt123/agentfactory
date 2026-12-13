@@ -1,8 +1,10 @@
 # LLM-assisted Tier-2 meta-research
 
 This adds an executable, bounded meta-research handoff to the existing
-AgentFactory decision-provider architecture. It does not introduce a new
-model runtime, scheduler, or approval mechanism.
+AgentFactory decision-provider architecture. The source preparation, model
+decision and independent evaluation phases run as sequential bound nodes in
+the existing StepHarbor DAG. It does not introduce a new model runtime,
+scheduler, or approval mechanism.
 
 ## Run
 
