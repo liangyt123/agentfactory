@@ -1,0 +1,57 @@
+name: Pinned upstream research source bundles
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/upstream-research-source-bundle]
+    paths: ['.github/workflows/upstream-research-source.yml']
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rea
+            repo: morluto/rea
+            revision: 4acbc17e9058441e635265adefe10b968f2d8fe8
+          - name: resource2skill
+            repo: microsoft/Resource2Skill
+            revision: 1d562f932f65a7fe7ecfc40f946ad97b4b4dc866
+    env:
+      UPSTREAM_NAME: ${{ matrix.name }}
+      UPSTREAM_REPO: ${{ matrix.repo }}
+      UPSTREAM_REV: ${{ matrix.revision }}
+      GIT_LFS_SKIP_SMUDGE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Fetch exact public source without executing it
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/upstream"
+          mkdir -p "$out/$UPSTREAM_NAME" "$out/bundle"
+          git -C "$out/$UPSTREAM_NAME" init
+          git -C "$out/$UPSTREAM_NAME" -c protocol.file.allow=never fetch --depth=1 --no-tags "https://github.com/$UPSTREAM_REPO.git" "$UPSTREAM_REV"
+          git -C "$out/$UPSTREAM_NAME" -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
+          test "$(git -C "$out/$UPSTREAM_NAME" rev-parse HEAD)" = "$UPSTREAM_REV"
+          test -z "$(git -C "$out/$UPSTREAM_NAME" status --porcelain --untracked-files=all)"
+          git -C "$out/$UPSTREAM_NAME" fsck --no-dangling
+          printf '%s\n' "$UPSTREAM_REPO" > "$out/bundle/repository.txt"
+          printf '%s\n' "$UPSTREAM_REV" > "$out/bundle/revision.txt"
+          git -C "$out/$UPSTREAM_NAME" ls-tree -r HEAD > "$out/bundle/tree.txt"
+          tar -czf "$out/bundle/source.tar.gz" -C "$out" "$UPSTREAM_NAME"
+          cd "$out/bundle"
+          sha256sum source.tar.gz > archives.sha256
+          split -b 32M -d -a 3 source.tar.gz source.part-
+          sha256sum source.part-* > parts.sha256
+          rm source.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-${{ matrix.name }}-${{ matrix.revision }}
+          path: ${{ runner.temp }}/upstream/bundle/
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
