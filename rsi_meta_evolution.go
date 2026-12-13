@@ -80,6 +80,9 @@ type rsiMetaRunState struct {
 	DecisionWaitNanos int64           `json:"decision_wait_ns"`
 	RequestSHA        string          `json:"request_sha256,omitempty"`
 	ProviderIdentity  string          `json:"provider_identity,omitempty"`
+	Reviewer          string          `json:"reviewer,omitempty"`
+	DecisionScope     string          `json:"decision_scope,omitempty"`
+	DecisionReceiptSHA string         `json:"decision_receipt_sha256,omitempty"`
 	EndpointSHA       string          `json:"endpoint_sha256,omitempty"`
 	Evaluation        json.RawMessage `json:"evaluation,omitempty"`
 }
@@ -175,6 +178,28 @@ Exact request SHA256: ` + state.RequestSHA
 		state.ProviderIdentity = provider.identity()
 		if provider.local != nil {
 			state.EndpointSHA = digest([]byte(provider.local.Endpoint))
+			state.Reviewer = provider.identity()
+			state.DecisionScope = "local provider configuration; model identity is not independently attested"
+		} else {
+			acceptedPath := filepath.Join(state.Output, "decisions", "000001-rsi_meta_evolution", "accepted.json")
+			acceptedRaw, err := readDecision(acceptedPath)
+			if err != nil {
+				return nil, err
+			}
+			var accepted struct {
+				RequestSHA256 string `+"`json:"request_sha256"`"+`
+				ResponseSHA256 string `+"`json:"response_sha256"`"+`
+				Reviewer string `+"`json:"reviewer"`"+`
+				Scope string `+"`json:"scope"`"+`
+			}
+			if err := decodeDecision(acceptedRaw, &accepted); err != nil ||
+				!directorMonitorHash.MatchString(accepted.RequestSHA256) ||
+				!directorMonitorHash.MatchString(accepted.ResponseSHA256) ||
+				strings.TrimSpace(accepted.Reviewer) == "" || accepted.Scope == "" {
+				return nil, errors.New("invalid external decision acceptance receipt")
+			}
+			state.Reviewer, state.DecisionScope = accepted.Reviewer, accepted.Scope
+			state.DecisionReceiptSHA = digest(acceptedRaw)
 		}
 	case "rsi-meta-evaluate":
 		if !directorMonitorHash.MatchString(state.RequestSHA) || state.ProviderIdentity == "" {
@@ -218,6 +243,9 @@ Exact request SHA256: ` + state.RequestSHA
 		receipt := map[string]any{
 			"schema":            "agentfactory.rsi-meta-agent-receipt/v1",
 			"provider":          state.ProviderIdentity,
+			"reviewer":          state.Reviewer,
+			"decision_scope":    state.DecisionScope,
+			"decision_receipt_sha256": state.DecisionReceiptSHA,
 			"request_sha256":    state.RequestSHA,
 			"proposal_sha256":   gotProposal,
 			"script_sha256":     state.ScriptSHA,
