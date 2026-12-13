@@ -84,7 +84,7 @@ type rsiMetaRunState struct {
 	DecisionScope     string          `json:"decision_scope,omitempty"`
 	DecisionReceiptSHA string         `json:"decision_receipt_sha256,omitempty"`
 	EndpointSHA       string          `json:"endpoint_sha256,omitempty"`
-	Evaluation        json.RawMessage `json:"evaluation,omitempty"`
+	EvaluationSHA     string          `json:"evaluation_sha256,omitempty"`
 }
 
 func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage) (json.RawMessage, error) {
@@ -118,7 +118,7 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage) (js
 	}
 	switch stage {
 	case "rsi-meta-prepare":
-		if state.RequestSHA != "" || len(state.Evaluation) != 0 {
+		if state.RequestSHA != "" || state.EvaluationSHA != "" {
 			return nil, errors.New("RSI source phase already completed")
 		}
 		if _, err := runPython("prepare"); err != nil {
@@ -258,7 +258,7 @@ Exact request SHA256: ` + state.RequestSHA
 		if err := writeDecision(filepath.Join(state.Output, "receipt.json"), receipt); err != nil {
 			return nil, err
 		}
-		state.Evaluation = evaluationRaw
+		state.EvaluationSHA = digest(evaluationRaw)
 	default:
 		return nil, fmt.Errorf("unknown RSI campaign stage %q", stage)
 	}
@@ -346,10 +346,14 @@ func runRSIMetaEvolution(args []string) error {
 		return errors.New("StepHarbor omitted the RSI evaluation stage")
 	}
 	var final rsiMetaRunState
-	if err := decodeDecision(finalRaw, &final); err != nil || len(final.Evaluation) == 0 {
+	if err := decodeDecision(finalRaw, &final); err != nil || !directorMonitorHash.MatchString(final.EvaluationSHA) {
 		return errors.New("invalid StepHarbor RSI terminal state")
 	}
-	_, err = os.Stdout.Write(final.Evaluation)
+	evaluationRaw, err := readDecision(filepath.Join(out, "evaluation.json"))
+	if err != nil || digest(evaluationRaw) != final.EvaluationSHA {
+		return errors.New("StepHarbor terminal evaluation receipt mismatch")
+	}
+	_, err = os.Stdout.Write(evaluationRaw)
 	if err == nil {
 		_, err = os.Stdout.Write([]byte("\n"))
 	}
