@@ -1,0 +1,99 @@
+name: HyperFrames public animated scene smoke
+on:
+  push:
+    branches: [ci/upstream-research-source-bundle]
+    paths: ['.github/workflows/hyperframes-scene-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      HYPERFRAMES_NO_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - name: Install pinned renderer
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/hf-smoke"
+          mkdir -p "$root/project/assets" "$root/out" "$root/home"
+          npm install --prefix "$root" --no-audit --no-fund hyperframes@0.10.30 gsap@3.14.2
+          cp "$root/node_modules/gsap/dist/gsap.min.js" "$root/project/assets/"
+          node "$root/node_modules/hyperframes/bin/hyperframes.mjs" --version | tee "$root/out/version.txt"
+          test "$(cat "$root/out/version.txt")" = 0.10.30
+          command -v ffmpeg
+          command -v google-chrome
+      - name: Build public synthetic timed scene
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/hf-smoke"
+          cd "$root/project"
+          ffmpeg -v error -f lavfi -i 'testsrc2=size=270x336:rate=30' -t 4.8 -c:v libx264 -pix_fmt yuv420p assets/presenter.mp4
+          ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 4.8 assets/audio.wav
+          cat > index.html <<'HTML'
+          <!doctype html><html><head><meta charset="utf-8"><script src="assets/gsap.min.js"></script><style>
+          *{box-sizing:border-box}html,body{margin:0;width:540px;height:960px;background:#071119;color:#fff;font:26px sans-serif;overflow:hidden}
+          #root{position:relative;width:540px;height:960px;overflow:hidden}.clip{position:absolute}
+          .hero{inset:0;overflow:hidden;z-index:1}.first{background:#902030}.second{background:#207040}
+          .title{left:30px;top:40px;width:480px;z-index:3}.tile{position:absolute;left:80px;top:340px;width:140px;height:120px;background:#e7bb70}
+          #presenter{left:380px;top:140px;width:132px;height:164px;z-index:4}
+          .caption{left:30px;top:830px;width:480px;text-align:center;background:#071119;padding:18px;z-index:5}
+          </style></head><body><div id="root" data-composition-id="root" data-start="0" data-duration="4.8" data-width="540" data-height="960" data-fps="30">
+          <div id="one" class="clip hero first" data-start="0" data-duration="2.4" data-track-index="0" data-layout-allow-overlap="true"></div>
+          <div id="two" class="clip hero second" data-start="2.4" data-duration="2.4" data-track-index="0" data-layout-allow-overlap="true"><div id="tile" class="tile"></div></div>
+          <div id="title" class="clip title" data-start="0" data-duration="4.8" data-track-index="1" data-layout-allow-overlap="true">PUBLIC SCENE FIXTURE</div>
+          <video id="presenter" class="clip" src="assets/presenter.mp4" data-start="0" data-duration="4.8" data-track-index="2" data-layout-allow-overlap="true" muted playsinline></video>
+          <div id="caption-a" class="clip caption" data-start="0" data-duration="2.4" data-track-index="3" data-layout-allow-overlap="true">Source cue A</div>
+          <div id="caption-b" class="clip caption" data-start="2.4" data-duration="2.4" data-track-index="3" data-layout-allow-overlap="true">Source cue B</div>
+          <audio id="tone" src="assets/audio.wav" data-start="0" data-duration="4.8" data-track-index="4"></audio>
+          </div><script>window.__timelines=window.__timelines||{};const tl=gsap.timeline({paused:true});tl.fromTo('#tile',{x:0},{x:180,duration:2.4,ease:'none'},2.4);window.__timelines.root=tl;</script></body></html>
+          HTML
+      - name: Real browser check and upstream render
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/hf-smoke"
+          export HOME="$root/home"
+          export HYPERFRAMES_BROWSER_PATH="$(command -v google-chrome)"
+          cd "$root/project"
+          cli="$root/node_modules/hyperframes/bin/hyperframes.mjs"
+          node "$cli" lint . --json > "$root/out/lint.json"
+          node "$cli" check . --json > "$root/out/check.json"
+          python3 - "$root/out" <<'PY'
+          import json, pathlib,sys
+          p=pathlib.Path(sys.argv[1]); l=json.loads((p/'lint.json').read_text());c=json.loads((p/'check.json').read_text())
+          assert l['errorCount']==0 and c['ok'] is True and c['browserSkipped'] is False
+          PY
+          node "$cli" render --output "$root/out/smoke.mp4" --fps 30 --workers 1 --low-memory-mode --no-best-effort --quality draft
+      - name: Independent actual media verification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/hf-smoke/out"
+          python3 - <<'PY'
+          import json,subprocess,hashlib
+          p='smoke.mp4'
+          streams=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_frames','-show_streams','-of','json',p]))['streams']
+          v=next(x for x in streams if x['codec_type']=='video'); a=next(x for x in streams if x['codec_type']=='audio')
+          assert (v['width'],v['height'],int(v['nb_read_frames']))==(540,960,144),v
+          def pixel(t,x,y):
+              b=subprocess.check_output(['ffmpeg','-v','error','-ss',str(t),'-i',p,'-vf',f'crop=2:2:{x}:{y}','-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-'])
+              assert len(b)==12
+              return list(b[:3])
+          red=pixel(1,20,600); green=pixel(3,20,600); early=pixel(2.6,110,400); late=pixel(4.5,320,400)
+          assert red[0]>red[1]+50 and green[1]>green[0]+40,(red,green)
+          assert early[0]>150 and early[1]>100 and late[0]>150 and late[1]>100,(early,late)
+          pcm=subprocess.check_output(['ffmpeg','-v','error','-i',p,'-map','0:a:0','-f','s16le','-'])
+          assert pcm and any(pcm)
+          json.dump(dict(status='public_fixture_only',frames=144,red=red,green=green,motion_early=early,motion_late=late,audio_sha256=hashlib.sha256(pcm).hexdigest(),promotion_allowed=False),open('verification.json','w'),indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hyperframes-public-scene-smoke
+          path: ${{ runner.temp }}/hf-smoke/out
+          if-no-files-found: warn
+          retention-days: 7
