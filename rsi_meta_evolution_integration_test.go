@@ -89,6 +89,8 @@ func TestRSIMetaEvolutionStepHarborExternalEndToEnd(t *testing.T) {
 		t.Fatalf("no-op or promotion gate violated: %+v", evaluation)
 	}
 	var accepted struct {
+		RequestSHA256 string `json:"request_sha256"`
+		ResponseSHA256 string `json:"response_sha256"`
 		Reviewer string `json:"reviewer"`
 		Scope string `json:"scope"`
 	}
