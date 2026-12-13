@@ -47,8 +47,8 @@ jobs:
         run: |
           python3 -m unittest discover -s tools/research -p 'test_experiment_protocol.py' -v
           python3 -m py_compile tools/research/circle_motion_research.py
-      - name: Validate upstream FreeHand adapter contract
-        run: python3 -m unittest discover -s tools/research -p 'test_freehand_provider.py' -v
+      - name: Validate external research backend contract
+        run: python3 -m unittest discover -s tools/research -p 'test_research_backend.py' -v
       - name: Validate RSI meta-research execution and proposal contract
         run: |
           python3 -m unittest discover -s tools/research -p 'test_rsi_meta_agent.py' -v
