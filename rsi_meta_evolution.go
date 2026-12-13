@@ -181,8 +181,17 @@ Exact request SHA256: ` + state.RequestSHA
 			state.Reviewer = provider.identity()
 			state.DecisionScope = "local provider configuration; model identity is not independently attested"
 		} else {
-			acceptedPath := filepath.Join(state.Output, "decisions", "000001-rsi_meta_evolution", "accepted.json")
+			decisionDir := filepath.Join(state.Output, "decisions", "000001-rsi_meta_evolution")
+			acceptedPath := filepath.Join(decisionDir, "accepted.json")
 			acceptedRaw, err := readDecision(acceptedPath)
+			if err != nil {
+				return nil, err
+			}
+			decisionRequestRaw, err := readDecision(filepath.Join(decisionDir, "request.json"))
+			if err != nil {
+				return nil, err
+			}
+			decisionResponseRaw, err := readDecision(filepath.Join(decisionDir, "response.json"))
 			if err != nil {
 				return nil, err
 			}
@@ -195,6 +204,7 @@ Exact request SHA256: ` + state.RequestSHA
 			if err := decodeDecision(acceptedRaw, &accepted); err != nil ||
 				!directorMonitorHash.MatchString(accepted.RequestSHA256) ||
 				!directorMonitorHash.MatchString(accepted.ResponseSHA256) ||
+				accepted.RequestSHA256 != digest(decisionRequestRaw) || accepted.ResponseSHA256 != digest(decisionResponseRaw) ||
 				strings.TrimSpace(accepted.Reviewer) == "" || accepted.Scope == "" {
 				return nil, errors.New("invalid external decision acceptance receipt")
 			}
