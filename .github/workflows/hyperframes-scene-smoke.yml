@@ -26,8 +26,9 @@ jobs:
           cp "$root/node_modules/gsap/dist/gsap.min.js" "$root/project/assets/"
           node "$root/node_modules/hyperframes/bin/hyperframes.mjs" --version | tee "$root/out/version.txt"
           test "$(cat "$root/out/version.txt")" = 0.10.30
-          command -v ffmpeg
-          command -v google-chrome
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          HOME="$root/home" node "$root/node_modules/hyperframes/bin/hyperframes.mjs" browser ensure
       - name: Build public synthetic timed scene
         run: |
           set -euo pipefail
@@ -58,7 +59,6 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/hf-smoke"
           export HOME="$root/home"
-          export HYPERFRAMES_BROWSER_PATH="$(command -v google-chrome)"
           cd "$root/project"
           cli="$root/node_modules/hyperframes/bin/hyperframes.mjs"
           node "$cli" lint . --json > "$root/out/lint.json"
