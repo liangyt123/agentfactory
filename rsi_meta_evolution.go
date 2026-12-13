@@ -75,6 +75,7 @@ type rsiMetaRunState struct {
 	Python            string          `json:"python"`
 	Script            string          `json:"script"`
 	ScriptSHA         string          `json:"script_sha256"`
+	SolverSHA         string          `json:"solver_sha256"`
 	DecisionMode      string          `json:"decision_mode"`
 	DecisionWaitNanos int64           `json:"decision_wait_ns"`
 	RequestSHA        string          `json:"request_sha256,omitempty"`
@@ -89,12 +90,16 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage) (js
 		return nil, err
 	}
 	if state.Output == "" || !filepath.IsAbs(state.Output) || state.Script == "" || !filepath.IsAbs(state.Script) ||
-		!directorMonitorHash.MatchString(state.ScriptSHA) || state.DecisionWaitNanos <= 0 {
+		!directorMonitorHash.MatchString(state.ScriptSHA) || !directorMonitorHash.MatchString(state.SolverSHA) || state.DecisionWaitNanos <= 0 {
 		return nil, errors.New("invalid RSI campaign state")
 	}
 	scriptBytes, err := os.ReadFile(state.Script)
 	if err != nil || digest(scriptBytes) != state.ScriptSHA {
 		return nil, errors.New("RSI experiment script changed during campaign")
+	}
+	solverBytes, err := os.ReadFile(filepath.Join(filepath.Dir(state.Script), "rsi_meta_experiment.py"))
+	if err != nil || digest(solverBytes) != state.SolverSHA {
+		return nil, errors.New("RSI solver or oracle changed during campaign")
 	}
 	runPython := func(phase string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, state.Python, "-I", state.Script, phase, "--out", state.Output)
@@ -275,6 +280,10 @@ func runRSIMetaEvolution(args []string) error {
 	if err != nil {
 		return err
 	}
+	solverBytes, err := os.ReadFile(filepath.Join(filepath.Dir(scriptPath), "rsi_meta_experiment.py"))
+	if err != nil {
+		return fmt.Errorf("RSI solver and oracle source: %w", err)
+	}
 	out, err := filepath.Abs(*output)
 	if err != nil {
 		return err
@@ -288,7 +297,7 @@ func runRSIMetaEvolution(args []string) error {
 		return errors.New("RSI output path must be new and must not be a symlink")
 	}
 	state := rsiMetaRunState{
-		Output: out, Python: py, Script: scriptPath, ScriptSHA: digest(scriptBytes),
+		Output: out, Python: py, Script: scriptPath, ScriptSHA: digest(scriptBytes), SolverSHA: digest(solverBytes),
 		DecisionMode: *decisionMode, DecisionWaitNanos: int64(*decisionWait),
 	}
 	initial, err := json.Marshal(state)
