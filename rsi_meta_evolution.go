@@ -71,20 +71,20 @@ func validateRSIMetaProposal(requestSHA string, p rsiMetaProposal) error {
 }
 
 type rsiMetaRunState struct {
-	Output            string          `json:"output"`
-	Python            string          `json:"python"`
-	Script            string          `json:"script"`
-	ScriptSHA         string          `json:"script_sha256"`
-	SolverSHA         string          `json:"solver_sha256"`
-	DecisionMode      string          `json:"decision_mode"`
-	DecisionWaitNanos int64           `json:"decision_wait_ns"`
-	RequestSHA        string          `json:"request_sha256,omitempty"`
-	ProviderIdentity  string          `json:"provider_identity,omitempty"`
-	Reviewer          string          `json:"reviewer,omitempty"`
-	DecisionScope     string          `json:"decision_scope,omitempty"`
-	DecisionReceiptSHA string         `json:"decision_receipt_sha256,omitempty"`
-	EndpointSHA       string          `json:"endpoint_sha256,omitempty"`
-	EvaluationSHA     string          `json:"evaluation_sha256,omitempty"`
+	Output              string          `json:"output"`
+	Python              string          `json:"python"`
+	Script              string          `json:"script"`
+	ScriptSHA           string          `json:"script_sha256"`
+	SolverSHA           string          `json:"solver_sha256"`
+	DecisionMode        string          `json:"decision_mode"`
+	DecisionWaitNanos   int64           `json:"decision_wait_ns"`
+	RequestSHA          string          `json:"request_sha256,omitempty"`
+	ProviderIdentity    string          `json:"provider_identity,omitempty"`
+	Reviewer            string          `json:"reviewer,omitempty"`
+	DecisionScope       string          `json:"decision_scope,omitempty"`
+	DecisionReceiptSHA  string          `json:"decision_receipt_sha256,omitempty"`
+	EndpointSHA         string          `json:"endpoint_sha256,omitempty"`
+	EvaluationSHA       string          `json:"evaluation_sha256,omitempty"`
 }
 
 func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage) (json.RawMessage, error) {
@@ -241,18 +241,17 @@ Exact request SHA256: ` + state.RequestSHA
 			return nil, errors.New("meta evaluation does not match frozen request/proposal or attempted promotion")
 		}
 		receipt := map[string]any{
-			"schema":            "agentfactory.rsi-meta-agent-receipt/v1",
-			"provider":          state.ProviderIdentity,
-			"reviewer":          state.Reviewer,
-			"decision_scope":    state.DecisionScope,
+			"schema":                  "agentfactory.rsi-meta-agent-receipt/v1",
+			"provider":                state.ProviderIdentity,
+			"reviewer":                state.Reviewer,
+			"decision_scope":          state.DecisionScope,
 			"decision_receipt_sha256": state.DecisionReceiptSHA,
-			"request_sha256":    state.RequestSHA,
-			"proposal_sha256":   gotProposal,
-			"script_sha256":     state.ScriptSHA,
-			"evaluation_sha256": digest(evaluationRaw),
-			"promotion_allowed": false,
-		}
-		if state.EndpointSHA != "" {
+			"request_sha256":          state.RequestSHA,
+			"proposal_sha256":         gotProposal,
+			"script_sha256":           state.ScriptSHA,
+			"evaluation_sha256":       digest(evaluationRaw),
+			"promotion_allowed":       false,
+		}		if state.EndpointSHA != "" {
 			receipt["endpoint_sha256"] = state.EndpointSHA
 		}
 		if err := writeDecision(filepath.Join(state.Output, "receipt.json"), receipt); err != nil {
