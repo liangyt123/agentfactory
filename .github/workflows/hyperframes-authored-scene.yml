@@ -1,0 +1,88 @@
+name: HyperFrames compiler generated subcompositions
+on:
+  push:
+    branches: [ci/upstream-research-source-bundle]
+    paths: ['.github/workflows/hyperframes-authored-scene.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      HYPERFRAMES_NO_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - name: Install pinned renderer
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/hf-smoke"
+          mkdir -p "$root/project/assets" "$root/out" "$root/home"
+          npm install --prefix "$root" --no-audit --no-fund hyperframes@0.10.30 gsap@3.14.2
+          cp "$root/node_modules/gsap/dist/gsap.min.js" "$root/project/assets/"
+          node "$root/node_modules/hyperframes/bin/hyperframes.mjs" --version | tee "$root/out/version.txt"
+          test "$(cat "$root/out/version.txt")" = 0.10.30
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
+          HOME="$root/home" node "$root/node_modules/hyperframes/bin/hyperframes.mjs" browser ensure
+      - name: Build public synthetic timed scene
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/hf-smoke"
+          cd "$root/project"
+          ffmpeg -v error -f lavfi -i 'testsrc2=size=270x336:rate=30' -t 4.8 -c:v libx264 -pix_fmt yuv420p assets/presenter.mp4
+          ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 4.8 assets/audio.wav
+          printf '%s' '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' | base64 -d > "$root/project.zip"
+          echo 'ae825cd6be4b4d90e3c5d0d70d2117022f4836bf37875597cbc5937907178b88  '"$root/project.zip" | sha256sum -c -
+          unzip -q "$root/project.zip"
+          cp /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc assets/font.ttc
+          ffmpeg -v error -f lavfi -i 'color=c=0x902030:s=640x480' -frames:v 1 -threads 1 assets/upper.jpg
+          ffmpeg -v error -f lavfi -i 'color=c=0x207040:s=640x480' -frames:v 1 -threads 1 assets/lower.jpg
+      - name: Real browser check and upstream render
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/hf-smoke"
+          export HOME="$root/home"
+          cd "$root/project"
+          cli="$root/node_modules/hyperframes/bin/hyperframes.mjs"
+          node "$cli" lint . --json > "$root/out/lint.json"
+          node "$cli" check . --json > "$root/out/check.json"
+          python3 - "$root/out" <<'PY'
+          import json, pathlib,sys
+          p=pathlib.Path(sys.argv[1]); l=json.loads((p/'lint.json').read_text());c=json.loads((p/'check.json').read_text())
+          assert l['errorCount']==0 and l['warningCount']==0 and c['ok'] is True and c['browserSkipped'] is False
+          PY
+          node "$cli" render --output "$root/out/visual.mp4" --fps 30 --workers 1 --low-memory-mode --no-best-effort --quality draft
+          ffmpeg -v error -i "$root/out/visual.mp4" -i assets/audio.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -t 4.8 "$root/out/smoke.mp4"
+      - name: Independent actual media verification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/hf-smoke/out"
+          python3 - <<'PY'
+          import json,subprocess,hashlib
+          p='smoke.mp4'
+          streams=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_frames','-show_streams','-of','json',p]))['streams']
+          v=next(x for x in streams if x['codec_type']=='video'); a=next(x for x in streams if x['codec_type']=='audio')
+          assert (v['width'],v['height'],int(v['nb_read_frames']))==(540,960,144),v
+          def pixel(t,x,y):
+              b=subprocess.check_output(['ffmpeg','-v','error','-ss',str(t),'-i',p,'-vf',f'crop=2:2:{x}:{y}','-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-'])
+              assert len(b)==12
+              return list(b[:3])
+          red=pixel(1,270,500); green=pixel(3,270,500); early=pixel(1,45,710); late=pixel(4.5,45,710)
+          assert red[0]>red[1]+50 and green[1]>green[0]+40,(red,green)
+          assert max(early)<70 and late[0]>150 and late[1]>100,(early,late)
+          pcm=subprocess.check_output(['ffmpeg','-v','error','-i',p,'-map','0:a:0','-f','s16le','-'])
+          assert pcm and any(pcm)
+          json.dump(dict(status='public_fixture_only',frames=144,red=red,green=green,motion_early=early,motion_late=late,audio_sha256=hashlib.sha256(pcm).hexdigest(),promotion_allowed=False),open('verification.json','w'),indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hyperframes-authored-scene
+          path: ${{ runner.temp }}/hf-smoke/out
+          if-no-files-found: warn
+          retention-days: 7
