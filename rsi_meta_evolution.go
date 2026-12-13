@@ -202,7 +202,6 @@ Exact request SHA256: ` + requestSHA
 	receipt := map[string]any{
 		"schema": "agentfactory.rsi-meta-agent-receipt/v1",
 		"provider": provider.identity(),
-		"reviewer": "local-or-external-decision-provider",
 		"request_sha256": requestSHA,
 		"proposal_sha256": gotProposal,
 		"script_sha256": scriptSHA,
