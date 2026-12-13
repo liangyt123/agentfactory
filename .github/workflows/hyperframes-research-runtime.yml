@@ -1,0 +1,133 @@
+name: HyperFrames pinned local research runtime
+on:
+  push:
+    branches: [ci/upstream-research-source-bundle]
+    paths: ['.github/workflows/hyperframes-research-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - name: Export pinned source contracts and installed runtime
+        shell: bash
+        env:
+          REV: 8ac3e97f61a3f24361cc264637dff0dc8ffb8eec
+          HYPERFRAMES_NO_TELEMETRY: '1'
+          DO_NOT_TRACK: '1'
+          GIT_LFS_SKIP_SMUDGE: '1'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/hf-research"
+          mkdir -p "$root"/{src,payload/runtime,payload/bin,out}
+          git -C "$root/src" init
+          git -C "$root/src" remote add origin https://github.com/heygen-com/hyperframes.git
+          git -C "$root/src" fetch --depth=1 --no-tags --filter=blob:none origin "$REV"
+          test "$(git -C "$root/src" rev-parse FETCH_HEAD)" = "$REV"
+          git -C "$root/src" archive FETCH_HEAD skills docs packages/cli/src > "$root/payload/source-contracts.tar"
+          npm install --prefix "$root/payload/runtime" --no-audit --no-fund hyperframes@0.10.30 gsap@3.14.2
+          install -m755 "$(command -v node)" "$root/payload/bin/node"
+          "$root/payload/bin/node" "$root/payload/runtime/node_modules/hyperframes/bin/hyperframes.mjs" --version
+          printf '%s\n' "$REV" > "$root/payload/revision.txt"
+          tar -czf "$root/out/payload.tar.gz" -C "$root/payload" .
+          cd "$root/out"
+          sha256sum payload.tar.gz > archive.sha256
+          split -b 24M -d -a 2 payload.tar.gz part-
+          sha256sum part-* > parts.sha256
+          rm payload.tar.gz
+          test "$(find . -name 'part-*' | wc -l)" -le 12
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-manifest
+          path: ${{ runner.temp }}/hf-research/out/*.sha256
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-00
+          path: ${{ runner.temp }}/hf-research/out/part-00
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-01
+          path: ${{ runner.temp }}/hf-research/out/part-01
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-02
+          path: ${{ runner.temp }}/hf-research/out/part-02
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-03
+          path: ${{ runner.temp }}/hf-research/out/part-03
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-04
+          path: ${{ runner.temp }}/hf-research/out/part-04
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-05
+          path: ${{ runner.temp }}/hf-research/out/part-05
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-06
+          path: ${{ runner.temp }}/hf-research/out/part-06
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-07
+          path: ${{ runner.temp }}/hf-research/out/part-07
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-08
+          path: ${{ runner.temp }}/hf-research/out/part-08
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-09
+          path: ${{ runner.temp }}/hf-research/out/part-09
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-10
+          path: ${{ runner.temp }}/hf-research/out/part-10
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-research-part-11
+          path: ${{ runner.temp }}/hf-research/out/part-11
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: ignore
