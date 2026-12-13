@@ -223,7 +223,7 @@ def prepare(root):
                              source_solves=dev.solves, trace=trace, validation=validation))
     summaries = {
         name: dict(mean_validation=mean(x["validation"]["score"] for x in rows if x["profile"] == name),
-                   mean_source=mean(max(t["score"] for t in x["trace"]) for x in rows if x["profile"] == name),
+                   mean_source=mean(max(t["score"] for t in x["trace"] if "score" in t) for x in rows if x["profile"] == name),
                    distinct_children=len({tuple(x["child"]) for x in rows if x["profile"] == name}))
         for name in PROFILES
     }
