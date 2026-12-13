@@ -123,8 +123,8 @@ func runRSIMetaEvolution(args []string) error {
 		return err
 	}
 	out = filepath.Join(parent, filepath.Base(out))
-	if err := os.Mkdir(out, 0700); err != nil {
-		return fmt.Errorf("create fresh RSI output directory: %w", err)
+	if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("RSI output path must be new and must not be a symlink")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(*minutes)*time.Minute)
 	defer cancel()
