@@ -1,95 +1,103 @@
 # RSI protocol implementation status
 
-This development branch adds contracts to the existing productioncycle package;
-it does not replace the existing StepHarbor scheduler, Recipe catalog, evidence
-store or promotion policy. No existing production path is changed.
+This development branch adds evaluation and execution contracts to the
+existing AgentFactory productioncycle and director systems. It reuses the
+existing StepHarbor scheduler, Recipe registry, decision provider and
+promotion boundary. It does not replace the production workflow or claim
+official RSI-Compass conformance.
 
-## Implementation
+## Implemented protocol components
 
-- research_comparison.go: paired scores bound to frozen task/seed, initial
-  target, evaluator and budget profile. Missing, duplicate or incomplete trials
-  are invalid, not zero scores.
-- research_protocol.go: immutable researcher manifest digest and method-only
-  revision validation, disjoint source/transfer identity checks, multiple
-  candidate comparisons and four-arm meta comparison. The latter reports
-  (evolved-after - evolved-before) - (control-after - control-before) on a
-  common trial set, with a separate monotonicity flag. No automatic winner or
-  promotion. It currently requires four distinct versions and therefore does
-  not score an unchanged-version branch; record such an outcome separately
-  until the no-op branch protocol is defined.
-- research_budget.go: private local reservation ledger with a fixed run identity,
-  absolute deadline, single cooperating writer and no refunds. It preserves
-  used units on clean process reopen, rejects changed specifications, and
-  refuses expired or over-budget reservations. This is not OS-level CPU/GPU
-  or token metering, tamper resistance, power-loss durability or distributed
-  accounting. Dispatch must use the existing journal's effect fences; a
-  reservation alone is not an execution receipt. Do not remove a stale lock
-  unless the writer and all external effects have been reconciled.
-- research_reward.go: read-only decoder for the numeric Harbor reward.json
-  mapping, with a caller-frozen metric/range/direction. Rejects invalid,
-  duplicate and nonnumeric fields. Official RSI-Compass reports must retain
-  native rewards; local normalization is not leaderboard compatibility.
-  The adapter does not yet launch Harbor tasks, import reward.txt, authenticate
-  receipts, verify task provenance, audit eligibility or enforce sandboxing.
+- `research_comparison.go`: paired scores bound to frozen task/seed, target,
+  evaluator and budget profile. Missing, duplicate or incomplete trials are
+  invalid, not zero scores.
+- `research_protocol.go`: immutable researcher manifest digest and
+  method-only revision validation, disjoint source/transfer identity checks,
+  multiple candidate comparisons and four-arm meta comparison. No automatic
+  winner or promotion.
+- `research_budget.go`: private local reservation ledger with a fixed run
+  identity, absolute deadline, single cooperating writer and no refunds.
+  This is reservation accounting, not OS-level CPU/GPU/token metering,
+  tamper resistance, power-loss durability or distributed accounting.
+- `research_reward.go`: read-only decoder for numeric Harbor `reward.json`
+  mappings. It is not a complete Harbor task launcher or verifier adapter.
+- `tools/research/rsi_meta_agent.py`: executable algorithm research method
+  DSL. It uses registered local mutation, frontier expansion, adaptive
+  radius and coordinate crossover operators with fixed probe budgets.
+- `rsi_meta_evolution.go`: `rsi-meta-evolve` CLI. Source preparation,
+  decision-provider call and independent evaluation are sequential bound
+  nodes in the existing StepHarbor DAG. It accepts local or external decision
+  providers, binds the exact request/proposal/script/solver/evaluation digests,
+  and never promotes automatically.
+- `rsi_meta_evolution_integration_test.go`: full StepHarbor execution with a
+  deterministic external-decision test host, including acceptance receipt,
+  private output directory and no-op proposal handling.
 
-Reference: upstream task contract
-https://github.com/hypervolve-ai/rsi-compass/blob/main/docs/task-format.md
-and upstream README https://github.com/hypervolve-ai/rsi-compass .
-The public contract uses Harbor-native task definitions and separate verifier
-rewards; a separate verifier alone does not establish a hidden dataset.
+## LLM-assisted Tier-2 experiment contract
 
-## Actual local tests
+The model sees only source calibration evidence from the knapsack family.
+It may propose a bounded composition of registered research-method operators.
+The proposal is frozen before new set-cover source tasks and maximum-weight
+independent-set transfer tasks are executed. Final transfer family, seeds and
+scores are not included in the model request. Control and candidate arms use
+the same task identities, random seeds and fixed 15-probe research budget.
+The report includes matched before/after gains, paired difference-in-
+differences, bootstrap intervals, sign-test diagnostics, per-seed traces,
+task identities and solver-call counts.
 
-Go 1.23.2, isolated standard-library file set, not a full checkout build.
-The repository requires Go 1.25.0. Run from productioncycle:
+The model cannot provide code, shell commands, change the evaluator, task
+split, budget or promotion gate. A no-op is a valid outcome. The decision
+receipt records the provider and reviewer label, but does not cryptographically
+attest the underlying model identity.
 
-    go test -race -v research*.go
-    go vet research*.go
-    gofmt -l research*.go
+This is a constrained LLM-assisted meta-research experiment, not arbitrary
+self-modifying code, model-weight evolution or proof of general RSI.
 
-Tests passed on the local source files, including the deterministic CPU-only
-algorithm fixture. The fixture freezes two task suites (lower bound and upper
-bound), runs three search policies with three probes per arm and three seeds,
-selects a policy using source development outcomes only, and verifies fresh
-transfer inputs with a linear oracle. Results on this deliberately small
-fixture: single-first 72/96, combined-first 96/96, failure-guided 96/96.
-The chosen policy is combined-first by a deterministic tie-break. These are
-actual algorithm executions, but the search space, bug types, policies and
-oracle are hand-authored. This is a contract exercise, not autonomous
-research, an independent hidden benchmark, a statistically generalizable
-gain, or an RSI result. The Tier 2 test uses synthetic scores solely to check
-the comparison math, including negative results.
+## Verification
 
-## Status against the proposed P0/P1 plan
+Latest consolidated GitHub Actions run on this branch used Go 1.25.0 and
+completed successfully:
+
+- Formatting: PASS
+- Python media/research dependencies installed from pinned
+  `tools/research/requirements-ci.txt`
+- Existing Python research and external backend tests: PASS
+- RSI meta-agent tests: PASS, including all registered strategy budgets,
+  source-only request redaction and no-op evaluation
+- `go vet ./...`: PASS
+- `go test -race ./...`: PASS, including the end-to-end StepHarbor external
+  decision test
+- StepHarbor consumer workflow: PASS
+
+The CI test host submits a deliberate no-op proposal. It verifies the execution
+and evidence protocol; it does not count as a live model-driven meta-evolution
+result. No local Ollama or other live model was invoked by CI.
+
+## Status against P0/P1
 
 | Stage | Status |
 | --- | --- |
 | P0.1 audit | first source audit recorded |
-| P0.2 matched trial protocol | implemented and locally tested |
-| P0.3 researcher snapshot | digest/lineage contract implemented; actual asset resolution and integration remain |
-| P0.4 method versioning | method-only revision contract; existing director policies not yet migrated |
-| P0.5 persistent budget | local reservation ledger tested; dispatch and metering integration remain |
-| P0.6 loop separation | suite identity contract; independent runtime and source-evidence handoff remain |
-| P0.7 Tier 0 | CPU-only deterministic test; real agent research not run |
-| P0.8 Tier 1 | CPU-only transfer fixture; real independent migration experiment not run |
-| P1.1 RSI-Compass adapter | numeric reward decoder only |
-| P1.2 method competition | pure comparison plus deterministic policy competition fixture |
-| P1.3 Tier 2 | four-arm comparison math and tests only; no controlled meta-evolution execution |
+| P0.2 matched trial protocol | implemented and tested |
+| P0.3 researcher snapshot | digest/lineage contract implemented; full asset resolution remains |
+| P0.4 method versioning | method-only revision contract; production director migration remains |
+| P0.5 persistent budget | local reservation ledger tested; actual GPU/token metering remains |
+| P0.6 loop separation | suite identity and source-only handoff implemented |
+| P0.7 Tier 0 | deterministic executable algorithm fixtures |
+| P0.8 Tier 1 | deterministic cross-family transfer fixtures; live model run remains |
+| P1.1 RSI-Compass adapter | numeric reward decoder only; official Harbor adapter remains |
+| P1.2 method competition | deterministic competition fixture and paired comparisons |
+| P1.3 Tier 2 | LLM-assisted method proposal and StepHarbor execution path implemented; live model result and independent replication remain |
 
-## Remaining execution work
+## Next scientific gate
 
-Reuse the existing StepHarbor workflow registry and DAG bindings for campaign
-execution. Bind actual ResearcherSnapshot asset references to the external
-decision provider and existing director methods, use trusted source-only
-evidence, independent verifier and budget reservations at each execution
-boundary, and validate source/transfer task identities before dispatch.
-Use fresh target workspaces, independent final suites, repeated trials and
-uncertainty analysis. Keep method selection on development evidence; no
-promotion based on transfer test results alone. For Tier 2 additionally
-freeze and compare the evolution methods themselves, their inputs and
-independent budgets, and establish actual branch lineage.
+Run `rsi-meta-evolve` with an explicitly configured local or external model.
+Inspect the generated proposal, hypothesis, source evidence and final transfer
+report. Repeat with fresh seeds and a second independent transfer suite. A
+positive result requires repeatability and must account for calibration and
+meta-research costs. Do not promote based on one run.
 
-No real model credentials, private media or official task assets were used.
-No full Go 1.25 build, Docker/Harbor experiment, independent Tier 2 experiment
-or CI result is claimed. The branch uses skip-ci commits for the local
-contract slice; run the full preflight and a consolidated CI before merging.
+After that, connect real production ResearcherSnapshot assets and domain
+adapters, and compare multiple meta-evolution generations. Official
+RSI-Compass claims require its native task definitions, verifier rewards,
+isolation and audit protocol; this prototype does not substitute for them.
