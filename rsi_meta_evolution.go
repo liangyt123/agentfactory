@@ -23,7 +23,7 @@ type rsiMetaMethod struct {
 
 type rsiMetaProposal struct {
 	Schema        string        `json:"schema"`
-	RequestSHA256 string       `json:"request_sha256"`
+	RequestSHA256 string        `json:"request_sha256"`
 	Method        rsiMetaMethod `json:"method"`
 	Hypothesis    string        `json:"hypothesis"`
 }
