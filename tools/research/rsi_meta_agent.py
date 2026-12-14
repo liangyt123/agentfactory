@@ -225,6 +225,9 @@ def _history_records(path, expected_count):
         if type(record) is not dict or record.get("generation") != index:
             raise RuntimeError("generation history is out of order")
         validate_method(record.get("method"))
+        per_seed = record.get("source_per_seed")
+        if type(per_seed) is not list or len(per_seed) != SOURCE_SEEDS_PER_GENERATION or any(type(x) not in (int, float) or not math.isfinite(x) or abs(x) > 1.000001 for x in per_seed):
+            raise RuntimeError("generation history has invalid per-seed source deltas")
         for key in ("request_sha256", "proposal_sha256", "source_report_sha256"):
             value = record.get(key)
             if type(value) is not str or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
@@ -390,7 +393,7 @@ def evaluate_generations_final(root, history_path):
         source_report_sha256=r["source_report_sha256"],
         source_result=dict(delta=r["source_delta"], ci95=r["source_ci95"],
                            positive=r["source_positive"], negative=r["source_negative"],
-                           ties=r["source_ties"]),
+                           ties=r["source_ties"], per_seed=r["source_per_seed"]),
     ) for r in history)
     rows = []
     for seed in FINAL_SEEDS:
