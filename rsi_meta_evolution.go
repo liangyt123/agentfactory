@@ -63,19 +63,19 @@ type rsiMetaGenerationRecord struct {
 }
 
 type rsiMetaRunState struct {
-	Output             string                    `json:"output"`
-	Python             string                    `json:"python"`
-	Script             string                    `json:"script"`
-	ScriptSHA256       string                    `json:"script_sha256"`
-	SolverSHA256       string                    `json:"solver_sha256"`
-	DecisionMode       string                    `json:"decision_mode"`
-	DecisionWaitNanos  int64                     `json:"decision_wait_ns"`
-	Generations        int                       `json:"generations"`
-	History            []rsiMetaGenerationRecord `json:"history"`
-	Current            *rsiMetaGenerationRecord  `json:"current,omitempty"`
-	CurrentRequestSHA  string                    `json:"current_request_sha256,omitempty"`
-	CurrentHistorySHA  string                    `json:"current_history_sha256,omitempty"`
-	EvaluationSHA256   string                    `json:"evaluation_sha256,omitempty"`
+	Output            string                    `json:"output"`
+	Python            string                    `json:"python"`
+	Script            string                    `json:"script"`
+	ScriptSHA256      string                    `json:"script_sha256"`
+	SolverSHA256      string                    `json:"solver_sha256"`
+	DecisionMode      string                    `json:"decision_mode"`
+	DecisionWaitNanos int64                     `json:"decision_wait_ns"`
+	Generations       int                       `json:"generations"`
+	History           []rsiMetaGenerationRecord `json:"history"`
+	Current           *rsiMetaGenerationRecord  `json:"current,omitempty"`
+	CurrentRequestSHA string                    `json:"current_request_sha256,omitempty"`
+	CurrentHistorySHA string                    `json:"current_history_sha256,omitempty"`
+	EvaluationSHA256  string                    `json:"evaluation_sha256,omitempty"`
 }
 
 const rsiMetaSeedsPerGeneration = 8
@@ -408,11 +408,11 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			return nil, err
 		}
 		var evaluation struct {
-			Schema                       string `json:"schema"`
-			HistorySHA256                string `json:"history_sha256"`
-			GenerationCount              int    `json:"generation_count"`
-			PromotionAllowed             bool   `json:"promotion_allowed"`
-			FinalTransferVisibleToModel  bool   `json:"final_transfer_visible_to_model"`
+			Schema                      string `json:"schema"`
+			HistorySHA256               string `json:"history_sha256"`
+			GenerationCount             int    `json:"generation_count"`
+			PromotionAllowed            bool   `json:"promotion_allowed"`
+			FinalTransferVisibleToModel bool   `json:"final_transfer_visible_to_model"`
 		}
 		if err := json.Unmarshal(evaluationRaw, &evaluation); err != nil ||
 			evaluation.Schema != "agentfactory.rsi-meta-multi-generation-evaluation/v1" ||
