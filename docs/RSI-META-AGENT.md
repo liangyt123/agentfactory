@@ -9,10 +9,12 @@ opened only after every generation proposal has been frozen.
 
 ## Run
 
-From the repository root, with the Go 1.25 toolchain and Python 3 available:
+Run inside the WSL2 Ubuntu environment from the repository root. The
+command uses POSIX private-directory permissions, so WSL/Linux is the
+supported execution environment. Go 1.25+ and Python 3.8+ are sufficient:
 
-```powershell
-go run . rsi-meta-evolve --output .\outputs\rsi-meta-run-001 --python python --decision-provider local --generations 3
+```bash
+go run . rsi-meta-evolve --output ./outputs/rsi-meta-run-001 --python python3 --decision-provider local --generations 3
 ```
 
 The default is three generations; the supported range is 1..5. Each generation
