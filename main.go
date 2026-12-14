@@ -400,6 +400,9 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == "video-timeline" {
 		return runVideoTimeline(args[1:])
 	}
+	if len(args) > 0 && args[0] == "skill-runtime" {
+		return runSkillRuntime(args[1:])
+	}
 	if len(args) > 0 && args[0] == "skill-compose" {
 		return runSkillCompose(args[1:])
 	}
