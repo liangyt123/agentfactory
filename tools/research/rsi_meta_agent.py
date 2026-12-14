@@ -399,6 +399,7 @@ def evaluate_source_generation(root, generation, history_path):
     if (request.get("schema") != "agentfactory.rsi-meta-agent-request/v2"
             or request.get("generation") != generation
             or request.get("history_sha256") != history_sha
+            or request.get("prior_source_reports") != history
             or request.get("protocol_sha256") != digest(request.get("protocol"))):
         raise RuntimeError("invalid or changed generation request")
     if proposal.get("schema") != "agentfactory.rsi-meta-agent-proposal/v1" or proposal.get("request_sha256") != request_sha:
@@ -462,6 +463,11 @@ def evaluate_generations_final(root, history_path):
         if type(record) is not dict or record.get("generation") != index:
             raise RuntimeError("final generation history is out of order")
         validate_method(record.get("method"))
+        request_raw = (root / f"request-{index:03d}.json").read_bytes()
+        proposal_raw = (root / f"proposal-{index:03d}.json").read_bytes()
+        if (hashlib.sha256(request_raw).hexdigest() != record.get("request_sha256")
+                or hashlib.sha256(proposal_raw).hexdigest() != record.get("proposal_sha256")):
+            raise RuntimeError("generation request or proposal changed after freeze")
         report_raw = (root / f"source-report-{index:03d}.json").read_bytes()
         if hashlib.sha256(report_raw).hexdigest() != record.get("source_report_sha256"):
             raise RuntimeError("source report changed after generation freeze")
@@ -471,8 +477,14 @@ def evaluate_generations_final(root, history_path):
                 or report.get("method") != record.get("method") or report.get("promotion_allowed") is not False):
             raise RuntimeError("source report does not match frozen generation history")
     methods = [dict(generation=0, name="control", method=dict(BASE_METHOD), hypothesis="Frozen baseline.")]
-    methods.extend(dict(generation=r["generation"], name=f"generation_{r['generation']:02d}",
-                        method=r["method"], hypothesis=r["hypothesis"]) for r in history)
+    methods.extend(dict(
+        generation=r["generation"], name=f"generation_{r['generation']:02d}",
+        method=r["method"], hypothesis=r["hypothesis"],
+        source_report_sha256=r["source_report_sha256"],
+        source_result=dict(delta=r["source_delta"], ci95=r["source_ci95"],
+                           positive=r["source_positive"], negative=r["source_negative"],
+                           ties=r["source_ties"]),
+    ) for r in history)
     rows = []
     for seed in FINAL_SEEDS:
         for branch in methods:
@@ -506,6 +518,7 @@ def evaluate_generations_final(root, history_path):
             gain=mean(row["gain"] for row in arm),
             distinct_children=len({tuple(row["child"]) for row in arm}),
             solves=sum(row["source_solves"] + row["before"]["solves"] + row["after"]["solves"] for row in arm),
+            source_result=branch.get("source_result"),
         )
         if branch["generation"] == 0:
             continue
