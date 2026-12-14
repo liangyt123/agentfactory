@@ -49,18 +49,18 @@ type skillRuntimeSkill struct {
 }
 
 type skillRuntimeStatus struct {
-	Catalog    artifact.Ref       `json:"catalog"`
-	Generation uint64             `json:"generation"`
-	LoadedAt   time.Time          `json:"loaded_at"`
+	Catalog    artifact.Ref        `json:"catalog"`
+	Generation uint64              `json:"generation"`
+	LoadedAt   time.Time           `json:"loaded_at"`
 	Skills     []skillRuntimeSkill `json:"skills"`
 }
 
 type skillRuntimeRequest struct {
-	Operation string            `json:"operation"`
-	Goal      string            `json:"goal,omitempty"`
-	Spec      *compositionSpec  `json:"spec,omitempty"`
-	PlanRef   *artifact.Ref     `json:"plan_ref,omitempty"`
-	Inputs    productionValues  `json:"inputs,omitempty"`
+	Operation string           `json:"operation"`
+	Goal      string           `json:"goal,omitempty"`
+	Spec      *compositionSpec `json:"spec,omitempty"`
+	PlanRef   *artifact.Ref    `json:"plan_ref,omitempty"`
+	Inputs    productionValues `json:"inputs,omitempty"`
 }
 
 type skillRuntimeResponse struct {
