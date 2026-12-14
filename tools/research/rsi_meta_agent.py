@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rsi_meta_experiment as core
 
 CALIBRATION_SEEDS = tuple(range(400, 408))
-FINAL_SEEDS = tuple(range(500, 532))
+FINAL_SEEDS = tuple(range(700, 732))
 PROPOSALS = 4
 CORE_SHA256 = hashlib.sha256(Path(core.__file__).read_bytes()).hexdigest()
 OPERATORS = ("local_mutation", "frontier_expansion", "adaptive_radius", "coordinate_crossover")
