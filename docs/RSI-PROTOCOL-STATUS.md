@@ -1,9 +1,13 @@
-# RSI protocol implementation status
+# Optional research-method RSI protocol status
 
-This development branch adds evaluation and execution contracts to the
-existing AgentFactory productioncycle and director systems. It reuses the
-existing StepHarbor scheduler, Recipe registry, decision provider and
-promotion boundary. It does not replace the production workflow or claim
+This document records a separate research-method and algorithmic
+meta-research prototype. It is not the current engineering RSI objective.
+For repository-level code improvement using frozen commits, CI evidence and
+matched benchmarks, see [ENGINEERING-RSI.md](ENGINEERING-RSI.md). That path
+does not require a local model, Ollama or this optional experiment.
+
+The prototype below reuses the existing AgentFactory productioncycle and
+director systems. It does not replace the production workflow or claim
 official RSI-Compass conformance.
 
 ## Implemented protocol components
