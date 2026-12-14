@@ -293,13 +293,13 @@ func TestCompositionExecutionRunsIndependentNodesConcurrently(t *testing.T) {
 		t.Fatalf("parallel DAG returned wrong outputs: %v", results)
 	}
 
-	// Non-replayable capabilities may perform external effects. They retain
-	// the old serial execution guarantee even when their DAG nodes are peers.
+	// Replay-safe but non-reusable verifiers are not declared pure enough
+	// for overlapping execution. They retain the old serial guarantee.
 	var serialActive, serialMax atomic.Int32
 	serialHandlers := make([]productionHandler, 0, len(handlers))
 	for _, original := range handlers {
 		handler := original
-		handler.ReplaySafe, handler.Reusable = false, false
+		handler.ReplaySafe, handler.Reusable = true, false
 		handler.Execute = func(_ context.Context, in productionValues) (productionValues, error) {
 			current := serialActive.Add(1)
 			defer serialActive.Add(-1)
