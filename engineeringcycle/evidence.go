@@ -145,7 +145,7 @@ func (s Spec) Validate() error {
 	if !strings.Contains(r.Repository, "/") || strings.ContainsAny(r.Repository, " \t\r\n") ||
 		!gitCommitPattern.MatchString(r.BaseCommit) ||
 		!gitCommitPattern.MatchString(r.CandidateCommit) ||
-		r.BaseCommit == r.CandidateCommit || r.MergeBase != r.BaseCommit ||
+		r.BaseCommit == r.CandidateCommit || r.MergeBase != r.BaseCommit || r.BaseTreeSHA256 == r.CandidateTreeSHA256 ||
 		!validDigest(r.BaseTreeSHA256) || !validDigest(r.CandidateTreeSHA256) ||
 		!validDigest(r.PatchSHA256) || !validDigest(r.ChangedFilesSHA256) {
 		return errors.New("invalid or non-descendant engineering revision")
@@ -226,7 +226,7 @@ func median(values []float64) float64 {
 	if len(sorted)%2 == 1 {
 		return sorted[mid]
 	}
-	return (sorted[mid-1] + sorted[mid]) / 2
+	return sorted[mid-1]/2 + sorted[mid]/2
 }
 
 func improvementBPS(direction Direction, baseline, candidate float64) int64 {
@@ -236,7 +236,7 @@ func improvementBPS(direction Direction, baseline, candidate float64) int64 {
 	} else {
 		fraction = (candidate - baseline) / baseline
 	}
-	return int64(math.Round(fraction * 10000))
+	bps := fraction * 10000\n\tif bps > 1e9 {\n\t\tbps = 1e9\n\t} else if bps < -1e9 {\n\t\tbps = -1e9\n\t}\n\treturn int64(math.Round(bps))
 }
 
 // Evaluate validates matched repository CI and benchmark evidence. It is a
@@ -244,7 +244,7 @@ func improvementBPS(direction Direction, baseline, candidate float64) int64 {
 // commands in isolated environments before passing evidence here.
 func Evaluate(spec Spec, checks []CheckReceipt, samples []MetricSample) (Decision, error) {
 	decision := Decision{Schema: DecisionSchema, Status: "incomplete", Reasons: []string{}, Metrics: []MetricResult{}, MergeAuthorized: false}
-	runSHA, err := spec.Digest()
+	if len(checks) > 64 || len(samples) > 2048 {\n\t\treturn decision, errors.New("engineering evidence exceeds fixed bounds")\n\t}\n\trunSHA, err := spec.Digest()
 	if err != nil {
 		return decision, err
 	}
@@ -320,7 +320,7 @@ func Evaluate(spec Spec, checks []CheckReceipt, samples []MetricSample) (Decisio
 		metric, ok := metricSpecs[sample.MetricID]
 		if !ok || (sample.RevisionSHA256 != spec.Revision.BaseCommit && sample.RevisionSHA256 != spec.Revision.CandidateCommit) ||
 			sample.WorkloadSHA256 != metric.WorkloadSHA256 || sample.EnvironmentSHA256 != envSHA ||
-			math.IsNaN(sample.Value) || math.IsInf(sample.Value, 0) || sample.Value <= 0 {
+			math.IsNaN(sample.Value) || math.IsInf(sample.Value, 0) || sample.Value <= 0 || sample.Value > 1e18 {
 			return incomplete("benchmark sample is invalid or does not match the frozen metric, revision and environment")
 		}
 		key := sampleKey{sample.MetricID, sample.RevisionSHA256, sample.Seed}
@@ -344,7 +344,7 @@ func Evaluate(spec Spec, checks []CheckReceipt, samples []MetricSample) (Decisio
 				candidate[key.seed] = value
 			}
 		}
-		if len(base) < metric.MinSamples || len(candidate) < metric.MinSamples || len(base) != len(candidate) {
+		if len(base) < metric.MinSamples || len(candidate) < metric.MinSamples || len(base) > 64 || len(candidate) > 64 || len(base) != len(candidate) {
 			return incomplete("benchmark samples are missing or unmatched for metric: " + metric.ID)
 		}
 		seeds := make([]uint64, 0, len(base))
