@@ -87,8 +87,23 @@ func newSkillCatalogRuntime(ctx context.Context, store artifact.Store, headPath 
 	return runtime, nil
 }
 
+func readSkillCatalogHead(path string) (*artifact.Ref, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var ref artifact.Ref
+	if len(raw) == 0 || len(raw) > 4096 || json.Unmarshal(raw, &ref) != nil || ref.Validate() != nil {
+		return nil, errors.New("invalid local catalog head")
+	}
+	return &ref, nil
+}
+
 // Reload atomically publishes a fully loaded catalog snapshot. A malformed
-// head or incomplete artifact never replaces the last known-good snapshot.
+// head or incomplete active Recipe never replaces the last known-good snapshot.
 func (r *skillCatalogRuntime) Reload(ctx context.Context) (bool, error) {
 	if r == nil || ctx == nil {
 		return false, errors.New("skill runtime and context are required")
@@ -96,18 +111,45 @@ func (r *skillCatalogRuntime) Reload(ctx context.Context) (bool, error) {
 	r.reloadMu.Lock()
 	defer r.reloadMu.Unlock()
 
+	head, err := readSkillCatalogHead(r.headPath)
+	if err != nil {
+		return false, err
+	}
+	if head == nil {
+		return false, errors.New("skill runtime requires a registered catalog")
+	}
+	if current := r.current.Load(); current != nil && current.Ref == *head {
+		return false, nil
+	}
+
 	catalog, ref, err := loadSkillCatalog(ctx, r.store, r.headPath)
 	if err != nil {
 		return false, err
 	}
-	if ref == nil {
-		return false, errors.New("skill runtime requires a registered catalog")
+	if ref == nil || *ref != *head {
+		return false, errors.New("catalog head changed during reload; retry")
+	}
+	for id, entry := range catalog.Skills {
+		recipe, err := catalogRecipe(ctx, r.store, entry.Active)
+		if err != nil {
+			return false, fmt.Errorf("active skill %s failed validation: %w", id, err)
+		}
+		if recipe.ID != id {
+			return false, fmt.Errorf("active Recipe identity differs from catalog key %s", id)
+		}
+		version := 0
+		for _, revision := range entry.History {
+			if revision.Recipe == entry.Active {
+				version = revision.Version
+				break
+			}
+		}
+		if version != recipe.Version {
+			return false, fmt.Errorf("active skill %s version differs from its catalog history", id)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
-	}
-	if current := r.current.Load(); current != nil && current.Ref == *ref {
-		return false, nil
 	}
 	r.generation++
 	snapshot := &skillCatalogSnapshot{
