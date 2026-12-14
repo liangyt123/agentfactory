@@ -167,6 +167,9 @@ func memoizedProductionCatalog(catalog []productionHandler) ([]productionHandler
 
 			mu.Lock()
 			if pending, ok := memo[key]; ok {
+				// Count both completed cache hits and requests coalesced onto
+				// an in-flight execution. Failed runs never publish a receipt.
+				hits.Add(1)
 				mu.Unlock()
 				select {
 				case <-ctx.Done():
@@ -175,7 +178,6 @@ func memoizedProductionCatalog(catalog []productionHandler) ([]productionHandler
 					if pending.err != nil {
 						return nil, pending.err
 					}
-					hits.Add(1)
 					return cloneProductionValues(pending.values), nil
 				}
 			}
