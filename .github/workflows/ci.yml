@@ -97,9 +97,7 @@ jobs:
             export AF_RSI_BASE_BINARY="$RUNNER_TEMP/agentfactory-base"
           fi
           AF_RSI_BINARY="$RUNNER_TEMP/agentfactory" AF_RSI_BINARY_REPORT="$evidence/observations.json" \
-            go test . -run '^TestEngineeringBinaryComposition      - run: go vet ./...
-      - run: go test -race ./...
- -count=1 -v -timeout=4m
+            go test . -run '^TestEngineeringBinaryComposition$' -count=1 -v -timeout=4m
           cat "$evidence/observations.json"
       - uses: actions/upload-artifact@v4
         if: always()
