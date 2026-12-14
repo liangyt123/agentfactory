@@ -78,6 +78,22 @@ type rsiMetaRunState struct {
 	EvaluationSHA256   string                    `json:"evaluation_sha256,omitempty"`
 }
 
+const rsiMetaSeedsPerGeneration = 8
+
+func sameRSIMetaMethod(a, b rsiMetaMethod) bool {
+	if a.Selection != b.Selection || a.Radius != b.Radius ||
+		a.BeamWidth != b.BeamWidth || a.FailureWeight != b.FailureWeight ||
+		len(a.Operators) != len(b.Operators) {
+		return false
+	}
+	for i := range a.Operators {
+		if a.Operators[i] != b.Operators[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func validateRSIMetaProposal(requestSHA string, p rsiMetaProposal) error {
 	if p.Schema != "agentfactory.rsi-meta-agent-proposal/v1" || p.RequestSHA256 != requestSHA || !directorMonitorHash.MatchString(requestSHA) {
 		return errors.New("meta proposal does not bind the source evidence")
@@ -205,10 +221,31 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 		if err := decodeDecision(requestRaw, &request); err != nil {
 			return nil, err
 		}
+		var protocol any
+		if err := json.Unmarshal(request.Protocol, &protocol); err != nil {
+			return nil, err
+		}
+		canonicalProtocol, err := json.Marshal(protocol)
+		if err != nil || digest(canonicalProtocol) != request.ProtocolSHA256 {
+			return nil, errors.New("RSI request protocol digest mismatch")
+		}
+		var prior []rsiMetaGenerationRecord
+		if err := json.Unmarshal(request.PriorSourceReports, &prior); err != nil {
+			return nil, err
+		}
+		expectedHistory, err := json.Marshal(history)
+		if err != nil {
+			return nil, err
+		}
+		actualHistory, err := json.Marshal(prior)
+		if err != nil || string(actualHistory) != string(expectedHistory) {
+			return nil, errors.New("RSI request prior source history does not match frozen history")
+		}
 		if request.Schema != "agentfactory.rsi-meta-agent-request/v2" || request.Generation != generation ||
 			!directorMonitorHash.MatchString(request.ProtocolSHA256) || request.HistorySHA256 != historySHA ||
 			len(request.SourceEvidence) == 0 || len(request.SourceEvidence) > 768<<10 ||
-			len(request.SourceSummary) == 0 || len(request.AllowedMethodSchema) == 0 {
+			len(request.SourceSummary) == 0 || len(request.PriorSourceReports) == 0 ||
+			len(request.AllowedMethodSchema) == 0 {
 			return nil, errors.New("invalid or incomplete source-only RSI generation request")
 		}
 		state.CurrentRequestSHA = digest(requestRaw)
@@ -316,6 +353,7 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			ProposalSHA256 string `json:"proposal_sha256"`
 			HistorySHA256 string `json:"history_sha256"`
 			Method        rsiMetaMethod `json:"method"`
+			Hypothesis    string `json:"hypothesis"`
 			Paired        struct {
 				Mean     float64   `json:"mean"`
 				CI95     []float64 `json:"ci95"`
@@ -329,11 +367,12 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			report.Schema != "agentfactory.rsi-meta-source-generation/v1" ||
 			report.Generation != generation || report.RequestSHA256 != state.Current.RequestSHA256 ||
 			report.ProposalSHA256 != state.Current.ProposalSHA256 || report.HistorySHA256 != state.Current.HistorySHA256 ||
+			!sameRSIMetaMethod(report.Method, state.Current.Method) || report.Hypothesis != state.Current.Hypothesis ||
 			report.PromotionAllowed || len(report.Paired.CI95) != 2 ||
 			report.Paired.Mean < -1.000001 || report.Paired.Mean > 1.000001 ||
 			report.Paired.CI95[0] < -1.000001 || report.Paired.CI95[0] > 1.000001 ||
 			report.Paired.CI95[1] < -1.000001 || report.Paired.CI95[1] > 1.000001 ||
-			report.Paired.Positive+report.Paired.Negative+report.Paired.Ties != 8 {
+			report.Paired.Positive+report.Paired.Negative+report.Paired.Ties != rsiMetaSeedsPerGeneration {
 			return nil, errors.New("invalid or unmatched source-only generation report")
 		}
 		state.Current.SourceReportSHA256 = digest(reportRaw)
