@@ -290,4 +290,34 @@ func TestCompositionExecutionRunsIndependentNodesConcurrently(t *testing.T) {
 	if string(results["left-step"]["result"]) != "13" || string(results["right-step"]["result"]) != "17" {
 		t.Fatalf("parallel DAG returned wrong outputs: %v", results)
 	}
+
+	// Non-replayable capabilities may perform external effects. They retain
+	// the old serial execution guarantee even when their DAG nodes are peers.
+	var serialActive, serialMax atomic.Int32
+	serialHandlers := make([]productionHandler, 0, len(handlers))
+	for _, original := range handlers {
+		handler := original
+		handler.ReplaySafe, handler.Reusable = false, false
+		handler.Execute = func(_ context.Context, in productionValues) (productionValues, error) {
+			current := serialActive.Add(1)
+			defer serialActive.Add(-1)
+			for observed := serialMax.Load(); current > observed; observed = serialMax.Load() {
+				if serialMax.CompareAndSwap(observed, current) {
+					break
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
+			return productionValues{"result": append(json.RawMessage(nil), in["value"]...)}, nil
+		}
+		serialHandlers = append(serialHandlers, handler)
+	}
+	serialResults, _, err := executeCompositionProduction(ctx, p, productionValues{
+		"left": json.RawMessage("19"), "right": json.RawMessage("23"),
+	}, serialHandlers)
+	if err != nil || serialMax.Load() != 1 {
+		t.Fatalf("non-replayable nodes overlapped: max_active=%d err=%v", serialMax.Load(), err)
+	}
+	if string(serialResults["left-step"]["result"]) != "19" || string(serialResults["right-step"]["result"]) != "23" {
+		t.Fatalf("serial effectful DAG returned wrong outputs: %v", serialResults)
+	}
 }
