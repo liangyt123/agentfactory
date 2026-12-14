@@ -63,7 +63,7 @@ The feedback must identify the field/item/location and the violated rule wheneve
 
 ### Not eligible for automatic repair
 
-- malformed/truncated JSON or decoding failures: use negotiated structured-output/schema support; do not blindly resend;
+- malformed/truncated JSON or decoding failures: do not invoke domain-contract repair. Prefer negotiated structured-output/schema support. The existing ACP text-stage adapter has a separate, single syntax-only correction for a non-JSON response: it records the raw response, asks only for syntax correction, then revalidates the response envelope, request hash and typed result. It does not repair valid-JSON identity, schema, or domain failures; if correction fails, terminate.
 - missing/null source inputs, missing media, or incomplete evidence: fail preflight or request the missing evidence through the established workflow;
 - network errors, timeouts, cancellation, unavailable providers, or process crashes;
 - request/response hash mismatch, stale or duplicate response, identity/authorization failure, changed request bytes, or modified evidence;

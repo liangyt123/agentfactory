@@ -226,13 +226,14 @@ semantic and visual ceilings before full production.
 - The repository-wide repair and validation rules are defined in
   [ENGINEERING-REPAIR-CONTRACT.md](ENGINEERING-REPAIR-CONTRACT.md) and are
   mandatory through `AGENTS.md`.
-- The bounded decision-repair implementation is **not accepted yet**. The
-  latest branch CI fails in
-  `TestExternalDecisionRepairsOneValidatedContractFailure`: the test compares
-  raw JSON bytes even though the previous typed result is re-marshaled with
-  normalized whitespace. Fix the assertion semantically, then run the
-  consolidated local preflight and CI. Do not change production behavior just
-  to satisfy a byte-formatting assumption.
-- No production-code repair was made in the documentation-only contract
-  commit. The failing CI state remains visible until the implementation and
-  regression suite are actually verified.
+- The bounded decision-repair implementation is verified by the full CI
+  run at `a1a41621c758d4330f60141047f8d85d20278c05`: formatting, production
+  binary composition, `go vet ./...`, and `go test -race ./...` passed.
+  StepHarbor consumer quality and autonomous video binary checks also passed.
+- The CI failure was a test-only assertion defect: it compared serialized JSON
+  bytes even though the previous typed result was re-marshaled with normalized
+  whitespace. The assertion now decodes JSON and compares the semantic status.
+  No production behavior was changed to satisfy a formatting assumption.
+- This verifies the bounded repair code path and synthetic provider fixtures;
+  it does not certify a live external agent, media review, or unattended
+  production acceptance.
