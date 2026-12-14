@@ -2,6 +2,11 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      baseline_commit:
+        description: Exact ancestor commit with compatible Skill runtime (optional)
+        required: false
+        type: string
   push:
     branches: [main, feat/rsi-evaluation-contract, feat/engineering-rsi-loop]
 permissions:
@@ -12,6 +17,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -60,9 +68,45 @@ jobs:
         run: |
           python3 -m unittest discover -s tools/research -p 'test_rsi_meta_agent.py' -v
           python3 -m py_compile tools/research/rsi_meta_agent.py tools/research/rsi_meta_experiment.py
-      - name: Build production binary and smoke-test Skill runtime CLI
+      - name: Build and verify production binary composition
+        env:
+          RSI_BASE: ${{ inputs.baseline_commit || (github.event_name == 'push' && github.ref_name == 'feat/engineering-rsi-loop' && github.event.before) || '' }}
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
         run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/engineering-binary-evidence"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/candidate-commit.txt"
+          go version > "$evidence/toolchain.txt"
+          go env GOOS GOARCH CGO_ENABLED >> "$evidence/toolchain.txt"
           go build -trimpath -o "$RUNNER_TEMP/agentfactory" .
+          sha256sum "$RUNNER_TEMP/agentfactory" > "$evidence/binaries.sha256"
           "$RUNNER_TEMP/agentfactory" skill-runtime -h >/dev/null 2>&1
+          if [[ -n "$RSI_BASE" ]]; then
+            [[ "$RSI_BASE" =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$RSI_BASE" HEAD
+            test "$RSI_BASE" != "$(git rev-parse HEAD)"
+            git worktree add --detach "$RUNNER_TEMP/rsi-baseline" "$RSI_BASE"
+            trap 'git worktree remove --force "$RUNNER_TEMP/rsi-baseline"' EXIT
+            cmp go.mod "$RUNNER_TEMP/rsi-baseline/go.mod"
+            cmp go.sum "$RUNNER_TEMP/rsi-baseline/go.sum"
+            (cd "$RUNNER_TEMP/rsi-baseline" && go build -trimpath -o "$RUNNER_TEMP/agentfactory-base" .)
+            printf '%s\n' "$RSI_BASE" > "$evidence/baseline-commit.txt"
+            sha256sum "$RUNNER_TEMP/agentfactory-base" >> "$evidence/binaries.sha256"
+            export AF_RSI_BASE_BINARY="$RUNNER_TEMP/agentfactory-base"
+          fi
+          AF_RSI_BINARY="$RUNNER_TEMP/agentfactory" AF_RSI_BINARY_REPORT="$evidence/observations.json" \
+            go test . -run '^TestEngineeringBinaryComposition      - run: go vet ./...
+      - run: go test -race ./...
+ -count=1 -v -timeout=4m
+          cat "$evidence/observations.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engineering-binary-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/engineering-binary-evidence
+          if-no-files-found: ignore
+          retention-days: 14
       - run: go vet ./...
       - run: go test -race ./...
