@@ -37,6 +37,7 @@ def generation_record(root, generation):
         source_positive=report["paired"]["positive"],
         source_negative=report["paired"]["negative"],
         source_ties=report["paired"]["ties"],
+        source_per_seed=report["paired"]["per_seed"],
     )
 
 
@@ -105,6 +106,7 @@ class MetaAgentProtocolTests(unittest.TestCase):
                 agent.evaluate_source_generation(root, 1, history1)
             record1 = generation_record(root, 1)
             self.assertEqual(record1["source_positive"] + record1["source_negative"] + record1["source_ties"], 8)
+            self.assertEqual(len(record1["source_per_seed"]), 8)
 
             history2 = root / "history-002.json"
             write_json(history2, [record1])
