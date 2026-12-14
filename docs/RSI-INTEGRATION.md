@@ -1,6 +1,12 @@
-# RSI integration: reuse before rebuilding
+# Earlier research-method RSI integration audit
 
-Scope: source audit of the development branch at 270f9f5252dc5c1e1d27cf6c56bcb104ead8363c, not main and not a reproduced RSI experiment.
+This document records an earlier research-method RSI audit, not the current
+engineering RSI implementation. The current objective is repository-level
+engineering improvement and is defined in [ENGINEERING-RSI.md](ENGINEERING-RSI.md).
+It does not require a local model or a mandatory model runtime.
+
+Scope of this historical audit: development branch at
+270f9f5252dc5c1e1d27cf6c56bcb104ead8363c, not main and not a reproduced RSI experiment.
 
 | Existing component | Reuse | Current limitation |
 | --- | --- | --- |
