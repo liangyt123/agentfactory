@@ -217,7 +217,10 @@ older pinned composition after a newer Skill revision is activated.
 The composition executor now uses the existing StepHarbor DAG scheduler with
 a fixed maximum of four concurrent nodes instead of calling the serial
 production executor. The bound is deliberately conservative and remains
-subject to workload-specific tuning.
+subject to workload-specific tuning. If any registered capability is not
+marked replay-safe, the composition remains serial; replay safety is the
+conservative concurrency boundary, so explicit authorization of an external
+effect does not implicitly authorize parallel side effects.
 
 The per-run memo table no longer holds one global mutex while a capability
 executes. It now uses per-key in-flight entries: identical version/input
