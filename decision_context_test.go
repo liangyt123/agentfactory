@@ -17,8 +17,8 @@ func TestDecisionExecutionMiddlewareInjectsSafeMetadata(t *testing.T) {
 			t.Fatalf("unexpected execution metadata: %+v, %v", meta, ok)
 		}
 		request := withOutputSpecification[struct {
-		OK bool `json:"ok"`
-	}](decisionRequest{
+			OK bool `json:"ok"`
+		}](decisionRequest{
 			Schema: "agentfactory.external-decision-request/v1", ID: "decision-1", Purpose: "test-review", Prompt: "review supplied evidence",
 		})
 		request, err := enrichDecisionRequest(ctx, request)
@@ -48,7 +48,9 @@ func TestDecisionExecutionMiddlewareInjectsSafeMetadata(t *testing.T) {
 }
 
 func TestDecisionContextCarriesOnlyExplicitDomainContract(t *testing.T) {
-	request := withOutputSpecification[struct { Items []string `json:"items"` }](decisionRequest{
+	request := withOutputSpecification[struct {
+		Items []string `json:"items"`
+	}](decisionRequest{
 		Schema: "agentfactory.external-decision-request/v1", ID: "decision-2", Purpose: "scene-review", Prompt: "review scenes",
 	})
 	contract := decisionSpecification{

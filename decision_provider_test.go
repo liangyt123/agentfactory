@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -28,8 +28,8 @@ func TestExternalDecisionProviderNeedsNoModel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	_, err = decideJSON[struct{}](ctx, p, "test", "private decision", func(struct{}) error { return nil })
-	if err == nil || p.pending.Load() == 0 {
-		t.Fatal("missing host response must not pass", err)
+	if err == nil || p.pending.Load() != 0 {
+		t.Fatal("missing host response must not pass or leak a pending count", err, p.pending.Load())
 	}
 	path := filepath.Join(p.root, "000001-test", "request.json")
 	if _, err := os.Stat(path); err != nil {
@@ -101,7 +101,6 @@ func TestExternalDecisionResponseBindingAndValidation(t *testing.T) {
 	}
 }
 
-
 func TestExternalDecisionRepairsOneValidatedContractFailure(t *testing.T) {
 	p, err := newDecisionProvider("external", 5*time.Second)
 	if err != nil {
@@ -137,7 +136,9 @@ func TestExternalDecisionRepairsOneValidatedContractFailure(t *testing.T) {
 		}
 		return json.Marshal(decisionResponse{Schema: "agentfactory.external-decision-response/v1", RequestSHA256: hash, Reviewer: "test-agent", Result: result})
 	}
-	type result struct { Status string `json:"status"` }
+	type result struct {
+		Status string `json:"status"`
+	}
 	out, err := externalDecision[result](context.Background(), p, "repair-test", "review this result", func(v result) error {
 		if v.Status != "accepted" {
 			return errors.New("status must be accepted")
@@ -159,8 +160,12 @@ func TestExternalDecisionRepairsOneValidatedContractFailure(t *testing.T) {
 
 func TestExternalDecisionRepairIsBounded(t *testing.T) {
 	p, err := newDecisionProvider("external", 5*time.Second)
-	if err != nil { t.Fatal(err) }
-	if err := p.bind(t.TempDir()); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.bind(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
 	p.bridge = &decisionBridge{slots: make(chan struct{}, 1)}
 	p.bridge.review = func(ctx context.Context, path, hash string) (json.RawMessage, error) {
@@ -177,19 +182,33 @@ func TestExternalDecisionRepairIsBounded(t *testing.T) {
 func TestLocalDecisionRepairsWithSpecificValidatorFeedback(t *testing.T) {
 	var prompts []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct { Messages []struct { Content string `json:"content"` } `json:"messages"` }
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Error(err); return }
-		if len(request.Messages) != 1 { t.Errorf("messages=%d", len(request.Messages)); return }
+		var request struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		if len(request.Messages) != 1 {
+			t.Errorf("messages=%d", len(request.Messages))
+			return
+		}
 		prompts = append(prompts, request.Messages[0].Content)
 		status := "invalid"
-		if len(prompts) == 2 { status = "accepted" }
-		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": `{"status":"`+status+`"}`}, "finish_reason": "stop"}}})
+		if len(prompts) == 2 {
+			status = "accepted"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": `{"status":"` + status + `"}`}, "finish_reason": "stop"}}})
 	}))
 	defer server.Close()
-	p := &decisionProvider{kind: "local", local: &llm.ChatConfig{Endpoint: server.URL, Model: "test", OutputConfig: llm.OutputConfig{Timeout: 3*time.Second}}}
+	p := &decisionProvider{kind: "local", local: &llm.ChatConfig{Endpoint: server.URL, Model: "test", OutputConfig: llm.OutputConfig{Timeout: 3 * time.Second}}}
 	type result struct { Status string `json:"status"` }
 	out, err := decideJSON[result](context.Background(), p, "local-repair", "review the supplied evidence", func(v result) error {
-		if v.Status != "accepted" { return errors.New("status must be accepted") }
+		if v.Status != "accepted" {
+			return errors.New("status must be accepted")
+		}
 		return nil
 	}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "status", Constraints: map[string]any{"allowed": []string{"accepted"}}})
 	if err != nil || out.Status != "accepted" || len(prompts) != 2 {

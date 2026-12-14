@@ -23,6 +23,15 @@ type decisionExecutionMetadata struct {
 	Generation  uint64 `json:"generation"`
 }
 
+type decisionRepairContext struct {
+	Attempt                int             `json:"attempt"`
+	MaxAttempts            int             `json:"max_attempts"`
+	PreviousRequestSHA256  string          `json:"previous_request_sha256"`
+	PreviousResponseSHA256 string          `json:"previous_response_sha256"`
+	ValidationFeedback     string          `json:"validation_feedback"`
+	PreviousResult         json.RawMessage `json:"previous_result"`
+}
+
 type decisionContext struct {
 	Schema         string                     `json:"schema"`
 	Purpose        string                     `json:"purpose"`

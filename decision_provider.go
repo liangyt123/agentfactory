@@ -289,7 +289,7 @@ func truncateDecisionFeedback(value string, maxBytes int) string {
 }
 
 func newDecisionRepairContext(requestHash, responseHash string, previous json.RawMessage, validationErr error) (*decisionRepairContext, error) {
-	feedback := truncateDecisionFeedback(errorString(validationErr), 2048)
+	feedback := truncateDecisionFeedback(decisionValidationErrorText(validationErr), 2048)
 	repair := &decisionRepairContext{
 		Attempt: 1, MaxAttempts: 1,
 		PreviousRequestSHA256: requestHash, PreviousResponseSHA256: responseHash,
@@ -301,7 +301,7 @@ func newDecisionRepairContext(requestHash, responseHash string, previous json.Ra
 	return repair, nil
 }
 
-func errorString(err error) string {
+func decisionValidationErrorText(err error) string {
 	if err == nil {
 		return ""
 	}
