@@ -100,35 +100,8 @@ jobs:
             export AF_RSI_BASE_BINARY="$RUNNER_TEMP/agentfactory-base"
           fi
           AF_RSI_BINARY="$RUNNER_TEMP/agentfactory" AF_RSI_BINARY_REPORT="$evidence/observations.json" \
-            go test . -run '^TestEngineeringBinaryComposition      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: engineering-binary-evidence-${{ github.sha }}
-          path: ${{ runner.temp }}/engineering-binary-evidence
-          if-no-files-found: ignore
-          retention-days: 14
-      - run: go vet ./...
-      - run: go test -race ./...
- -count=1 -v -timeout=4m
-          go test . -run '^      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: engineering-binary-evidence-${{ github.sha }}
-          path: ${{ runner.temp }}/engineering-binary-evidence
-          if-no-files-found: ignore
-          retention-days: 14
-      - run: go vet ./...
-      - run: go test -race ./...
- -bench '^BenchmarkCompositionDAGParallelism      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: engineering-binary-evidence-${{ github.sha }}
-          path: ${{ runner.temp }}/engineering-binary-evidence
-          if-no-files-found: ignore
-          retention-days: 14
-      - run: go vet ./...
-      - run: go test -race ./...
- -benchtime=3x -count=1 -benchmem \
+            go test . -run '^TestEngineeringBinaryComposition$' -count=1 -v -timeout=4m
+          go test . -run '^$' -bench '^BenchmarkCompositionDAGParallelism$' -benchtime=3x -count=1 -benchmem \
             | tee "$evidence/parallelism-benchmark.txt"
           cat "$evidence/observations.json"
       - uses: actions/upload-artifact@v4
