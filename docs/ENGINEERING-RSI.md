@@ -1,0 +1,188 @@
+# Engineering Recursive Self-Improvement (Engineering RSI)
+
+## Purpose
+
+The current RSI objective is to improve the engineering system itself: AgentFactory,
+StepHarbor integration, repository architecture, correctness, reliability,
+performance, test quality and the engineering workflow.
+
+This is not a local-model experiment, an LLM-powered solver search, or a
+requirement to run Ollama. Code changes may be authored by ChatGPT, Codex, a
+human engineer or another authorized coding agent. The engineering acceptance
+system must remain useful without any model runtime.
+
+The object being improved is the real software repository and its delivery
+system. The evidence must come from executable checks and measured behavior,
+not from an agent claiming that a change is better.
+
+## The recursive engineering loop
+
+Every improvement cycle follows the same evidence-bound sequence:
+
+1. **Observe** — inspect architecture, defects, test failures, benchmark data,
+   CI history, resource use and user-visible failures.
+2. **Choose one bottleneck** — state the concrete engineering problem and why
+   it matters. Prefer measured bottlenecks over speculative refactors.
+3. **Freeze the baseline** — record the base commit, toolchain, dependencies,
+   validation commands, benchmark definitions, environment and acceptance
+   thresholds before changing code.
+4. **Form a falsifiable hypothesis** — name the expected effect and the
+   counter-evidence that would reject the change.
+5. **Implement** — make one coherent, reviewable change. Keep evaluator,
+   acceptance policy and protected test fixtures outside the candidate's
+   write boundary.
+6. **Verify** — run targeted tests first, then the complete correctness,
+   integration, race, static-analysis and security checks required by the
+   affected subsystem.
+7. **Measure** — compare baseline and candidate under the same environment,
+   inputs, seeds, concurrency and resource limits. Repeat noisy benchmarks.
+8. **Decide** — accept only when all hard gates pass and the declared primary
+   metric improves beyond measurement noise without unacceptable regressions.
+   Otherwise reject or revise the change.
+9. **Record** — persist the exact source revisions, commands, environment,
+   receipts, measurements, decision and rationale.
+10. **Recurse** — make the accepted candidate the next baseline, select the
+    next bottleneck from accumulated engineering evidence and repeat.
+
+The loop is recursive because each accepted engineering improvement changes
+the system that is inspected in the next cycle. A rejected experiment is also
+useful evidence and must not be reported as an improvement.
+
+## What is and is not required
+
+- No local LLM, Ollama service, model download or model API is required.
+- No model is trusted to decide whether its own code is correct.
+- CI runners and pinned toolchains execute validation and benchmarks.
+- A coding agent may help inspect and edit code, but it is not the evaluator.
+- Docker is optional and may be used only where the target integration
+  genuinely requires it; it is not a prerequisite for the core loop.
+- StepHarbor remains the scheduler. Do not add a second workflow engine.
+- Existing production-cycle, journal, evidence and governance contracts
+  should be reused where they fit; do not create a parallel Skill registry.
+- A Git merge remains an explicit reviewed promotion boundary. A successful
+  experiment does not silently rewrite main or production policy.
+
+## Frozen engineering evidence
+
+Every run must bind at least:
+
+- repository identity, base commit and candidate commit/tree;
+- exact changed-file manifest and patch digest;
+- Go, Python, Node and other relevant toolchain versions;
+- dependency lockfiles and relevant build/runtime image digests;
+- operating system, architecture and benchmark hardware class;
+- test, lint, race, fuzz and integration suite identities;
+- benchmark source, parameters, workload, seeds and warm-up policy;
+- exact commands, timeouts, concurrency and resource limits;
+- CI workflow/run/job identifiers and artifact digests;
+- per-check outcome, benchmark distribution and final decision.
+
+A run with missing, mismatched or unverifiable evidence is **incomplete**, not
+a pass. Baseline and candidate measurements must not be compared across
+materially different environments without an explicit normalization plan.
+
+## Acceptance policy
+
+Correctness and safety are hard gates, not weighted metrics:
+
+- formatting, static analysis and build checks pass;
+- all required unit and integration tests pass;
+- race/fuzz/security checks required by the changed subsystem pass;
+- public API and compatibility changes are intentional and documented;
+- no protected evaluator, acceptance threshold or holdout fixture was weakened;
+- candidate behavior has no unacceptable regression against the baseline.
+
+After hard gates pass, compare declared engineering objectives such as:
+
+- throughput and latency distributions (including p50/p95/p99 where relevant);
+- CPU, memory, allocations, I/O and storage growth;
+- recovery, cancellation, retry and idempotency behavior;
+- CI duration and flakiness;
+- public API surface, dependency direction and architectural complexity.
+
+Do not collapse these into one opaque score. Declare one primary objective for
+each experiment, preserve all secondary measurements, and explain trade-offs.
+Performance improvements must exceed observed run-to-run noise and be
+reproduced before being treated as durable.
+
+## Repository and evaluator isolation
+
+The candidate may modify production code and add tests. It must not silently
+weaken the independent evaluator, remove failing cases, change benchmark
+workloads after seeing candidate results, lower acceptance thresholds, or
+rewrite its own promotion permissions.
+
+Changes to tests, benchmark definitions, workflow policy or acceptance logic
+must be reviewed as a separate control-plane change. Preserve protected
+regression cases and keep independent validation suites outside the candidate
+patch where practical.
+
+A failed or interrupted run must retain its receipts and consumed budget.
+Ambiguous external effects must not be replayed automatically. Rollback means
+returning to a known accepted commit or reverting a reviewed change, not
+rewriting evidence to make a run appear successful.
+
+## Reuse of current AgentFactory architecture
+
+| Existing component | Engineering RSI role | Boundary |
+| --- | --- | --- |
+| StepHarbor DAG/workflow | schedules observe, verify, measure and report phases | remains the only scheduler |
+| `productioncycle.Run` | bounded candidate → development verification → repair → holdout lifecycle | domain adapter still authenticates artifacts and evidence |
+| `productioncycle.Journal` | immutable phase receipts and fail-closed recovery | ambiguous effects are not replayed |
+| `productioncycle.ResearchBudget` | bounded run reservations and deadlines | current units are reservations, not actual CPU/GPU metering |
+| `productioncycle.ResearchComparison` | matched baseline/candidate observations | does not itself execute CI or authenticate remote receipts |
+| `productioncycle.DecideRuntimePairs` | scoped no-regression/promotion decision | must not be expanded into an unreviewed global auto-merge rule |
+| GitHub Actions | reproducible build, test, race, integration and benchmark execution | CI evidence must be tied to exact commit and workflow |
+| AgentFactory coding workflow | inspect, hypothesize, patch and record the next engineering change | authoring agent is not the acceptance authority |
+
+The existing `rsi-meta-evolve` / `rsi_meta_agent.py` experiment is a separate,
+optional algorithmic meta-research prototype. It is not the engineering RSI
+runtime, is not required for this objective, and must not be used as evidence
+that AgentFactory can improve its own engineering implementation.
+
+## Implementation sequence
+
+### P0 — make one engineering cycle reproducible
+
+1. Define an immutable engineering-run manifest and evidence report.
+2. Bind base/candidate commit and patch digests to the exact CI runs.
+3. Collect required check results and benchmark artifacts from GitHub Actions.
+4. Compare baseline and candidate with the same pinned workload and environment.
+5. Produce an explicit accept/reject/incomplete result with reasons.
+6. Retain all receipts and make a failed run non-promotable.
+
+### P1 — make the loop recursive and useful
+
+1. Select the next engineering bottleneck from defects, regressions,
+   benchmark profiles and architecture checks.
+2. Keep a ranked backlog of falsifiable engineering hypotheses.
+3. Re-run the complete evidence cycle for each accepted change.
+4. Track cumulative effects across accepted commits, not just the last patch.
+5. Detect regressions introduced by interactions between previously accepted
+   changes and roll back to a known-good revision when necessary.
+
+### P2 — demonstrate repeatable self-improvement
+
+Run multiple consecutive cycles against real AgentFactory/StepHarbor
+engineering problems. At least one cycle should improve correctness or
+reliability, and another should improve a measured performance or delivery
+metric. Re-run the sequence from a clean checkout and independent CI runs.
+
+Only then claim that the repository has demonstrated a repeatable
+engineering self-improvement loop. Do not claim general RSI, autonomous
+software engineering or guaranteed compounding gains from a single successful
+change.
+
+## First engineering target
+
+Start with an evidence audit of the existing AgentFactory and StepHarbor
+engineering path:
+
+- map the production DAG and package dependency boundaries;
+- identify flaky, slow or missing validation gates;
+- inventory benchmark coverage and reproducibility;
+- find places where the system can claim success without complete evidence;
+- select the highest-impact verified bottleneck.
+
+Do not start with an arbitrary large refactor. The first patch must be chosen
+from the audit and must include a baseline and a measurable acceptance test.
