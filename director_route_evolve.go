@@ -335,8 +335,12 @@ func routeReviewEvidence(ctx context.Context, s routeEvolutionSpec, rows []route
 		attachments = append(attachments, decisionAttachment{fmt.Sprintf("evidence-%02d.%s", i+1, ext), m.Type, m.Role, evolutionDigest(m.Bytes)})
 	}
 	req := decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: fmt.Sprintf("route-round-%02d", round), Purpose: "route-artistic-review", Prompt: "Compare the same source beat against the reference. Use pass|repair|uncertain for composition, causality, style, motion, sound, continuity. Stills cannot verify motion/sound/continuity. Return {access:stills_only|continuous_audio_video,items:[{id,video_sha256,composition,causality,style,motion,sound,continuity,reason}]} in candidate order. No release or promotion. Source cue draft: " + string(evolutionJSON(s.Probe.Captions)) + ". Candidates: " + string(evolutionJSON(rows)), Attachments: attachments}
-	raw := evolutionJSON(req)
+	req = withOutputSpecification[routeReview](req)
 	request := filepath.Join(dir, "request.json")
+	raw, specErr := compatibleDecisionBytes(request, req, false)
+	if specErr != nil {
+		return nil, specErr
+	}
 	if _, e = os.Stat(request); os.IsNotExist(e) {
 		if _, e = stageDecisionMedia(dir, media); e != nil {
 			return nil, e

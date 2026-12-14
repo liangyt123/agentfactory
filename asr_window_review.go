@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -18,6 +17,8 @@ import (
 
 //go:embed tools/asr/window_review.py
 var asrWindowScript []byte
+
+const asrReviewReasonMaxBytes = 1200
 
 type asrWindow struct {
 	First   int   `json:"first_segment"`
@@ -99,7 +100,7 @@ func applyASRWindowReview(base videoingest.Speech, source videoingest.Source, wi
 	cursor := 0
 	for i, w := range windows {
 		h, d := alternatives[i], decisions[i]
-		if h.Window != w || d.Window != i || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > 1200 || w.First < cursor || w.End <= w.First || w.End > len(base.Segments) {
+		if h.Window != w || d.Window != i || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > asrReviewReasonMaxBytes || w.First < cursor || w.End <= w.First || w.End > len(base.Segments) {
 			return base, errors.New("unbound ASR window review")
 		}
 		out.Segments = append(out.Segments, base.Segments[cursor:w.First]...)
@@ -169,7 +170,7 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 			}
 			input = append(input, map[string]any{"window": j, "range": w, "original": base.Segments[w.First:w.End], "independent": alternatives[j].Alternative})
 		}
-		raw, err := json.Marshal(input)
+		raw, err := decisionInput(map[string]any{"windows": input}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_window_verdicts", Constraints: map[string]any{"window_ids_in_order": cueNumbers(i, end), "choice_values": []string{"retain", "replace", "uncertain"}, "reason_max_bytes": asrReviewReasonMaxBytes}})
 		if err != nil || len(raw) > 180<<10 {
 			return nil, errors.New("ASR review prompt exceeds budget")
 		}
@@ -182,7 +183,7 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 				return errors.New("missing window verdict")
 			}
 			for k, d := range r.Items {
-				if d.Window != i+k || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > 1200 || (d.Choice != "retain" && d.Choice != "replace" && d.Choice != "uncertain") {
+				if d.Window != i+k || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > asrReviewReasonMaxBytes || (d.Choice != "retain" && d.Choice != "replace" && d.Choice != "uncertain") {
 					return errors.New("invalid window verdict")
 				}
 			}

@@ -136,8 +136,12 @@ func hfAuthor(ctx context.Context, s routeEvolutionSpec, root string, round int,
 	// change layout, objects, timing and motion together, not just a preset name.
 	prompt := `Author one or two materially different editable HyperFrames scene programs. No arbitrary HTML/JS, file paths, external requests, new factual numbers, or approval. Original captions and presenter are fixed by compiler. Use meaningful source-bound visual causality; do not claim illustrative images are real equipment. Output {proposals:[{hypothesis:string,program:{background:dark|upper|lower,layers:[{kind:image|label|card|arrow,asset:upper|lower (image only),text:string (label/card only),tone:teal|gold|paper|dark,x:int,y:int,w:int,h:int,start:int,end:int,enter:none|rise|fade|slide,motion:none|push|drift (nonimage must none)}]}}]}. 2..10 layers in paint order, at least one image and one text, x>=24,y>=310,x+w<=516,y+h<=805, width/height>=32, start/end relative integer frames, duration>=12, end<=beat length. Arrow direction is right if wide, down if tall. Images upper/lower are the authorized scene-specific crops (upper=main subject, lower=secondary subject); don't use a crop that misrepresents the narration. All timing follows the source cues. Prefer mechanism difference rather than cosmetic variants. Reference frames are visual evidence, not exact authoring toolchain proof. ` + string(evolutionJSON(map[string]any{"frames": n, "scene": s.Probe.Scene, "title": s.Probe.Title, "upper_label": s.Probe.UpperLabel, "lower_label": s.Probe.LowerLabel, "source_start": s.Probe.Start, "captions": s.Probe.Captions, "knowledge": knowledge, "tried": tried, "prior_feedback": prior, "study_sha256": s.StudySHA, "source_sha256": s.Probe.SourceSHA, "asset_sha256": s.Probe.AssetSHA}))
 	req := decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: fmt.Sprintf("hf-author-%02d", round), Purpose: "hf-scene-author", Prompt: prompt, Attachments: attachments}
-	raw := evolutionJSON(req)
+	req = withOutputSpecification[hfAuthorResponse](req)
 	path := filepath.Join(dir, "request.json")
+	raw, specErr := compatibleDecisionBytes(path, req, false)
+	if specErr != nil {
+		return nil, specErr
+	}
 	if _, e := os.Stat(path); os.IsNotExist(e) {
 		if _, e = stageDecisionMedia(dir, media); e != nil {
 			return nil, e

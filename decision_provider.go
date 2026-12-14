@@ -77,11 +77,12 @@ func (p *decisionProvider) bind(root string) error {
 }
 
 type decisionRequest struct {
-	Schema      string               `json:"schema"`
-	ID          string               `json:"id"`
-	Purpose     string               `json:"purpose"`
-	Prompt      string               `json:"prompt"`
-	Attachments []decisionAttachment `json:"attachments,omitempty"`
+	Schema              string                       `json:"schema"`
+	ID                  string                       `json:"id"`
+	Purpose             string                       `json:"purpose"`
+	Prompt              string                       `json:"prompt"`
+	Attachments         []decisionAttachment         `json:"attachments,omitempty"`
+	OutputSpecification *decisionOutputSpecification `json:"output_specification,omitempty"`
 }
 
 type decisionResponse struct {
@@ -173,7 +174,7 @@ func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purp
 	if err != nil {
 		return out, err
 	}
-	packet := decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: id, Purpose: purpose, Prompt: prompt, Attachments: attachments}
+	packet := decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: id, Purpose: purpose, Prompt: prompt, Attachments: attachments, OutputSpecification: outputSpecification[T]()}
 	if err := writeDecision(request, packet); err != nil {
 		return out, err
 	}
@@ -259,5 +260,9 @@ func decideJSON[T any](ctx context.Context, p *decisionProvider, purpose, prompt
 	if p.kind != "local" || p.local == nil {
 		return out, errors.New("invalid decision provider")
 	}
-	return llm.ChatJSON[T](ctx, *p.local, prompt, validate)
+	specRaw, err := json.Marshal(outputSpecification[T]())
+	if err != nil {
+		return out, err
+	}
+	return llm.ChatJSON[T](ctx, *p.local, "Output type guidance (not a substitute for task constraints): "+string(specRaw)+"\n"+prompt, validate)
 }

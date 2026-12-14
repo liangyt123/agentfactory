@@ -106,3 +106,46 @@ The first clip should be short enough to inspect manually and should contain at
 least one visible operation, one stated parameter or rule, and one behavior
 that can be checked in the generated game. If it does not contain all three,
 record the missing modality as an explicit limitation rather than inventing it.
+
+## Render screening and risk samples
+
+For template production, the development verification screens the actual
+render before the separate editorial review. A content-addressed
+agentfactory.video-screen/v1 artifact records its render SHA-256, silence
+windows, near-full-scale PCM samples, abrupt adjacent one-second RMS changes,
+sampled visual issues, caption review corrections and scene boundaries.
+Silence uses -40 dB for 0.8 seconds, PCM clipping uses at least 16 samples
+at or above magnitude 32760 in a one-second stereo window, and an RMS change
+uses 18 dB between adjacent non-silent windows. These are diagnostic
+thresholds, not certified limits. Downmixing, resampling and one-second
+windows may hide or introduce signals. No loudness normalization or
+synchronization certification is implied.
+
+The screen selects up to four higher-priority intervals and stores three JPEG
+frames plus one bounded MP4 proxy with audio per interval. It records frame
+numbers, clip bounds, artifact hashes and the count of omitted risk intervals.
+The bound is per render. The ACP image reviewer receives only the JPEG frames
+and overlapping captions. Its typed verdict references the screen and frame
+hashes and only records observations or uncertainty. It cannot establish audio,
+continuous motion or sync. Missing or invalid review is saved as uncertain.
+The existing independent editorial acceptance remains required.
+
+On 2026-12-14 a local test screened a five-second private source sample and
+extracted three frames and one short proxy around a test-selected interval.
+One real Luna ACP call returned a hash-bound still-frame observation. This was
+an integration test on source media with a test caption and selected interval.
+It did not produce a candidate video, establish semantic accuracy, verify
+quality, or test automatic full-video acceptance.
+
+## Candidate without audio caption review
+
+The optional `video-produce -skip-caption-audio-review` switch runs LLM text correction and focused ASR resolution, then skips audio caption review. It is
+only valid for autonomous template execution. It cannot be combined with
+caption-only modes. Existing source-bound preflight and resolution evidence can be reused.
+
+If a candidate reaches the end of rendering, the run reports
+`candidate_caption_audio_review_skipped`, retains its candidate path and does not
+publish or certify a final video. The run report records
+`caption_audio_review_skipped: true` even if an earlier stage fails. Template motion
+study and existing editorial checks are unchanged and may still require an
+audio/video-capable reviewer. LLM-reviewed text and timecodes remain unverified against audio.

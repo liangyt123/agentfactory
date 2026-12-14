@@ -174,7 +174,7 @@ func auditAutoRetakes(ctx context.Context, cfg *decisionProvider, purpose string
 	if err != nil {
 		return retakeAudit{}, nil, err
 	}
-	raw, err := json.Marshal(map[string]any{"segments": segments, "recalled_candidates": recalled})
+	raw, err := decisionInput(map[string]any{"segments": segments, "recalled_candidates": recalled}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "retake_audit", Constraints: map[string]any{"segment_ids": cueNumbers(0, len(segments)), "status_values": []string{"clean", "repair", "uncertain"}, "recall_evidence_is_producer_owned": true}})
 	if err != nil || len(segments) == 0 || len(raw) > 96<<10 {
 		return retakeAudit{}, nil, errors.New("semantic audit coverage exceeds bounded transcript input; split source")
 	}
@@ -505,7 +505,7 @@ func runAutoRoughcut(ctx context.Context, store artifact.Store, resources produc
 		if err != nil || len(options) == 0 {
 			return artifact.Ref{}, errors.New("no source-bound safe candidate matches observed retake; retain candidate")
 		}
-		raw, err := json.Marshal(map[string]any{"actual_issues": a.Audit.Issues, "actual_segments": a.Segments, "allowed_cuts": options})
+		raw, err := decisionInput(map[string]any{"actual_issues": a.Audit.Issues, "actual_segments": a.Segments, "allowed_cuts": options}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "roughcut_repair", Constraints: map[string]any{"allowed_ids_only": true, "empty_selection_allowed": true}})
 		if err != nil || len(raw) > 96<<10 {
 			return artifact.Ref{}, errors.New("bounded repair input exceeded")
 		}

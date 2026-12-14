@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -85,22 +84,51 @@ func resolveCaptionPreflight(ctx context.Context, store artifact.Store, p *decis
 	if err != nil {
 		return empty, err
 	}
+	ctx, closeStage := p.textStage(ctx)
+	defer closeStage()
 	choices := []captionVerdict{}
-	for i := 0; i < len(draft.Probes); i += 6 {
-		end := min(i+6, len(draft.Probes))
-		input := []map[string]any{}
-		for _, probe := range draft.Probes[i:end] {
-			j := probe.Window.First
-			input = append(input, map[string]any{"cue": j, "original_draft": draft.Draft[j], "hypotheses": h.Items[j], "context": h.Items[max(0, j-2):min(len(h.Items), j+3)], "focused_asr": probe})
-		}
-		raw, err := json.Marshal(input)
+	for i := 0; i < len(draft.Probes); {
+		end, raw, err := captionBatch(p, i, len(draft.Probes), 6, func(end int) ([]byte, error) {
+			input := []map[string]any{}
+			shared := []captionHypothesis{}
+			seen := map[int]bool{}
+			for _, probe := range draft.Probes[i:end] {
+				j := probe.Window.First
+				item := map[string]any{"cue": j, "original_draft": draft.Draft[j], "focused_asr": probe}
+				context := h.Items[max(0, j-2):min(len(h.Items), j+3)]
+				if p.acpText() {
+					ids := []int{}
+					for _, cue := range context {
+						ids = append(ids, cue.Cue)
+						if !seen[cue.Cue] {
+							shared = append(shared, cue)
+							seen[cue.Cue] = true
+						}
+					}
+					item["context_cue_ids"] = ids
+				} else {
+					item["context"] = context
+					item["hypotheses"] = h.Items[j]
+				}
+				input = append(input, item)
+			}
+			ids := make([]int, 0, end-i)
+			for _, probe := range draft.Probes[i:end] {
+				ids = append(ids, probe.Window.First)
+			}
+			data := map[string]any{"ordered_tasks": input}
+			if p.acpText() {
+				data["hypotheses_by_cue"] = shared
+			}
+			return decisionInput(data, captionSpecification(ids))
+		})
 		if err != nil || len(raw) > 180<<10 {
 			return empty, errors.New("caption resolution prompt exceeds budget")
 		}
 		type result struct {
 			Items []captionVerdict `json:"items"`
 		}
-		prompt := "Resolve only the disputed subtitle cues using measured original, output and focused ASR hypotheses. This is text/ASR evidence, not auditory verification. Correct obvious contextual homophones or preserve supported original text. Preserve spoken meaning, numbers and negation; do not infer missing facts or invent speaker names. If independently recognized text and context remain inconclusive, use uncertain and leave exact output text unchanged. Return JSON {items:[{cue,before,after,status:retain|correct|uncertain,reason}]} in the supplied order, before exactly output_asr, after at most 28 characters. Explain evidence rather than claiming to hear audio. INPUT:\n" + string(raw)
+		prompt := "Resolve only the disputed subtitle cues using measured original, output and focused ASR hypotheses. This is text/ASR evidence, not auditory verification. Correct obvious contextual homophones or preserve supported original text. Preserve spoken meaning, numbers and negation; do not infer missing facts or invent speaker names. If independently recognized text and context remain inconclusive, use uncertain and leave exact output text unchanged. Return JSON {items:[{cue,before,after,status:retain|correct|uncertain,reason}]} in the supplied order, before exactly output_asr, respect output_specification for cue IDs and maximum text length. Explain evidence rather than claiming to hear audio. INPUT:\n" + string(raw)
 		r, err := decideJSON[result](ctx, p, "caption-focused-resolution", prompt, func(r result) error {
 			if len(r.Items) != end-i {
 				return errors.New("missing caption resolution choices")
@@ -125,6 +153,7 @@ func resolveCaptionPreflight(ctx context.Context, store artifact.Store, p *decis
 			return empty, err
 		}
 		choices = append(choices, r.Items...)
+		i = end
 	}
 	verdicts, uncertain, err := applyCaptionResolution(record.Plan, draft, choices)
 	if err != nil {
@@ -153,4 +182,52 @@ func resolveCaptionPreflight(ctx context.Context, store artifact.Store, p *decis
 		return empty, err
 	}
 	return out, nil
+}
+
+// captionTextEvidence preserves the reviewed text and its source-bound
+// hypotheses without presenting it as audio verification.
+type captionTextEvidence struct {
+	Schema     string       `json:"schema"`
+	Preflight  artifact.Ref `json:"preflight"`
+	Resolution artifact.Ref `json:"resolution"`
+}
+
+func replayCaptionTextDecision(ctx context.Context, store artifact.Store, record hfPlanRecord, ref artifact.Ref) (hfPlanRecord, error) {
+	e, err := artifact.ReadJSON[captionTextEvidence](ctx, store, ref, maxArtifact)
+	if err != nil || e.Schema != "agentfactory.caption-text-evidence/v1" {
+		return record, errors.New("invalid caption text evidence")
+	}
+	draft, err := artifact.ReadJSON[captionPreflight](ctx, store, e.Preflight, maxArtifact)
+	if err != nil {
+		return record, err
+	}
+	h, err := artifact.ReadJSON[captionHypotheses](ctx, store, draft.Hypotheses, maxArtifact)
+	if err != nil {
+		return record, err
+	}
+	draft, err = loadCaptionPreflight(ctx, store, record, h, e.Preflight)
+	if err != nil {
+		return record, err
+	}
+	resolution, err := loadCaptionResolution(ctx, store, record.Plan, draft, e.Preflight, e.Resolution)
+	if err != nil {
+		return record, err
+	}
+	texts := make([]string, len(resolution.Verdicts))
+	for i, v := range resolution.Verdicts {
+		texts[i] = v.After
+	}
+	record.Plan, err = videoingest.ApplyCaptionText(record.Plan, texts)
+	if err != nil {
+		return record, err
+	}
+	record.CaptionTextEvidence = &ref
+	return record, nil
+}
+func applyCaptionTextDecision(ctx context.Context, store artifact.Store, record hfPlanRecord, preflight, resolution artifact.Ref) (hfPlanRecord, error) {
+	ref, err := saveJSON(ctx, store, captionTextEvidence{Schema: "agentfactory.caption-text-evidence/v1", Preflight: preflight, Resolution: resolution})
+	if err != nil {
+		return record, err
+	}
+	return replayCaptionTextDecision(ctx, store, record, ref)
 }

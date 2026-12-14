@@ -6,6 +6,9 @@ import (
 	"unicode"
 )
 
+// CaptionMaxRunes is the current editing renderer caption limit.
+const CaptionMaxRunes = 28
+
 // ApplyCaptionText preserves the ASR timeline and every spoken number token.
 // This does not edit speech; callers must retain source-bound review evidence.
 func ApplyCaptionText(p EditingPlan, corrected []string) (EditingPlan, error) {

@@ -314,6 +314,7 @@ func runDirectorResearchExperiments(args []string) error {
 		return errors.New("request exceeds prompt budget")
 	}
 	packet := decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: "director-research-" + stateHash[:16], Purpose: "director_research_experiments", Prompt: prompt + "\nState SHA-256: " + stateHash + "\nTrusted provider SHA-256: " + providerHash}
+	packet = withOutputSpecification[directorExperimentProposal](packet)
 	requestRaw, e := json.MarshalIndent(packet, "", "  ")
 	if e != nil {
 		return e
@@ -332,8 +333,17 @@ func runDirectorResearchExperiments(args []string) error {
 		return errors.New("experiment output must not be a symlink")
 	}
 	actual, e := readDecision(filepath.Join(out, "request.json"))
-	if e != nil || !bytes.Equal(actual, requestRaw) {
+	if e != nil {
 		return errors.New("research request changed or missing")
+	}
+	if !bytes.Equal(actual, requestRaw) {
+		legacy := packet
+		legacy.OutputSpecification = nil
+		legacyRaw, legacyErr := json.MarshalIndent(legacy, "", "  ")
+		if legacyErr != nil || !bytes.Equal(actual, legacyRaw) {
+			return errors.New("research request changed or missing")
+		}
+		requestRaw = actual
 	}
 	lock, e := os.OpenFile(filepath.Join(out, "writer.lock"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {

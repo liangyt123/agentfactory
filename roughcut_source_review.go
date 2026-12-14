@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -53,7 +52,8 @@ func reviewOriginalSpeech(ctx context.Context, store artifact.Store, provider *d
 			// Send only issues overlapping this original context window.
 			input["projected_review_feedback"] = feedback[0].forWindow(start, end)
 		}
-		raw, err := json.Marshal(input)
+		compareEnd := min(len(base.Tokens), end+180)
+		raw, err := decisionInput(input, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "source_retake_review", Constraints: map[string]any{"core_first": start, "core_end_exclusive": end, "reviewed_token_count": end - start, "compare_end_exclusive": compareEnd, "uncertain_blocks_approval": true}})
 		if err != nil || len(raw) > 180<<10 {
 			return nil, errors.New("source review input exceeds budget")
 		}
@@ -71,7 +71,7 @@ func reviewOriginalSpeech(ctx context.Context, store artifact.Store, provider *d
 				return errors.New("original speech review incomplete or uncertain")
 			}
 			for _, p := range r.Proposals {
-				if p.First < start || p.First >= end || p.CompareLast >= min(len(base.Tokens), end+180) {
+				if p.First < start || p.First >= end || p.CompareLast >= compareEnd {
 					return errors.New("proposal outside reviewed source window")
 				}
 			}

@@ -19,21 +19,22 @@ func isArtifactContract(kind string) bool {
 }
 
 type productionResources struct {
-	Source            string
-	OutputRoot        string
-	RuntimeCatalog    string
-	GameImage         string
-	ASRPython         string
-	ASRModel          string
-	HFExecutable      string
-	HFEntry           string
-	FineAssets        *fineAssetConfig
-	RetakeGate        bool
-	TemplateProfile   *artifact.Ref
-	TemplateModel     *decisionProvider
-	ExperienceRoot    string
-	CaptionPreflight  *artifact.Ref
-	CaptionResolution *artifact.Ref
+	Source                 string
+	OutputRoot             string
+	RuntimeCatalog         string
+	GameImage              string
+	ASRPython              string
+	ASRModel               string
+	HFExecutable           string
+	HFEntry                string
+	FineAssets             *fineAssetConfig
+	RetakeGate             bool
+	TemplateProfile        *artifact.Ref
+	TemplateModel          *decisionProvider
+	ExperienceRoot         string
+	CaptionPreflight       *artifact.Ref
+	CaptionResolution      *artifact.Ref
+	SkipCaptionAudioReview bool
 }
 
 func contractField(name, kind string) recipeField {
@@ -374,7 +375,11 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 							if loadErr != nil {
 								return nil, loadErr
 							}
-							record, err = buildCaptionDecisionWithPreflight(ctx, store, record, resources.TemplateModel, source, hypotheses, &draft, &resolved)
+							if resources.SkipCaptionAudioReview {
+								record, err = applyCaptionTextDecision(ctx, store, record, preflightRef, ref)
+							} else {
+								record, err = buildCaptionDecisionWithPreflight(ctx, store, record, resources.TemplateModel, source, hypotheses, &draft, &resolved)
+							}
 						}
 					}
 				}

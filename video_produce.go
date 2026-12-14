@@ -18,31 +18,32 @@ import (
 )
 
 type localVideoRun struct {
-	SchemaVersion     string                  `json:"schema_version"`
-	Status            string                  `json:"status"`
-	Stage             string                  `json:"stage"`
-	Plan              *artifact.Ref           `json:"plan,omitempty"`
-	Approval          *artifact.Ref           `json:"approval,omitempty"`
-	SkippedCuts       []string                `json:"skipped_pause_candidates,omitempty"`
-	Steps             map[string]artifact.Ref `json:"step_outputs,omitempty"`
-	Versions          map[string]string       `json:"capability_versions,omitempty"`
-	Candidate         string                  `json:"candidate,omitempty"`
-	Final             string                  `json:"final,omitempty"`
-	FinalReview       *artifact.Ref           `json:"final_review,omitempty"`
-	RoughReview       *artifact.Ref           `json:"roughcut_review,omitempty"`
-	FineCatalog       *artifact.Ref           `json:"finecut_catalog,omitempty"`
-	FineVersion       *int                    `json:"finecut_version,omitempty"`
-	FineLayout        string                  `json:"finecut_layout,omitempty"`
-	FineVisual        *artifact.Ref           `json:"finecut_visual,omitempty"`
-	Failure           string                  `json:"failure,omitempty"`
-	Template          *artifact.Ref           `json:"template,omitempty"`
-	TemplateCheck     *artifact.Ref           `json:"template_check,omitempty"`
-	ASRReview         *artifact.Ref           `json:"asr_window_review,omitempty"`
-	CaptionResolution *artifact.Ref           `json:"caption_resolution,omitempty"`
-	CaptionPreflight  *artifact.Ref           `json:"caption_preflight,omitempty"`
-	CaptionHypotheses *artifact.Ref           `json:"caption_hypotheses,omitempty"`
-	ReusedRoughcut    *artifact.Ref           `json:"reused_roughcut_attempt,omitempty"`
-	ResumedFrom       string                  `json:"resumed_from,omitempty"`
+	SchemaVersion             string                  `json:"schema_version"`
+	Status                    string                  `json:"status"`
+	Stage                     string                  `json:"stage"`
+	Plan                      *artifact.Ref           `json:"plan,omitempty"`
+	Approval                  *artifact.Ref           `json:"approval,omitempty"`
+	SkippedCuts               []string                `json:"skipped_pause_candidates,omitempty"`
+	Steps                     map[string]artifact.Ref `json:"step_outputs,omitempty"`
+	Versions                  map[string]string       `json:"capability_versions,omitempty"`
+	Candidate                 string                  `json:"candidate,omitempty"`
+	Final                     string                  `json:"final,omitempty"`
+	FinalReview               *artifact.Ref           `json:"final_review,omitempty"`
+	RoughReview               *artifact.Ref           `json:"roughcut_review,omitempty"`
+	FineCatalog               *artifact.Ref           `json:"finecut_catalog,omitempty"`
+	FineVersion               *int                    `json:"finecut_version,omitempty"`
+	FineLayout                string                  `json:"finecut_layout,omitempty"`
+	FineVisual                *artifact.Ref           `json:"finecut_visual,omitempty"`
+	Failure                   string                  `json:"failure,omitempty"`
+	Template                  *artifact.Ref           `json:"template,omitempty"`
+	TemplateCheck             *artifact.Ref           `json:"template_check,omitempty"`
+	ASRReview                 *artifact.Ref           `json:"asr_window_review,omitempty"`
+	CaptionResolution         *artifact.Ref           `json:"caption_resolution,omitempty"`
+	CaptionAudioReviewSkipped bool                    `json:"caption_audio_review_skipped,omitempty"`
+	CaptionPreflight          *artifact.Ref           `json:"caption_preflight,omitempty"`
+	CaptionHypotheses         *artifact.Ref           `json:"caption_hypotheses,omitempty"`
+	ReusedRoughcut            *artifact.Ref           `json:"reused_roughcut_attempt,omitempty"`
+	ResumedFrom               string                  `json:"resumed_from,omitempty"`
 }
 
 func writeLocalVideoJSON(path string, value any) error {
@@ -194,6 +195,7 @@ func runVideoProduce(args []string) (retErr error) {
 	fineCatalogPath := fs.String("finecut-catalog", "data/finecut-runtime.json", "approved finecut runtime catalog")
 	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed, runtime or autonomous")
 	decisionKind := fs.String("decision-provider", "external", "external host (default) or explicitly configured local model")
+	skipCaptionAudioReview := fs.Bool("skip-caption-audio-review", false, "skip audio caption review after LLM text review; keep output as an unapproved candidate")
 	decisionMCP := fs.String("decision-mcp", "", "trusted local stdio MCP review configuration")
 	decisionWait := fs.Duration("decision-wait", 10*time.Minute, "per external decision deadline, bounded by production phase deadline")
 	repairs := fs.Int("max-retake-repairs", 3, "autonomous roughcut repair budget 1..3")
@@ -249,6 +251,9 @@ func runVideoProduce(args []string) (retErr error) {
 				}
 			}
 		}
+	}
+	if *skipCaptionAudioReview && (!*execute || *mode != "autonomous" || *template == "" || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly) {
+		return errors.New("skip-caption-audio-review requires autonomous template execution and cannot be combined with caption-only modes")
 	}
 	if *reuseResolved != "" && (*reuseCaption == "" || *template == "" || *captionResolutionOnly || *captionPreflightOnly || *captionAuditOnly) {
 		return errors.New("reuse-caption-resolution requires template and reuse-caption-preflight in full production")
@@ -377,7 +382,7 @@ func runVideoProduce(args []string) (retErr error) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		return err
 	}
-	report := localVideoRun{SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", Stage: "prepare", ResumedFrom: resume.Root}
+	report := localVideoRun{SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", Stage: "prepare", ResumedFrom: resume.Root, CaptionAudioReviewSkipped: *skipCaptionAudioReview}
 	if retakeModel != nil {
 		if err := retakeModel.bind(root); err != nil {
 			return err
@@ -641,7 +646,7 @@ func runVideoProduce(args []string) (retErr error) {
 	var profileRef *artifact.Ref
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
 		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
-		TemplateProfile: profileRef, TemplateModel: retakeModel, ExperienceRoot: experienceRoot}
+		TemplateProfile: profileRef, TemplateModel: retakeModel, ExperienceRoot: experienceRoot, SkipCaptionAudioReview: *skipCaptionAudioReview}
 	if *mode == "autonomous" && acceptedRough == nil {
 		report.Stage = "autonomous_roughcut"
 		cycle, selected, review, err := runAutoRoughcut(ctx, store, resources, planRef, approvalRef, retakeModel, *repairs)
@@ -895,6 +900,11 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	report.Candidate = video
+	report.CaptionAudioReviewSkipped = *skipCaptionAudioReview
+	if *skipCaptionAudioReview {
+		report.Status, report.Stage = "candidate_caption_audio_review_skipped", "caption_review_pending"
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
 	report.Status, report.Stage = "candidate_needs_review", "independent_verification"
 	mediaRef, err := capabilityRef(results["roughcut"], "media")
 	if err != nil {

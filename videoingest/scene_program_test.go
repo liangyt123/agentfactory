@@ -29,3 +29,33 @@ func TestSceneProgramRequiresFullCoverageAndBoundText(t *testing.T) {
 		t.Fatal("missing timeline or independent layer")
 	}
 }
+
+func TestSceneGeometryContractMatchesValidator(t *testing.T) {
+	limits := SceneGeometryContract()
+	valid := SceneBox{W: limits.MinBoxSize, H: limits.MinBoxSize}
+	if !validSceneBox(valid, limits.LayerMaxY, 60) {
+		t.Fatal("minimum valid box rejected")
+	}
+	invalid := valid
+	invalid.H = limits.MinBoxSize - 1
+	if validSceneBox(invalid, limits.LayerMaxY, 60) {
+		t.Fatal("box below advertised minimum accepted")
+	}
+	valid.X = limits.CanvasWidth - valid.W
+	if !validSceneBox(valid, limits.LayerMaxY, 60) {
+		t.Fatal("edge placement rejected")
+	}
+	valid.X++
+	if validSceneBox(valid, limits.LayerMaxY, 60) {
+		t.Fatal("box beyond advertised canvas accepted")
+	}
+}
+
+func TestSceneGeometryFailureIdentifiesInvalidLayer(t *testing.T) {
+	p := EditingPlan{Frames: 90}
+	scene := Scene{StartFrame: 0, EndFrame: 90, Background: "#123456", Presenter: SceneBox{W: 720, H: 1280}, Layers: []SceneLayer{{Kind: "shape", Box: SceneBox{W: 200, H: 18}, Color: "#123456"}}}
+	err := (SceneProgram{Scenes: []Scene{scene}}).Validate(p)
+	if err == nil || !strings.Contains(err.Error(), "scene 0 layer 0") || !strings.Contains(err.Error(), "height=18") || !strings.Contains(err.Error(), "min_size=20") {
+		t.Fatal("missing actionable diagnostic", err)
+	}
+}

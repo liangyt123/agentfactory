@@ -105,7 +105,7 @@ command, arguments and revision with a real trusted ACP harness):
 {"Transport":"acp","Parallel":1,"ACP":{"Command":"/absolute/path/to/acp-agent","Args":[],"Revision":"verified-agent-build"}}
 ```
 
-ACP-only starts one bounded stdio session per decision. The Go adapter uses
+ACP uses bounded stdio sessions. The Go adapter uses
 github.com/coder/acp-go-sdk v0.13.5, not a hand-written JSON-RPC client.
 Optional ACP.Cwd must be absolute; ACP.Model selects an advertised model
 config option, or use ACP.ConfigOptionID and ACP.ConfigOptionValue together.
@@ -153,8 +153,11 @@ a running job or an untrusted journal. Unset this variable for new,
 independent evaluations.
 
 The provider indexes at most 4096 prior requests. It compares schema,
-purpose, complete prompt and ordered media manifests, excluding only the
-numbered request ID (which may differ under concurrency). It rechecks the
+purpose, complete prompt, inferred output specification and ordered media
+manifests, excluding only the numbered request ID. A prior request that predates
+the inferred type shape may match when all other content is exact. Its replay
+record marks the missing prior specification and the current typed validator
+still runs. It is not evidence the original model received the new guidance. It rechecks the
 old request bytes, media digests, response identity and any prior acceptance
 receipt. The new run still applies its current typed validators. A complete
 response written just before interruption can be revalidated even if the
@@ -205,3 +208,58 @@ restore template study/render work, enforce identical model binaries or
 provide a cross-process lease. Keep old artifacts and run directories
 private and unchanged. Older runs without the identity marker can use the
 existing manual reuse options only.
+
+### ACP text request costs
+
+ACP preflight groups up to 48 cues, focused resolution up to 12 disputed
+cues, and initial planning up to 8 scene slots. Larger batches fall back to
+the previous sizes before dispatch if the combined input exceeds 48 KiB.
+Focused resolution shares identical neighboring hypotheses by cue ID. Asset
+indices remain global when planning omits assets outside the batch interval.
+Repair stays at four slots. Each returned item must pass the existing domain checks.
+
+ACP.StageTurns defaults to 2 (also when set to zero). Set 1 for a fresh
+session per request or 2–4 for bounded reuse within a single caption
+preflight, focused resolution or initial scene planning loop. Media, repair
+and independent evaluation stay separate. Each turn carries its own request
+hash and complete task. A failed turn ends the session without automatic retry.
+The private acp-usage.json records the session digest, turn and optional
+harness usage. Missing usage is unknown. Some providers report cumulative
+counts, so compare accounting semantics before summing. History can increase
+input tokens when prefix caching is unavailable.
+
+Offline regrouping of 52 historical disputed cues reduced nine prompts to
+five and 187,961 UTF-8 bytes to 135,711. This measures prompt size only.
+Actual harness tokens, output accuracy and retries require live measurement.
+
+## Task-specific output specifications
+
+Decision callers can include a versioned output_specification alongside the
+source-bound task data. The selected domain capability supplies the output
+kind and its current constraints. The task supplies timing, evidence and
+other instance-specific values. The model must treat source material as
+untrusted. The domain validator remains authoritative and a valid response
+is not evidence that the creative result meets its quality policy.
+
+Scene planning sends geometry limits from SceneGeometryContract, which is
+also used by the renderer's scene validator. Caption review carries cue IDs
+and caption limits from the current batch and caption validator. ASR, roughcut
+and visual review callers include applicable per-task evidence identifiers
+and constraints; existing prompts remain the source for rules not yet
+expressed as structured metadata. Those values describe this
+renderer only. They are not defaults for other domains. The generic decision provider and legacy file-based director requests include
+an inferred JSON type shape derived from their Go result types. The shape is
+guidance only and deliberately omits inferred required-field lists. Unsupported
+shapes are explicitly marked unavailable. Task-specific cross-field and
+semantic rules still come from each domain and are not inferred from types.
+The transport does not enforce the inferred schema. Validation errors still need to be
+returned as scoped feedback to the existing production lifecycle before
+automatic correction can be claimed. Provider schema negotiation and actual
+output quality remain separate checks.
+
+A prior request that predates a new domain-specific task prompt is not an
+exact match, even if it concerns the same source. The replay bridge may reuse
+legacy results when only the inferred Go type shape is absent, records that
+fact and always reruns the current typed validator. New or changed task data
+and constraints do not silently match an old request. This can require a new
+model call and does not establish independent verification.

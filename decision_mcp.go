@@ -14,6 +14,7 @@ import (
 )
 
 type decisionBridge struct {
+	stageTurns          int
 	slots               chan struct{}
 	text, review, audio func(context.Context, string, string) (json.RawMessage, error)
 }
@@ -37,6 +38,10 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 	}
 	b := &decisionBridge{slots: make(chan struct{}, cfg.Parallel)}
 	if cfg.ACP != nil {
+		b.stageTurns = cfg.ACP.StageTurns
+		if b.stageTurns == 0 {
+			b.stageTurns = 2
+		}
 		b.text, err = acpDecisionCall(*cfg.ACP)
 		if err != nil {
 			return nil, err

@@ -102,9 +102,10 @@ func openDecisionReplay(root string) (*decisionReplay, error) {
 	return r, nil
 }
 
-// Replay only the exact request content and evidence. A missing prior response
-// is an ambiguous external effect, not a reason to retry the agent. A response
-// present before the previous process crashed can be validated by the caller.
+// Replay an exact request and evidence, or a legacy request that differs
+// only by lacking the current inferred output type guidance. The replay
+// receipt records the legacy case and the caller revalidates the result.
+// A missing response is an ambiguous effect, never a reason to redispatch.
 func (r *decisionReplay) restore(ctx context.Context, dir, hash string, req decisionRequest) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -115,6 +116,19 @@ func (r *decisionReplay) restore(ctx context.Context, dir, hash string, req deci
 	}
 	r.mu.Lock()
 	old, found := r.entries[key]
+	legacySpec := false
+	if !found && req.OutputSpecification != nil {
+		legacy := req
+		legacy.OutputSpecification = nil
+		legacyKey, keyErr := replayKey(legacy)
+		if keyErr != nil {
+			r.mu.Unlock()
+			return false, keyErr
+		}
+		if previous, ok := r.entries[legacyKey]; ok {
+			key, old, found, legacySpec = legacyKey, previous, true, true
+		}
+	}
 	if !found {
 		r.mu.Unlock()
 		return false, nil
@@ -177,7 +191,7 @@ func (r *decisionReplay) restore(ctx context.Context, dir, hash string, req deci
 		"schema":          "agentfactory.external-decision-replay/v1",
 		"prior_directory": old.dir, "prior_request_sha256": old.hash,
 		"prior_response_sha256": responseHash, "prior_accepted": accepted,
-		"request_sha256": hash,
+		"request_sha256": hash, "prior_missing_output_specification": legacySpec,
 	}); err != nil {
 		return false, err
 	}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"path/filepath"
 
@@ -101,23 +100,27 @@ func buildCaptionPreflight(ctx context.Context, store artifact.Store, p *decisio
 	if err != nil {
 		return e, empty, err
 	}
+	ctx, closeStage := p.textStage(ctx)
+	defer closeStage()
 	// Review even agreeing ASR hypotheses: both can misrecognize domain terms.
 	cues := record.Plan.Captions
-	for i := 0; i < len(cues); i += 24 {
-		end := min(i+24, len(cues))
-		input, err := json.Marshal(map[string]any{"first": i, "end_exclusive": end, "context": h.Items[max(0, i-5):min(len(cues), end+5)]})
+	for i := 0; i < len(cues); {
+		end, input, err := captionBatch(p, i, len(cues), 24, func(end int) ([]byte, error) {
+			return decisionInput(map[string]any{"first": i, "end_exclusive": end, "context": h.Items[max(0, i-5):min(len(cues), end+5)]}, captionSpecification(cueNumbers(i, end)))
+		})
 		if err != nil || len(input) > 180<<10 {
 			return e, empty, errors.New("caption preflight prompt exceeds budget")
 		}
 		type result struct {
 			Items []captionVerdict `json:"items"`
 		}
-		prompt := "Text-only caption preflight: inspect every cue, including agreeing ASR hypotheses. Propose obvious contextual spelling and domain terminology corrections, not rewriting or fact-checking the speaker. Keep numbers, negations and meaning unchanged. If a word is ambiguous, numeric or meaning-changing, or the original/output cue boundary makes it unclear, mark uncertain and keep before unchanged; the workflow will request focused ASR. Retain means no obvious text issue, NOT verified audio. Correct is a draft only. Do not claim to have heard speech. Output JSON {items:[{cue,before,after,status:retain|correct|uncertain,reason}]} for every cue in [first,end_exclusive), ordered; before is exact output_asr, after at most 28 characters. INPUT:\n" + string(input)
+		prompt := "Text-only caption preflight: inspect every cue, including agreeing ASR hypotheses. Propose obvious contextual spelling and domain terminology corrections, not rewriting or fact-checking the speaker. Keep numbers, negations and meaning unchanged. If a word is ambiguous, numeric or meaning-changing, or the original/output cue boundary makes it unclear, mark uncertain and keep before unchanged; the workflow will request focused ASR. Retain means no obvious text issue, NOT verified audio. Correct is a draft only. Do not claim to have heard speech. Output JSON {items:[{cue,before,after,status:retain|correct|uncertain,reason}]} for every cue in [first,end_exclusive), ordered; before is exact output_asr, respect output_specification for cue IDs and maximum text length. INPUT:\n" + string(input)
 		r, err := decideJSON[result](ctx, p, "caption-text-preflight", prompt, func(r result) error { return validateCaptionVerdicts(cues[i:end], i, r.Items) })
 		if err != nil {
 			return e, empty, err
 		}
 		e.Draft = append(e.Draft, r.Items...)
+		i = end
 	}
 	windows, err := captionProbeWindows(record.Plan, e.Draft)
 	if err != nil {

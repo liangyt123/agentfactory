@@ -81,7 +81,7 @@ func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout 
 		var b strings.Builder
 		for j < len(tokens) && tokens[j].Segment == tokens[i].Segment {
 			next := b.String() + tokens[j].Text
-			if utf8.RuneCountInString(strings.TrimSpace(next)) > 28 {
+			if utf8.RuneCountInString(strings.TrimSpace(next)) > CaptionMaxRunes {
 				if j == i {
 					return p, errors.New("single ASR token exceeds caption width")
 				}
@@ -138,7 +138,7 @@ func (p EditingPlan) Validate() error {
 	var last int64
 	for _, c := range p.Captions {
 		if c.StartFrame < last || c.EndFrame <= c.StartFrame || c.EndFrame > p.Frames ||
-			!utf8.ValidString(c.Text) || strings.TrimSpace(c.Text) == "" || utf8.RuneCountInString(c.Text) > 28 ||
+			!utf8.ValidString(c.Text) || strings.TrimSpace(c.Text) == "" || utf8.RuneCountInString(c.Text) > CaptionMaxRunes ||
 			strings.ContainsAny(c.Text, "\r\n") {
 			return errors.New("invalid caption text or timing")
 		}

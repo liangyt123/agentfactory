@@ -50,14 +50,36 @@ type SceneLayer struct {
 	Keyframes []SceneKey `json:"keyframes,omitempty"`
 }
 
+// SceneGeometryLimits is the renderer's current per-scene geometry contract.
+type SceneGeometryLimits struct {
+	CanvasWidth    int `json:"canvas_width"`
+	CanvasHeight   int `json:"canvas_height"`
+	LayerMaxY      int `json:"layer_max_y"`
+	MinBoxSize     int `json:"minimum_box_size"`
+	MaxLayers      int `json:"max_layers"`
+	MaxEntryFrames int `json:"max_entry_frames"`
+}
+
+func SceneGeometryContract() SceneGeometryLimits {
+	return SceneGeometryLimits{CanvasWidth: 720, CanvasHeight: 1280, LayerMaxY: 1000, MinBoxSize: 20, MaxLayers: 12, MaxEntryFrames: 30}
+}
+
 var sceneColor = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
 
 func validSceneBox(b SceneBox, height int, frames int64) bool {
-	return b.X >= 0 && b.Y >= 0 && b.W >= 20 && b.H >= 20 &&
-		b.W <= 720 && b.H <= height && b.X <= 720-b.W && b.Y <= height-b.H &&
+	limits := SceneGeometryContract()
+	return b.X >= 0 && b.Y >= 0 && b.W >= limits.MinBoxSize && b.H >= limits.MinBoxSize &&
+		b.W <= limits.CanvasWidth && b.H <= height && b.X <= limits.CanvasWidth-b.W && b.Y <= height-b.H &&
 		b.Radius >= 0 && b.Radius <= min(b.W, b.H)/2 &&
 		b.Rotation >= -180 && b.Rotation <= 180 && b.Entry >= 0 &&
-		b.Entry <= 30 && int64(b.Entry) < frames
+		b.Entry <= limits.MaxEntryFrames && int64(b.Entry) < frames
+}
+
+// Report numerical evidence from the same limits used by validation. No
+// source text or media contents are included in errors.
+func sceneBoxError(scene, layer int, b SceneBox, height int, frames int64) error {
+	limits := SceneGeometryContract()
+	return fmt.Errorf("scene %d layer %d invalid box x=%d y=%d width=%d height=%d radius=%d rotation=%d entry=%d; bounds min_size=%d max_width=%d max_height=%d max_entry=%d available_frames=%d", scene, layer, b.X, b.Y, b.W, b.H, b.Radius, b.Rotation, b.Entry, limits.MinBoxSize, limits.CanvasWidth, height, limits.MaxEntryFrames, frames)
 }
 
 func (p SceneProgram) Validate(plan EditingPlan) error {
@@ -65,18 +87,25 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 		return errors.New("invalid scene coverage")
 	}
 	var end int64
-	for _, s := range p.Scenes {
+	limits := SceneGeometryContract()
+	for sceneIndex, s := range p.Scenes {
 		n := s.EndFrame - s.StartFrame
+		if !validSceneBox(s.Presenter, limits.CanvasHeight, n) {
+			return sceneBoxError(sceneIndex, -1, s.Presenter, limits.CanvasHeight, n)
+		}
 		if s.StartFrame != end || n <= 0 || n > 900 || s.EndFrame > plan.Frames ||
-			!sceneColor.MatchString(s.Background) || !validSceneBox(s.Presenter, 1280, n) || len(s.Layers) > 12 ||
+			!sceneColor.MatchString(s.Background) || len(s.Layers) > limits.MaxLayers ||
 			s.BackdropBlur < 0 || s.BackdropBlur > 24 || s.FlashFrames < 0 || s.FlashFrames > 12 || int64(s.FlashFrames) >= n ||
 			!validSceneKeys(s.PresenterMotion, n, s.Presenter.Entry) {
 			return errors.New("invalid scene interval, geometry or background")
 		}
-		for _, l := range s.Layers {
+		for layerIndex, l := range s.Layers {
 			endOffset := sceneLayerEnd(l, n)
+			if !validSceneBox(l.Box, limits.LayerMaxY, endOffset-int64(l.Delay)) {
+				return sceneBoxError(sceneIndex, layerIndex, l.Box, limits.LayerMaxY, endOffset-int64(l.Delay))
+			}
 			if l.Delay < 0 || int64(l.Delay) >= n || endOffset <= int64(l.Delay) || endOffset > n ||
-				!validSceneBox(l.Box, 1000, endOffset-int64(l.Delay)) || !validSceneKeys(l.Keyframes, endOffset-int64(l.Delay), l.Box.Entry) ||
+				!validSceneKeys(l.Keyframes, endOffset-int64(l.Delay), l.Box.Entry) ||
 				l.Depth < -15 || l.Depth > 30 ||
 				!sceneColor.MatchString(l.Color) || l.MoveX < -720 || l.MoveX > 720 || l.MoveY < -1000 || l.MoveY > 1000 {
 				return errors.New("invalid scene layer")

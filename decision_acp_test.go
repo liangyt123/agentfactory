@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -192,6 +193,126 @@ func TestACPExternalDecision(t *testing.T) {
 		t.Fatalf("unexpected handoff: %v %v", got, err)
 	}
 	if _, err := os.Stat(filepath.Join(p.root, "000001-test", "accepted.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestACPBatchBudget(t *testing.T) {
+	p := &decisionProvider{bridge: &decisionBridge{text: func(context.Context, string, string) (json.RawMessage, error) {
+		t.Fatal("unexpected dispatch")
+		return nil, nil
+	}}}
+	for _, tc := range []struct{ first, total, bytes, want int }{{0, 52, 100, 12}, {48, 52, 100, 52}, {12, 52, 49 << 10, 18}} {
+		end, _, err := captionBatch(p, tc.first, tc.total, 6, func(end int) ([]byte, error) {
+			if end-tc.first > 6 {
+				return make([]byte, tc.bytes), nil
+			}
+			return []byte("[]"), nil
+		})
+		if err != nil || end != tc.want {
+			t.Fatalf("case %+v: end=%d err=%v", tc, end, err)
+		}
+	}
+	p.bridge = nil
+	end, _, err := captionBatch(p, 0, 52, 6, func(int) ([]byte, error) { return []byte("[]"), nil })
+	if err != nil || end != 6 {
+		t.Fatal("file mode batch changed")
+	}
+}
+
+// Fixture returns malformed JSON first and a valid response on a later turn.
+// The rejected bytes must remain available for diagnosing the repair.
+func TestACPJSONRepairFixture(t *testing.T) {
+	if os.Args[len(os.Args)-1] != "acp-json-repair-fixture" {
+		return
+	}
+	scanner := bufio.NewScanner(os.Stdin)
+	enc := json.NewEncoder(os.Stdout)
+	var hash string
+	turns := 0
+	for scanner.Scan() {
+		var m struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params struct {
+				Prompt []struct {
+					Text string `json:"text"`
+				} `json:"prompt"`
+			} `json:"params"`
+		}
+		if json.Unmarshal(scanner.Bytes(), &m) != nil {
+			os.Exit(2)
+		}
+		var out any
+		switch m.Method {
+		case "initialize":
+			out = map[string]any{"protocolVersion": 1, "authMethods": []any{}, "agentCapabilities": map[string]any{}}
+		case "session/new":
+			out = map[string]any{"sessionId": "json-repair"}
+		case "session/prompt":
+			turns++
+			if turns == 1 {
+				if !strings.Contains(m.Params.Prompt[0].Text, "agentfactory.go-output-shape/v1") {
+					os.Exit(6)
+				}
+				re := regexp.MustCompile(`request_sha256":"([0-9a-f]{64})"`)
+				match := re.FindStringSubmatch(m.Params.Prompt[0].Text)
+				if len(match) != 2 {
+					os.Exit(3)
+				}
+				hash = match[1]
+			}
+			text := `{"schema":"agentfactory.external-decision-response/v1","request_sha256":"` + hash + `","reviewer":"fixture","result":{"ok":true}}`
+			if turns == 1 {
+				text = text[:len(text)-1]
+			}
+			if err := enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "json-repair", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": text}}}}); err != nil {
+				os.Exit(4)
+			}
+			out = map[string]any{"stopReason": "end_turn"}
+		default:
+			continue
+		}
+		if err := enc.Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": out}); err != nil {
+			os.Exit(5)
+		}
+	}
+	os.Exit(0)
+}
+
+func TestACPJSONRepairIsBoundAndRecorded(t *testing.T) {
+	root := t.TempDir()
+	p, err := newDecisionProvider("external", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.bind(root); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(root, "config.json")
+	if err = writeDecision(config, map[string]any{"Transport": "acp", "Parallel": 1, "ACP": map[string]any{"Command": os.Args[0], "Revision": "fixture", "Args": []string{"-test.run=^TestACPJSONRepairFixture$", "acp-json-repair-fixture"}}}); err != nil {
+		t.Fatal(err)
+	}
+	closeBridge, err := connectDecisionBridge(context.Background(), config, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeBridge()
+	ctx, closeStage := p.textStage(context.Background())
+	defer closeStage()
+	result, err := externalDecision(ctx, p, "test", "return JSON", func(x map[string]bool) error {
+		if !x["ok"] {
+			return errors.New("not ok")
+		}
+		return nil
+	})
+	if err != nil || !result["ok"] {
+		t.Fatal(result, err)
+	}
+	if _, err = os.Stat(filepath.Join(p.root, "000001-test", "acp-invalid-json.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(filepath.Join(p.root, "000001-test", "accepted.json")); err != nil {
 		t.Fatal(err)
 	}
 }

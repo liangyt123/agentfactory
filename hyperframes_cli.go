@@ -20,9 +20,10 @@ type hfPlanRecord struct {
 	Transcript    artifact.Ref            `json:"transcript"`
 	Plan          videoingest.EditingPlan `json:"plan"`
 
-	CaptionEvidence *artifact.Ref `json:"caption_evidence,omitempty"`
-	AssetEvidence   *artifact.Ref `json:"asset_evidence,omitempty"`
-	SceneEvidence   *artifact.Ref `json:"scene_evidence,omitempty"`
+	CaptionTextEvidence *artifact.Ref `json:"caption_text_evidence,omitempty"`
+	CaptionEvidence     *artifact.Ref `json:"caption_evidence,omitempty"`
+	AssetEvidence       *artifact.Ref `json:"asset_evidence,omitempty"`
+	SceneEvidence       *artifact.Ref `json:"scene_evidence,omitempty"`
 }
 
 type hfRenderRecord struct {
@@ -49,6 +50,12 @@ func compileHFPlan(ctx context.Context, store artifact.Store, source string, tra
 func renderHFPlan(ctx context.Context, store artifact.Store, ref artifact.Ref, record hfPlanRecord, source, output string, provider videoingest.HyperFrames) (hfRenderRecord, error) {
 	out := hfRenderRecord{SchemaVersion: "agentfactory.hyperframes-export/v1", Plan: ref}
 	rebuilt, err := compileHFPlan(ctx, store, source, record.Transcript, record.Media, record.Plan.Title, record.Plan.Layout)
+	if record.CaptionEvidence != nil && record.CaptionTextEvidence != nil {
+		return out, errors.New("conflicting caption evidence")
+	}
+	if err == nil && record.CaptionTextEvidence != nil {
+		rebuilt, err = replayCaptionTextDecision(ctx, store, rebuilt, *record.CaptionTextEvidence)
+	}
 	if err == nil && record.CaptionEvidence != nil {
 		rebuilt, err = replayCaptionDecision(ctx, store, rebuilt, *record.CaptionEvidence)
 	}

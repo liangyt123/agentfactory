@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -191,7 +190,7 @@ func resolveASRFocus(ctx context.Context, store artifact.Store, p *decisionProvi
 	for i, h := range probes {
 		input = append(input, map[string]any{"probe": i, "range": h.Window, "words": focusWordInput(h.Alternative)})
 	}
-	raw, err := json.Marshal(map[string]any{"window": window, "original": focusWordInput(base.Segments[w.First:w.End]), "probes": input})
+	raw, err := decisionInput(map[string]any{"window": window, "original": focusWordInput(base.Segments[w.First:w.End]), "probes": input}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_focus_decision", Constraints: map[string]any{"probe_ids": cueNumbers(0, len(probes)), "status_values": []string{"resolved", "uncertain"}, "uncertain_requires_empty_patches": true}})
 	if err != nil || len(raw) > 180<<10 {
 		return nil, receipt, errors.New("focus review exceeds budget")
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"time"
@@ -16,11 +17,13 @@ import (
 )
 
 type templateFineAttempt struct {
-	Plan      artifact.Ref         `json:"plan"`
-	Render    artifact.Ref         `json:"render"`
-	Rhythm    finevisual.Rhythm    `json:"rhythm"`
-	Visual    finevisual.Report    `json:"visual"`
-	Editorial []sceneVisualVerdict `json:"editorial"`
+	Plan         artifact.Ref         `json:"plan"`
+	Render       artifact.Ref         `json:"render"`
+	Rhythm       finevisual.Rhythm    `json:"rhythm"`
+	Visual       finevisual.Report    `json:"visual"`
+	Editorial    []sceneVisualVerdict `json:"editorial"`
+	Screen       *artifact.Ref        `json:"screen,omitempty"`
+	ScreenReview *artifact.Ref        `json:"screen_review,omitempty"`
 }
 
 // Select scene batches using actual measured failed windows or pixel
@@ -206,11 +209,70 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		if err != nil {
 			return v, err
 		}
+		screen, err := screenRenderedVideo(ctx, path, r.Receipt.VideoSHA256, record.Plan, visual, rhythm)
+		if err != nil {
+			return v, err
+		}
+		if record.CaptionEvidence != nil {
+			captions, readErr := artifact.ReadJSON[captionDecisionEvidence](ctx, store, *record.CaptionEvidence, maxArtifact)
+			if readErr != nil || captions.SourceSHA != record.Plan.SourceSHA256 || captions.Transcript != record.Transcript || len(captions.Verdicts) != len(record.Plan.Captions) {
+				return v, errors.New("caption screening evidence identity mismatch")
+			}
+			for i, verdict := range captions.Verdicts {
+				if verdict.Status != "retain" || verdict.Before != verdict.After {
+					cue := record.Plan.Captions[i]
+					screen.Risks = append(screen.Risks, videoRisk{max(0, cue.StartFrame*1000/int64(record.Plan.FPS)-1000), min(record.Plan.Frames*1000/int64(record.Plan.FPS), cue.EndFrame*1000/int64(record.Plan.FPS)+1000), "caption_disagreement", "Caption review produced a correction or uncertainty"})
+				}
+			}
+		}
+		if record.CaptionTextEvidence != nil {
+			textEvidence, readErr := artifact.ReadJSON[captionTextEvidence](ctx, store, *record.CaptionTextEvidence, maxArtifact)
+			if readErr != nil || textEvidence.Schema != "agentfactory.caption-text-evidence/v1" {
+				return v, errors.New("invalid text caption screening evidence")
+			}
+			resolution, readErr := artifact.ReadJSON[captionResolution](ctx, store, textEvidence.Resolution, maxArtifact)
+			if readErr != nil || resolution.Preflight != textEvidence.Preflight || len(resolution.Verdicts) != len(record.Plan.Captions) {
+				return v, errors.New("unbound text caption screening evidence")
+			}
+			for i, verdict := range resolution.Verdicts {
+				if verdict.Status != "retain" || verdict.Before != verdict.After {
+					cue := record.Plan.Captions[i]
+					screen.Risks = append(screen.Risks, videoRisk{max(0, cue.StartFrame*1000/int64(record.Plan.FPS)-1000), min(record.Plan.Frames*1000/int64(record.Plan.FPS), cue.EndFrame*1000/int64(record.Plan.FPS)+1000), "caption_disagreement", "LLM text review produced a correction or uncertainty; audio review was skipped"})
+				}
+			}
+		}
+		if err := sampleScreenRisks(ctx, store, path, record.Plan, &screen); err != nil {
+			return v, err
+		}
+		screenIdentity, err := videoingest.RoughCutSource(ctx, path, videoingest.FFmpegToolchain{})
+		if err != nil || screenIdentity.SHA256 != r.Receipt.VideoSHA256 {
+			return v, errors.New("candidate changed during screening")
+		}
+		screenRef, err := saveJSON(ctx, store, screen)
+		if err != nil {
+			return v, err
+		}
+		// Persist before external review, so unavailable media reviewers do not
+		// erase diagnostic evidence.
+		fmt.Fprintln(os.Stderr, "Video screen artifact:", screenRef.SHA256)
+		var screenReview *artifact.Ref
+		reviewRef, screenReviewErr := reviewScreenSamples(ctx, store, resources.TemplateModel, record.Plan, screen, screenRef)
+		if screenReviewErr != nil {
+			unknownRef, saveErr := saveJSON(ctx, store, map[string]any{"schema": "agentfactory.video-screen-review-unavailable/v1", "screen": screenRef, "status": "uncertain", "reason": screenReviewErr.Error()})
+			if saveErr != nil {
+				return v, saveErr
+			}
+			screenReview = &unknownRef
+			fmt.Fprintln(os.Stderr, "Sampled frame review unavailable artifact:", unknownRef.SHA256)
+		} else if reviewRef.SHA256 != "" {
+			screenReview = &reviewRef
+			fmt.Fprintln(os.Stderr, "Sampled frame review artifact:", reviewRef.SHA256)
+		}
 		items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, false)
 		if err != nil {
 			return v, err
 		}
-		a := templateFineAttempt{Plan: candidate, Render: rref, Rhythm: rhythm, Visual: visual, Editorial: items}
+		a := templateFineAttempt{Plan: candidate, Render: rref, Rhythm: rhythm, Visual: visual, Editorial: items, Screen: &screenRef, ScreenReview: screenReview}
 		v.Receipt, err = saveJSON(ctx, store, a)
 		if err != nil {
 			return v, err

@@ -80,3 +80,32 @@ func TestSDKReviewCancel(t *testing.T) {
 		t.Fatalf("cancel did not stop ACP promptly: %v", err)
 	}
 }
+
+func TestStageReuseAndRotation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cfg := Config{Command: os.Args[0], Args: []string{"-test.run=^TestAgentFixture$", "acp-fixture"}}
+	stage := NewStage(ctx, 2)
+	defer stage.Close()
+	var first *sessionRunner
+	for i, turn := range []int{1, 2, 1} {
+		call, stop := context.WithCancel(ctx)
+		result, err := stage.Text(call, cfg, "review")
+		stop()
+		if err != nil || result.Text != "hello" || result.Turn != turn {
+			t.Fatalf("call %d: %+v %v", i, result, err)
+		}
+		switch i {
+		case 0:
+			first = stage.runner
+		case 1:
+			if stage.runner != nil || first == nil || first.client.output.String() != "hello" {
+				t.Fatal("rotation failed")
+			}
+		case 2:
+			if stage.runner == first {
+				t.Fatal("session leaked across rotation")
+			}
+		}
+	}
+}

@@ -39,6 +39,8 @@ type Result struct {
 	Text       string
 	StopReason string
 	SessionID  string
+	Usage      *acp.Usage
+	Turn       int
 }
 
 // Run preserves the existing text-only entry point.
@@ -49,8 +51,65 @@ func Run(ctx context.Context, cfg Config, prompt string) (Result, error) {
 // RunMedia negotiates image/audio support before sending private evidence.
 // Unsupported media never falls back to text-only review.
 func RunMedia(ctx context.Context, cfg Config, prompt string, media []Attachment) (Result, error) {
-	var result Result
-	if strings.TrimSpace(cfg.Command) == "" || strings.TrimSpace(prompt) == "" || len(prompt) > maxMessageBytes {
+
+	stage := NewStage(ctx, 1)
+	defer stage.Close()
+	return stage.run(ctx, cfg, prompt, media)
+}
+
+// Stage belongs to one sequential planning loop. Its lifetime spans the
+// individual decision deadlines. Never share a stage across reviewers.
+type Stage struct {
+	lifetime       context.Context
+	maxTurns, turn int
+	runner         *sessionRunner
+}
+type sessionRunner struct {
+	conn   *acp.ClientSideConnection
+	client *reviewClient
+	id     acp.SessionId
+	caps   acp.PromptCapabilities
+	close  func()
+}
+
+func NewStage(ctx context.Context, maxTurns int) *Stage {
+	return &Stage{lifetime: ctx, maxTurns: maxTurns}
+}
+func (s *Stage) Close() {
+	if s.runner != nil {
+		s.runner.close()
+		s.runner = nil
+	}
+	s.turn = 0
+}
+func (s *Stage) Text(ctx context.Context, cfg Config, prompt string) (Result, error) {
+	return s.run(ctx, cfg, prompt, nil)
+}
+func (s *Stage) run(ctx context.Context, cfg Config, prompt string, media []Attachment) (Result, error) {
+	if strings.TrimSpace(prompt) == "" || len(prompt) > maxMessageBytes {
+		return Result{}, errors.New("invalid ACP prompt")
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if s.runner == nil {
+		r, err := openSession(ctx, s.lifetime, cfg, media)
+		if err != nil {
+			return Result{}, err
+		}
+		s.runner = r
+	}
+	s.turn++
+	result, err := s.runner.prompt(ctx, prompt, media, s.turn)
+	if err != nil || s.turn >= s.maxTurns {
+		s.Close()
+	}
+	return result, err
+}
+func openSession(ctx, lifetime context.Context, cfg Config, media []Attachment) (*sessionRunner, error) {
+	ready := false
+	var result *sessionRunner
+	if strings.TrimSpace(cfg.Command) == "" {
 		return result, errors.New("ACP command and bounded prompt are required")
 	}
 	limit := cfg.OutputLimit
@@ -77,9 +136,15 @@ func RunMedia(ctx context.Context, cfg Config, prompt string, media []Attachment
 	if err := validateMedia(media); err != nil {
 		return result, err
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, cfg.Command, cfg.Args...)
+	processCtx, cancel := context.WithCancel(lifetime)
+	defer func() {
+		if !ready {
+			cancel()
+		}
+	}()
+	stopSetup := context.AfterFunc(ctx, cancel)
+	defer stopSetup()
+	cmd := exec.CommandContext(processCtx, cfg.Command, cfg.Args...)
 	cmd.Dir = cwd
 	cmd.Stderr = io.Discard
 	cmd.WaitDelay = time.Second
@@ -87,21 +152,34 @@ func RunMedia(ctx context.Context, cfg Config, prompt string, media []Attachment
 	if err != nil {
 		return result, err
 	}
-	defer stdin.Close()
+	defer func() {
+		if !ready {
+			stdin.Close()
+		}
+	}()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return result, err
 	}
-	defer stdout.Close()
+	defer func() {
+		if !ready {
+			stdout.Close()
+		}
+	}()
 	if err := cmd.Start(); err != nil {
 		return result, fmt.Errorf("start ACP agent: %w", err)
 	}
-	defer func() {
+	closeProcess := func() {
 		cancel()
 		_ = stdin.Close()
 		_ = stdout.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+	}
+	defer func() {
+		if !ready {
+			closeProcess()
+		}
 	}()
 
 	client := &reviewClient{limit: limit, cancel: cancel}
@@ -116,9 +194,11 @@ func RunMedia(ctx context.Context, cfg Config, prompt string, media []Attachment
 	if init.ProtocolVersion != acp.ProtocolVersionNumber {
 		return result, fmt.Errorf("unsupported ACP protocol version %d", init.ProtocolVersion)
 	}
-	blocks, err := promptBlocks(prompt, media, init.AgentCapabilities.PromptCapabilities)
-	if err != nil {
-		return result, err
+	caps := init.AgentCapabilities.PromptCapabilities
+	for _, a := range media {
+		if a.Type == "audio/wav" && !caps.Audio || a.Type == "image/jpeg" && !caps.Image {
+			return result, fmt.Errorf("ACP agent did not advertise %s input", a.Type)
+		}
 	}
 	session, err := conn.NewSession(ctx, acp.NewSessionRequest{Cwd: cwd, McpServers: []acp.McpServer{}})
 	if err != nil {
@@ -127,7 +207,7 @@ func RunMedia(ctx context.Context, cfg Config, prompt string, media []Attachment
 	if session.SessionId == "" {
 		return result, errors.New("ACP session/new returned empty sessionId")
 	}
-	result.SessionID = string(session.SessionId)
+
 	if cfg.Model != "" || cfg.ConfigOptionID != "" {
 		id, value, err := selectOption(cfg, session.ConfigOptions)
 		if err != nil {
@@ -149,17 +229,33 @@ func RunMedia(ctx context.Context, cfg Config, prompt string, media []Attachment
 			return result, errors.New("ACP agent did not confirm config selection")
 		}
 	}
+
+	ready = true
+	return &sessionRunner{conn, client, session.SessionId, init.AgentCapabilities.PromptCapabilities, closeProcess}, nil
+}
+func (r *sessionRunner) prompt(ctx context.Context, prompt string, media []Attachment, turn int) (Result, error) {
+	stopTurn := context.AfterFunc(ctx, r.client.cancel)
+	defer stopTurn()
+	result := Result{SessionID: string(r.id), Turn: turn}
+	blocks, err := promptBlocks(prompt, media, r.caps)
+	if err != nil {
+		return result, err
+	}
+	client := r.client
 	client.mu.Lock()
-	client.session = session.SessionId
+	client.output.Reset()
+	client.session = r.id
 	client.mu.Unlock()
-	request := acp.PromptRequest{SessionId: session.SessionId, Prompt: blocks}
+	request := acp.PromptRequest{SessionId: r.id, Prompt: blocks}
 	encoded, err := json.Marshal(request)
 	if err != nil || len(encoded) > 9<<20 {
 		return result, errors.New("ACP encoded prompt exceeds wire budget")
 	}
-	response, err := conn.Prompt(ctx, request)
+	response, err := r.conn.Prompt(ctx, request)
 	client.mu.Lock()
 	defer client.mu.Unlock()
+	client.session = ""
+	result.Usage = response.Usage
 	if client.err != nil {
 		return result, client.err
 	}

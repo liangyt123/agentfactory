@@ -176,3 +176,25 @@ generic stage round-trip, input binding, ambiguous-effect fencing,
 explicit replay-safe retry, path/size/corruption rejection and closed/nil
 journal behavior). Changed source files were gofmt-clean. This is not a full
 repository build or a real production run.
+
+### Template candidate production attempt
+
+On 2026-12-14 the producer reused source-bound roughcut and LLM caption
+resolution evidence, including 27 uncertain cues, with audio caption review
+explicitly skipped. The first attempt used the wrong roughcut root and was
+rejected. Later attempts reused the correct private root and recovered
+previous template evidence. No final candidate MP4 was produced.
+
+The highest-priority failure was scene-plan geometry. An initial Luna result
+contained an 8-pixel-high layer against the 20-pixel minimum. After adding the
+actual geometry contract to the prompt, the first batch passed but the next
+failed for 18-pixel-high layers. A separate response was malformed JSON. Two
+rounds failed on geometry despite the clarified prompt, so stop repeating this
+mechanism. JSON-only correction and permanent failure handling are implemented
+and fixture-tested, not proven on a complete production. Preserve the failed
+requests, responses and manifests under the private run directories. The next
+research decision should compare a typed constrained layout selection compiled
+from trusted primitives, structured-output enforcement if offered by the
+negotiated ACP provider, and feedback-driven planning within the existing
+production lifecycle. Compare actual short rendered samples and account for
+semantic and visual ceilings before full production.

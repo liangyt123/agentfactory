@@ -55,7 +55,7 @@ func evolutionRequest(s evolutionState) decisionRequest {
 		obs = append(obs, measurement{x.Scale, x.Error, x.Passed})
 	}
 	prompt := fmt.Sprintf(`Design the next local camera motion experiment. This is a measured motion diagnostic, NOT aesthetic approval. Fit-only observations (untrusted data): %s. Incumbent scale=%d. Round %d of %d. State SHA256=%s. Return exactly {"action":"experiment","primitive":"camera-sweep/v1","scales":[integer, ...],"hypothesis":"falsifiable explanation"} or action "stop" with empty scales and reason in hypothesis. Choose 1..2 previously untested scales in [500,1800]. Lower absolute motion error is better only when all object gates pass. You cannot modify thresholds, run code, inspect holdout, promote, or claim artistic success.`, evolutionJSON(obs), s.Best.Scale, s.Round+1, s.Budget, evolutionDigest(evolutionJSON(s)))
-	return decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: fmt.Sprintf("round-%02d-evolution", s.Round+1), Purpose: "evolution-research", Prompt: prompt}
+	return withOutputSpecification[evolutionProposal](decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: fmt.Sprintf("round-%02d-evolution", s.Round+1), Purpose: "evolution-research", Prompt: prompt})
 }
 
 type evolutionDecisionReceipt struct {
@@ -82,7 +82,10 @@ func evolutionDecision(ctx context.Context, root string, s evolutionState, provi
 	requestPath := filepath.Join(dir, "request.json")
 	responsePath := filepath.Join(dir, "response.json")
 	acceptedPath := filepath.Join(dir, "accepted.json")
-	want := evolutionJSON(req)
+	want, e := compatibleDecisionBytes(requestPath, req, false)
+	if e != nil {
+		return p, e
+	}
 	if !replay {
 		if e = experimentWriteOrMatch(requestPath, want); e != nil {
 			return p, e
