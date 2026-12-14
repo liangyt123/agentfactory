@@ -212,6 +212,35 @@ The runtime tests cover catalog polling, atomic snapshot replacement,
 last-known-good retention, new-plan version selection, and execution of an
 older pinned composition after a newer Skill revision is activated.
 
+### Compiled binary regression gate
+
+CI builds the production AgentFactory executable and runs
+`TestEngineeringBinaryComposition` against that executable rather than
+against the test process. The test creates one immutable two-Skill
+fixture, copies it into isolated per-arm/per-case artifact stores, and
+invokes the existing `skill-runtime` plan and run operations. Five
+lower-bound cases are verified using an independent linear oracle, including
+duplicate values and targets outside the range. Both logical DAG outputs must
+match. This is a functional binary regression gate, not a performance
+certification.
+
+On engineering RSI branch pushes, CI uses the previous push revision as the
+comparison baseline. For a controlled campaign, manually dispatch CI with
+`baseline_commit` set to the exact accepted ancestor commit; both revisions
+must support the Skill runtime protocol and have identical go.mod/go.sum
+files for this initial comparison path. The same runner and Go toolchain
+compile both binaries. Other ordinary CI runs verify the candidate only.
+
+The evidence artifact includes revision IDs, binary SHA256 hashes, toolchain
+information, per-case output and process elapsed times. A test failure blocks
+CI. Equal outputs are not evidence of an improvement; timings include
+process startup and are diagnostic only. The harness currently lives in the
+tested checkout and the CI comparison is not a hostile-code sandbox.
+A separately frozen evaluator, authenticated receipts, calibrated benchmark
+thresholds and wiring to the existing engineering evidence evaluator remain
+necessary before using these observations for promotion. No automatic merge
+or binary activation occurs.
+
 ## Implementation sequence
 
 ### P0 — make one engineering cycle reproducible
