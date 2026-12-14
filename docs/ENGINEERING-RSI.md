@@ -231,11 +231,13 @@ outputs are copied at the boundary, failures are not retained, and a panic
 is converted to a failed capability result so waiters cannot be stranded.
 
 Regression tests cover concurrent same-key coalescing, different-key
-concurrency, failure retry, output-copy isolation, and actual independent DAG
-node overlap. The compiled-binary fixture uses distinct inputs for its two
-branches so it exercises the parallel scheduler rather than only the memo
-cache. This is a bounded runtime optimization, not proof that all workloads
-will be faster: serial dependencies, storage, process startup and external
+concurrency, failure retry, output-copy isolation, actual independent DAG
+node overlap, and serial fallback for non-replayable capabilities. The
+compiled-binary fixture uses distinct inputs for its two branches so it
+exercises the parallel scheduler rather than only the memo cache. CI also
+records a CPU-bound four-node DAG microbenchmark at one and four workers.
+These measurements are diagnostic until repeated on representative production
+workloads: serial dependencies, storage, process startup and external
 capabilities can dominate.
 
 ### Compiled binary regression gate
