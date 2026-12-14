@@ -199,8 +199,8 @@ The Artifact-backed Recipe/Skill catalog now has a long-lived
   rejects new planning until the head is repaired;
 - exposes status, reload, plan and pure-run operations without an LLM API key.
 
-This makes Skill/Recipe/Prompt data and DAG composition hot-updatable without
-recompiling AgentFactory. It does not hot-reload Go capability implementations,
+This makes Artifact-backed Skill/Recipe data and DAG composition hot-updatable
+without recompiling AgentFactory. It does not hot-reload Go capability implementations,
 the StepHarbor runtime, or host-agent instruction files. Those have separate
 deployment boundaries: Go/runtime changes require a rebuilt binary and
 controlled restart; `.agents/skills/` changes are loaded by the external host
