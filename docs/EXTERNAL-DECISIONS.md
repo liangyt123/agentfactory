@@ -128,11 +128,20 @@ WAV-containing requests. Parallel bounds both routes together. This is an
 explicit routing policy, not a silent retry or capability downgrade.
 
 All routes reuse the existing request/response hashes, dispatch marker and
-typed validation/acceptance receipt. The SDK fixture tests are synthetic;
-actual harness compatibility, compile/full-suite validation, restart recovery
-and unattended video acceptance remain pending. The temporary dependency pin
-is v0.13.5 because published module checksums were available for it; validate
-a newer pin with the module proxy before upgrading.
+typed validation/acceptance receipt. The SDK fixtures are synthetic, but the
+adapter is no longer compile-only/unverified: branch head
+`8654c7283aa0b1f68d083d9b4000d03063f0933d` passed the consolidated GitHub CI
+on 2026-12-14, including formatting, production binary composition,
+`go vet ./...` and `go test -race ./...`; the StepHarbor consumer quality
+workflow also passed. This verifies the pinned SDK integration and synthetic
+stdio handoff tests against the full module.
+
+Real ACP harness/model compatibility, actual image/audio interpretation,
+restart recovery and unattended video acceptance remain pending. This ACP
+transport is not Agent Extend host takeover: it launches an explicitly
+configured local executable and does not discover or attach to the current
+Codex/Agent Extend session. The temporary dependency pin is v0.13.5; upgrade
+only after validating the newer module through the Go proxy and CI.
 
 ## Decision recovery into a new run
 
