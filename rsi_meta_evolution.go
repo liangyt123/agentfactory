@@ -155,6 +155,10 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 		len(state.History) > state.Generations {
 		return nil, errors.New("invalid RSI campaign state")
 	}
+	outputInfo, err := os.Lstat(state.Output)
+	if err != nil || !outputInfo.IsDir() || outputInfo.Mode().Perm()&0077 != 0 {
+		return nil, errors.New("RSI campaign output must remain a private, non-symlink directory")
+	}
 	scriptBytes, err := os.ReadFile(state.Script)
 	if err != nil || digest(scriptBytes) != state.ScriptSHA256 {
 		return nil, errors.New("RSI experiment script changed during campaign")
