@@ -262,7 +262,7 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			return nil, errors.New("source evidence changed before generation decision")
 		}
 		prompt := "You are the meta-researcher in generation " + strconv.Itoa(generation) +
-			" of a bounded recursive research-method refinement process. Improve the research method using only the current calibration evidence and prior generation source-only reports. " +
+			" of a bounded recursive research-method refinement process. Improve the research method using only the current calibration evidence and prior generation source-only reports. Inspect per-seed deltas, confidence intervals, wins, losses and ties; prefer robust patterns over one-seed gains. " +
 			"Do not request, infer, or mention final transfer tasks, seeds, scores, or results. The final independent evaluation occurs only after every generation proposal is frozen.\n\n" +
 			"Return exactly this JSON object:\n" +
 			"{\"schema\":\"agentfactory.rsi-meta-agent-proposal/v1\",\"request_sha256\":\"<exact request SHA256>\",\"method\":{\"operators\":[\"local_mutation\"],\"selection\":\"greedy\",\"radius\":1,\"beam_width\":1,\"failure_weight\":0},\"hypothesis\":\"A falsifiable reason this method should improve source research efficiency or transfer.\"}\n\n" +
