@@ -119,3 +119,19 @@ media code, a copied dispatch function with a simulated reviewer, and
 minimal stubs for unavailable StepHarbor dependencies. It does not prove
 SDK, full module or video runtime compatibility. The Go module proxy
 could not resolve; no full repository test/build or CI was run here.
+
+### Automatic video-stage recovery checkpoint
+
+- [x] Add -resume-from to automatic external video production; select the
+  accepted roughcut or original ASR plan, verify source identity, and
+  restore exact external decisions through the existing validators.
+- [ ] Validate the integrated CLI with real media, persist template study and
+  render checkpoints, cover multi-generation journal ancestry and resume
+  partially completed phases. No whole-graph persistent resume claim.
+
+Local isolated test: Go 1.23.2 gofmt and race-enabled tests of
+video_resume.go and video_resume_test.go passed (three top-level tests,
+six table cases, identity and invalid-file checks). The Go module proxy
+and direct GitHub checkout are unavailable in this container. Full
+video_produce.go gofmt/build, repository tests and live video acceptance
+remain unverified; CLI edits are limited to the existing stage boundaries.

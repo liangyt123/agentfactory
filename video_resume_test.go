@@ -1,0 +1,103 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSelectVideoResume(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  string
+		ok    bool
+	}{
+		{"no checkpoint", nil, "", true},
+		{"asr", map[string]string{videoResumeASRFile: `{}`}, videoResumeASRFile, true},
+		{"rough preferred", map[string]string{videoResumeASRFile: `{}`, videoResumeRoughFile: `{}`}, videoResumeRoughFile, true},
+		{"bad rough no fallback", map[string]string{videoResumeASRFile: `{}`, videoResumeRoughFile: `{`}, "", false},
+		{"empty asr", map[string]string{videoResumeASRFile: ``}, "", false},
+		{"completed run", map[string]string{"final.mp4": "video"}, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prior := t.TempDir()
+			if err := os.WriteFile(filepath.Join(prior, videoResumeIdentityFile), []byte(`{}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for name, data := range tc.files {
+				if err := os.WriteFile(filepath.Join(prior, name), []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := selectVideoResume(prior, filepath.Join(t.TempDir(), "new"))
+			if (err == nil) != tc.ok {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !tc.ok {
+				return
+			}
+			selected := got.ASRPlan + got.Roughcut
+			if tc.want == "" && selected != "" || tc.want != "" && filepath.Base(selected) != tc.want {
+				t.Fatalf("unexpected checkpoint: %+v", got)
+			}
+		})
+	}
+}
+
+func TestVideoResumeIdentity(t *testing.T) {
+	prior := t.TempDir()
+	identity := videoResumeIdentity{Schema: "agentfactory.video-resume/v1", SourceSHA256: strings.Repeat("a", 64), Language: "zh"}
+	raw, err := json.Marshal(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prior, videoResumeIdentityFile), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkVideoResumeIdentity(prior, identity); err != nil {
+		t.Fatal(err)
+	}
+	wrong := identity
+	wrong.Language = "en"
+	if err := checkVideoResumeIdentity(prior, wrong); err == nil {
+		t.Fatal("accepted different ASR language")
+	}
+	wrong = identity
+	wrong.SourceSHA256 = strings.Repeat("b", 64)
+	if err := checkVideoResumeIdentity(prior, wrong); err == nil {
+		t.Fatal("accepted different source")
+	}
+	if _, err := selectVideoResume(prior, prior); err == nil {
+		t.Fatal("accepted existing output")
+	}
+}
+
+func TestVideoResumeRejectsUnsafeCheckpoints(t *testing.T) {
+	prior := t.TempDir()
+	out := filepath.Join(t.TempDir(), "new")
+	if _, err := selectVideoResume(prior, out); err == nil {
+		t.Fatal("accepted missing identity")
+	}
+	if err := os.WriteFile(filepath.Join(prior, videoResumeIdentityFile), []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(prior, videoResumeRoughFile)
+	if err := os.WriteFile(path, []byte(strings.Repeat(" ", 64<<10+1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := selectVideoResume(prior, out); err == nil {
+		t.Fatal("accepted oversized checkpoint")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(prior, videoResumeIdentityFile), path); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := selectVideoResume(prior, out); err == nil {
+		t.Fatal("accepted symlink checkpoint")
+	}
+}

@@ -42,6 +42,7 @@ type localVideoRun struct {
 	CaptionPreflight  *artifact.Ref           `json:"caption_preflight,omitempty"`
 	CaptionHypotheses *artifact.Ref           `json:"caption_hypotheses,omitempty"`
 	ReusedRoughcut    *artifact.Ref           `json:"reused_roughcut_attempt,omitempty"`
+	ResumedFrom       string                  `json:"resumed_from,omitempty"`
 }
 
 func writeLocalVideoJSON(path string, value any) error {
@@ -205,6 +206,7 @@ func runVideoProduce(args []string) (retErr error) {
 	reuseResolved := fs.String("reuse-caption-resolution", "", "reuse exact focused caption resolution draft in template review")
 	reuseCaption := fs.String("reuse-caption-preflight", "", "reuse exact caption preflight evidence for template planning")
 	captionAuditOnly := fs.Bool("caption-audit-only", false, "stop after actual roughcut checkpoint and aligned caption evidence; no rendering")
+	resumeFrom := fs.String("resume-from", "", "recover completed ASR or roughcut and exact decisions from a stopped prior run")
 	reuseRough := fs.String("reuse-roughcut-attempt", "", "reverify and reuse an actual clean roughcut attempt")
 	reuseRoot := fs.String("reuse-roughcut-root", "", "private prior roughcut run directory")
 	reuseASR := fs.String("reuse-asr-plan", "", "reuse original source-bound ASR from an older plan, remeasure current candidates")
@@ -224,6 +226,29 @@ func runVideoProduce(args []string) (retErr error) {
 		(*mode != "pauses" && *mode != "keep" && *mode != "reviewed" && *mode != "runtime" && *mode != "autonomous") ||
 		(*execute && ((*mode == "reviewed") != (*approvalPath != "") || (*mode == "reviewed" && *from == ""))) {
 		return errors.New("require source, new output, local model and exactly one of -prepare-only or -execute; reviewed mode requires -plan and -approval")
+	}
+	var resume videoResumeSelection
+	if *resumeFrom != "" {
+		if !*execute || *mode != "autonomous" || *decisionKind != "external" || *decisionMCP == "" || *from != "" || *reuseRough != "" || *reuseRoot != "" || *reuseASR != "" || *reuseASRReview != "" || *reuseReview || *reuseCaption != "" || *reuseResolved != "" || os.Getenv("AF_DECISION_REPLAY_ROOT") != "" {
+			return errors.New("resume-from requires autonomous external execution with an automatic bridge and no competing reuse options")
+		}
+		var err error
+		resume, err = selectVideoResume(*resumeFrom, *output)
+		if err != nil {
+			return err
+		}
+		if resume.Roughcut != "" {
+			*reuseRough, *reuseRoot = resume.Roughcut, resume.Root
+		} else if resume.ASRPlan != "" {
+			*reuseASR = resume.ASRPlan
+		}
+		for _, path := range []string{resume.Roughcut, resume.ASRPlan} {
+			if path != "" {
+				if _, err := parseRecipeArtifactRef(path); err != nil {
+					return fmt.Errorf("invalid resume artifact: %w", err)
+				}
+			}
+		}
 	}
 	if *reuseResolved != "" && (*reuseCaption == "" || *template == "" || *captionResolutionOnly || *captionPreflightOnly || *captionAuditOnly) {
 		return errors.New("reuse-caption-resolution requires template and reuse-caption-preflight in full production")
@@ -322,6 +347,20 @@ func runVideoProduce(args []string) (retErr error) {
 	if err != nil {
 		return err
 	}
+	recoveryEnabled := retakeModel != nil && retakeModel.kind == "external" && retakeModel.bridge != nil
+	resumeIdentity := videoResumeIdentity{Schema: "agentfactory.video-resume/v1", SourceSHA256: identity.SHA256, Language: *language}
+	if resume.Root != "" {
+		if !recoveryEnabled {
+			return errors.New("resume-from requires an active automatic decision bridge")
+		}
+		if err := checkVideoResumeIdentity(resume.Root, resumeIdentity); err != nil {
+			return err
+		}
+		retakeModel.replay, err = openDecisionReplay(resume.Root)
+		if err != nil {
+			return err
+		}
+	}
 	if *execute {
 		h := videoingest.HyperFrames{Executable: *executable, Entry: *entry}
 		if err := h.CheckVersion(ctx); err != nil {
@@ -338,9 +377,14 @@ func runVideoProduce(args []string) (retErr error) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		return err
 	}
-	report := localVideoRun{SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", Stage: "prepare"}
+	report := localVideoRun{SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", Stage: "prepare", ResumedFrom: resume.Root}
 	if retakeModel != nil {
 		if err := retakeModel.bind(root); err != nil {
+			return err
+		}
+	}
+	if recoveryEnabled {
+		if err := writeDecision(filepath.Join(root, videoResumeIdentityFile), resumeIdentity); err != nil {
 			return err
 		}
 	}
@@ -437,6 +481,11 @@ func runVideoProduce(args []string) (retErr error) {
 			rebuilt, err := rebuildRoughCutPlan(ctx, store, absSource, tools, speech, plan)
 			if err != nil || !sameRecipeJSON(rebuilt, plan) {
 				return errors.New("prepared plan differs from freshly measured source")
+			}
+		}
+		if recoveryEnabled {
+			if err := writeDecision(filepath.Join(root, videoResumeASRFile), planRef); err != nil {
+				return err
 			}
 		}
 		if *execute && *mode == "autonomous" {
@@ -625,6 +674,14 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if acceptedRough != nil {
 		resources.RetakeGate = false
+		if recoveryEnabled {
+			if acceptedRetakeAttempt == nil {
+				return errors.New("roughcut recovery checkpoint lacks accepted attempt")
+			}
+			if err := writeDecision(filepath.Join(root, videoResumeRoughFile), *acceptedRetakeAttempt); err != nil {
+				return err
+			}
+		}
 	}
 	if *captionAuditOnly || *captionPreflightOnly || *captionResolutionOnly {
 		report.Stage = "caption_hypothesis_alignment"

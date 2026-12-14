@@ -164,3 +164,35 @@ replacement runs, no guarantee of power-loss durability, and no automatic
 reconciliation of uncertain external effects. Use one stopped prior run
 and one replacement process. Never treat replay as new independent quality
 evidence.
+
+## Video stage recovery
+
+For a stopped automatic external run created by this version, repeat the
+original video-produce command with a fresh -output directory and add
+-resume-from /absolute/path/to/old-run. Keep the same source, artifact store,
+ASR language, model and production policy. Use an explicitly configured
+MCP/ACP bridge. Do not combine this flag with AF_DECISION_REPLAY_ROOT or
+manual reuse flags. Never resume a still-running job.
+
+The producer writes resume-source.json (source SHA-256 and ASR language),
+source-asr-plan-ref.json before the first source review, and
+accepted-roughcut-ref.json after actual roughcut holdout acceptance.
+Each marker uses the existing exclusive decision-file publisher. The new
+run verifies the source identity and selects the most advanced completed
+marker: accepted roughcut, then original ASR plan, then fresh ASR if no
+stage completed. The existing -reuse-roughcut-attempt path revalidates
+source-bound media, plan, transcript and acoustic retention before reuse.
+The ASR path remeasures candidates from the bound original transcript.
+All remaining exact decision matches use the prior decision journal and
+current typed validation. A missing response for a matching prior request
+still blocks automatic redispatch. Unmatched decisions use the live bridge.
+
+No old run is overwritten. A prior final.mp4, invalid checkpoint, source
+mismatch or corrupt evidence is an error, not a reason to silently restart.
+This is stage-level restart into a new directory, not persistent restoration
+of a StepHarbor graph, nor fresh independent model review. It does not
+automatically chain all older journals, resume an incomplete roughcut phase,
+restore template study/render work, enforce identical model binaries or
+provide a cross-process lease. Keep old artifacts and run directories
+private and unchanged. Older runs without the identity marker can use the
+existing manual reuse options only.
