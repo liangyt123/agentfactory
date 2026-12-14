@@ -347,14 +347,14 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			return nil, err
 		}
 		var report struct {
-			Schema           string        `json:"schema"`
-			Generation       int           `json:"generation"`
-			RequestSHA256    string        `json:"request_sha256"`
-			ProposalSHA256   string        `json:"proposal_sha256"`
-			HistorySHA256    string        `json:"history_sha256"`
-			Method           rsiMetaMethod `json:"method"`
-			Hypothesis       string        `json:"hypothesis"`
-			Paired           struct {
+			Schema         string        `json:"schema"`
+			Generation     int           `json:"generation"`
+			RequestSHA256  string        `json:"request_sha256"`
+			ProposalSHA256 string        `json:"proposal_sha256"`
+			HistorySHA256  string        `json:"history_sha256"`
+			Method         rsiMetaMethod `json:"method"`
+			Hypothesis     string        `json:"hypothesis"`
+			Paired         struct {
 				Mean     float64   `json:"mean"`
 				CI95     []float64 `json:"ci95"`
 				Positive int       `json:"positive"`
@@ -421,14 +421,14 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			return nil, errors.New("invalid final multi-generation evaluation or promotion gate")
 		}
 		receipt := map[string]any{
-			"schema": "agentfactory.rsi-meta-multi-generation-receipt/v1",
-			"generation_count": state.Generations,
-			"generations": state.History,
-			"history_sha256": historySHA,
-			"script_sha256": state.ScriptSHA256,
-			"solver_sha256": state.SolverSHA256,
-			"evaluation_sha256": digest(evaluationRaw),
-			"promotion_allowed": false,
+			"schema":                          "agentfactory.rsi-meta-multi-generation-receipt/v1",
+			"generation_count":                state.Generations,
+			"generations":                     state.History,
+			"history_sha256":                  historySHA,
+			"script_sha256":                   state.ScriptSHA256,
+			"solver_sha256":                   state.SolverSHA256,
+			"evaluation_sha256":               digest(evaluationRaw),
+			"promotion_allowed":               false,
 			"final_transfer_visible_to_model": false,
 		}
 		if err := writeDecision(filepath.Join(state.Output, "receipt.json"), receipt); err != nil {
