@@ -43,23 +43,23 @@ type rsiMetaRequest struct {
 }
 
 type rsiMetaGenerationRecord struct {
-	Generation         int       `json:"generation"`
+	Generation         int           `json:"generation"`
 	Method             rsiMetaMethod `json:"method"`
-	Hypothesis         string    `json:"hypothesis"`
-	RequestSHA256      string    `json:"request_sha256"`
-	ProposalSHA256     string    `json:"proposal_sha256"`
-	HistorySHA256      string    `json:"history_sha256"`
-	SourceReportSHA256 string    `json:"source_report_sha256"`
-	ProviderIdentity   string    `json:"provider_identity"`
-	Reviewer           string    `json:"reviewer"`
-	DecisionScope      string    `json:"decision_scope"`
-	DecisionReceiptSHA string    `json:"decision_receipt_sha256,omitempty"`
-	EndpointSHA256     string    `json:"endpoint_sha256,omitempty"`
-	SourceDelta        float64   `json:"source_delta"`
-	SourceCI95         []float64 `json:"source_ci95"`
-	SourcePositive     int       `json:"source_positive"`
-	SourceNegative     int       `json:"source_negative"`
-	SourceTies         int       `json:"source_ties"`
+	Hypothesis         string        `json:"hypothesis"`
+	RequestSHA256      string        `json:"request_sha256"`
+	ProposalSHA256     string        `json:"proposal_sha256"`
+	HistorySHA256      string        `json:"history_sha256"`
+	SourceReportSHA256 string        `json:"source_report_sha256"`
+	ProviderIdentity   string        `json:"provider_identity"`
+	Reviewer           string        `json:"reviewer"`
+	DecisionScope      string        `json:"decision_scope"`
+	DecisionReceiptSHA string        `json:"decision_receipt_sha256,omitempty"`
+	EndpointSHA256     string        `json:"endpoint_sha256,omitempty"`
+	SourceDelta        float64       `json:"source_delta"`
+	SourceCI95         []float64     `json:"source_ci95"`
+	SourcePositive     int           `json:"source_positive"`
+	SourceNegative     int           `json:"source_negative"`
+	SourceTies         int           `json:"source_ties"`
 }
 
 type rsiMetaRunState struct {
@@ -347,14 +347,14 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			return nil, err
 		}
 		var report struct {
-			Schema        string `json:"schema"`
-			Generation    int    `json:"generation"`
-			RequestSHA256 string `json:"request_sha256"`
-			ProposalSHA256 string `json:"proposal_sha256"`
-			HistorySHA256 string `json:"history_sha256"`
-			Method        rsiMetaMethod `json:"method"`
-			Hypothesis    string `json:"hypothesis"`
-			Paired        struct {
+			Schema           string        `json:"schema"`
+			Generation       int           `json:"generation"`
+			RequestSHA256    string        `json:"request_sha256"`
+			ProposalSHA256   string        `json:"proposal_sha256"`
+			HistorySHA256    string        `json:"history_sha256"`
+			Method           rsiMetaMethod `json:"method"`
+			Hypothesis       string        `json:"hypothesis"`
+			Paired           struct {
 				Mean     float64   `json:"mean"`
 				CI95     []float64 `json:"ci95"`
 				Positive int       `json:"positive"`
@@ -362,8 +362,7 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 				Ties     int       `json:"ties"`
 			} `json:"paired"`
 			PromotionAllowed bool `json:"promotion_allowed"`
-		}
-		if err := json.Unmarshal(reportRaw, &report); err != nil ||
+		}		if err := json.Unmarshal(reportRaw, &report); err != nil ||
 			report.Schema != "agentfactory.rsi-meta-source-generation/v1" ||
 			report.Generation != generation || report.RequestSHA256 != state.Current.RequestSHA256 ||
 			report.ProposalSHA256 != state.Current.ProposalSHA256 || report.HistorySHA256 != state.Current.HistorySHA256 ||
@@ -408,13 +407,12 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			return nil, err
 		}
 		var evaluation struct {
-			Schema                   string `json:"schema"`
-			HistorySHA256            string `json:"history_sha256"`
-			GenerationCount          int    `json:"generation_count"`
-			PromotionAllowed         bool   `json:"promotion_allowed"`
-			FinalTransferVisibleToModel bool `json:"final_transfer_visible_to_model"`
-		}
-		if err := json.Unmarshal(evaluationRaw, &evaluation); err != nil ||
+			Schema                       string `json:"schema"`
+			HistorySHA256                string `json:"history_sha256"`
+			GenerationCount              int    `json:"generation_count"`
+			PromotionAllowed             bool   `json:"promotion_allowed"`
+			FinalTransferVisibleToModel  bool   `json:"final_transfer_visible_to_model"`
+		}		if err := json.Unmarshal(evaluationRaw, &evaluation); err != nil ||
 			evaluation.Schema != "agentfactory.rsi-meta-multi-generation-evaluation/v1" ||
 			evaluation.HistorySHA256 != historySHA || evaluation.GenerationCount != state.Generations ||
 			evaluation.PromotionAllowed || evaluation.FinalTransferVisibleToModel {
