@@ -31,6 +31,49 @@ before removing a stale lock. This is a trusted single-machine catalog,
 not a distributed consensus service. Back up the catalog head and artifact
 store together.
 
+## Long-lived hot-reload runtime
+
+For a process that must accept multiple Skill runs without restarting, use the
+long-lived JSONL runtime:
+
+```sh
+go run . skill-runtime -catalog data/skill-catalog.json -artifacts data/artifacts -poll-interval 500ms
+```
+
+Send one JSON object per input line:
+
+```json
+{"operation":"status"}
+{"operation":"plan","goal":"Run the approved pure workflow","spec":{"skills":[{"alias":"first","skill_id":"recipe-one"},{"alias":"second","skill_id":"recipe-two"}],"links":[]}}
+{"operation":"run","plan_ref":{"sha256":"<plan-sha256>","size":123,"media_type":"application/json"},"inputs":{"first-values":[1,2,2,4],"first-target":2,"second-values":[1,2,2,4],"second-target":3}}
+```
+
+The runtime polls the local catalog head (default 500ms) and also refreshes
+synchronously before every new plan. A changed head is loaded and every active
+Recipe lineage is validated before one atomic snapshot swap. Invalid or
+incomplete updates are rejected; the last known-good snapshot remains
+available for status and already-pinned runs, while new planning fails closed
+until the catalog is repaired.
+
+A plan captures the exact immutable catalog snapshot, Recipe refs, DAG steps
+and capability versions. A run always executes that pinned plan, even if the
+catalog is promoted or rolled back while the run is in progress. New plans use
+the latest successfully loaded active versions. Thus promotion is hot for
+Skill/Recipe/DAG data and never mutates an in-flight task.
+
+The JSONL runtime intentionally executes only pure registered capabilities;
+it does not authorize external effects. Use the existing
+`composition-run` path with explicit operator resource configuration and
+effect authorization for effectful workflows.
+
+This is data-plane hot reload, not Go code hot reload. Changing a Recipe,
+Prompt carried as Skill data, or DAG binding does not require rebuilding the
+binary. Adding or changing a Go capability handler, the StepHarbor runtime,
+or the compiled execution engine requires a new binary and a controlled
+restart. Files under `.agents/skills/` are host-agent instructions rather
+than this Artifact-backed Recipe catalog; the host agent must load changed
+instruction files on its next invocation.
+
 ## Automatic planning admission and rollback
 
 ```sh

@@ -132,44 +132,116 @@ func cloneProductionValues(values productionValues) productionValues {
 	return out
 }
 
+type productionMemoEntry struct {
+	done   chan struct{}
+	values productionValues
+	err    error
+}
+
+const maxCompositionExecutionParallelism = 4
+
 // Within a run, memoize only explicitly reusable deterministic capabilities,
-// keyed by version and exact inputs. Never merge verifiers or effects. All
-// logical DAG nodes remain in the output ledger, including memo hits.
+// keyed by version and exact inputs. Never merge verifiers or effects. A
+// per-key in-flight entry coalesces identical work while unrelated keys run
+// concurrently; the mutex protects only the map and is never held in user code.
 func memoizedProductionCatalog(catalog []productionHandler) ([]productionHandler, *atomic.Int64) {
 	out := append([]productionHandler(nil), catalog...)
 	hits := &atomic.Int64{}
 	var mu sync.Mutex
-	memo := map[string]productionValues{}
+	memo := map[string]*productionMemoEntry{}
 	for i, h := range out {
 		if !h.ReplaySafe || !h.Reusable {
 			continue
 		}
 		handler := h
 		out[i].Execute = func(ctx context.Context, in productionValues) (productionValues, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			raw, err := json.Marshal(in)
 			if err != nil {
 				return nil, err
 			}
 			d := handler.Descriptor
 			key := d.Domain + "/" + d.ID + "@" + d.Version + ":" + digest(raw)
+
 			mu.Lock()
-			defer mu.Unlock()
-			if cached, ok := memo[key]; ok {
+			if pending, ok := memo[key]; ok {
+				// Count both completed cache hits and requests coalesced onto
+				// an in-flight execution. Failed runs never publish a receipt.
 				hits.Add(1)
-				return cloneProductionValues(cached), nil
+				mu.Unlock()
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-pending.done:
+					if pending.err != nil {
+						return nil, pending.err
+					}
+					return cloneProductionValues(pending.values), nil
+				}
 			}
-			result, err := handler.Execute(ctx, in)
-			if err != nil {
-				return nil, err
+			pending := &productionMemoEntry{done: make(chan struct{})}
+			memo[key] = pending
+			mu.Unlock()
+
+			result, callErr := callMemoizedProductionHandler(ctx, handler, in)
+			mu.Lock()
+			if callErr != nil {
+				// Failed and cancelled work is never cached. Existing waiters
+				// receive this attempt's error; a later call may retry.
+				delete(memo, key)
+			} else {
+				pending.values = cloneProductionValues(result)
 			}
-			if err := validateProductionValues(d.Outputs, result); err != nil {
-				return nil, err
+			pending.err = callErr
+			close(pending.done)
+			mu.Unlock()
+			if callErr != nil {
+				return nil, callErr
 			}
-			memo[key] = cloneProductionValues(result)
-			return result, nil
+			return cloneProductionValues(result), nil
 		}
 	}
 	return out, hits
+}
+
+func callMemoizedProductionHandler(ctx context.Context, handler productionHandler, in productionValues) (result productionValues, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result = nil
+			err = fmt.Errorf("memoized capability panicked: %v", recovered)
+		}
+	}()
+	result, err = handler.Execute(ctx, cloneProductionValues(in))
+	if err != nil {
+		return nil, err
+	}
+	if err := validateProductionValues(handler.Descriptor.Outputs, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func compositionExecutionParallelism(handlers []productionHandler) int {
+	if len(handlers) == 0 {
+		return 1
+	}
+	for _, handler := range handlers {
+		// Only explicitly reusable deterministic capabilities are allowed
+		// to overlap. Replay-safe but non-reusable verifiers stay serial.
+		if !handler.ReplaySafe || !handler.Reusable {
+			return 1
+		}
+	}
+	return maxCompositionExecutionParallelism
+}
+
+func executeCompositionProduction(ctx context.Context, p recipeProposal, inputs productionValues, handlers []productionHandler) (map[string]productionValues, int64, error) {
+	memoized, hits := memoizedProductionCatalog(handlers)
+	parallel := compositionExecutionParallelism(handlers)
+	results, _, err := executeBoundProductionParallel(ctx, p, "composition", inputs, memoized, 0, parallel)
+	return results, hits.Load(), err
 }
 
 func executePinnedComposition(ctx context.Context, store artifact.Store, planRef artifact.Ref, inputs productionValues, resources productionResources, allowEffects bool) (compositionExecution, error) {
@@ -189,8 +261,7 @@ func executePinnedComposition(ctx context.Context, store artifact.Store, planRef
 	if err != nil {
 		return out, err
 	}
-	memo, hits := memoizedProductionCatalog(handlers)
-	results, _, err := executeBoundProduction(ctx, p, "composition", inputs, memo)
+	results, reused, err := executeCompositionProduction(ctx, p, inputs, handlers)
 	if err != nil {
 		return out, err
 	}
@@ -200,7 +271,7 @@ func executePinnedComposition(ctx context.Context, store artifact.Store, planRef
 			return out, err
 		}
 	}
-	out.Bindings, out.Reused, out.Status = plan.Bindings, hits.Load(), "executed_not_certified"
+	out.Bindings, out.Reused, out.Status = plan.Bindings, reused, "executed_not_certified"
 	return out, nil
 }
 
