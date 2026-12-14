@@ -274,6 +274,28 @@ thresholds and wiring to the existing engineering evidence evaluator remain
 necessary before using these observations for promotion. No automatic merge
 or binary activation occurs.
 
+### First measured concurrency result
+
+On CI run `49207695250`, the four-node CPU-bound DAG microbenchmark reported:
+
+| Execution limit | Time (3 benchmark iterations) | Allocations |
+| --- | ---: | ---: |
+| 1 worker | 200.973 ms/op | 5,147 allocs/op |
+| 4 workers | 100.778 ms/op | 4,997 allocs/op |
+
+This is approximately 1.99x faster for that synthetic workload. It
+demonstrates that independent eligible DAG nodes benefit from bounded
+parallel scheduling; it is not a claim of 1.99x end-to-end video or game
+production throughput.
+
+The same run compiled the pinned baseline and candidate production binaries,
+executed five paired lower-bound cases with distinct branch inputs, and
+matched every output to the independent oracle. Process-level timings were
+dominated by binary startup and did not establish an end-to-end speedup. The
+candidate is therefore not auto-promoted: this is a verified functional
+change with a promising microbenchmark, pending representative production
+workload measurements.
+
 ## Implementation sequence
 
 ### P0 — make one engineering cycle reproducible
