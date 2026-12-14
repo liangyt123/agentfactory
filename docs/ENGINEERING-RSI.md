@@ -6,10 +6,18 @@ The current RSI objective is to improve the engineering system itself: AgentFact
 StepHarbor integration, repository architecture, correctness, reliability,
 performance, test quality and the engineering workflow.
 
-This is not a local-model experiment, an LLM-powered solver search, or a
-requirement to run Ollama. Code changes may be authored by ChatGPT, Codex, a
-human engineer or another authorized coding agent. The engineering acceptance
-system must remain useful without any model runtime.
+The reasoning and code-authoring side is an external LLM agent such as the
+ChatGPT/Codex agent operating in the already-authenticated engineering
+environment. It does not require a local model, Ollama, a model download, an
+LLM API key or a separately configured model endpoint. The agent can inspect
+the repository, identify bottlenecks, formulate hypotheses, edit code and
+request builds/tests through the available repository and execution tools.
+
+Do not add an API-key-based LLM client to AgentFactory just to make this loop
+work. The active external agent session supplies the intelligence; AgentFactory
+and StepHarbor supply the engineering workflow, bounded execution, evidence
+collection and acceptance contracts. The external agent is the change author,
+not the authority that certifies its own change.
 
 The object being improved is the real software repository and its delivery
 system. The evidence must come from executable checks and measured behavior,
@@ -50,10 +58,17 @@ useful evidence and must not be reported as an improvement.
 
 ## What is and is not required
 
-- No local LLM, Ollama service, model download or model API is required.
-- No model is trusted to decide whether its own code is correct.
-- CI runners and pinned toolchains execute validation and benchmarks.
-- A coding agent may help inspect and edit code, but it is not the evaluator.
+- Use the active external LLM coding agent (for example, ChatGPT/Codex); no
+  local model, Ollama service, model download, API key or model endpoint is
+  needed.
+- The LLM agent performs engineering reasoning and authors repository changes.
+  It must not certify its own changes or weaken the evaluator.
+- The agent invokes builds, tests and benchmarks through the available
+  execution environment; GitHub Actions runners and pinned toolchains provide
+  reproducible repository-side validation.
+- AgentFactory does not pretend it can call an interactive ChatGPT session as
+  an unattended HTTP service. Any later unattended agent handoff must use an
+  explicitly supported host-agent/tool integration, not an invented API key.
 - Docker is optional and may be used only where the target integration
   genuinely requires it; it is not a prerequisite for the core loop.
 - StepHarbor remains the scheduler. Do not add a second workflow engine.
@@ -163,8 +178,10 @@ hashing.
 This is only the pure evidence/acceptance layer. It does not yet fetch or
 authenticate GitHub Actions receipts, run benchmarks, create isolated
 worktrees, or orchestrate the complete cycle through StepHarbor. Those are
-the remaining P0 integration tasks; no real engineering RSI campaign has
-been claimed or run yet.
+the remaining P0 integration tasks. The external LLM agent can already drive
+repository edits and CI from its authenticated session; the missing work is
+to make the engineering workflow and evidence collection repeatable, not to
+build or configure another model service.
 
 ## Implementation sequence
 
