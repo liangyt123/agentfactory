@@ -453,7 +453,6 @@ def evaluate_source_generation(root, generation, history_path):
 
 
 def evaluate_generations_final(root, history_path):
-    history, history_sha = _history_records(history_path, -1) if False else (None, None)
     raw_history = history_path.read_bytes()
     history = json.loads(raw_history)
     history_sha = hashlib.sha256(raw_history).hexdigest()
