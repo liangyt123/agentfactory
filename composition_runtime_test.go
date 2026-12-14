@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -319,5 +321,56 @@ func TestCompositionExecutionRunsIndependentNodesConcurrently(t *testing.T) {
 	}
 	if string(serialResults["left-step"]["result"]) != "19" || string(serialResults["right-step"]["result"]) != "23" {
 		t.Fatalf("serial effectful DAG returned wrong outputs: %v", serialResults)
+	}
+}
+
+
+func BenchmarkCompositionDAGParallelism(b *testing.B) {
+	const work = 2_000_000
+	inputs := make([]recipeField, 0, 4)
+	steps := make([]recipeStep, 0, 4)
+	handlers := make([]productionHandler, 0, 4)
+	values := productionValues{}
+	for i := 0; i < 4; i++ {
+		inputName := fmt.Sprintf("input_%d", i)
+		stepID := fmt.Sprintf("step_%d", i)
+		capabilityID := fmt.Sprintf("cpu_%d", i)
+		input := recipeField{Name: "value", Type: "integer", Required: true, Description: "Input integer."}
+		output := recipeField{Name: "result", Type: "integer", Required: true, Description: "CPU workload result."}
+		inputs = append(inputs, recipeField{Name: inputName, Type: "integer", Required: true, Description: inputName})
+		values[inputName] = json.RawMessage(strconv.Itoa(i + 1))
+		steps = append(steps, recipeStep{
+			ID: stepID, Owner: "plugin", Execution: "tool", CapabilityID: capabilityID,
+			Inputs: []recipeField{input}, Outputs: []recipeField{output},
+			Bindings: []recipeBinding{{Input: "value", Source: "request", Output: inputName}},
+		})
+		seed := int64(i + 1)
+		handlers = append(handlers, productionHandler{
+			ReplaySafe: true,
+			Descriptor: productionCapabilityDescriptor{
+				Domain: "benchmark", ID: capabilityID, Version: "v1",
+				Inputs: []recipeField{input}, Outputs: []recipeField{output},
+			},
+			Execute: func(context.Context, productionValues) (productionValues, error) {
+				value := seed
+				for n := 0; n < work; n++ {
+					value = value*6364136223846793005 + 1442695040888963407
+				}
+				return productionValues{"result": json.RawMessage(strconv.FormatInt(value, 10))}, nil
+			},
+		})
+	}
+	proposal := recipeProposal{Inputs: inputs, Steps: steps}
+	ctx := context.Background()
+	for _, parallel := range []int{1, 4} {
+		b.Run(fmt.Sprintf("workers_%d", parallel), func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, _, err := executeBoundProductionParallel(ctx, proposal, "benchmark", values, handlers, 0, parallel); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
