@@ -21,56 +21,64 @@ official RSI-Compass conformance.
   tamper resistance, power-loss durability or distributed accounting.
 - `research_reward.go`: read-only decoder for numeric Harbor `reward.json`
   mappings. It is not a complete Harbor task launcher or verifier adapter.
-- `tools/research/rsi_meta_agent.py`: executable algorithm research method
-  DSL. It uses registered local mutation, frontier expansion, adaptive
-  radius and coordinate crossover operators with fixed probe budgets.
-- `rsi_meta_evolution.go`: `rsi-meta-evolve` CLI. Source preparation,
-  decision-provider call and independent evaluation are sequential bound
-  nodes in the existing StepHarbor DAG. It accepts local or external decision
-  providers, binds the exact request/proposal/script/solver/evaluation digests,
-  and never promotes automatically.
-- `rsi_meta_evolution_integration_test.go`: full StepHarbor execution with a
-  deterministic external-decision test host, including acceptance receipt,
-  private output directory and no-op proposal handling.
+- `tools/research/rsi_meta_agent.py`: bounded research-method DSL with local
+  mutation, frontier expansion, adaptive radius and coordinate crossover.
+  Each generation receives fresh knapsack calibration evidence and prior
+  source-only set-cover reports, including per-seed paired deltas and
+  uncertainty diagnostics. It cannot access final transfer results.
+- `rsi_meta_evolution.go`: `rsi-meta-evolve` CLI. One to five generations
+  (default three) execute as sequential bound nodes in the existing StepHarbor
+  DAG: prepare, decide, matched source evaluation, repeated per generation,
+  then one final independent transfer evaluation. Local and external decision
+  providers are supported. Each generation binds its request, proposal,
+  reviewer acceptance, source report and history digests. Output directories
+  remain private and production promotion is disabled.
+- `rsi_meta_evolution_integration_test.go`: full two-generation StepHarbor
+  execution with a deterministic external-decision test host, including
+  per-generation acceptance receipts, source-only history handoff, final
+  transfer isolation and no-op proposals.
 
-## LLM-assisted Tier-2 experiment contract
+## Recursive Tier-2 experiment contract
 
-The model sees only source calibration evidence from the knapsack family.
-It may propose a bounded composition of registered research-method operators.
-The proposal is frozen before new set-cover source tasks and maximum-weight
-independent-set transfer tasks are executed. Final transfer family, seeds and
-scores are not included in the model request. Control and candidate arms use
-the same task identities, random seeds and fixed 15-probe research budget.
-The report includes matched before/after gains, paired difference-in-
-differences, bootstrap intervals, sign-test diagnostics, per-seed traces,
-task identities and solver-call counts.
+Generation 1 receives source calibration evidence only. Each subsequent
+generation receives fresh calibration evidence plus the prior generations'
+source-only reports, including per-seed deltas, confidence intervals and
+win/loss/tie counts. It proposes a bounded research-method change and compares
+it with the previous generation's method on the same fresh source task
+identities, seeds and fixed 15-probe budgets.
 
-The model cannot provide code, shell commands, change the evaluator, task
-split, budget or promotion gate. A no-op is a valid outcome. The decision
-receipt records the provider and reviewer label, but does not cryptographically
-attest the underlying model identity.
+After all proposals are frozen, the evaluator runs the baseline and every
+generation method on matched set-cover source tasks and separate
+maximum-weight-independent-set development and holdout tasks. Final transfer
+family, seeds and scores are not placed in any model request and are never
+fed back to a later proposal. The final report includes source and transfer
+results, paired difference-in-differences, bootstrap intervals, sign-test
+diagnostics, per-seed traces, task identities, solver-call counts and frozen
+artifact digests.
 
-This is a constrained LLM-assisted meta-research experiment, not arbitrary
+The model cannot provide code or shell commands, change the evaluator, task
+split, budget or promotion gate. A no-op is valid. The reviewer label is not
+cryptographic attestation of the underlying model identity. This is recursive
+LLM-assisted refinement over a constrained declarative DSL, not arbitrary
 self-modifying code, model-weight evolution or proof of general RSI.
 
 ## Verification
 
-Latest consolidated GitHub Actions run on this branch used Go 1.25.0 and
-completed successfully:
+The latest consolidated GitHub Actions run on the current branch completed
+successfully with Go 1.25.0:
 
 - Formatting: PASS
-- Python media/research dependencies installed from pinned
-  `tools/research/requirements-ci.txt`
+- Pinned Python research dependencies: PASS
 - Existing Python research and external backend tests: PASS
-- RSI meta-agent tests: PASS, including all registered strategy budgets,
-  source-only request redaction and no-op evaluation
+- RSI meta-agent tests: PASS, including two recursive source-only generations,
+  per-seed feedback, final holdout isolation and tamper rejection
 - `go vet ./...`: PASS
-- `go test -race ./...`: PASS, including the end-to-end StepHarbor external
-  decision test
+- `go test -race ./...`: PASS, including the two-generation StepHarbor
+  external-decision integration test
 - StepHarbor consumer workflow: PASS
 
-The CI test host submits a deliberate no-op proposal. It verifies the execution
-and evidence protocol; it does not count as a live model-driven meta-evolution
+The CI host submits deterministic no-op proposals. CI verifies the execution
+and evidence protocol; it does not count as a live model-driven improvement
 result. No local Ollama or other live model was invoked by CI.
 
 ## Status against P0/P1
@@ -79,25 +87,27 @@ result. No local Ollama or other live model was invoked by CI.
 | --- | --- |
 | P0.1 audit | first source audit recorded |
 | P0.2 matched trial protocol | implemented and tested |
-| P0.3 researcher snapshot | digest/lineage contract implemented; full asset resolution remains |
+| P0.3 researcher snapshot | digest/lineage contract implemented; full production asset resolution remains |
 | P0.4 method versioning | method-only revision contract; production director migration remains |
 | P0.5 persistent budget | local reservation ledger tested; actual GPU/token metering remains |
-| P0.6 loop separation | suite identity and source-only handoff implemented |
+| P0.6 loop separation | source-only generation handoff and final holdout isolation implemented |
 | P0.7 Tier 0 | deterministic executable algorithm fixtures |
 | P0.8 Tier 1 | deterministic cross-family transfer fixtures; live model run remains |
 | P1.1 RSI-Compass adapter | numeric reward decoder only; official Harbor adapter remains |
 | P1.2 method competition | deterministic competition fixture and paired comparisons |
-| P1.3 Tier 2 | LLM-assisted method proposal and StepHarbor execution path implemented; live model result and independent replication remain |
+| P1.3 Tier 2 | recursive LLM-assisted method proposal and StepHarbor execution implemented; live model result and independent replication remain |
 
 ## Next scientific gate
 
-Run `rsi-meta-evolve` with an explicitly configured local or external model.
-Inspect the generated proposal, hypothesis, source evidence and final transfer
-report. Repeat with fresh seeds and a second independent transfer suite. A
-positive result requires repeatability and must account for calibration and
-meta-research costs. Do not promote based on one run.
+Run the default three-generation workflow with an explicitly configured local
+or external model. Inspect every proposal and hypothesis, verify that later
+generations respond to prior source-only per-seed evidence, and review the
+final independent transfer report only after all proposals are frozen. Repeat
+with fresh source and transfer seeds and a second independent task suite.
+Account for calibration and meta-research costs. Do not promote based on one
+run.
 
 After that, connect real production ResearcherSnapshot assets and domain
-adapters, and compare multiple meta-evolution generations. Official
+adapters, then test more generations and independent replications. Official
 RSI-Compass claims require its native task definitions, verifier rewards,
 isolation and audit protocol; this prototype does not substitute for them.
