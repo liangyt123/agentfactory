@@ -135,3 +135,26 @@ six table cases, identity and invalid-file checks). The Go module proxy
 and direct GitHub checkout are unavailable in this container. Full
 video_produce.go gofmt/build, repository tests and live video acceptance
 remain unverified; CLI edits are limited to the existing stage boundaries.
+
+## Generic production checkpoint foundation
+
+- [x] Generalize the existing productioncycle journal with bounded named-stage
+  checkpoints, immutable input digests, typed JSON result retrieval, exclusive
+  start/commit fences, single-writer synchronization and explicit replay-safe
+  retry for deterministic operations.
+- [x] Keep the existing StepHarbor production-cycle phase journal format
+  compatible while routing it through the shared checkpoint implementation.
+- [ ] Migrate video ASR, template study, render and other reusable stage
+  adapters to the generic journal; rehydrate any run-directory media before
+  reusing cached receipts.
+- [ ] Add generic domain-adapter rehydration hooks for cached acceptance
+  phases, then exercise the same contract in video and game production.
+- [ ] Validate real crash recovery, stale-lock reconciliation, complete
+  artifact-store identity and end-to-end independent acceptance.
+
+Validation: Go 1.23.2 isolated standard-library journal harness passed
+`go test -race -count=1` (6 tests including legacy phase recovery,
+generic stage round-trip, input binding, ambiguous-effect fencing,
+explicit replay-safe retry, path/size/corruption rejection and closed/nil
+journal behavior). Changed source files were gofmt-clean. This is not a full
+repository build or a real production run.
