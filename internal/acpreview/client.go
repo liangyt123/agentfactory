@@ -1,24 +1,26 @@
-// Package acpreview is a small, bounded ACP stdio client for invoking a
-// configured coding-agent harness. It deliberately exposes no filesystem or
-// terminal capabilities to the agent.
+// Package acpreview invokes an explicitly configured ACP agent over stdio.
+// The client exposes no filesystem or terminal capabilities to the agent.
 package acpreview
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/coder/acp-go-sdk"
 )
 
 const (
-	protocolVersion    = 1
 	defaultOutputLimit = 64 << 10
 	maxMessageBytes    = 1 << 20
 )
@@ -39,36 +41,14 @@ type Result struct {
 	SessionID  string
 }
 
-type rpcMessage struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method,omitempty"`
-	Params  json.RawMessage `json:"params,omitempty"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   *rpcError       `json:"error,omitempty"`
-}
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-type inbound struct {
-	msg rpcMessage
-	err error
-}
-
-type client struct {
-	cmd         *exec.Cmd
-	stdin       io.WriteCloser
-	out         chan inbound
-	writeMu     sync.Mutex
-	nextID      int
-	outputLimit int
-	output      bytes.Buffer
-}
-
-// Run starts a single ACP agent process, initializes one session, and returns
-// only bounded agent_message_chunk text. The agent receives no client tools.
+// Run preserves the existing text-only entry point.
 func Run(ctx context.Context, cfg Config, prompt string) (Result, error) {
+	return RunMedia(ctx, cfg, prompt, nil)
+}
+
+// RunMedia negotiates image/audio support before sending private evidence.
+// Unsupported media never falls back to text-only review.
+func RunMedia(ctx context.Context, cfg Config, prompt string, media []Attachment) (Result, error) {
 	var result Result
 	if strings.TrimSpace(cfg.Command) == "" || strings.TrimSpace(prompt) == "" || len(prompt) > maxMessageBytes {
 		return result, errors.New("ACP command and bounded prompt are required")
@@ -80,257 +60,232 @@ func Run(ctx context.Context, cfg Config, prompt string) (Result, error) {
 	if limit < 1 || limit > maxMessageBytes {
 		return result, errors.New("ACP output limit must be 1..1048576 bytes")
 	}
-	if cfg.ConfigOptionID != "" && cfg.Model != "" {
-		return result, errors.New("configure either ACP model or config option, not both")
+	if (cfg.ConfigOptionID == "") != (cfg.ConfigOptionValue == "") || (cfg.ConfigOptionID != "" && cfg.Model != "") {
+		return result, errors.New("configure either an ACP model or a complete config option")
 	}
-	cmd := exec.Command(cfg.Command, cfg.Args...)
-	if cfg.Cwd != "" {
-		cmd.Dir = cfg.Cwd
+	cwd := cfg.Cwd
+	if cwd == "" {
+		var err error
+		cwd, err = os.Getwd()
+		if err != nil {
+			return result, err
+		}
 	}
+	if !filepath.IsAbs(cwd) {
+		return result, errors.New("ACP working directory must be absolute")
+	}
+	if err := validateMedia(media); err != nil {
+		return result, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cfg.Command, cfg.Args...)
+	cmd.Dir = cwd
+	cmd.Stderr = io.Discard
+	cmd.WaitDelay = time.Second
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return result, err
 	}
+	defer stdin.Close()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return result, err
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &limitedWriter{w: &stderr, n: 16 << 10}
+	defer stdout.Close()
 	if err := cmd.Start(); err != nil {
 		return result, fmt.Errorf("start ACP agent: %w", err)
 	}
-	c := &client{cmd: cmd, stdin: stdin, out: make(chan inbound, 16), outputLimit: limit}
-	go c.readLoop(stdout)
-	defer func() { _ = stdin.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	defer func() {
+		cancel()
+		_ = stdin.Close()
+		_ = stdout.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
 
-	var init struct {
-		ProtocolVersion int `json:"protocolVersion"`
-	}
-	if err := c.request(ctx, "initialize", map[string]any{
-		"protocolVersion":    protocolVersion,
-		"clientCapabilities": map[string]any{},
-		"clientInfo":         map[string]string{"name": "agentfactory", "version": "1"},
-	}, &init); err != nil {
+	client := &reviewClient{limit: limit, cancel: cancel}
+	conn := acp.NewClientSideConnection(client, stdin, stdout)
+	init, err := conn.Initialize(ctx, acp.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersionNumber,
+		ClientInfo:      &acp.Implementation{Name: "agentfactory", Version: "1"},
+	})
+	if err != nil {
 		return result, fmt.Errorf("ACP initialize: %w", err)
 	}
-	if init.ProtocolVersion != protocolVersion {
+	if init.ProtocolVersion != acp.ProtocolVersionNumber {
 		return result, fmt.Errorf("unsupported ACP protocol version %d", init.ProtocolVersion)
 	}
-	var session struct {
-		SessionID     string `json:"sessionId"`
-		ConfigOptions []struct {
-			ID      string `json:"id"`
-			Options []struct {
-				Value string `json:"value"`
-			} `json:"options"`
-		} `json:"configOptions"`
-	}
-	if err := c.request(ctx, "session/new", map[string]any{"cwd": cfg.Cwd, "mcpServers": []any{}}, &session); err != nil {
-		return result, fmt.Errorf("ACP session/new: %w", err)
-	}
-	if session.SessionID == "" {
-		return result, errors.New("ACP session/new returned empty sessionId")
-	}
-	result.SessionID = session.SessionID
-	if cfg.Model != "" {
-		var ignored json.RawMessage
-		if err := c.request(ctx, "session/set_model", map[string]any{"sessionId": session.SessionID, "modelId": cfg.Model}, &ignored); err != nil {
-			return result, fmt.Errorf("ACP session/set_model: %w", err)
-		}
-	}
-	if cfg.ConfigOptionID != "" {
-		valid := false
-		for _, option := range session.ConfigOptions {
-			if option.ID == cfg.ConfigOptionID {
-				for _, v := range option.Options {
-					if v.Value == cfg.ConfigOptionValue {
-						valid = true
-					}
-				}
-			}
-		}
-		if !valid {
-			return result, errors.New("ACP config option/value was not advertised by session/new")
-		}
-		var ignored json.RawMessage
-		if err := c.request(ctx, "session/set_config_option", map[string]any{"sessionId": session.SessionID, "configId": cfg.ConfigOptionID, "value": cfg.ConfigOptionValue}, &ignored); err != nil {
-			return result, fmt.Errorf("ACP session/set_config_option: %w", err)
-		}
-	}
-	var promptResult struct {
-		StopReason string `json:"stopReason"`
-	}
-	id, err := c.sendRequest("session/prompt", map[string]any{"sessionId": session.SessionID, "prompt": []any{map[string]string{"type": "text", "text": prompt}}})
+	blocks, err := promptBlocks(prompt, media, init.AgentCapabilities.PromptCapabilities)
 	if err != nil {
 		return result, err
 	}
-	for {
-		select {
-		case <-ctx.Done():
-			_ = c.notify("$/cancel_request", map[string]any{"requestId": id})
-			select {
-			case <-c.out:
-			case <-time.After(300 * time.Millisecond):
-			}
-			return result, ctx.Err()
-		case event := <-c.out:
-			if event.err != nil {
-				return result, event.err
-			}
-			msg := event.msg
-			if msg.Method != "" {
-				if err := c.handleAgentMessage(msg, session.SessionID); err != nil {
-					return result, err
-				}
-				continue
-			}
-			if !bytes.Equal(msg.ID, id) {
-				continue
-			}
-			if msg.Error != nil {
-				return result, fmt.Errorf("ACP session/prompt: %s (%d)", msg.Error.Message, msg.Error.Code)
-			}
-			if err := json.Unmarshal(msg.Result, &promptResult); err != nil {
-				return result, fmt.Errorf("decode ACP prompt result: %w", err)
-			}
-			result.Text, result.StopReason = c.output.String(), promptResult.StopReason
-			return result, nil
-		}
-	}
-}
-
-func (c *client) request(ctx context.Context, method string, params, result any) error {
-	id, err := c.sendRequest(method, params)
+	session, err := conn.NewSession(ctx, acp.NewSessionRequest{Cwd: cwd, McpServers: []acp.McpServer{}})
 	if err != nil {
-		return err
+		return result, fmt.Errorf("ACP session/new: %w", err)
 	}
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case event := <-c.out:
-			if event.err != nil {
-				return event.err
+	if session.SessionId == "" {
+		return result, errors.New("ACP session/new returned empty sessionId")
+	}
+	result.SessionID = string(session.SessionId)
+	if cfg.Model != "" || cfg.ConfigOptionID != "" {
+		id, value, err := selectOption(cfg, session.ConfigOptions)
+		if err != nil {
+			return result, err
+		}
+		configured, err := conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
+			SessionId: session.SessionId, ConfigId: id, Value: value,
+		}})
+		if err != nil {
+			return result, fmt.Errorf("ACP session/set_config_option: %w", err)
+		}
+		confirmed := false
+		for _, option := range configured.ConfigOptions {
+			if option.Select != nil && option.Select.Id == id && option.Select.CurrentValue == value {
+				confirmed = true
 			}
-			if event.msg.Method != "" {
-				if err := c.handleAgentMessage(event.msg, ""); err != nil {
-					return err
-				}
-				continue
-			}
-			if !bytes.Equal(event.msg.ID, id) {
-				continue
-			}
-			if event.msg.Error != nil {
-				return fmt.Errorf("%s: %s (%d)", method, event.msg.Error.Message, event.msg.Error.Code)
-			}
-			if result != nil && len(event.msg.Result) > 0 {
-				return json.Unmarshal(event.msg.Result, result)
-			}
-			return nil
+		}
+		if !confirmed {
+			return result, errors.New("ACP agent did not confirm config selection")
 		}
 	}
-}
-
-func (c *client) sendRequest(method string, params any) (json.RawMessage, error) {
-	c.nextID++
-	id, _ := json.Marshal(c.nextID)
-	if err := c.send(rpcMessage{JSONRPC: "2.0", ID: id, Method: method, Params: mustJSON(params)}); err != nil {
-		return nil, err
+	client.mu.Lock()
+	client.session = session.SessionId
+	client.mu.Unlock()
+	request := acp.PromptRequest{SessionId: session.SessionId, Prompt: blocks}
+	encoded, err := json.Marshal(request)
+	if err != nil || len(encoded) > 9<<20 {
+		return result, errors.New("ACP encoded prompt exceeds wire budget")
 	}
-	return id, nil
-}
-func (c *client) notify(method string, params any) error {
-	return c.send(rpcMessage{JSONRPC: "2.0", Method: method, Params: mustJSON(params)})
-}
-func (c *client) send(m rpcMessage) error {
-	raw, err := json.Marshal(m)
+	response, err := conn.Prompt(ctx, request)
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	if client.err != nil {
+		return result, client.err
+	}
 	if err != nil {
-		return err
+		return result, fmt.Errorf("ACP session/prompt: %w", err)
 	}
-	if len(raw) > maxMessageBytes {
-		return errors.New("ACP outbound message exceeds limit")
+	result.Text, result.StopReason = client.output.String(), string(response.StopReason)
+	if result.StopReason != "end_turn" || strings.TrimSpace(result.Text) == "" {
+		return result, fmt.Errorf("ACP incomplete response (stop reason %q)", result.StopReason)
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.stdin.Write(append(raw, '\n'))
-	return err
-}
-func mustJSON(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
-
-func (c *client) readLoop(r io.Reader) {
-	s := bufio.NewScanner(r)
-	s.Buffer(make([]byte, 4096), maxMessageBytes+1)
-	for s.Scan() {
-		if len(s.Bytes()) > maxMessageBytes {
-			c.out <- inbound{err: errors.New("ACP inbound message exceeds limit")}
-			return
-		}
-		var m rpcMessage
-		if err := json.Unmarshal(s.Bytes(), &m); err != nil {
-			c.out <- inbound{err: fmt.Errorf("invalid ACP JSON-RPC message: %w", err)}
-			return
-		}
-		c.out <- inbound{msg: m}
-	}
-	if err := s.Err(); err != nil {
-		c.out <- inbound{err: fmt.Errorf("read ACP stdout: %w", err)}
-		return
-	}
-	c.out <- inbound{err: io.EOF}
+	return result, nil
 }
 
-func (c *client) handleAgentMessage(m rpcMessage, sessionID string) error {
-	if m.ID == nil { // session/update notification
-		if m.Method == "session/update" {
-			var update struct {
-				SessionID string `json:"sessionId"`
-				Update struct {
-					Kind string `json:"sessionUpdate"`
-					Content struct {
-						Type string `json:"type"`
-						Text string `json:"text"`
-					} `json:"content"`
-				} `json:"update"`
+func promptBlocks(prompt string, media []Attachment, caps acp.PromptCapabilities) ([]acp.ContentBlock, error) {
+	blocks := []acp.ContentBlock{acp.TextBlock(prompt)}
+	for _, a := range media {
+		blocks = append(blocks, acp.TextBlock("Evidence role: "+a.Role))
+		switch a.Type {
+		case "image/jpeg":
+			if !caps.Image {
+				return nil, errors.New("ACP agent did not advertise image input")
 			}
-			if err := json.Unmarshal(m.Params, &update); err != nil {
-				return err
+			blocks = append(blocks, acp.ContentBlock{Image: &acp.ContentBlockImage{Type: "image", MimeType: a.Type, Data: base64.StdEncoding.EncodeToString(a.Bytes)}})
+		case "audio/wav":
+			if !caps.Audio {
+				return nil, errors.New("ACP agent did not advertise audio input")
 			}
-			if sessionID != "" && update.SessionID == sessionID && update.Update.Kind == "agent_message_chunk" && update.Update.Content.Type == "text" {
-				if len(update.Update.Content.Text) > c.outputLimit-c.output.Len() {
-					return errors.New("ACP output exceeds limit")
+			blocks = append(blocks, acp.ContentBlock{Audio: &acp.ContentBlockAudio{Type: "audio", MimeType: a.Type, Data: base64.StdEncoding.EncodeToString(a.Bytes)}})
+		default:
+			return nil, errors.New("ACP unsupported attachment")
+		}
+	}
+	return blocks, nil
+}
+
+func selectOption(cfg Config, options []acp.SessionConfigOption) (acp.SessionConfigId, acp.SessionConfigValueId, error) {
+	for _, option := range options {
+		s := option.Select
+		if s == nil {
+			continue
+		}
+		value := cfg.ConfigOptionValue
+		if cfg.Model != "" {
+			if s.Category == nil || string(*s.Category) != "model" {
+				continue
+			}
+			value = cfg.Model
+		} else if string(s.Id) != cfg.ConfigOptionID {
+			continue
+		}
+		matches := func(values []acp.SessionConfigSelectOption) bool {
+			for _, v := range values {
+				if string(v.Value) == value {
+					return true
 				}
-				c.output.WriteString(update.Update.Content.Text)
 			}
-			return nil
+			return false
 		}
+		if s.Options.Ungrouped != nil && matches(*s.Options.Ungrouped) {
+			return s.Id, acp.SessionConfigValueId(value), nil
+		}
+		if s.Options.Grouped != nil {
+			for _, group := range *s.Options.Grouped {
+				if matches(group.Options) {
+					return s.Id, acp.SessionConfigValueId(value), nil
+				}
+			}
+		}
+	}
+	return "", "", errors.New("ACP model/config option was not advertised by session/new")
+}
+
+type reviewClient struct {
+	mu      sync.Mutex
+	session acp.SessionId
+	output  bytes.Buffer
+	limit   int
+	err     error
+	cancel  context.CancelFunc
+}
+
+var _ acp.Client = (*reviewClient)(nil)
+
+func (c *reviewClient) SessionUpdate(_ context.Context, p acp.SessionNotification) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return c.err
+	}
+	if c.session == "" || p.SessionId != c.session || p.Update.AgentMessageChunk == nil || p.Update.AgentMessageChunk.Content.Text == nil {
 		return nil
 	}
-	// Never approve or execute agent-proposed work. Explicitly cancel any
-	// permission request; other unsupported client requests fail closed.
-	var result any
-	if m.Method == "session/request_permission" {
-		result = map[string]any{"outcome": "cancelled"}
-	} else {
-		return c.send(rpcMessage{JSONRPC: "2.0", ID: m.ID, Error: &rpcError{Code: -32601, Message: "client capability unavailable"}})
+	text := p.Update.AgentMessageChunk.Content.Text.Text
+	if len(text) > c.limit-c.output.Len() {
+		c.err = errors.New("ACP output exceeds limit")
+		c.cancel()
+		return c.err
 	}
-	return c.send(rpcMessage{JSONRPC: "2.0", ID: m.ID, Result: mustJSON(result)})
+	c.output.WriteString(text)
+	return nil
 }
 
-type limitedWriter struct {
-	w io.Writer
-	n int
+func (*reviewClient) RequestPermission(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	return acp.RequestPermissionResponse{Outcome: acp.RequestPermissionOutcome{Cancelled: &acp.RequestPermissionOutcomeCancelled{}}}, nil
 }
 
-func (w *limitedWriter) Write(p []byte) (int, error) {
-	if w.n <= 0 {
-		return len(p), nil
-	}
-	if len(p) > w.n {
-		p = p[:w.n]
-	}
-	n, e := w.w.Write(p)
-	w.n -= n
-	return n, e
+var errCapability = errors.New("ACP client capability unavailable")
+
+func (*reviewClient) ReadTextFile(context.Context, acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
+	return acp.ReadTextFileResponse{}, errCapability
+}
+func (*reviewClient) WriteTextFile(context.Context, acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
+	return acp.WriteTextFileResponse{}, errCapability
+}
+func (*reviewClient) CreateTerminal(context.Context, acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
+	return acp.CreateTerminalResponse{}, errCapability
+}
+func (*reviewClient) KillTerminal(context.Context, acp.KillTerminalRequest) (acp.KillTerminalResponse, error) {
+	return acp.KillTerminalResponse{}, errCapability
+}
+func (*reviewClient) TerminalOutput(context.Context, acp.TerminalOutputRequest) (acp.TerminalOutputResponse, error) {
+	return acp.TerminalOutputResponse{}, errCapability
+}
+func (*reviewClient) ReleaseTerminal(context.Context, acp.ReleaseTerminalRequest) (acp.ReleaseTerminalResponse, error) {
+	return acp.ReleaseTerminalResponse{}, errCapability
+}
+func (*reviewClient) WaitForTerminalExit(context.Context, acp.WaitForTerminalExitRequest) (acp.WaitForTerminalExitResponse, error) {
+	return acp.WaitForTerminalExitResponse{}, errCapability
 }

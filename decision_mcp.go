@@ -4,24 +4,26 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/liangyt123/agentfactory/mcpclient"
-	"github.com/liangyt123/stepharbor/plugins/workflow"
-	"github.com/liangyt123/stepharbor/src/dag"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/liangyt123/agentfactory/mcpclient"
+	"github.com/liangyt123/stepharbor/plugins/workflow"
+	"github.com/liangyt123/stepharbor/src/dag"
 )
 
 type decisionBridge struct {
-	slots         chan struct{}
-	review, audio func(context.Context, string, string) (json.RawMessage, error)
+	slots               chan struct{}
+	text, review, audio func(context.Context, string, string) (json.RawMessage, error)
 }
 
 func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider) (func() error, error) {
 	var cfg struct {
-		Command, Revision, Tool, AudioTool string
-		Args                               []string
-		Parallel                           int
+		Command, Revision, Tool, AudioTool, Transport string
+		Args                                          []string
+		Parallel                                      int
+		ACP                                           *acpDecisionConfig
 	}
 	raw, err := readDecision(path)
 	if err != nil {
@@ -30,14 +32,31 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 	if err = decodeDecision(raw, &cfg); err != nil {
 		return nil, err
 	}
-	if p == nil || p.kind != "external" || cfg.Tool == "" || cfg.Revision == "" || cfg.Parallel < 1 || cfg.Parallel > 8 {
-		return nil, errors.New("decision MCP requires external autonomous execution, revision, tool and parallel 1..8")
+	if p == nil || p.kind != "external" || p.bridge != nil || cfg.Parallel < 1 || cfg.Parallel > 8 {
+		return nil, errors.New("decision bridge requires external autonomous execution and parallel 1..8")
+	}
+	b := &decisionBridge{slots: make(chan struct{}, cfg.Parallel)}
+	if cfg.ACP != nil {
+		b.text, err = acpDecisionCall(*cfg.ACP)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if cfg.Transport == "acp" {
+		if b.text == nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" || cfg.AudioTool != "" || len(cfg.Args) != 0 {
+			return nil, errors.New("ACP-only bridge requires ACP config and no MCP fields")
+		}
+		b.review, b.audio = b.text, b.text
+		p.bridge = b
+		return func() error { return nil }, nil
+	}
+	if (cfg.Transport != "" && cfg.Transport != "mcp") || cfg.Tool == "" || cfg.Revision == "" {
+		return nil, errors.New("decision MCP requires revision and tool")
 	}
 	c, err := mcpclient.Connect(ctx, mcpclient.Config{Name: "decision", Revision: cfg.Revision, Transport: mcpclient.TransportStdio, Command: cfg.Command, Args: cfg.Args, Timeout: min(p.wait, 5*time.Minute), MaxResponseBytes: decisionLimit})
 	if err != nil {
 		return nil, err
 	}
-	b := &decisionBridge{slots: make(chan struct{}, cfg.Parallel)}
 	for i, name := range []string{cfg.Tool, cfg.AudioTool} {
 		if name == "" {
 			continue
@@ -74,6 +93,9 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 
 func (b *decisionBridge) dispatch(ctx context.Context, path, hash string, media []decisionAttachment) error {
 	call := b.review
+	if len(media) == 0 && b.text != nil {
+		call = b.text
+	}
 	for _, a := range media {
 		if a.Type == "audio/wav" {
 			call = b.audio

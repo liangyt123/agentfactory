@@ -82,3 +82,24 @@ The service shares an app across runs and has no per-run hint routing here.
 Decision batches have separate cancellation, ordering and external effect
 constraints. Neither was changed. Large graphs may pay for additional snapshots.
 No game, video or live external reviewer timing is inferred from these tests.
+
+## ACP decision bridge checkpoint (2026-12-14)
+
+- [x] Replace handwritten ACP transport with pinned SDK and wire optional ACP
+  and hybrid MCP/ACP configuration into the existing external decision bridge.
+- [x] Stage bounded JPEG/WAV evidence by hash, negotiate modality, deny client
+  permissions, preserve typed response validation and ambiguous dispatch guard.
+- [ ] Run actual SDK compile and stdio fixture tests, full repository preflight
+  and consolidated CI. Verify chosen harness/model config and real media access.
+- [ ] Validate authentic audio/video review and unattended end-to-end release.
+- [ ] Implement and validate durable cross-process recovery.
+
+Local checkpoint: Go 1.23.2 gofmt applied to all changed Go files;
+`GO111MODULE=off go test -race media.go media_test.go` passed in the isolated
+acpreview directory. Actual SDK test attempt failed before compilation because
+the dependency was not cached and the local environment could not resolve the
+Go module proxy. Repository Go version is unchanged. The v0.13.5 pin uses
+published checksum entries; independent module download verification remains
+pending. Tests for SDK stdio streaming, cancellation, unsupported modalities,
+media hash/path safety, routing and the provider handoff are added but have not
+run against the SDK. No actual model, video production or release is certified.

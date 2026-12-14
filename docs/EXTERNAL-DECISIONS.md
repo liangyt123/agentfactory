@@ -93,3 +93,43 @@ dispatch.json records an attempted call before invocation. An ambiguous
 failure blocks redispatch in that request directory. Preserve the directory
 for reconciliation. This guard does not deduplicate new runs or restore a
 production process. No Agent Extend compatibility or sampling is assumed.
+
+## ACP SDK bridge (development integration)
+
+The existing -decision-mcp configuration flag also accepts an explicit ACP
+transport. It retains its name for compatibility; there is no second
+scheduler or decision envelope. Example configuration shape (replace the
+command, arguments and revision with a real trusted ACP harness):
+
+```json
+{"Transport":"acp","Parallel":1,"ACP":{"Command":"/absolute/path/to/acp-agent","Args":[],"Revision":"verified-agent-build"}}
+```
+
+ACP-only starts one bounded stdio session per decision. The Go adapter uses
+github.com/coder/acp-go-sdk v0.13.5, not a hand-written JSON-RPC client.
+Optional ACP.Cwd must be absolute; ACP.Model selects an advertised model
+config option, or use ACP.ConfigOptionID and ACP.ConfigOptionValue together.
+A legacy session/set_model endpoint is not assumed. ACP.OutputLimit defaults
+to 64 KiB and may be set up to 1 MiB. Permissions are denied and no client
+filesystem/terminal services are offered. The explicitly trusted executable
+still inherits the caller's OS privileges and environment: this is not a
+sandbox. Configure its own authentication and isolation before sharing data.
+
+JPEG and WAV evidence is transferred inline only after capability negotiation,
+with manifest hash validation. Limit: 32 attachments, 4 MiB each, 6 MiB total
+raw bytes and 9 MiB encoded prompt. Missing capability, unsupported MP4,
+oversized evidence, incomplete responses and invalid JSON block progress.
+Advertising audio support does not establish actual listening quality.
+
+For mixed workloads keep the existing MCP config (Transport omitted or
+"mcp") and add the nested ACP object. ACP handles requests without media;
+MCP retains image/video review and the explicitly authorized AudioTool handles
+WAV-containing requests. Parallel bounds both routes together. This is an
+explicit routing policy, not a silent retry or capability downgrade.
+
+All routes reuse the existing request/response hashes, dispatch marker and
+typed validation/acceptance receipt. The SDK fixture tests are synthetic;
+actual harness compatibility, compile/full-suite validation, restart recovery
+and unattended video acceptance remain pending. The temporary dependency pin
+is v0.13.5 because published module checksums were available for it; validate
+a newer pin with the module proxy before upgrading.
