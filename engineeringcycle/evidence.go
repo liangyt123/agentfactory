@@ -142,8 +142,10 @@ func (s Spec) Validate() error {
 		return errors.New("unsupported engineering RSI spec schema")
 	}
 	r := s.Revision
-	if !strings.Contains(r.Repository, "/") || strings.ContainsAny(r.Repository, " 	\r
-") ||
+	repositoryParts := strings.Split(r.Repository, "/")
+	if len(repositoryParts) != 2 || repositoryParts[0] == "" || repositoryParts[1] == "" ||
+		strings.Contains(r.Repository, " ") || strings.ContainsRune(r.Repository, 9) ||
+		strings.ContainsRune(r.Repository, 10) || strings.ContainsRune(r.Repository, 13) ||
 		!gitCommitPattern.MatchString(r.BaseCommit) ||
 		!gitCommitPattern.MatchString(r.CandidateCommit) ||
 		r.BaseCommit == r.CandidateCommit || r.MergeBase != r.BaseCommit || r.BaseTreeSHA256 == r.CandidateTreeSHA256 ||
