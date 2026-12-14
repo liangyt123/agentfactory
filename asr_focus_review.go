@@ -190,7 +190,8 @@ func resolveASRFocus(ctx context.Context, store artifact.Store, p *decisionProvi
 	for i, h := range probes {
 		input = append(input, map[string]any{"probe": i, "range": h.Window, "words": focusWordInput(h.Alternative)})
 	}
-	raw, err := decisionInput(map[string]any{"window": window, "original": focusWordInput(base.Segments[w.First:w.End]), "probes": input}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_focus_decision", Constraints: map[string]any{"probe_ids": cueNumbers(0, len(probes)), "status_values": []string{"resolved", "uncertain"}, "uncertain_requires_empty_patches": true}})
+	contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_focus_decision", Constraints: map[string]any{"probe_ids": cueNumbers(0, len(probes)), "status_values": []string{"resolved", "uncertain"}, "uncertain_requires_empty_patches": true}}
+	raw, err := decisionInput(map[string]any{"window": window, "original": focusWordInput(base.Segments[w.First:w.End]), "probes": input}, contract)
 	if err != nil || len(raw) > 180<<10 {
 		return nil, receipt, errors.New("focus review exceeds budget")
 	}
@@ -201,7 +202,7 @@ func resolveASRFocus(ctx context.Context, store artifact.Store, p *decisionProvi
 		}
 		_, err := fuseASRFocus(base, source, w, probes, d)
 		return err
-	})
+	}, contract)
 	if err != nil {
 		return nil, receipt, err
 	}

@@ -53,7 +53,8 @@ func reviewOriginalSpeech(ctx context.Context, store artifact.Store, provider *d
 			input["projected_review_feedback"] = feedback[0].forWindow(start, end)
 		}
 		compareEnd := min(len(base.Tokens), end+180)
-		raw, err := decisionInput(input, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "source_retake_review", Constraints: map[string]any{"core_first": start, "core_end_exclusive": end, "reviewed_token_count": end - start, "compare_end_exclusive": compareEnd, "uncertain_blocks_approval": true}})
+		contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "source_retake_review", Constraints: map[string]any{"core_first": start, "core_end_exclusive": end, "reviewed_token_count": end - start, "compare_end_exclusive": compareEnd, "uncertain_blocks_approval": true}}
+		raw, err := decisionInput(input, contract)
 		if err != nil || len(raw) > 180<<10 {
 			return nil, errors.New("source review input exceeds budget")
 		}
@@ -77,7 +78,7 @@ func reviewOriginalSpeech(ctx context.Context, store artifact.Store, provider *d
 			}
 			_, err := videoingest.SourceReviewCandidates(base, r.Proposals)
 			return err
-		})
+		}, contract)
 		if err != nil {
 			return nil, err
 		}

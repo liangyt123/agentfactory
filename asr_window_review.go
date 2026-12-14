@@ -170,7 +170,8 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 			}
 			input = append(input, map[string]any{"window": j, "range": w, "original": base.Segments[w.First:w.End], "independent": alternatives[j].Alternative})
 		}
-		raw, err := decisionInput(map[string]any{"windows": input}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_window_verdicts", Constraints: map[string]any{"window_ids_in_order": cueNumbers(i, end), "choice_values": []string{"retain", "replace", "uncertain"}, "reason_max_bytes": asrReviewReasonMaxBytes}})
+		contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_window_verdicts", Constraints: map[string]any{"window_ids_in_order": cueNumbers(i, end), "choice_values": []string{"retain", "replace", "uncertain"}, "reason_max_bytes": asrReviewReasonMaxBytes}}
+		raw, err := decisionInput(map[string]any{"windows": input}, contract)
 		if err != nil || len(raw) > 180<<10 {
 			return nil, errors.New("ASR review prompt exceeds budget")
 		}
@@ -188,7 +189,7 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 				}
 			}
 			return nil
-		})
+		}, contract)
 		if err != nil {
 			return nil, err
 		}

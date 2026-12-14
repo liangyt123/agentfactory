@@ -90,7 +90,8 @@ func studyTemplateMotion(ctx context.Context, store artifact.Store, p *decisionP
 	type result struct {
 		Findings []motionFinding `json:"findings"`
 	}
-	spec, err := decisionInput(map[string]any{"source_sha256": sha}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "reference_motion_findings", Constraints: map[string]any{"sample_ids_in_order": cueNumbers(0, len(media)), "uncertain_blocks_review": true}})
+	contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "reference_motion_findings", Constraints: map[string]any{"sample_ids_in_order": cueNumbers(0, len(media)), "uncertain_blocks_review": true}}
+	spec, err := decisionInput(map[string]any{"source_sha256": sha}, contract)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +101,7 @@ func studyTemplateMotion(ctx context.Context, store artifact.Store, p *decisionP
 			return errors.New("incomplete or uncertain reference motion/audio review")
 		}
 		return nil
-	})
+	}, contract)
 	if err != nil {
 		return nil, err
 	}

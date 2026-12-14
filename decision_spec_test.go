@@ -79,6 +79,7 @@ func TestCompatibleDecisionBytesPreservesLegacyIdentity(t *testing.T) {
 		OK bool `json:"ok"`
 	}](decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: "id", Purpose: "test", Prompt: "safe"})
 	legacy := request
+	legacy.Context = nil
 	legacy.OutputSpecification = nil
 	old, err := json.Marshal(legacy)
 	if err != nil {

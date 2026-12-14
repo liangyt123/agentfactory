@@ -69,6 +69,8 @@ type evolutionDecisionReceipt struct {
 func evolutionDecision(ctx context.Context, root string, s evolutionState, provider *decisionProvider, replay bool) (evolutionProposal, error) {
 	var p evolutionProposal
 	req := evolutionRequest(s)
+	req, e := enrichDecisionRequest(ctx, req)
+	if e != nil { return p, e }
 	dir := filepath.Join(root, "decisions", req.ID)
 	if !replay {
 		if e := os.MkdirAll(dir, 0700); e != nil {

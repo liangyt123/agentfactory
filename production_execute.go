@@ -325,7 +325,7 @@ func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domai
 	}); err != nil {
 		return nil, nil, err
 	}
-	cfg := stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: parallel}
+	cfg := stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: parallel, Middleware: []worker.Middleware{decisionExecutionMiddleware()}}
 	if parallel > 1 {
 		cfg.Resources = scheduler.ResourceConfig{CPUSlots: parallel, LiveSlots: parallel}
 	}

@@ -31,6 +31,7 @@ type decisionReplay struct {
 
 func replayKey(req decisionRequest) (string, error) {
 	req.ID = ""
+	if req.Context != nil { c := *req.Context; c.Execution = nil; req.Context = &c }
 	raw, err := json.Marshal(req)
 	if err != nil {
 		return "", err
@@ -116,18 +117,21 @@ func (r *decisionReplay) restore(ctx context.Context, dir, hash string, req deci
 	}
 	r.mu.Lock()
 	old, found := r.entries[key]
-	legacySpec := false
+	legacyContext, legacySpec := false, false
+	if !found && req.Context != nil {
+		legacy := req
+		legacy.Context = nil
+		legacyKey, keyErr := replayKey(legacy)
+		if keyErr != nil { r.mu.Unlock(); return false, keyErr }
+		if previous, ok := r.entries[legacyKey]; ok { key, old, found, legacyContext = legacyKey, previous, true, true }
+	}
 	if !found && req.OutputSpecification != nil {
 		legacy := req
+		legacy.Context = nil
 		legacy.OutputSpecification = nil
 		legacyKey, keyErr := replayKey(legacy)
-		if keyErr != nil {
-			r.mu.Unlock()
-			return false, keyErr
-		}
-		if previous, ok := r.entries[legacyKey]; ok {
-			key, old, found, legacySpec = legacyKey, previous, true, true
-		}
+		if keyErr != nil { r.mu.Unlock(); return false, keyErr }
+		if previous, ok := r.entries[legacyKey]; ok { key, old, found, legacyContext, legacySpec = legacyKey, previous, true, req.Context != nil, true }
 	}
 	if !found {
 		r.mu.Unlock()
@@ -191,7 +195,7 @@ func (r *decisionReplay) restore(ctx context.Context, dir, hash string, req deci
 		"schema":          "agentfactory.external-decision-replay/v1",
 		"prior_directory": old.dir, "prior_request_sha256": old.hash,
 		"prior_response_sha256": responseHash, "prior_accepted": accepted,
-		"request_sha256": hash, "prior_missing_output_specification": legacySpec,
+		"request_sha256": hash, "prior_missing_decision_context": legacyContext, "prior_missing_output_specification": legacySpec,
 	}); err != nil {
 		return false, err
 	}

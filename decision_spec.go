@@ -21,7 +21,7 @@ type decisionSpecification struct {
 // decisionInput carries task data and contract under separate keys. Values are
 // constructed by the caller from the selected capability and exact task.
 func decisionInput(data map[string]any, spec decisionSpecification) ([]byte, error) {
-	if len(data) == 0 || spec.Schema != "agentfactory.decision-spec/v1" || !recipeIdentifier.MatchString(spec.OutputKind) || spec.Constraints == nil {
+	if len(data) == 0 || validateDecisionSpecification(spec) != nil {
 		return nil, errors.New("invalid decision specification")
 	}
 	if _, exists := data["output_specification"]; exists {
@@ -107,20 +107,32 @@ func compatibleDecisionBytes(path string, request decisionRequest, indent bool) 
 	if readErr != nil {
 		return nil, readErr
 	}
-	legacy := request
+	// Execution metadata is observational, not part of semantic request identity.
+	stable := request
+	if stable.Context != nil { c := *stable.Context; c.Execution = nil; stable.Context = &c }
+	var oldRequest decisionRequest
+	if decodeDecision(old, &oldRequest) == nil {
+		if oldRequest.Context != nil { c := *oldRequest.Context; c.Execution = nil; oldRequest.Context = &c }
+		stableRaw, stableErr := marshal(stable)
+		oldStableRaw, oldErr := marshal(oldRequest)
+		if stableErr == nil && oldErr == nil && bytes.Equal(oldStableRaw, stableRaw) { return old, nil }
+	}
+	withoutContext := request
+	withoutContext.Context = nil
+	expected, err := marshal(withoutContext)
+	if err != nil { return nil, err }
+	if bytes.Equal(old, expected) { return old, nil }
+	legacy := withoutContext
 	legacy.OutputSpecification = nil
-	expected, err := marshal(legacy)
-	if err != nil {
-		return nil, err
-	}
-	if bytes.Equal(old, expected) {
-		return old, nil
-	}
+	expected, err = marshal(legacy)
+	if err != nil { return nil, err }
+	if bytes.Equal(old, expected) { return old, nil }
 	return current, nil
 }
 
 func withOutputSpecification[T any](request decisionRequest) decisionRequest {
 	request.OutputSpecification = outputSpecification[T]()
+	if request.Context == nil { request.Context = newDecisionContext(request.Purpose) }
 	return request
 }
 

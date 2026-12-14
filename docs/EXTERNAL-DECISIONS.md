@@ -34,6 +34,24 @@ block progress. The same typed validators apply to both providers.
 accepted.json records the actual request and response hashes, not an
 authenticated model identity or a claim of content accuracy.
 
+## Shared decision context
+
+New requests include a versioned `context` object. It carries common
+principles for evidence handling, uncertainty, non-fabrication, declared
+output shape, and the rule that application validators remain authoritative.
+Where a caller has an explicit domain specification, its output kind and
+constraints are attached as `domain_contract`; the contract is generated from
+the same authoritative task rules used by the caller, never guessed from the
+domain name.
+
+Bound production DAGs use StepHarbor's existing Worker Middleware to attach
+the safe execution identity (job ID, kind/version, attempt, replay count and
+generation). The opaque job payload, subject and lease internals are not
+copied into model context. Local LLM, file handoff, MCP and ACP routes consume
+the same prepared request context. The context and contract are included in
+the request digest. Older requests remain readable and replay matching has an
+explicit compatibility path for requests created before context injection.
+
 The CLI waits at the existing StepHarbor execution boundary, for at most
 -decision-wait (default 10m) and no longer than the parent phase deadline.
 This is a bounded live handoff, not a background ChatGPT API or a durable

@@ -2,6 +2,16 @@
 
 ## P0 — External agent decision automation
 
+- [x] Add one versioned decision context to new requests across local, file, MCP
+  and ACP routes: shared evidence/uncertainty principles, output type shape,
+  and explicitly supplied domain contracts. Contracts are sourced from each
+  task's validator; no cross-domain numeric rules are inferred.
+- [x] Inject safe StepHarbor job identity, attempt, replay count and generation
+  through its existing Worker Middleware for bound production DAGs. Opaque
+  payloads and business subjects are deliberately excluded.
+- [ ] Add bounded validator-feedback repair for contract failures only;
+  preserve uncertainty decisions and never retry ambiguous external effects.
+
 - [x] Reuse the existing external decision provider (decision_provider.go), request/response hashes, media manifests and typed validators across file, MCP and ACP routes; do not add a parallel scheduler.
 - [ ] Verify the actual Agent Extend/Codex MCP tool contract and host authorization. Evaluate MCP sampling only if negotiated; otherwise use an explicitly configured agent tool through existing StepHarbor MCP integration. No invented endpoint, mandatory nested LLM, or new scheduler.
 - [ ] Automatically dispatch pending decisions, transfer authorized media bytes or scoped references, and submit validated responses without manual file copying. Preserve external file mode as fallback.

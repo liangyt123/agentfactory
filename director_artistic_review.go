@@ -232,9 +232,8 @@ func artisticReview(ctx context.Context, spec map[string]json.RawMessage, stateP
 		return nil, errors.New("invalid artistic request")
 	}
 	expectedReq := reqFor(req.Attachments)
-	if req.OutputSpecification == nil {
-		expectedReq.OutputSpecification = nil
-	}
+	if req.OutputSpecification == nil { expectedReq.OutputSpecification = nil }
+	if req.Context == nil { expectedReq.Context = nil }
 	if !bytes.Equal(evolutionJSON(req), evolutionJSON(expectedReq)) {
 		return nil, errors.New("invalid artistic request")
 	}
