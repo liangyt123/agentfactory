@@ -362,7 +362,8 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 				Ties     int       `json:"ties"`
 			} `json:"paired"`
 			PromotionAllowed bool `json:"promotion_allowed"`
-		}		if err := json.Unmarshal(reportRaw, &report); err != nil ||
+		}
+		if err := json.Unmarshal(reportRaw, &report); err != nil ||
 			report.Schema != "agentfactory.rsi-meta-source-generation/v1" ||
 			report.Generation != generation || report.RequestSHA256 != state.Current.RequestSHA256 ||
 			report.ProposalSHA256 != state.Current.ProposalSHA256 || report.HistorySHA256 != state.Current.HistorySHA256 ||
@@ -412,7 +413,8 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			GenerationCount              int    `json:"generation_count"`
 			PromotionAllowed             bool   `json:"promotion_allowed"`
 			FinalTransferVisibleToModel  bool   `json:"final_transfer_visible_to_model"`
-		}		if err := json.Unmarshal(evaluationRaw, &evaluation); err != nil ||
+		}
+		if err := json.Unmarshal(evaluationRaw, &evaluation); err != nil ||
 			evaluation.Schema != "agentfactory.rsi-meta-multi-generation-evaluation/v1" ||
 			evaluation.HistorySHA256 != historySHA || evaluation.GenerationCount != state.Generations ||
 			evaluation.PromotionAllowed || evaluation.FinalTransferVisibleToModel {
