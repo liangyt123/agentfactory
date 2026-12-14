@@ -223,9 +223,24 @@ func callMemoizedProductionHandler(ctx context.Context, handler productionHandle
 	return result, nil
 }
 
+func compositionExecutionParallelism(handlers []productionHandler) int {
+	if len(handlers) == 0 {
+		return 1
+	}
+	for _, handler := range handlers {
+		// Replay safety is also the conservative concurrency contract:
+		// do not overlap effectful or otherwise non-replayable capabilities.
+		if !handler.ReplaySafe {
+			return 1
+		}
+	}
+	return maxCompositionExecutionParallelism
+}
+
 func executeCompositionProduction(ctx context.Context, p recipeProposal, inputs productionValues, handlers []productionHandler) (map[string]productionValues, int64, error) {
 	memoized, hits := memoizedProductionCatalog(handlers)
-	results, _, err := executeBoundProductionParallel(ctx, p, "composition", inputs, memoized, 0, maxCompositionExecutionParallelism)
+	parallel := compositionExecutionParallelism(handlers)
+	results, _, err := executeBoundProductionParallel(ctx, p, "composition", inputs, memoized, 0, parallel)
 	return results, hits.Load(), err
 }
 
