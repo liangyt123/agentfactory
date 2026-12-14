@@ -142,7 +142,7 @@ func (s Spec) Validate() error {
 		return errors.New("unsupported engineering RSI spec schema")
 	}
 	r := s.Revision
-	if !strings.Contains(r.Repository, "/") || strings.ContainsAny(r.Repository, " \t\r
+	if !strings.Contains(r.Repository, "/") || strings.ContainsAny(r.Repository, " 	\r
 ") ||
 		!gitCommitPattern.MatchString(r.BaseCommit) ||
 		!gitCommitPattern.MatchString(r.CandidateCommit) ||
@@ -238,12 +238,12 @@ func improvementBPS(direction Direction, baseline, candidate float64) int64 {
 		fraction = (candidate - baseline) / baseline
 	}
 	bps := fraction * 10000
-\tif bps > 1e9 {
-\t\tbps = 1e9
-\t} else if bps < -1e9 {
-\t\tbps = -1e9
-\t}
-\treturn int64(math.Round(bps))
+	if bps > 1e9 {
+		bps = 1e9
+	} else if bps < -1e9 {
+		bps = -1e9
+	}
+	return int64(math.Round(bps))
 }
 
 // Evaluate validates matched repository CI and benchmark evidence. It is a
@@ -252,9 +252,9 @@ func improvementBPS(direction Direction, baseline, candidate float64) int64 {
 func Evaluate(spec Spec, checks []CheckReceipt, samples []MetricSample) (Decision, error) {
 	decision := Decision{Schema: DecisionSchema, Status: "incomplete", Reasons: []string{}, Metrics: []MetricResult{}, MergeAuthorized: false}
 	if len(checks) > 64 || len(samples) > 2048 {
-\t\treturn decision, errors.New("engineering evidence exceeds fixed bounds")
-\t}
-\trunSHA, err := spec.Digest()
+		return decision, errors.New("engineering evidence exceeds fixed bounds")
+	}
+	runSHA, err := spec.Digest()
 	if err != nil {
 		return decision, err
 	}
