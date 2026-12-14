@@ -131,7 +131,7 @@ func TestRSIMetaEvolutionStepHarborMultiGenerationExternalEndToEnd(t *testing.T)
 	}
 	for generation, record := range receipt.Generations {
 		if record.Generation != generation+1 || record.Reviewer != "ci-test-harness" ||
-			record.DecisionReceiptSHA == "" || record.SourceReportSHA256 == "" {
+			record.DecisionReceiptSHA == "" || record.SourceReportSHA256 == "" || len(record.SourcePerSeed) != 8 {
 			t.Fatalf("generation decision receipt not bound: %+v", record)
 		}
 	}
