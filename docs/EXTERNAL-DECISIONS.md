@@ -63,3 +63,33 @@ Sampled reference research and two scene still review passes do not certify
 continuous motion, audio, or general aesthetic quality. Whole-job resume
 and independent comprehensive acceptance remain unresolved. No release gate
 is relaxed by changing the decision provider.
+
+## Optional local MCP reviewer
+
+For autonomous external execution, pass `-decision-mcp /absolute/path/config.json`.
+Omit it for the existing file exchange. Example configuration shape only
+
+```json
+{"Command":"/absolute/path/to/trusted-reviewer","Args":[],"Revision":"reviewed-build-id","Tool":"review","Parallel":1}
+```
+
+The operator authorizes the named local program to read private staged inputs.
+Use a trusted executable only. The child has an empty environment but runs with
+the caller's OS permissions. Paths do not enforce filesystem isolation.
+Revision labels the configured build and does not authenticate it.
+Set Parallel from 1 through 8. Add AudioTool only after independently checking
+that the named tool can listen to WAV. Omission blocks audio requests.
+A configured tool name alone cannot certify listening.
+
+The local adapter requires a discovered read-only, closed-world tool accepted
+by StepHarbor workflow registration. Its arguments are request_path (absolute
+request.json path) and request_sha256 (hex digest of exact bytes). Read media
+relative to that file using the attachment manifest. Return the v1 response
+object directly in MCP structuredContent. The caller owns response.json and
+validates it with the same typed checks as file mode. The MCP timeout is at
+most five minutes and the workflow node size limit applies.
+
+dispatch.json records an attempted call before invocation. An ambiguous
+failure blocks redispatch in that request directory. Preserve the directory
+for reconciliation. This guard does not deduplicate new runs or restore a
+production process. No Agent Extend compatibility or sampling is assumed.

@@ -21,6 +21,7 @@ const decisionLimit = 1 << 20
 // The external host is the intelligence provider. StepHarbor still owns all
 // scheduling and domain validators own acceptance. No implicit network calls.
 type decisionProvider struct {
+	bridge  *decisionBridge
 	kind    string
 	local   *llm.ChatConfig
 	root    string
@@ -109,7 +110,10 @@ func writeDecision(path string, value any) error {
 	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(path+".tmp", path)
+	if err := os.Link(path+".tmp", path); err != nil {
+		return err
+	}
+	return os.Remove(path + ".tmp")
 }
 
 func readDecision(path string) ([]byte, error) {
@@ -170,6 +174,11 @@ func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purp
 	fmt.Fprintln(os.Stderr, "External decision requested:", request)
 	ctx, cancel := context.WithTimeout(ctx, p.wait)
 	defer cancel()
+	if p.bridge != nil {
+		if err := p.bridge.dispatch(ctx, request, hash, attachments); err != nil {
+			return out, err
+		}
+	}
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {

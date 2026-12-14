@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/liangyt123/agentfactory/internal/dagwait"
 	"github.com/liangyt123/stepharbor"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"github.com/liangyt123/stepharbor/plugins/codec/record"
@@ -275,7 +276,7 @@ func executeResearch(ctx context.Context, store artifact.Store, plan researchPla
 	}
 	parallel := min(4, len(nodes))
 	limits := dag.Limits{MaxNodes: len(nodes), MaxParallel: parallel}
-	app, err := stepharbor.Open(ctx, stepharbor.Config{
+	app, completion, err := dagwait.Open(ctx, stepharbor.Config{
 		Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: parallel,
 		Resources: scheduler.ResourceConfig{
 			CPUSlots: parallel, NetworkSlots: parallel, DatabaseSlots: parallel, LiveSlots: parallel,
@@ -300,7 +301,7 @@ func executeResearch(ctx context.Context, store artifact.Store, plan researchPla
 	if err := app.Start(ctx); err != nil {
 		return out, err
 	}
-	result, err := binding.Handle.Run(ctx, "research-run", compiled.Nodes)
+	result, err := completion.Run(ctx, binding.Handle, "research-run", compiled.Nodes)
 	if err != nil {
 		return out, err
 	}

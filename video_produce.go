@@ -193,6 +193,7 @@ func runVideoProduce(args []string) (retErr error) {
 	fineCatalogPath := fs.String("finecut-catalog", "data/finecut-runtime.json", "approved finecut runtime catalog")
 	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed, runtime or autonomous")
 	decisionKind := fs.String("decision-provider", "external", "external host (default) or explicitly configured local model")
+	decisionMCP := fs.String("decision-mcp", "", "trusted local stdio MCP review configuration")
 	decisionWait := fs.Duration("decision-wait", 10*time.Minute, "per external decision deadline, bounded by production phase deadline")
 	repairs := fs.Int("max-retake-repairs", 3, "autonomous roughcut repair budget 1..3")
 	fineRepairs := fs.Int("max-scene-repairs", 3, "template finecut repair budget 0..3")
@@ -307,6 +308,14 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+	if *decisionMCP != "" {
+		closeBridge, err := connectDecisionBridge(ctx, *decisionMCP, retakeModel)
+		if err != nil {
+			cancel()
+			return err
+		}
+		defer closeBridge()
+	}
 	defer cancel()
 	tools := videoingest.FFmpegToolchain{}
 	identity, err := videoingest.RoughCutSource(ctx, absSource, tools)

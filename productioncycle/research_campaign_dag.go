@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/liangyt123/agentfactory/internal/dagwait"
 	"github.com/liangyt123/stepharbor"
 	"github.com/liangyt123/stepharbor/plugins/codec/record"
 	"github.com/liangyt123/stepharbor/plugins/storage/memory"
@@ -102,7 +103,7 @@ func RunResearchCampaign(ctx context.Context, root string, spec ResearchCampaign
 		}
 		nodes = append(nodes, node)
 	}
-	app, err := stepharbor.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: 1,
+	app, completion, err := dagwait.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: 1,
 		ConfigureWorker: func(_ stepharbor.WorkerInfo, cfg *worker.Config) error {
 			cfg.Timeout = time.Until(spec.Deadline)
 			return nil
@@ -123,7 +124,7 @@ func RunResearchCampaign(ctx context.Context, root string, spec ResearchCampaign
 	if err := app.Start(ctx); err != nil {
 		return state, err
 	}
-	graph, err := binding.Handle.Run(ctx, "research-campaign-run", compiled.Nodes)
+	graph, err := completion.Run(ctx, binding.Handle, "research-campaign-run", compiled.Nodes)
 	if err != nil {
 		return state, err
 	}

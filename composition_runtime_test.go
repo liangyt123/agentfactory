@@ -325,7 +325,10 @@ func TestCompositionExecutionRunsIndependentNodesConcurrently(t *testing.T) {
 }
 
 func BenchmarkCompositionDAGParallelism(b *testing.B) {
-	const work = 32_000_000
+	benchmarkCompositionWork(b, 32_000_000)
+}
+func BenchmarkCompositionFloor(b *testing.B) { benchmarkCompositionWork(b, 0) }
+func benchmarkCompositionWork(b *testing.B, work int) {
 	inputs := make([]recipeField, 0, 4)
 	steps := make([]recipeStep, 0, 4)
 	handlers := make([]productionHandler, 0, 4)
@@ -371,5 +374,35 @@ func BenchmarkCompositionDAGParallelism(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestCompositionMemoCanceledWaiterAndLeaderPanic(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	catalog, _ := memoizedProductionCatalog([]productionHandler{memoTestHandler(func(_ context.Context, in productionValues) (productionValues, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+			panic("fixture")
+		}
+		return productionValues{"result": in["value"]}, nil
+	})})
+	invoke := func(ctx context.Context) error {
+		_, err := catalog[0].Execute(ctx, productionValues{"value": json.RawMessage("1")})
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- invoke(context.Background()) }()
+	<-started
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := invoke(ctx)
+	close(release)
+	if !errors.Is(err, context.Canceled) || <-done == nil {
+		t.Fatal("cancellation or panic lost")
+	}
+	if err := invoke(context.Background()); err != nil || calls.Load() != 2 {
+		t.Fatal("panic cached", err)
 	}
 }

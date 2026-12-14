@@ -14,14 +14,15 @@ import (
 )
 
 type templateReference struct {
-	Rhythm     finevisual.Rhythm                  `json:"rhythm"`
-	Cuts       videoingest.HyperFramesMeasurement `json:"cuts"`
-	ShotFrames int64                              `json:"median_sustained_shot_frames"`
-	FlashCount int                                `json:"observed_flashes"`
-	Visual     *templateVisualStudy               `json:"visual,omitempty"`
-	Wiki       *artifact.Ref                      `json:"wiki_context,omitempty"`
-	Motion     *templateMotionStudy               `json:"motion,omitempty"`
-	Failures   []sceneFailureHint                 `json:"prior_development_failures,omitempty"`
+	Rhythm      finevisual.Rhythm                  `json:"rhythm"`
+	Cuts        videoingest.HyperFramesMeasurement `json:"cuts"`
+	ShotFrames  int64                              `json:"median_sustained_shot_frames"`
+	ShotCadence []int64                            `json:"bounded_sustained_shot_cadence_frames,omitempty"`
+	FlashCount  int                                `json:"observed_flashes"`
+	Visual      *templateVisualStudy               `json:"visual,omitempty"`
+	Wiki        *artifact.Ref                      `json:"wiki_context,omitempty"`
+	Motion      *templateMotionStudy               `json:"motion,omitempty"`
+	Failures    []sceneFailureHint                 `json:"prior_development_failures,omitempty"`
 }
 
 func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, path string) (templateReference, error) {
@@ -57,14 +58,30 @@ func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, pa
 	if len(durations) == 0 {
 		return templateReference{}, errors.New("no sustained reference shots")
 	}
-	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
+	ordered := append([]int64(nil), durations...)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i] < ordered[j] })
 	flashes := 0
 	for _, s := range observation.NotCuts {
 		if s.Kind == "flash" {
 			flashes++
 		}
 	}
-	return templateReference{Rhythm: rhythm, Cuts: cuts, ShotFrames: durations[len(durations)/2], FlashCount: flashes}, nil
+	return templateReference{Rhythm: rhythm, Cuts: cuts, ShotFrames: ordered[len(ordered)/2], ShotCadence: smoothShotCadence(durations), FlashCount: flashes}, nil
+}
+
+// Keep a sequence of sustained shots, bounded against pathological detector
+// output. One-frame flashes are omitted; a three-shot median removes isolated
+// cadence spikes while retaining longer local changes.
+func smoothShotCadence(in []int64) []int64 {
+	out := make([]int64, len(in))
+	for i := range in {
+		lo, hi := max(0, i-1), min(len(in), i+2)
+		window := append([]int64(nil), in[lo:hi]...)
+		sort.Slice(window, func(a, b int) bool { return window[a] < window[b] })
+		v := window[len(window)/2]
+		out[i] = max(int64(12), min(int64(240), v))
+	}
+	return out
 }
 
 type templateSceneEvidence struct {
@@ -76,20 +93,32 @@ type templateSceneEvidence struct {
 }
 
 type sceneSlot struct {
-	StartFrame int64                        `json:"start_frame"`
-	EndFrame   int64                        `json:"end_frame"`
-	Captions   []videoingest.EditingCaption `json:"captions"`
+	StartFrame   int64                        `json:"start_frame"`
+	EndFrame     int64                        `json:"end_frame"`
+	RhythmFrames int64                        `json:"reference_rhythm_frames,omitempty"`
+	Captions     []videoingest.EditingCaption `json:"captions"`
 }
 
 // Establish deterministic coverage boundaries before calling a model. The
 // model owns composition, not speech timing or arbitrary executable code.
 func templateSlots(p videoingest.EditingPlan, shotFrames int64) []sceneSlot {
+	return templateSlotsWithCadence(p, shotFrames, nil)
+}
+
+func templateSlotsWithCadence(p videoingest.EditingPlan, shotFrames int64, cadence []int64) []sceneSlot {
 	// Preserve speech readability and bound total slots; montage flashes are
 	// evidence for transitions rather than instructions to cut every word.
 	step := max(min(int64(240), max(int64(60), shotFrames)), (p.Frames+279)/280)
 	out := []sceneSlot{}
 	for start := int64(0); start < p.Frames; {
-		end := min(p.Frames, start+step)
+		localStep := step
+		if len(cadence) > 0 {
+			// Map the normalized output position into the measured shot sequence.
+			idx := min(len(cadence)-1, int(float64(start)*float64(len(cadence))/float64(max(int64(1), p.Frames))))
+			localStep = max(int64(60), min(int64(240), cadence[idx]))
+			localStep = max(localStep, (p.Frames+279)/280)
+		}
+		end := min(p.Frames, start+localStep)
 		for _, c := range p.Captions {
 			if c.StartFrame < end && c.EndFrame > end && c.EndFrame-start <= 900 {
 				end = c.EndFrame
@@ -97,6 +126,10 @@ func templateSlots(p videoingest.EditingPlan, shotFrames int64) []sceneSlot {
 			}
 		}
 		slot := sceneSlot{StartFrame: start, EndFrame: end, Captions: []videoingest.EditingCaption{}}
+		if len(cadence) > 0 {
+			idx := min(len(cadence)-1, int(float64(start)*float64(len(cadence))/float64(max(int64(1), p.Frames))))
+			slot.RhythmFrames = cadence[idx]
+		}
 		for _, c := range p.Captions {
 			if c.StartFrame < end && c.EndFrame > start {
 				slot.Captions = append(slot.Captions, c)
@@ -154,7 +187,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	}
 	rhythm := profile.Rhythm
 	rhythm.Windows = nil
-	slots := templateSlots(record.Plan, profile.ShotFrames)
+	slots := templateSlotsWithCadence(record.Plan, profile.ShotFrames, profile.ShotCadence)
 	prior := record.Plan.SceneProgram
 	if affected != nil && (prior == nil || len(prior.Scenes) != len(slots)) {
 		return record, errors.New("repair requires an existing complete scene program")

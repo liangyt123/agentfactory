@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync/atomic"
 
+	"github.com/liangyt123/agentfactory/internal/dagwait"
 	"github.com/liangyt123/stepharbor"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"github.com/liangyt123/stepharbor/plugins/codec/record"
@@ -347,7 +348,7 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reco
 	}); err != nil {
 		return report, err
 	}
-	app, err := stepharbor.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}})
+	app, completion, err := dagwait.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}})
 	if err != nil {
 		return report, err
 	}
@@ -363,7 +364,7 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reco
 	if err = app.Start(ctx); err != nil {
 		return report, err
 	}
-	result, err := binding.Handle.Run(ctx, "learning-run", compiled.Nodes)
+	result, err := completion.Run(ctx, binding.Handle, "learning-run", compiled.Nodes)
 	report.Calls = calls.Load()
 	if err != nil {
 		return report, err

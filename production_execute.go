@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/liangyt123/agentfactory/internal/dagwait"
 	"github.com/liangyt123/stepharbor"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"github.com/liangyt123/stepharbor/plugins/codec/record"
@@ -334,7 +335,7 @@ func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domai
 			return nil
 		}
 	}
-	app, err := stepharbor.Open(ctx, cfg)
+	app, completion, err := dagwait.Open(ctx, cfg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -350,9 +351,10 @@ func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domai
 	if err := app.Start(ctx); err != nil {
 		return nil, nil, err
 	}
-	graph, err := binding.Handle.Run(ctx, "bound-production-run", compiled.Nodes)
+	const runID = "bound-production-run"
+	graph, err := completion.Run(ctx, binding.Handle, runID, compiled.Nodes)
 	if err != nil {
-		snapshot, snapshotErr := binding.Handle.Snapshot(context.Background(), "bound-production-run")
+		snapshot, snapshotErr := binding.Handle.Snapshot(context.Background(), runID)
 		if snapshotErr == nil {
 			for _, node := range snapshot.Nodes {
 				if node.Status == dag.Failed || node.Status == dag.Blocked || node.Status == dag.Cancelled {

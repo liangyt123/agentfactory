@@ -19,3 +19,66 @@
 ## Delivery
 
 Batch changes, format and run local tests first, then consolidated CI. Existing engineering branch code passed CI at 2b42fbd4f8dec7760b64b49c6e903244c8f5a7ae; this is not certification of the unfinished items above. Do not claim Agent Extend integration or audio acceptance until verified.
+
+## Local evidence (2026-12-14)
+
+- See [external decisions](EXTERNAL-DECISIONS.md) for optional stdio dispatch.
+  The SDK fixture exercises the local transport only. Cross-process recovery,
+  authorized agent review, actual audio inspection and unattended release remain open.
+- Go 1.27.4 linux/amd64, Ryzen 7 5800H, CGO disabled, StepHarbor d03af54007cc.
+  Four independent zero-work handlers in BenchmarkCompositionFloor took
+  102.25 ms/op with one worker and 101.75 ms/op with four (5 iterations each).
+  The block profile attributed 1.21 s cumulative to GraphHandle.Await across
+  calibration and measured runs. The pinned Await checks the initial snapshot
+  and polls every 100 ms while incomplete. This accounts for the observed
+  completion latency without establishing 100 ms of handler work. No upstream
+  change. Repeat with go test -run '^$' -bench '^BenchmarkCompositionFloor$'
+  -benchtime=5x -blockprofile=/tmp/composition.block . and inspect with pprof.
+  These synthetic measurements do not establish video throughput.
+- Local preflight passed with Python 3.12 and FFmpeg on PATH (263 Go paths,
+  go test ./..., go build ./...). The default Python 3.8 lacks int.bit_count
+  for RSI. Tests cover memo waiter cancellation and retry after handler panic.
+  No remote CI receipt or promotion authorization was produced.
+
+### StepHarbor completion latency follow-up
+
+The in-memory bound production DAG uses Submit, coalesced ObservePersistence
+hints, Snapshot and terminal Await. The 100 ms fallback covers missing hints.
+Worker Observe runs before persistence, so using that callback alone could
+miss completion. Faster fixed polling would add reads during long handlers.
+The framework remains pinned and owns all scheduling and result loading.
+
+Local comparison used the same benchmarks in pre-change and updated test
+binaries in baseline / updated / updated / baseline order, five operations per
+case per run. Ranges show the two run means in milliseconds per operation.
+
+| Four nodes | Workers | Baseline | Updated |
+| --- | ---: | ---: | ---: |
+| Empty | 1 | 101.36–101.57 | 2.46–2.72 |
+| Empty | 4 | 101.60–102.09 | 1.99–2.44 |
+| CPU | 1 | 201.64–261.71 | 169.23–190.06 |
+| CPU | 4 | 101.32–101.90 | 52.60–52.83 |
+
+Extra snapshots cost about 26–33 kB/op on empty graphs. Tests cover early
+hints, absent notifications, snapshot errors and cancellation. This local
+screen shared the machine with preflight and does not measure real video
+throughput or constitute an authenticated engineering promotion receipt.
+
+### Shared in-memory DAG completion
+
+The same optimization now lives in internal/dagwait for single-graph apps.
+Local wall times below include fixture work and are rounded by go test -v.
+Each test ran three times before and after the change. All assertions passed.
+
+| Test | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| TestLearningGraph | 190–200 | 130–170 |
+| TestExecuteResearchUsesBoundedStepHarborDAG | 210 | 120–130 |
+| TestResearchCampaignDAG | 110–120 | 50–60 |
+| TestAlgorithmUsesSharedProductionLifecycle | 120 | 40–50 |
+
+The algorithm fixture checked repair, holdout, and immutable candidate history.
+The service shares an app across runs and has no per-run hint routing here.
+Decision batches have separate cancellation, ordering and external effect
+constraints. Neither was changed. Large graphs may pay for additional snapshots.
+No game, video or live external reviewer timing is inferred from these tests.

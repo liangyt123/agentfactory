@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/liangyt123/agentfactory/internal/dagwait"
 	"github.com/liangyt123/stepharbor"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"github.com/liangyt123/stepharbor/plugins/codec/record"
@@ -323,7 +324,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	}
 	add("holdout")
 
-	app, err := stepharbor.Open(ctx, stepharbor.Config{
+	app, completion, err := dagwait.Open(ctx, stepharbor.Config{
 		Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: 1,
 		ConfigureWorker: func(_ stepharbor.WorkerInfo, cfg *worker.Config) error {
 			cfg.Timeout = 7 * time.Minute
@@ -348,7 +349,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	if err := app.Start(ctx); err != nil {
 		return state, err
 	}
-	graph, err := binding.Handle.Run(ctx, "production-cycle-run", compiled.Nodes)
+	graph, err := completion.Run(ctx, binding.Handle, "production-cycle-run", compiled.Nodes)
 	if err != nil {
 		return state, err
 	}
