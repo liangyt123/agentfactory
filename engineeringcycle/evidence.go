@@ -76,10 +76,10 @@ type MetricSpec struct {
 }
 
 type Spec struct {
-	Schema        string             `json:"schema"`
-	Revision      Revision         `json:"revision"`
-	Environment   Environment   `json:"environment"`
-	Checks        []CheckSpec   `json:"checks"`
+	Schema        string       `json:"schema"`
+	Revision      Revision     `json:"revision"`
+	Environment   Environment  `json:"environment"`
+	Checks        []CheckSpec  `json:"checks"`
 	Metrics       []MetricSpec `json:"metrics"`
 	PrimaryMetric string       `json:"primary_metric"`
 }
