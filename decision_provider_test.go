@@ -137,8 +137,14 @@ func TestExternalDecisionRepairsOneValidatedContractFailure(t *testing.T) {
 			if !strings.Contains(request.Context.Repair.ValidationFeedback, "status must be accepted") {
 				return nil, fmt.Errorf("repair feedback mismatch: %q", request.Context.Repair.ValidationFeedback)
 			}
-			if string(request.Context.Repair.PreviousResult) != `{"status":"invalid"}` {
-				return nil, fmt.Errorf("repair previous result mismatch: %q", string(request.Context.Repair.PreviousResult))
+			var previous struct {
+				Status string `json:"status"`
+			}
+			if err := json.Unmarshal(request.Context.Repair.PreviousResult, &previous); err != nil {
+				return nil, fmt.Errorf("decode previous result: %w", err)
+			}
+			if previous.Status != "invalid" {
+				return nil, fmt.Errorf("repair previous result mismatch: %+v", previous)
 			}
 			result = json.RawMessage(`{"status":"accepted"}`)
 		}
