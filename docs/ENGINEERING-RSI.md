@@ -212,6 +212,29 @@ The runtime tests cover catalog polling, atomic snapshot replacement,
 last-known-good retention, new-plan version selection, and execution of an
 older pinned composition after a newer Skill revision is activated.
 
+### Composition runtime performance change
+
+The composition executor now uses the existing StepHarbor DAG scheduler with
+a fixed maximum of four concurrent nodes instead of calling the serial
+production executor. The bound is deliberately conservative and remains
+subject to workload-specific tuning.
+
+The per-run memo table no longer holds one global mutex while a capability
+executes. It now uses per-key in-flight entries: identical version/input
+requests share one execution, while distinct keys can execute concurrently.
+Only explicitly replay-safe and reusable capabilities enter this cache;
+verifiers and effectful capabilities remain excluded. Inputs and cached
+outputs are copied at the boundary, failures are not retained, and a panic
+is converted to a failed capability result so waiters cannot be stranded.
+
+Regression tests cover concurrent same-key coalescing, different-key
+concurrency, failure retry, output-copy isolation, and actual independent DAG
+node overlap. The compiled-binary fixture uses distinct inputs for its two
+branches so it exercises the parallel scheduler rather than only the memo
+cache. This is a bounded runtime optimization, not proof that all workloads
+will be faster: serial dependencies, storage, process startup and external
+capabilities can dominate.
+
 ### Compiled binary regression gate
 
 CI builds the production AgentFactory executable and runs
