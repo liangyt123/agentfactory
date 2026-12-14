@@ -184,12 +184,16 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 		return out, err
 	}
 	packet := withOutputSpecification[T](decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: id, Purpose: purpose, Prompt: prompt, Attachments: attachments})
-	if repair != nil {
-		packet = withDecisionRepair(packet, repair)
-	}
 	packet, err = enrichDecisionRequest(ctx, packet, specs...)
 	if err != nil {
 		return out, err
+	}
+	if repair != nil {
+		packet = withDecisionRepair(packet, repair)
+		packet, err = enrichDecisionRequest(ctx, packet, specs...)
+		if err != nil {
+			return out, err
+		}
 	}
 	if err := writeDecision(request, packet); err != nil {
 		return out, err
@@ -249,6 +253,9 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 					"reviewer": envelope.Reviewer, "validation_feedback": feedback,
 				}); err != nil {
 					return out, err
+				}
+				if replayed {
+					return out, fmt.Errorf("replayed external decision failed current validation: %w", validationErr)
 				}
 				if repair != nil {
 					return out, fmt.Errorf("external decision rejected after one bounded repair: %w", validationErr)

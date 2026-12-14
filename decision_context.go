@@ -3,8 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -38,7 +38,7 @@ type decisionContext struct {
 	Principles     []string                   `json:"principles"`
 	Execution      *decisionExecutionMetadata `json:"execution,omitempty"`
 	DomainContract *decisionSpecification     `json:"domain_contract,omitempty"`
-	Repair         *decisionRepairContext    `json:"repair,omitempty"`
+	Repair         *decisionRepairContext     `json:"repair,omitempty"`
 }
 
 type decisionExecutionContextKey struct{}

@@ -172,7 +172,9 @@ func TestExternalDecisionRepairIsBounded(t *testing.T) {
 		calls++
 		return json.Marshal(decisionResponse{Schema: "agentfactory.external-decision-response/v1", RequestSHA256: hash, Reviewer: "test-agent", Result: json.RawMessage(`{"status":"invalid"}`)})
 	}
-	type result struct { Status string `json:"status"` }
+	type result struct {
+		Status string `json:"status"`
+	}
 	_, err = externalDecision[result](context.Background(), p, "bounded-repair", "review", func(result) error { return errors.New("always invalid") })
 	if err == nil || calls != 2 || p.pending.Load() != 0 {
 		t.Fatalf("err=%v calls=%d pending=%d", err, calls, p.pending.Load())
