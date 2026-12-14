@@ -57,6 +57,7 @@ type rsiMetaGenerationRecord struct {
 	EndpointSHA256     string        `json:"endpoint_sha256,omitempty"`
 	SourceDelta        float64       `json:"source_delta"`
 	SourceCI95         []float64     `json:"source_ci95"`
+	SourcePerSeed      []float64     `json:"source_per_seed"`
 	SourcePositive     int           `json:"source_positive"`
 	SourceNegative     int           `json:"source_negative"`
 	SourceTies         int           `json:"source_ties"`
@@ -357,6 +358,7 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			Paired         struct {
 				Mean     float64   `json:"mean"`
 				CI95     []float64 `json:"ci95"`
+				PerSeed  []float64 `json:"per_seed"`
 				Positive int       `json:"positive"`
 				Negative int       `json:"negative"`
 				Ties     int       `json:"ties"`
@@ -368,16 +370,39 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			report.Generation != generation || report.RequestSHA256 != state.Current.RequestSHA256 ||
 			report.ProposalSHA256 != state.Current.ProposalSHA256 || report.HistorySHA256 != state.Current.HistorySHA256 ||
 			!sameRSIMetaMethod(report.Method, state.Current.Method) || report.Hypothesis != state.Current.Hypothesis ||
-			report.PromotionAllowed || len(report.Paired.CI95) != 2 ||
+			report.PromotionAllowed || len(report.Paired.CI95) != 2 || len(report.Paired.PerSeed) != rsiMetaSeedsPerGeneration ||
 			report.Paired.Mean < -1.000001 || report.Paired.Mean > 1.000001 ||
 			report.Paired.CI95[0] < -1.000001 || report.Paired.CI95[0] > 1.000001 ||
 			report.Paired.CI95[1] < -1.000001 || report.Paired.CI95[1] > 1.000001 ||
-			report.Paired.Positive+report.Paired.Negative+report.Paired.Ties != rsiMetaSeedsPerGeneration {
+			report.Paired.CI95[0] > report.Paired.CI95[1] {
 			return nil, errors.New("invalid or unmatched source-only generation report")
+		}
+		var sum float64
+		var positive, negative, ties int
+		for _, delta := range report.Paired.PerSeed {
+			if delta < -1.000001 || delta > 1.000001 {
+				return nil, errors.New("source generation delta outside score range")
+			}
+			sum += delta
+			switch {
+			case delta > 1e-12:
+				positive++
+			case delta < -1e-12:
+				negative++
+			default:
+				ties++
+			}
+		}
+		if positive != report.Paired.Positive || negative != report.Paired.Negative ||
+			ties != report.Paired.Ties || positive+negative+ties != rsiMetaSeedsPerGeneration ||
+			sum/float64(rsiMetaSeedsPerGeneration)-report.Paired.Mean > 1e-9 ||
+			report.Paired.Mean-sum/float64(rsiMetaSeedsPerGeneration) > 1e-9 {
+			return nil, errors.New("source generation aggregate does not match paired seed deltas")
 		}
 		state.Current.SourceReportSHA256 = digest(reportRaw)
 		state.Current.SourceDelta = report.Paired.Mean
 		state.Current.SourceCI95 = append([]float64(nil), report.Paired.CI95...)
+		state.Current.SourcePerSeed = append([]float64(nil), report.Paired.PerSeed...)
 		state.Current.SourcePositive = report.Paired.Positive
 		state.Current.SourceNegative = report.Paired.Negative
 		state.Current.SourceTies = report.Paired.Ties
