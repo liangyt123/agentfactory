@@ -325,7 +325,7 @@ func TestCompositionExecutionRunsIndependentNodesConcurrently(t *testing.T) {
 }
 
 func BenchmarkCompositionDAGParallelism(b *testing.B) {
-	const work = 2_000_000
+	const work = 8_000_000
 	inputs := make([]recipeField, 0, 4)
 	steps := make([]recipeStep, 0, 4)
 	handlers := make([]productionHandler, 0, 4)
