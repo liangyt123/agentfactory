@@ -133,3 +133,34 @@ actual harness compatibility, compile/full-suite validation, restart recovery
 and unattended video acceptance remain pending. The temporary dependency pin
 is v0.13.5 because published module checksums were available for it; validate
 a newer pin with the module proxy before upgrading.
+
+## Decision recovery into a new run
+
+An interrupted production can explicitly replay prior decision evidence:
+set AF_DECISION_REPLAY_ROOT to the absolute path of the stopped prior
+production run, keep the same inputs and policy, configure an automatic
+MCP/ACP bridge and choose a fresh -output directory. Do not point it to
+a running job or an untrusted journal. Unset this variable for new,
+independent evaluations.
+
+The provider indexes at most 4096 prior requests. It compares schema,
+purpose, complete prompt and ordered media manifests, excluding only the
+numbered request ID (which may differ under concurrency). It rechecks the
+old request bytes, media digests, response identity and any prior acceptance
+receipt. The new run still applies its current typed validators. A complete
+response written just before interruption can be revalidated even if the
+old receipt had not yet been written. replay.json preserves the prior
+request and response hashes; accepted.json identifies replay, not fresh
+review. Each unique recorded decision may be used once per replacement
+process. Identical prior requests, missing responses for a matching request
+or corrupt evidence block progress instead of retrying an ambiguous call.
+New, nonmatching requests go through the configured automatic provider.
+
+This recovers decision evidence only, not the entire StepHarbor job.
+Existing explicit roughcut/artifact reuse flags remain available. Compute
+stages may run again, and changed prompts cannot recover prior decisions.
+There is no cross-process lock or global deduplication across independent
+replacement runs, no guarantee of power-loss durability, and no automatic
+reconciliation of uncertain external effects. Use one stopped prior run
+and one replacement process. Never treat replay as new independent quality
+evidence.

@@ -22,6 +22,7 @@ const decisionLimit = 1 << 20
 // scheduling and domain validators own acceptance. No implicit network calls.
 type decisionProvider struct {
 	bridge  *decisionBridge
+	replay  *decisionReplay
 	kind    string
 	local   *llm.ChatConfig
 	root    string
@@ -58,6 +59,16 @@ func (p *decisionProvider) identity() string {
 }
 
 func (p *decisionProvider) bind(root string) error {
+	if prior := os.Getenv("AF_DECISION_REPLAY_ROOT"); prior != "" {
+		if p.kind != "external" || p.bridge == nil {
+			return errors.New("AF_DECISION_REPLAY_ROOT requires an automatic external decision bridge")
+		}
+		var err error
+		p.replay, err = openDecisionReplay(prior)
+		if err != nil {
+			return err
+		}
+	}
 	if p.kind != "external" {
 		return nil
 	}
@@ -162,7 +173,8 @@ func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purp
 	if err != nil {
 		return out, err
 	}
-	if err := writeDecision(request, decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: id, Purpose: purpose, Prompt: prompt, Attachments: attachments}); err != nil {
+	packet := decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: id, Purpose: purpose, Prompt: prompt, Attachments: attachments}
+	if err := writeDecision(request, packet); err != nil {
 		return out, err
 	}
 	raw, err := readDecision(request)
@@ -174,7 +186,14 @@ func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purp
 	fmt.Fprintln(os.Stderr, "External decision requested:", request)
 	ctx, cancel := context.WithTimeout(ctx, p.wait)
 	defer cancel()
-	if p.bridge != nil {
+	replayed := false
+	if p.replay != nil {
+		replayed, err = p.replay.restore(ctx, dir, hash, packet)
+		if err != nil {
+			return out, err
+		}
+	}
+	if !replayed && p.bridge != nil {
 		if err := p.bridge.dispatch(ctx, request, hash, attachments); err != nil {
 			return out, err
 		}
@@ -208,7 +227,11 @@ func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purp
 			if err := checkDecisionMedia(dir, attachments); err != nil {
 				return out, err
 			}
-			receipt := map[string]any{"request_sha256": hash, "response_sha256": digest(raw), "reviewer": envelope.Reviewer, "scope": "validated response contract, not authenticated model identity"}
+			scope := "validated response contract, not authenticated model identity"
+			if replayed {
+				scope = "replayed response contract, not fresh independent review or authenticated model identity"
+			}
+			receipt := map[string]any{"request_sha256": hash, "response_sha256": digest(raw), "reviewer": envelope.Reviewer, "scope": scope}
 			if err := writeDecision(filepath.Join(dir, "accepted.json"), receipt); err != nil {
 				return out, err
 			}

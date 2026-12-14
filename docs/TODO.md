@@ -103,3 +103,19 @@ published checksum entries; independent module download verification remains
 pending. Tests for SDK stdio streaming, cancellation, unsupported modalities,
 media hash/path safety, routing and the provider handoff are added but have not
 run against the SDK. No actual model, video production or release is certified.
+
+### Decision recovery checkpoint
+
+- [x] Explicit prior-run decision replay for automatic external providers:
+  exact request and evidence match, current typed validation, provenance,
+  single-use replay, fail closed on an ambiguous matching response.
+- [ ] Whole-job durable StepHarbor resume, stage-output checkpoint reuse,
+  cross-process exclusivity and reconciliation remain open.
+
+Local isolated harness: Go 1.23.2, gofmt clean on three changed Go files;
+go test -race -count=1 -v passed the replay provider's ten cases and two
+additional tests. The harness used the changed provider, journal and
+media code, a copied dispatch function with a simulated reviewer, and
+minimal stubs for unavailable StepHarbor dependencies. It does not prove
+SDK, full module or video runtime compatibility. The Go module proxy
+could not resolve; no full repository test/build or CI was run here.
