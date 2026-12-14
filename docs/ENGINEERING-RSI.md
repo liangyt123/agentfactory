@@ -140,6 +140,32 @@ optional algorithmic meta-research prototype. It is not the engineering RSI
 runtime, is not required for this objective, and must not be used as evidence
 that AgentFactory can improve its own engineering implementation.
 
+## Current implementation status
+
+The first P0 contract now exists in `engineeringcycle/evidence.go`:
+
+- binds base and candidate commits, merge-base, tree digests, patch digest and
+  changed-file manifest digest;
+- binds CI receipts to the exact revision, check command, workflow and
+  environment;
+- requires complete baseline and candidate check receipts;
+- compares matched per-seed benchmark samples for the same workload and
+  environment;
+- returns `accepted`, `rejected` or `incomplete` with a digest of the frozen
+  run and its evidence;
+- never authorizes a Git merge.
+
+Unit tests cover successful matched improvement, candidate CI failure,
+unusable baseline, insufficient primary gain, secondary regression, missing
+or duplicate evidence, changed workload identity and deterministic evidence
+hashing.
+
+This is only the pure evidence/acceptance layer. It does not yet fetch or
+authenticate GitHub Actions receipts, run benchmarks, create isolated
+worktrees, or orchestrate the complete cycle through StepHarbor. Those are
+the remaining P0 integration tasks; no real engineering RSI campaign has
+been claimed or run yet.
+
 ## Implementation sequence
 
 ### P0 — make one engineering cycle reproducible
