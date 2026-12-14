@@ -6,8 +6,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/liangyt123/stepharbor/plugins/llm"
 )
 
 func TestExternalDecisionProviderNeedsNoModel(t *testing.T) {
@@ -93,5 +98,104 @@ func TestExternalDecisionResponseBindingAndValidation(t *testing.T) {
 				t.Fatal("invalid external response accepted")
 			}
 		})
+	}
+}
+
+
+func TestExternalDecisionRepairsOneValidatedContractFailure(t *testing.T) {
+	p, err := newDecisionProvider("external", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.bind(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	p.bridge = &decisionBridge{slots: make(chan struct{}, 1)}
+	p.bridge.review = func(ctx context.Context, path, hash string) (json.RawMessage, error) {
+		calls++
+		raw, err := readDecision(path)
+		if err != nil || digest(raw) != hash {
+			return nil, errors.New("test request hash mismatch")
+		}
+		var request decisionRequest
+		if err := decodeDecision(raw, &request); err != nil {
+			return nil, err
+		}
+		result := json.RawMessage(`{"status":"invalid"}`)
+		if calls == 1 {
+			if request.Context != nil && request.Context.Repair != nil {
+				return nil, errors.New("first request unexpectedly marked as repair")
+			}
+		} else {
+			if request.Context == nil || request.Context.Repair == nil ||
+				!strings.Contains(request.Context.Repair.ValidationFeedback, "status must be accepted") ||
+				string(request.Context.Repair.PreviousResult) != `{"status":"invalid"}` {
+				return nil, errors.New("repair context missing validator feedback or prior result")
+			}
+			result = json.RawMessage(`{"status":"accepted"}`)
+		}
+		return json.Marshal(decisionResponse{Schema: "agentfactory.external-decision-response/v1", RequestSHA256: hash, Reviewer: "test-agent", Result: result})
+	}
+	type result struct { Status string `json:"status"` }
+	out, err := externalDecision[result](context.Background(), p, "repair-test", "review this result", func(v result) error {
+		if v.Status != "accepted" {
+			return errors.New("status must be accepted")
+		}
+		return nil
+	})
+	if err != nil || out.Status != "accepted" || calls != 2 || p.pending.Load() != 0 {
+		t.Fatalf("out=%+v err=%v calls=%d pending=%d", out, err, calls, p.pending.Load())
+	}
+	first := filepath.Join(p.root, "000001-repair-test")
+	second := filepath.Join(p.root, "000002-repair-test")
+	if _, err := os.Stat(filepath.Join(first, "rejected.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(second, "accepted.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExternalDecisionRepairIsBounded(t *testing.T) {
+	p, err := newDecisionProvider("external", 5*time.Second)
+	if err != nil { t.Fatal(err) }
+	if err := p.bind(t.TempDir()); err != nil { t.Fatal(err) }
+	calls := 0
+	p.bridge = &decisionBridge{slots: make(chan struct{}, 1)}
+	p.bridge.review = func(ctx context.Context, path, hash string) (json.RawMessage, error) {
+		calls++
+		return json.Marshal(decisionResponse{Schema: "agentfactory.external-decision-response/v1", RequestSHA256: hash, Reviewer: "test-agent", Result: json.RawMessage(`{"status":"invalid"}`)})
+	}
+	type result struct { Status string `json:"status"` }
+	_, err = externalDecision[result](context.Background(), p, "bounded-repair", "review", func(result) error { return errors.New("always invalid") })
+	if err == nil || calls != 2 || p.pending.Load() != 0 {
+		t.Fatalf("err=%v calls=%d pending=%d", err, calls, p.pending.Load())
+	}
+}
+
+func TestLocalDecisionRepairsWithSpecificValidatorFeedback(t *testing.T) {
+	var prompts []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct { Messages []struct { Content string `json:"content"` } `json:"messages"` }
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Error(err); return }
+		if len(request.Messages) != 1 { t.Errorf("messages=%d", len(request.Messages)); return }
+		prompts = append(prompts, request.Messages[0].Content)
+		status := "invalid"
+		if len(prompts) == 2 { status = "accepted" }
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": `{"status":"`+status+`"}`}, "finish_reason": "stop"}}})
+	}))
+	defer server.Close()
+	p := &decisionProvider{kind: "local", local: &llm.ChatConfig{Endpoint: server.URL, Model: "test", OutputConfig: llm.OutputConfig{Timeout: 3*time.Second}}}
+	type result struct { Status string `json:"status"` }
+	out, err := decideJSON[result](context.Background(), p, "local-repair", "review the supplied evidence", func(v result) error {
+		if v.Status != "accepted" { return errors.New("status must be accepted") }
+		return nil
+	}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "status", Constraints: map[string]any{"allowed": []string{"accepted"}}})
+	if err != nil || out.Status != "accepted" || len(prompts) != 2 {
+		t.Fatalf("out=%+v err=%v prompts=%d", out, err, len(prompts))
+	}
+	if !strings.Contains(prompts[1], "status must be accepted") || !strings.Contains(prompts[1], "invalid") || !strings.Contains(prompts[1], "domain_contract") {
+		t.Fatalf("repair prompt missing validator feedback, prior result or domain contract: %s", prompts[1])
 	}
 }

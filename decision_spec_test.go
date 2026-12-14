@@ -14,7 +14,7 @@ func TestDecisionInputPreservesDomainConstraints(t *testing.T) {
 		limits map[string]int
 	}{{"scene_program", map[string]int{"minimum": 20}}, {"game_collision", map[string]int{"radius": 3}}} {
 		original := map[string]any{"evidence": "source-bound"}
-		raw, err := decisionInput(original, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: tc.kind, Constraints: tc.limits})
+		raw, err := decisionInput(original, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: tc.kind, RequiredInputFields: []string{"evidence"}, Constraints: tc.limits})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -34,6 +34,12 @@ func TestDecisionInputPreservesDomainConstraints(t *testing.T) {
 	}
 	if _, err := decisionInput(map[string]any{"output_specification": "spoof"}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "scene", Constraints: 1}); err == nil {
 		t.Fatal("accepted conflicting specification")
+	}
+	if _, err := decisionInput(map[string]any{"evidence": "ok"}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "scene", RequiredInputFields: []string{"missing"}, Constraints: 1}); err == nil {
+		t.Fatal("missing required input accepted")
+	}
+	if _, err := decisionInput(map[string]any{"evidence": nil}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "scene", RequiredInputFields: []string{"evidence"}, Constraints: 1}); err == nil {
+		t.Fatal("null required input accepted")
 	}
 }
 

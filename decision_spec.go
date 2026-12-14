@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -13,9 +14,10 @@ import (
 // decisionSpecification describes the current capability contract supplied
 // alongside task evidence. Domain validators remain the source of acceptance.
 type decisionSpecification struct {
-	Schema      string `json:"schema"`
-	OutputKind  string `json:"output_kind"`
-	Constraints any    `json:"constraints"`
+	Schema              string   `json:"schema"`
+	OutputKind          string   `json:"output_kind"`
+	RequiredInputFields []string `json:"required_input_fields,omitempty"`
+	Constraints         any      `json:"constraints"`
 }
 
 // decisionInput carries task data and contract under separate keys. Values are
@@ -23,6 +25,12 @@ type decisionSpecification struct {
 func decisionInput(data map[string]any, spec decisionSpecification) ([]byte, error) {
 	if len(data) == 0 || validateDecisionSpecification(spec) != nil {
 		return nil, errors.New("invalid decision specification")
+	}
+	for _, field := range spec.RequiredInputFields {
+		value, exists := data[field]
+		if !exists || value == nil {
+			return nil, fmt.Errorf("missing required decision input %q", field)
+		}
 	}
 	if _, exists := data["output_specification"]; exists {
 		return nil, errors.New("reserved decision specification key")
@@ -166,8 +174,9 @@ func cueNumbers(first, end int) []int {
 
 func captionSpecification(ids []int) decisionSpecification {
 	return decisionSpecification{
-		Schema:     "agentfactory.decision-spec/v1",
-		OutputKind: "caption_verdicts",
+		Schema:              "agentfactory.decision-spec/v1",
+		OutputKind:          "caption_verdicts",
+		RequiredInputFields: []string{"offset", "cues", "audio_start_frame", "context"},
 		Constraints: map[string]any{
 			"cue_ids_in_order":                   ids,
 			"max_caption_runes":                  videoingest.CaptionMaxRunes,

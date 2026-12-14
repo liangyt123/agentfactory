@@ -9,8 +9,14 @@
 - [x] Inject safe StepHarbor job identity, attempt, replay count and generation
   through its existing Worker Middleware for bound production DAGs. Opaque
   payloads and business subjects are deliberately excluded.
-- [ ] Add bounded validator-feedback repair for contract failures only;
-  preserve uncertainty decisions and never retry ambiguous external effects.
+- [x] Add one bounded validator-feedback repair for domain-contract failures
+  across local, file, MCP and ACP decisions. Repair uses a new request ID and
+  fresh request hash, includes the rejected typed result and validator feedback,
+  and runs only after the original response and evidence are fully verified.
+  Transport, identity, decode, timeout and evidence-integrity failures are not
+  retried; a second contract failure is terminal.
+- [x] Support domain-declared required input fields and reject missing/null
+  values before dispatch. Empty values remain domain-validator decisions.
 
 - [x] Reuse the existing external decision provider (decision_provider.go), request/response hashes, media manifests and typed validators across file, MCP and ACP routes; do not add a parallel scheduler.
 - [ ] Verify the actual Agent Extend/Codex MCP tool contract and host authorization. Evaluate MCP sampling only if negotiated; otherwise use an explicitly configured agent tool through existing StepHarbor MCP integration. No invented endpoint, mandatory nested LLM, or new scheduler.
