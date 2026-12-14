@@ -196,10 +196,6 @@ def evolve(method, parent, bench, seed):
     return incumbent, trace
 
 
-def transfer(policy, seed):
-    return core.transfer(policy, "independent", seed, "rsi-meta-agent-final")
-
-
 def stats(values):
     rng = random.Random(20261214)
     boot = sorted(mean(rng.choices(values, k=len(values))) for _ in range(10000))
@@ -329,8 +325,8 @@ def evaluate_source_generation(root, generation, history_path):
         control_child, control_trace = evolve(incumbent, core.BASE, control_source, seed)
         candidate_source = core.Bench("cover", seed, split)
         candidate_child, candidate_trace = evolve(method, core.BASE, candidate_source, seed)
-        control_validation = transfer(control_child, "cover", seed, f"rsi-meta-source-validation-g{generation}")
-        candidate_validation = transfer(candidate_child, "cover", seed, f"rsi-meta-source-validation-g{generation}")
+        control_validation = core.transfer(control_child, "cover", seed, f"rsi-meta-source-validation-g{generation}")
+        candidate_validation = core.transfer(candidate_child, "cover", seed, f"rsi-meta-source-validation-g{generation}")
         if (control_source.identity != candidate_source.identity
                 or control_source.probes != 15 or candidate_source.probes != 15
                 or control_source.solves != candidate_source.solves
@@ -401,8 +397,8 @@ def evaluate_generations_final(root, history_path):
         for branch in methods:
             source = core.Bench("cover", seed, "rsi-meta-final-source")
             child, trace = evolve(branch["method"], core.BASE, source, seed)
-            before = transfer(core.BASE, "independent", seed, "rsi-meta-final-transfer")
-            after = transfer(child, "independent", seed, "rsi-meta-final-transfer")
+            before = core.transfer(core.BASE, "independent", seed, "rsi-meta-final-transfer")
+            after = core.transfer(child, "independent", seed, "rsi-meta-final-transfer")
             rows.append(dict(seed=seed, generation=branch["generation"], branch=branch["name"],
                              method=branch["method"], source=source.identity,
                              source_probes=source.probes, source_solves=source.solves,
