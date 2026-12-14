@@ -1,7 +1,9 @@
-# Research campaign execution
+# Optional research-method campaign execution
 
-This slice connects the earlier RSI contracts into a finite, source-only
-Tier-1 campaign. It is not a second scheduler or a new skill catalog.
+This slice connects earlier research-method RSI contracts into a finite,
+source-only Tier-1 campaign. It is not the repository-level engineering RSI
+objective; see [ENGINEERING-RSI.md](ENGINEERING-RSI.md). It is not a second
+scheduler or a new skill catalog.
 
 ## Execution
 
