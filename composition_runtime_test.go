@@ -126,14 +126,13 @@ func TestCompositionDiscoveryAndPlannerRejectBadContracts(t *testing.T) {
 	}
 }
 
-
 func memoTestHandler(execute func(context.Context, productionValues) (productionValues, error)) productionHandler {
 	input := recipeField{Name: "value", Type: "integer", Required: true, Description: "Input integer."}
 	output := recipeField{Name: "result", Type: "integer", Required: true, Description: "Output integer."}
 	return productionHandler{
 		ReplaySafe: true, Reusable: true,
 		Descriptor: productionCapabilityDescriptor{Domain: "test", ID: "memo", Version: "v1", Inputs: []recipeField{input}, Outputs: []recipeField{output}},
-		Execute: execute,
+		Execute:    execute,
 	}
 }
 
