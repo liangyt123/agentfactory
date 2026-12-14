@@ -51,7 +51,7 @@ func runtimeTestRecipe(t *testing.T, store artifact.Store, id string) (Recipe, a
 			{Input: "target", Source: "request", Output: "target"},
 		},
 		Outputs: outputs, Basis: "source", FactIDs: []string{factID},
-		Rationale: "The algorithm is a registered pure capability.",
+		Rationale:          "The algorithm is a registered pure capability.",
 		AcceptanceCriteria: []string{"The returned index matches the lower-bound definition."},
 	}}
 	recipe.Verification = []recipeVerification{
