@@ -98,6 +98,9 @@ func enrichDecisionRequest(ctx context.Context, request decisionRequest, specs .
 	if request.Context == nil {
 		request.Context = newDecisionContext(request.Purpose)
 	}
+	contextCopy := *request.Context
+	contextCopy.Principles = append([]string(nil), request.Context.Principles...)
+	request.Context = &contextCopy
 	c := request.Context
 	if c.Schema != decisionContextSchema || c.Purpose != request.Purpose {
 		return request, errors.New("decision context identity mismatch")
@@ -142,7 +145,7 @@ func enrichDecisionRequest(ctx context.Context, request decisionRequest, specs .
 
 func decisionGuidance(request decisionRequest) (string, error) {
 	payload := struct {
-		Context             *decisionContext                `json:"context,omitempty"`
+		Context             *decisionContext             `json:"context,omitempty"`
 		OutputSpecification *decisionOutputSpecification `json:"output_specification,omitempty"`
 	}{Context: request.Context, OutputSpecification: request.OutputSpecification}
 	raw, err := json.Marshal(payload)

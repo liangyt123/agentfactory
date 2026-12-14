@@ -31,7 +31,11 @@ type decisionReplay struct {
 
 func replayKey(req decisionRequest) (string, error) {
 	req.ID = ""
-	if req.Context != nil { c := *req.Context; c.Execution = nil; req.Context = &c }
+	if req.Context != nil {
+		c := *req.Context
+		c.Execution = nil
+		req.Context = &c
+	}
 	raw, err := json.Marshal(req)
 	if err != nil {
 		return "", err
@@ -122,16 +126,26 @@ func (r *decisionReplay) restore(ctx context.Context, dir, hash string, req deci
 		legacy := req
 		legacy.Context = nil
 		legacyKey, keyErr := replayKey(legacy)
-		if keyErr != nil { r.mu.Unlock(); return false, keyErr }
-		if previous, ok := r.entries[legacyKey]; ok { key, old, found, legacyContext = legacyKey, previous, true, true }
+		if keyErr != nil {
+			r.mu.Unlock()
+			return false, keyErr
+		}
+		if previous, ok := r.entries[legacyKey]; ok {
+			key, old, found, legacyContext = legacyKey, previous, true, true
+		}
 	}
 	if !found && req.OutputSpecification != nil {
 		legacy := req
 		legacy.Context = nil
 		legacy.OutputSpecification = nil
 		legacyKey, keyErr := replayKey(legacy)
-		if keyErr != nil { r.mu.Unlock(); return false, keyErr }
-		if previous, ok := r.entries[legacyKey]; ok { key, old, found, legacyContext, legacySpec = legacyKey, previous, true, req.Context != nil, true }
+		if keyErr != nil {
+			r.mu.Unlock()
+			return false, keyErr
+		}
+		if previous, ok := r.entries[legacyKey]; ok {
+			key, old, found, legacyContext, legacySpec = legacyKey, previous, true, req.Context != nil, true
+		}
 	}
 	if !found {
 		r.mu.Unlock()

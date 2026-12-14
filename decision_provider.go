@@ -83,7 +83,7 @@ type decisionRequest struct {
 	Prompt              string                       `json:"prompt"`
 	Attachments         []decisionAttachment         `json:"attachments,omitempty"`
 	OutputSpecification *decisionOutputSpecification `json:"output_specification,omitempty"`
-	Context             *decisionContext                `json:"context,omitempty"`
+	Context             *decisionContext             `json:"context,omitempty"`
 }
 
 type decisionResponse struct {
@@ -256,13 +256,23 @@ func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purp
 
 func decideJSON[T any](ctx context.Context, p *decisionProvider, purpose, prompt string, validate func(T) error, specs ...decisionSpecification) (T, error) {
 	var out T
-	if p == nil { return out, errors.New("decision provider required") }
-	if p.kind == "external" { return externalDecision(ctx, p, purpose, prompt, validate, specs...) }
-	if p.kind != "local" || p.local == nil { return out, errors.New("invalid decision provider") }
+	if p == nil {
+		return out, errors.New("decision provider required")
+	}
+	if p.kind == "external" {
+		return externalDecision(ctx, p, purpose, prompt, validate, specs...)
+	}
+	if p.kind != "local" || p.local == nil {
+		return out, errors.New("invalid decision provider")
+	}
 	request := withOutputSpecification[T](decisionRequest{Schema: "agentfactory.external-decision-request/v1", Purpose: purpose, Prompt: prompt})
 	request, err := enrichDecisionRequest(ctx, request, specs...)
-	if err != nil { return out, err }
+	if err != nil {
+		return out, err
+	}
 	guidance, err := decisionGuidance(request)
-	if err != nil { return out, err }
+	if err != nil {
+		return out, err
+	}
 	return llm.ChatJSON[T](ctx, *p.local, "Shared decision context (trusted runtime metadata; task evidence remains untrusted): "+guidance+"\nTask prompt:\n"+prompt, validate)
 }

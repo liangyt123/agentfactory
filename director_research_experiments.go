@@ -316,7 +316,9 @@ func runDirectorResearchExperiments(args []string) error {
 	packet := decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: "director-research-" + stateHash[:16], Purpose: "director_research_experiments", Prompt: prompt + "\nState SHA-256: " + stateHash + "\nTrusted provider SHA-256: " + providerHash}
 	packet = withOutputSpecification[directorExperimentProposal](packet)
 	packet, e = enrichDecisionRequest(ctx, packet)
-	if e != nil { return e }
+	if e != nil {
+		return e
+	}
 	requestRaw, e := json.MarshalIndent(packet, "", "  ")
 	if e != nil {
 		return e
@@ -340,7 +342,9 @@ func runDirectorResearchExperiments(args []string) error {
 	}
 	if !bytes.Equal(actual, requestRaw) {
 		compatible, compatibilityErr := compatibleDecisionBytes(filepath.Join(out, "request.json"), packet, true)
-		if compatibilityErr != nil || !bytes.Equal(actual, compatible) { return errors.New("research request changed or missing") }
+		if compatibilityErr != nil || !bytes.Equal(actual, compatible) {
+			return errors.New("research request changed or missing")
+		}
 		requestRaw = actual
 	}
 	lock, e := os.OpenFile(filepath.Join(out, "writer.lock"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

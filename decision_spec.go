@@ -109,30 +109,50 @@ func compatibleDecisionBytes(path string, request decisionRequest, indent bool) 
 	}
 	// Execution metadata is observational, not part of semantic request identity.
 	stable := request
-	if stable.Context != nil { c := *stable.Context; c.Execution = nil; stable.Context = &c }
+	if stable.Context != nil {
+		c := *stable.Context
+		c.Execution = nil
+		stable.Context = &c
+	}
 	var oldRequest decisionRequest
 	if decodeDecision(old, &oldRequest) == nil {
-		if oldRequest.Context != nil { c := *oldRequest.Context; c.Execution = nil; oldRequest.Context = &c }
+		if oldRequest.Context != nil {
+			c := *oldRequest.Context
+			c.Execution = nil
+			oldRequest.Context = &c
+		}
 		stableRaw, stableErr := marshal(stable)
 		oldStableRaw, oldErr := marshal(oldRequest)
-		if stableErr == nil && oldErr == nil && bytes.Equal(oldStableRaw, stableRaw) { return old, nil }
+		if stableErr == nil && oldErr == nil && bytes.Equal(oldStableRaw, stableRaw) {
+			return old, nil
+		}
 	}
 	withoutContext := request
 	withoutContext.Context = nil
 	expected, err := marshal(withoutContext)
-	if err != nil { return nil, err }
-	if bytes.Equal(old, expected) { return old, nil }
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Equal(old, expected) {
+		return old, nil
+	}
 	legacy := withoutContext
 	legacy.OutputSpecification = nil
 	expected, err = marshal(legacy)
-	if err != nil { return nil, err }
-	if bytes.Equal(old, expected) { return old, nil }
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Equal(old, expected) {
+		return old, nil
+	}
 	return current, nil
 }
 
 func withOutputSpecification[T any](request decisionRequest) decisionRequest {
 	request.OutputSpecification = outputSpecification[T]()
-	if request.Context == nil { request.Context = newDecisionContext(request.Purpose) }
+	if request.Context == nil {
+		request.Context = newDecisionContext(request.Purpose)
+	}
 	return request
 }
 

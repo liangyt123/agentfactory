@@ -70,7 +70,9 @@ func evolutionDecision(ctx context.Context, root string, s evolutionState, provi
 	var p evolutionProposal
 	req := evolutionRequest(s)
 	req, e := enrichDecisionRequest(ctx, req)
-	if e != nil { return p, e }
+	if e != nil {
+		return p, e
+	}
 	dir := filepath.Join(root, "decisions", req.ID)
 	if !replay {
 		if e := os.MkdirAll(dir, 0700); e != nil {
