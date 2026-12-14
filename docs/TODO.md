@@ -9,12 +9,17 @@
 - [x] Inject safe StepHarbor job identity, attempt, replay count and generation
   through its existing Worker Middleware for bound production DAGs. Opaque
   payloads and business subjects are deliberately excluded.
-- [x] Add one bounded validator-feedback repair for domain-contract failures
-  across local, file, MCP and ACP decisions. Repair uses a new request ID and
-  fresh request hash, includes the rejected typed result and validator feedback,
-  and runs only after the original response and evidence are fully verified.
-  Transport, identity, decode, timeout and evidence-integrity failures are not
-  retried; a second contract failure is terminal.
+- [ ] Complete and accept one bounded validator-feedback repair for
+  domain-contract failures across local, file, MCP and ACP decisions. The
+  implementation is present, but the regression suite is not green yet.
+  Repair must use a new request ID and fresh request hash, include the rejected
+  typed result and validator feedback, and run only after the original response
+  and evidence are fully verified. Transport, identity, decode, timeout,
+  replayed-response validation and evidence-integrity failures are not retried;
+  a second contract failure is terminal.
+- [x] Define required-input metadata in domain specifications and reject
+  missing/null required inputs before dispatch. Empty values remain
+  domain-validator decisions.
 - [x] Support domain-declared required input fields and reject missing/null
   values before dispatch. Empty values remain domain-validator decisions.
 
@@ -214,3 +219,20 @@ from trusted primitives, structured-output enforcement if offered by the
 negotiated ACP provider, and feedback-driven planning within the existing
 production lifecycle. Compare actual short rendered samples and account for
 semantic and visual ceilings before full production.
+
+
+### Engineering repair contract status (2026-12-14)
+
+- The repository-wide repair and validation rules are defined in
+  [ENGINEERING-REPAIR-CONTRACT.md](ENGINEERING-REPAIR-CONTRACT.md) and are
+  mandatory through `AGENTS.md`.
+- The bounded decision-repair implementation is **not accepted yet**. The
+  latest branch CI fails in
+  `TestExternalDecisionRepairsOneValidatedContractFailure`: the test compares
+  raw JSON bytes even though the previous typed result is re-marshaled with
+  normalized whitespace. Fix the assertion semantically, then run the
+  consolidated local preflight and CI. Do not change production behavior just
+  to satisfy a byte-formatting assumption.
+- No production-code repair was made in the documentation-only contract
+  commit. The failing CI state remains visible until the implementation and
+  regression suite are actually verified.

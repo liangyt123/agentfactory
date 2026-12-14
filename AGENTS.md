@@ -62,3 +62,16 @@ These rules apply to every research and production domain, including video, game
 - **Report decisions, not activity.** Every research cycle records the target defect, competing mechanisms, evidence for elimination/selection, actual quality result, experiment cost, remaining uncertainty and next decision. Clearly distinguish code changes, historical replay, actual production execution, and independent acceptance. Do not claim an upstream project or provider ran unless it actually did.
 
 For video research, prioritize semantic visual causality, composition, material and lighting coherence, object interaction, editing rhythm, and audio as appropriate to the source. Do not repeatedly optimize a low-fidelity diagram to imitate a cinematic scene when the evidence calls for a different rendering or compositing mechanism.
+
+
+## Engineering repair contract
+
+Follow [docs/ENGINEERING-REPAIR-CONTRACT.md](docs/ENGINEERING-REPAIR-CONTRACT.md) for every code repair, AI decision repair, and production recovery change.
+
+- Diagnose before editing: inspect the failing behavior, source, tests, and CI logs; classify the root cause as code, architecture, test, data/evidence, or environment.
+- State the expected behavior and affected boundaries before changing code. Prefer the smallest complete fix; do not broaden scope while a blocker remains unresolved.
+- Batch related changes. Run gofmt and the relevant local tests/build before committing or triggering CI. CI is an independent regression gate, not a formatter or debugging loop.
+- Never weaken a validator, remove a meaningful test, bypass a gate, or label unverified work complete to make CI green.
+- After two consecutive failures with the same symptom, stop repeating the same approach and reassess the root cause and strategy.
+- If there is no concrete progress within 60 seconds, report the current state, evidence, blocker, and next action. Do not leave work silently running or repeat tool calls without new information.
+- Report exact commands and outcomes. Distinguish local checks, CI results, replayed evidence, live external execution, and independent acceptance.
