@@ -127,7 +127,20 @@ func TestEngineeringBinaryComposition(t *testing.T) {
 			}
 			values, _ := json.Marshal(tc.values)
 			target, _ := json.Marshal(tc.target)
-			inputs := productionValues{"first-values": values, "first-target": target, "second-values": values, "second-target": target}
+			// Keep the two graph branches independent and use different
+			// memo keys, so this exercises actual DAG parallelism rather
+			// than collapsing both nodes into one cached computation.
+			secondValues := make([]int, len(tc.values))
+			for i, value := range tc.values {
+				secondValues[i] = value + 1000
+			}
+			secondTarget := tc.target + 1000
+			secondValuesRaw, _ := json.Marshal(secondValues)
+			secondTargetRaw, _ := json.Marshal(secondTarget)
+			inputs := productionValues{
+				"first-values": values, "first-target": target,
+				"second-values": secondValuesRaw, "second-target": secondTargetRaw,
+			}
 			start := time.Now()
 			run := engineeringBinaryRequest(t, ctx, arm.Path, armHead, dir, skillRuntimeRequest{
 				Operation: "run", PlanRef: plan.PlanRef, Inputs: inputs,
