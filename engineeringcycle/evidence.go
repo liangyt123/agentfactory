@@ -142,7 +142,8 @@ func (s Spec) Validate() error {
 		return errors.New("unsupported engineering RSI spec schema")
 	}
 	r := s.Revision
-	if !strings.Contains(r.Repository, "/") || strings.ContainsAny(r.Repository, " \t\r\n") ||
+	if !strings.Contains(r.Repository, "/") || strings.ContainsAny(r.Repository, " \t\r
+") ||
 		!gitCommitPattern.MatchString(r.BaseCommit) ||
 		!gitCommitPattern.MatchString(r.CandidateCommit) ||
 		r.BaseCommit == r.CandidateCommit || r.MergeBase != r.BaseCommit || r.BaseTreeSHA256 == r.CandidateTreeSHA256 ||
@@ -236,7 +237,13 @@ func improvementBPS(direction Direction, baseline, candidate float64) int64 {
 	} else {
 		fraction = (candidate - baseline) / baseline
 	}
-	bps := fraction * 10000\n\tif bps > 1e9 {\n\t\tbps = 1e9\n\t} else if bps < -1e9 {\n\t\tbps = -1e9\n\t}\n\treturn int64(math.Round(bps))
+	bps := fraction * 10000
+\tif bps > 1e9 {
+\t\tbps = 1e9
+\t} else if bps < -1e9 {
+\t\tbps = -1e9
+\t}
+\treturn int64(math.Round(bps))
 }
 
 // Evaluate validates matched repository CI and benchmark evidence. It is a
@@ -244,7 +251,10 @@ func improvementBPS(direction Direction, baseline, candidate float64) int64 {
 // commands in isolated environments before passing evidence here.
 func Evaluate(spec Spec, checks []CheckReceipt, samples []MetricSample) (Decision, error) {
 	decision := Decision{Schema: DecisionSchema, Status: "incomplete", Reasons: []string{}, Metrics: []MetricResult{}, MergeAuthorized: false}
-	if len(checks) > 64 || len(samples) > 2048 {\n\t\treturn decision, errors.New("engineering evidence exceeds fixed bounds")\n\t}\n\trunSHA, err := spec.Digest()
+	if len(checks) > 64 || len(samples) > 2048 {
+\t\treturn decision, errors.New("engineering evidence exceeds fixed bounds")
+\t}
+\trunSHA, err := spec.Digest()
 	if err != nil {
 		return decision, err
 	}
@@ -279,7 +289,7 @@ func Evaluate(spec Spec, checks []CheckReceipt, samples []MetricSample) (Decisio
 		if !ok || (receipt.RevisionSHA256 != spec.Revision.BaseCommit && receipt.RevisionSHA256 != spec.Revision.CandidateCommit) ||
 			receipt.CommandSHA256 != check.CommandSHA256 || receipt.WorkflowSHA256 != spec.Environment.WorkflowSHA256 ||
 			receipt.EnvironmentSHA256 != envSHA || strings.TrimSpace(receipt.WorkflowRunID) == "" ||
-			receipt.Attempt < 1 || !validDigest(receipt.ArtifactSHA256) ||
+			receipt.Attempt < 1 || len(receipt.WorkflowRunID) > 128 || !validDigest(receipt.ArtifactSHA256) ||
 			(receipt.Conclusion != "success" && receipt.Conclusion != "failure" && receipt.Conclusion != "cancelled" && receipt.Conclusion != "timed_out" && receipt.Conclusion != "skipped") {
 			return incomplete("CI receipt is missing required identity or does not match the frozen revision, command, workflow and environment")
 		}
