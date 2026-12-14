@@ -45,6 +45,9 @@ PROTOCOL = dict(
     researcher_probes_per_evolution=(PROPOSALS + 1) * len(core.BASE),
     cases_per_probe=core.CASES,
     fixed_candidate_budget=15,
+    source_seed_base=600,
+    source_seeds_per_generation=8,
+    max_generations=5,
     allowed_operators=OPERATORS,
     allowed_selection=("greedy", "beam"),
     primary="paired difference in researcher transfer gain",
@@ -210,102 +213,10 @@ def stats(values):
                 negative=negative, ties=len(values) - n, sign_p=sign_p, per_seed=values)
 
 
-def prepare(root):
-    root.mkdir(mode=0o700, exist_ok=False)
-    rows = []
-    for seed in CALIBRATION_SEEDS:
-        for name, method in PROFILES.items():
-            dev = core.Bench("knapsack", seed, "rsi-meta-agent-calibration")
-            child, trace = evolve(method, core.BASE, dev, seed)
-            validation = core.transfer(child, "knapsack", seed, "rsi-meta-agent-validation")
-            rows.append(dict(seed=seed, profile=name, method=method, child=child,
-                             source=dev.identity, source_probes=dev.probes,
-                             source_solves=dev.solves, trace=trace, validation=validation))
-    summaries = {
-        name: dict(mean_validation=mean(x["validation"]["score"] for x in rows if x["profile"] == name),
-                   mean_source=mean(max(t["score"] for t in x["trace"] if "score" in t) for x in rows if x["profile"] == name),
-                   distinct_children=len({tuple(x["child"]) for x in rows if x["profile"] == name}))
-        for name in PROFILES
-    }
-    public_protocol = dict(schema=PROTOCOL["schema"], calibration_family=PROTOCOL["calibration_family"],
-                           researcher_parent=PROTOCOL["researcher_parent"], fixed_candidate_budget=PROTOCOL["fixed_candidate_budget"],
-                           allowed_operators=list(OPERATORS), allowed_selection=["greedy", "beam"])
-    packet = dict(schema="agentfactory.rsi-meta-agent-request/v1", protocol=public_protocol,
-                  protocol_sha256=digest(PROTOCOL), source_evidence=rows,
-                  source_summary=summaries, allowed_method_schema=dict(
-                      operators=list(OPERATORS), selection=["greedy", "beam"], radius=[1, 8],
-                      beam_width=[1, 4], failure_weight=[0, 50], fixed_budget=15),
-                  instruction="Propose a falsifiable research-method improvement from source evidence. Compose only registered operators. Do not claim final transfer knowledge. No code, evaluator, task, budget or gate changes.")
-    put(root / "request.json", packet)
-    print(json.dumps(dict(status="awaiting_meta_research_decision", request_sha256=digest(packet),
-                          source_summary=summaries), indent=2))
-
-
-def evaluate(root):
-    request_raw = (root / "request.json").read_bytes()
-    proposal_raw = (root / "proposal.json").read_bytes()
-    request = json.loads(request_raw)
-    proposal = json.loads(proposal_raw)
-    request_sha = hashlib.sha256(request_raw).hexdigest()
-    proposal_sha = hashlib.sha256(proposal_raw).hexdigest()
-    if request.get("schema") != "agentfactory.rsi-meta-agent-request/v1" or request.get("protocol_sha256") != digest(PROTOCOL):
-        raise RuntimeError("invalid or changed meta-research request")
-    if proposal.get("schema") != "agentfactory.rsi-meta-agent-proposal/v1":
-        raise RuntimeError("invalid meta-research proposal schema")
-    if proposal.get("request_sha256") != request_sha:
-        raise RuntimeError("proposal does not bind the source evidence")
-    method = validate_method(proposal.get("method"))
-    hypothesis = proposal.get("hypothesis")
-    if type(hypothesis) is not str or not hypothesis.strip() or len(hypothesis) > 1200:
-        raise RuntimeError("invalid falsifiable hypothesis")
-    rows = []
-    for seed in FINAL_SEEDS:
-        for branch, candidate_method in (("control", BASE_METHOD), ("ai_proposed", method)):
-            source = core.Bench("cover", seed, "rsi-meta-agent-source")
-            child, trace = evolve(candidate_method, core.BASE, source, seed)
-            before = transfer(core.BASE, seed)
-            after = transfer(child, seed)
-            rows.append(dict(seed=seed, branch=branch, method=candidate_method,
-                             source=source.identity, source_probes=source.probes,
-                             source_solves=source.solves, trace=trace, child=child,
-                             before=before, after=after,
-                             gain=after["score"] - before["score"]))
-    indexed = {(x["seed"], x["branch"]): x for x in rows}
-    for seed in FINAL_SEEDS:
-        a, b = indexed[seed, "control"], indexed[seed, "ai_proposed"]
-        identity = lambda x: (x["source"], x["source_probes"], x["source_solves"],
-                              x["before"]["dev"], x["before"]["holdout"],
-                              x["after"]["dev"], x["after"]["holdout"],
-                              x["before"]["solves"], x["after"]["solves"])
-        if identity(a) != identity(b):
-            raise RuntimeError("unmatched source, transfer data or budget")
-    summary = {}
-    for branch in ("control", "ai_proposed"):
-        arm = [indexed[s, branch] for s in FINAL_SEEDS]
-        summary[branch] = dict(before=mean(x["before"]["score"] for x in arm),
-                               after=mean(x["after"]["score"] for x in arm),
-                               gain=mean(x["gain"] for x in arm),
-                               distinct_children=len({tuple(x["child"]) for x in arm}),
-                               solves=sum(x["source_solves"] + x["before"]["solves"] + x["after"]["solves"] for x in arm))
-    paired = stats([indexed[s, "ai_proposed"]["gain"] - indexed[s, "control"]["gain"] for s in FINAL_SEEDS])
-    result = dict(schema="agentfactory.rsi-meta-agent-evaluation/v1",
-                  protocol_sha256=digest(PROTOCOL), request_sha256=request_sha,
-                  proposal_sha256=proposal_sha, method=method, hypothesis=hypothesis,
-                  method_changed=method != BASE_METHOD, summary=summary, paired=paired,
-                  rows=rows, promotion_allowed=False,
-                  conclusion="not_established" if paired["ci95"][0] <= 0 <= paired["ci95"][1] else "requires_independent_replication",
-                  limitations="LLM-selected bounded method DSL; generated public tasks; not official RSI-Compass, not open-ended code self-modification")
-    put(root / "evaluation.json", result)
-    print(json.dumps({k: v for k, v in result.items() if k != "rows"}, indent=2))
-
-
-
-
 CALIBRATION_SEED_BASE = 400
 CALIBRATION_SEEDS_PER_GENERATION = 8
 SOURCE_SEED_BASE = 600
 SOURCE_SEEDS_PER_GENERATION = 8
-FINAL_SEEDS = tuple(range(700, 732))
 MAX_GENERATIONS = 5
 
 
