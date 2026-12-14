@@ -183,6 +183,35 @@ repository edits and CI from its authenticated session; the missing work is
 to make the engineering workflow and evidence collection repeatable, not to
 build or configure another model service.
 
+### Skill hot reload boundary
+
+The Artifact-backed Recipe/Skill catalog now has a long-lived
+`skill-runtime` JSONL host:
+
+- polls the catalog head and synchronously refreshes before creating a new plan;
+- validates every active Recipe and its ancestry before publishing a snapshot;
+- atomically swaps the active immutable snapshot only after full validation;
+- pins the exact catalog, Recipe refs, DAG and capability versions into each
+  composition plan;
+- keeps in-flight runs on their original pinned graph while later plans use
+  the newly promoted or rolled-back Skill version;
+- retains the last known-good snapshot if a new catalog head is malformed, and
+  rejects new planning until the head is repaired;
+- exposes status, reload, plan and pure-run operations without an LLM API key.
+
+This makes Skill/Recipe/Prompt data and DAG composition hot-updatable without
+recompiling AgentFactory. It does not hot-reload Go capability implementations,
+the StepHarbor runtime, or host-agent instruction files. Those have separate
+deployment boundaries: Go/runtime changes require a rebuilt binary and
+controlled restart; `.agents/skills/` changes are loaded by the external host
+agent on its next invocation. The JSONL runtime does not authorize effectful
+capabilities; those still require the existing explicit resource and approval
+path.
+
+The runtime tests cover catalog polling, atomic snapshot replacement,
+last-known-good retention, new-plan version selection, and execution of an
+older pinned composition after a newer Skill revision is activated.
+
 ## Implementation sequence
 
 ### P0 — make one engineering cycle reproducible
