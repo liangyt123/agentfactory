@@ -70,7 +70,10 @@ jobs:
           python3 -m py_compile tools/research/rsi_meta_agent.py tools/research/rsi_meta_experiment.py
       - name: Build and verify production binary composition
         env:
-          RSI_BASE: ${{ inputs.baseline_commit || (github.event_name == 'push' && github.ref_name == 'feat/engineering-rsi-loop' && github.event.before) || '' }}
+          # Keep the feature-branch comparison baseline fixed until a
+          # reviewed promotion explicitly advances it. Per-push baselines
+          # would silently compare each candidate only with its predecessor.
+          RSI_BASE: ${{ inputs.baseline_commit || (github.ref_name == 'feat/engineering-rsi-loop' && 'd76f7c1f01286207f0a1f7414d2221aac232846e') || github.event.before || '' }}
           GOTOOLCHAIN: local
           GOWORK: 'off'
         run: |
