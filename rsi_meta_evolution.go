@@ -329,7 +329,7 @@ func runRSIMetaStage(ctx context.Context, stage string, raw json.RawMessage, pro
 			report.Schema != "agentfactory.rsi-meta-source-generation/v1" ||
 			report.Generation != generation || report.RequestSHA256 != state.Current.RequestSHA256 ||
 			report.ProposalSHA256 != state.Current.ProposalSHA256 || report.HistorySHA256 != state.Current.HistorySHA256 ||
-			string(report.PromotionAllowed) == "true" || len(report.Paired.CI95) != 2 ||
+			report.PromotionAllowed || len(report.Paired.CI95) != 2 ||
 			report.Paired.Mean < -1.000001 || report.Paired.Mean > 1.000001 ||
 			report.Paired.CI95[0] < -1.000001 || report.Paired.CI95[0] > 1.000001 ||
 			report.Paired.CI95[1] < -1.000001 || report.Paired.CI95[1] > 1.000001 ||
