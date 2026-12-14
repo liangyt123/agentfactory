@@ -247,12 +247,15 @@ duplicate values and targets outside the range. Both logical DAG outputs must
 match. This is a functional binary regression gate, not a performance
 certification.
 
-On engineering RSI branch pushes, CI uses the previous push revision as the
-comparison baseline. For a controlled campaign, manually dispatch CI with
-`baseline_commit` set to the exact accepted ancestor commit; both revisions
-must support the Skill runtime protocol and have identical go.mod/go.sum
-files for this initial comparison path. The same runner and Go toolchain
-compile both binaries. Other ordinary CI runs verify the candidate only.
+On engineering RSI branch pushes, CI compares against the pinned
+pre-optimization baseline commit
+`d76f7c1f01286207f0a1f7414d2221aac232846e`, rather than moving the baseline
+forward on every push. This preserves cumulative comparison until a reviewed
+promotion deliberately advances the baseline. A controlled campaign can
+override it through the workflow-dispatch `baseline_commit` input; both
+revisions must support the Skill runtime protocol and have identical
+go.mod/go.sum files for this initial comparison path. The same runner and Go
+toolchain compile both binaries.
 
 The evidence artifact includes revision IDs, binary SHA256 hashes, toolchain
 information, per-case output and process elapsed times. A test failure blocks
