@@ -3,7 +3,7 @@ on:
   pull_request:
   workflow_dispatch:
   push:
-    branches: [main, feat/rsi-evaluation-contract]
+    branches: [main, feat/rsi-evaluation-contract, feat/engineering-rsi-loop]
 permissions:
   contents: read
 jobs:
