@@ -260,12 +260,14 @@ func TestSkillCatalogRuntimeWatcherPublishesNewSnapshot(t *testing.T) {
 func TestSkillRuntimeJSONLStatusAndReload(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	root := t.TempDir()
+	artifactDir := filepath.Join(root, "artifacts")
+	store, err := artifact.NewFilesystem(artifactDir, maxArtifact)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, recipeRef := runtimeTestRecipe(t, store, "recipe-jsonl")
-	headPath := filepath.Join(t.TempDir(), "skill-catalog.json")
+	headPath := filepath.Join(root, "skill-catalog.json")
 	if _, err := mutateSkillCatalog(ctx, store, headPath, func(catalog *skillCatalog) error {
 		return registerCatalogSkill(ctx, store, catalog, recipeRef)
 	}); err != nil {
@@ -277,7 +279,7 @@ func TestSkillRuntimeJSONLStatusAndReload(t *testing.T) {
 		`{"operation":"status","unknown":true}`,
 	}, "\n") + "\n"
 	var output, logs strings.Builder
-	if err := runSkillRuntimeIO(ctx, []string{"-catalog", headPath, "-artifacts", filepath.Dir(headPath), "-poll-interval", "100ms"}, strings.NewReader(input), &output, &logs); err != nil {
+	if err := runSkillRuntimeIO(ctx, []string{"-catalog", headPath, "-artifacts", artifactDir, "-poll-interval", "100ms"}, strings.NewReader(input), &output, &logs); err != nil {
 		t.Fatal(err)
 	}
 	scanner := bufio.NewScanner(strings.NewReader(output.String()))
