@@ -289,7 +289,7 @@ def prepare_generation(root, generation, history_path):
         allowed_method_schema=dict(
             operators=list(OPERATORS), selection=["greedy", "beam"], radius=[1, 8],
             beam_width=[1, 4], failure_weight=[0, 50], fixed_budget=15),
-        instruction=("Improve the bounded research method using current calibration and prior generation source-only results. "
+        instruction=("Improve the bounded research method using current calibration and prior generation source-only results. Analyze per-seed deltas and uncertainty; avoid chasing isolated wins. "
                      "Do not request or infer final transfer tasks, seeds or scores. No code, shell, evaluator, task, budget or gate changes."),
     )
     put(root / f"request-{generation:03d}.json", packet)
