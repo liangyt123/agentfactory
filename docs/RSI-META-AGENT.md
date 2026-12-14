@@ -1,21 +1,20 @@
-# Recursive LLM-assisted Tier-2 meta-research
+# Optional algorithmic meta-research prototype (not engineering RSI)
 
-This is a bounded multi-generation meta-research workflow built on the
-existing AgentFactory decision-provider architecture and StepHarbor DAG.
-Each generation receives fresh source calibration evidence and the prior
-generations' source-only reports, proposes a revised research method, and
-executes a matched source comparison. The independent final transfer suite is
-opened only after every generation proposal has been frozen.
+This document describes a separate bounded multi-generation algorithmic
+meta-research experiment. It changes a declarative solver-search method using
+source-only experiment feedback. It is not the engineering RSI objective and
+is not required to improve the AgentFactory or StepHarbor codebase.
 
-## Run
+For the current project direction, see [ENGINEERING-RSI.md](ENGINEERING-RSI.md).
+The engineering loop does not require a local model, Ollama, or this prototype.
 
-Run inside the WSL2 Ubuntu environment from the repository root. The
-command uses POSIX private-directory permissions, so WSL/Linux is the
-supported execution environment. Go 1.25+ and Python 3.8+ are sufficient:
+## Optional experiment execution
 
-```bash
-go run . rsi-meta-evolve --output ./outputs/rsi-meta-run-001 --python python3 --decision-provider local --generations 3
-```
+The following command is only for someone explicitly studying this separate
+algorithmic meta-research prototype. It is not part of engineering RSI and
+must not be treated as a prerequisite or acceptance test for engineering
+changes. It uses the configured decision provider and therefore may require
+a separately configured local or external model.
 
 The default is three generations; the supported range is 1..5. Each generation
 makes one decision-provider call. The overall run has a 45-minute default
