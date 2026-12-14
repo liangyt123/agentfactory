@@ -60,5 +60,9 @@ jobs:
         run: |
           python3 -m unittest discover -s tools/research -p 'test_rsi_meta_agent.py' -v
           python3 -m py_compile tools/research/rsi_meta_agent.py tools/research/rsi_meta_experiment.py
+      - name: Build production binary and smoke-test Skill runtime CLI
+        run: |
+          go build -trimpath -o "$RUNNER_TEMP/agentfactory" .
+          "$RUNNER_TEMP/agentfactory" skill-runtime -h >/dev/null 2>&1
       - run: go vet ./...
       - run: go test -race ./...
