@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,5 +123,172 @@ func TestCompositionDiscoveryAndPlannerRejectBadContracts(t *testing.T) {
 	spec.Skills[1].ID = "two"
 	if err := validateCompositionSelection(spec, options); err != nil {
 		t.Fatal(err)
+	}
+}
+
+
+func memoTestHandler(execute func(context.Context, productionValues) (productionValues, error)) productionHandler {
+	input := recipeField{Name: "value", Type: "integer", Required: true, Description: "Input integer."}
+	output := recipeField{Name: "result", Type: "integer", Required: true, Description: "Output integer."}
+	return productionHandler{
+		ReplaySafe: true, Reusable: true,
+		Descriptor: productionCapabilityDescriptor{Domain: "test", ID: "memo", Version: "v1", Inputs: []recipeField{input}, Outputs: []recipeField{output}},
+		Execute: execute,
+	}
+}
+
+func TestCompositionMemoCoalescesConcurrentIdenticalCalls(t *testing.T) {
+	const callers = 12
+	var calls atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startOnce sync.Once
+	handler := memoTestHandler(func(ctx context.Context, in productionValues) (productionValues, error) {
+		calls.Add(1)
+		startOnce.Do(func() { close(started) })
+		select {
+		case <-release:
+			return productionValues{"result": append(json.RawMessage(nil), in["value"]...)}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	catalog, hits := memoizedProductionCatalog([]productionHandler{handler})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	type result struct {
+		values productionValues
+		err    error
+	}
+	results := make([]result, callers)
+	ready := make(chan struct{}, callers)
+	var wg sync.WaitGroup
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			ready <- struct{}{}
+			values, err := catalog[0].Execute(ctx, productionValues{"value": json.RawMessage("7")})
+			results[index] = result{values: values, err: err}
+		}(i)
+	}
+	for i := 0; i < callers; i++ {
+		<-ready
+	}
+	select {
+	case <-started:
+	case <-ctx.Done():
+		close(release)
+		wg.Wait()
+		t.Fatal("memoized handler did not start")
+	}
+	deadline := time.After(2 * time.Second)
+	for hits.Load() < callers-1 {
+		select {
+		case <-deadline:
+			close(release)
+			wg.Wait()
+			t.Fatalf("only %d of %d calls joined the in-flight result", hits.Load(), callers-1)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	close(release)
+	wg.Wait()
+	if calls.Load() != 1 || hits.Load() != callers-1 {
+		t.Fatalf("identical calls were not coalesced: calls=%d hits=%d", calls.Load(), hits.Load())
+	}
+	for i, result := range results {
+		if result.err != nil || string(result.values["result"]) != "7" {
+			t.Fatalf("caller %d received %v, %v", i, result.values, result.err)
+		}
+	}
+	// Returned values must not alias the shared cached snapshot.
+	results[0].values["result"][0] = '9'
+	cached, err := catalog[0].Execute(ctx, productionValues{"value": json.RawMessage("7")})
+	if err != nil || string(cached["result"]) != "7" {
+		t.Fatalf("caller mutated cached output: %s, %v", cached["result"], err)
+	}
+}
+
+func TestCompositionMemoDoesNotCacheFailures(t *testing.T) {
+	var calls atomic.Int32
+	handler := memoTestHandler(func(_ context.Context, in productionValues) (productionValues, error) {
+		if calls.Add(1) == 1 {
+			return nil, errors.New("transient capability failure")
+		}
+		return productionValues{"result": append(json.RawMessage(nil), in["value"]...)}, nil
+	})
+	catalog, hits := memoizedProductionCatalog([]productionHandler{handler})
+	input := productionValues{"value": json.RawMessage("11")}
+	if _, err := catalog[0].Execute(context.Background(), input); err == nil {
+		t.Fatal("first transient failure was hidden")
+	}
+	got, err := catalog[0].Execute(context.Background(), input)
+	if err != nil || string(got["result"]) != "11" || calls.Load() != 2 || hits.Load() != 0 {
+		t.Fatalf("failed result was cached: output=%v calls=%d hits=%d err=%v", got, calls.Load(), hits.Load(), err)
+	}
+}
+
+func TestCompositionExecutionRunsIndependentNodesConcurrently(t *testing.T) {
+	inputField := func(name string) recipeField {
+		return recipeField{Name: name, Type: "integer", Required: true, Description: name}
+	}
+	stepInput := inputField("value")
+	stepOutput := inputField("result")
+	started := make(chan struct{})
+	var startOnce sync.Once
+	var active, maxActive atomic.Int32
+	makeHandler := func(id string) productionHandler {
+		return productionHandler{
+			ReplaySafe: true, Reusable: true,
+			Descriptor: productionCapabilityDescriptor{
+				Domain: "composition", ID: id, Version: "v1",
+				Inputs: []recipeField{stepInput}, Outputs: []recipeField{stepOutput},
+			},
+			Execute: func(ctx context.Context, in productionValues) (productionValues, error) {
+				current := active.Add(1)
+				defer active.Add(-1)
+				for observed := maxActive.Load(); current > observed; observed = maxActive.Load() {
+					if maxActive.CompareAndSwap(observed, current) {
+						break
+					}
+				}
+				if current >= 2 {
+					startOnce.Do(func() { close(started) })
+				}
+				select {
+				case <-started:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				return productionValues{"result": append(json.RawMessage(nil), in["value"]...)}, nil
+			},
+		}
+	}
+	p := recipeProposal{
+		Inputs: []recipeField{inputField("left"), inputField("right")},
+		Steps: []recipeStep{
+			{ID: "left-step", Owner: "plugin", Execution: "tool", CapabilityID: "left",
+				Inputs: []recipeField{stepInput}, Outputs: []recipeField{stepOutput},
+				Bindings: []recipeBinding{{Input: "value", Source: "request", Output: "left"}}},
+			{ID: "right-step", Owner: "plugin", Execution: "tool", CapabilityID: "right",
+				Inputs: []recipeField{stepInput}, Outputs: []recipeField{stepOutput},
+				Bindings: []recipeBinding{{Input: "value", Source: "request", Output: "right"}}},
+		},
+	}
+	handlers := []productionHandler{makeHandler("left"), makeHandler("right")}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	results, reused, err := executeCompositionProduction(ctx, p, productionValues{
+		"left": json.RawMessage("13"), "right": json.RawMessage("17"),
+	}, handlers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if maxActive.Load() != 2 || reused != 0 {
+		t.Fatalf("independent nodes did not overlap: max_active=%d reused=%d", maxActive.Load(), reused)
+	}
+	if string(results["left-step"]["result"]) != "13" || string(results["right-step"]["result"]) != "17" {
+		t.Fatalf("parallel DAG returned wrong outputs: %v", results)
 	}
 }
