@@ -52,6 +52,7 @@ type Report struct {
 	RepairCalls   int            `json:"repair_calls"`
 	Status        string         `json:"status"`
 	FailureStage  string         `json:"failure_stage,omitempty"`
+	FailureReason string         `json:"failure_reason,omitempty"`
 }
 
 type Options struct {
@@ -226,6 +227,14 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 				current.FailureStage = phase.Phase
 				return finish()
 			}
+			incompleteWithError := func(cause error) (json.RawMessage, error) {
+				current.Status = "incomplete"
+				current.FailureStage = phase.Phase
+				if cause != nil {
+					current.FailureReason = cause.Error()
+				}
+				return finish()
+			}
 			switch phase.Phase {
 			case "development":
 				if current.Status != "awaiting_development" {
@@ -233,7 +242,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 				}
 				out, passed, err := verify(ctx, current.Current, opt.Development)
 				if err != nil {
-					return incomplete()
+					return incompleteWithError(err)
 				}
 				prior := current.Attempts
 				current.Attempts = append(current.Attempts, out)
@@ -284,7 +293,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 				}
 				out, passed, err := verify(ctx, current.Current, opt.Holdout)
 				if err != nil {
-					return incomplete()
+					return incompleteWithError(err)
 				}
 				current.HoldoutResult = &out
 				current.Status = "holdout_failed"

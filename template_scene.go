@@ -30,8 +30,11 @@ func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, pa
 		return templateReference{}, err
 	}
 	cuts, err := videoingest.MeasureHyperFrames(ctx, h, path, "cuts")
-	if err != nil || cuts.SourceSHA256 != rhythm.SourceSHA {
-		return templateReference{}, errors.New("reference cut measurement missing or source changed")
+	if err != nil {
+		return templateReference{}, fmt.Errorf("reference cut measurement failed: %w", err)
+	}
+	if cuts.SourceSHA256 != rhythm.SourceSHA {
+		return templateReference{}, fmt.Errorf("reference cut measurement source mismatch: rhythm=%s cuts=%s", rhythm.SourceSHA, cuts.SourceSHA256)
 	}
 	var observation struct {
 		OK    bool `json:"ok"`

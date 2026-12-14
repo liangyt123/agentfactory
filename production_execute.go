@@ -352,13 +352,31 @@ func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domai
 	}
 	graph, err := binding.Handle.Run(ctx, "bound-production-run", compiled.Nodes)
 	if err != nil {
-		return nil, nil, err
+		snapshot, snapshotErr := binding.Handle.Snapshot(context.Background(), "bound-production-run")
+		if snapshotErr == nil {
+			for _, node := range snapshot.Nodes {
+				if node.Status == dag.Failed || node.Status == dag.Blocked || node.Status == dag.Cancelled {
+					return nil, nil, fmt.Errorf("production DAG step %q ended %s: %s (run error: %w)", node.ID, node.Status, node.Error, err)
+				}
+			}
+		}
+		if snapshotErr != nil {
+			return nil, nil, fmt.Errorf("production DAG run failed: %w (snapshot error: %v)", err, snapshotErr)
+		}
+		return nil, nil, fmt.Errorf("production DAG run failed without a terminal failed node: %w", err)
 	}
 	results := map[string]productionValues{}
+	stepIDs := make(map[string]bool, len(p.Steps))
 	for _, step := range p.Steps {
+		stepIDs[step.ID] = true
 		value, ok := graph.Values[step.ID]
 		if !ok || value.Capability != "agentfactory.bound-step" {
-			return nil, nil, errors.New("production DAG did not return every expected step")
+			for _, node := range graph.Nodes {
+				if node.ID == step.ID {
+					return nil, nil, fmt.Errorf("production DAG step %q ended %s: %s", step.ID, node.Status, node.Error)
+				}
+			}
+			return nil, nil, fmt.Errorf("production DAG omitted expected step %q (nodes=%d, results=%d)", step.ID, len(graph.Nodes), len(graph.Values))
 		}
 		var out productionValues
 		if err := json.Unmarshal(value.Output, &out); err != nil {
@@ -368,6 +386,11 @@ func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domai
 			return nil, nil, err
 		}
 		results[step.ID] = out
+	}
+	for id := range graph.Values {
+		if !stepIDs[id] {
+			return nil, nil, fmt.Errorf("production DAG returned unexpected step %q", id)
+		}
 	}
 	return results, versions, nil
 }

@@ -149,6 +149,12 @@ func runProcess(ctx context.Context, binary string, args []string, outputLimit i
 		if ctx.Err() != nil {
 			return nil, detail, ctx.Err()
 		}
+		if len(detail) > 2048 {
+			detail = detail[:2048]
+		}
+		if detail != "" {
+			return nil, detail, fmt.Errorf("videoingest: media tool failed: %w: %s", err, detail)
+		}
 		return nil, detail, fmt.Errorf("videoingest: media tool failed: %w", err)
 	}
 	return stdout.buffer.Bytes(), detail, nil

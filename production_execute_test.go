@@ -3,10 +3,28 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
 
+func TestProductionDAGReportsFailedStep(t *testing.T) {
+	p := recipeProposal{
+		Inputs: []recipeField{{Name: "value", Type: "integer", Required: true, Description: "value"}},
+		Steps:  []recipeStep{{ID: "first", Name: "first", Purpose: "test", Owner: "plugin", Execution: "tool", CapabilityID: "test-step", Inputs: []recipeField{{Name: "value", Type: "integer", Required: true, Description: "value"}}, Outputs: []recipeField{{Name: "value", Type: "integer", Required: true, Description: "value"}}, Bindings: []recipeBinding{{Input: "value", Source: "request", Output: "value"}}}},
+	}
+	field := []recipeField{{Name: "value", Type: "integer", Required: true, Description: "value"}}
+	h := []productionHandler{{Descriptor: productionCapabilityDescriptor{Domain: "test", ID: "test-step", Version: "v1", Inputs: field, Outputs: field}, Execute: func(context.Context, productionValues) (productionValues, error) {
+		return nil, errors.New("fixture failure")
+	}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _, err := executeBoundProductionParallel(ctx, p, "test", productionValues{"value": json.RawMessage("7")}, h, 0, 1)
+	if err == nil || !strings.Contains(err.Error(), `step "first" ended failed`) || !strings.Contains(err.Error(), "fixture failure") {
+		t.Fatalf("expected failed node diagnostics, got %v", err)
+	}
+}
 func algorithmProposalFixture() recipeProposal {
 	catalog := builtinProductionCatalog()
 	find, check := catalog[0].Descriptor, catalog[1].Descriptor

@@ -244,7 +244,7 @@ func (h HyperFrames) run(ctx context.Context, dir string, args ...string) ([]byt
 	cmd.Dir = dir
 	// Opt out of telemetry and do not pass ambient API tokens/proxies.
 	// This is a trusted native process, not an OS network sandbox.
-	for _, name := range []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA", "XDG_CACHE_HOME", "FONTCONFIG_PATH", "HYPERFRAMES_CACHE_DIR"} {
+	for _, name := range []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA", "XDG_CACHE_HOME", "FONTCONFIG_PATH", "HYPERFRAMES_CACHE_DIR", "HYPERFRAMES_BROWSER_PATH", "HYPERFRAMES_FFMPEG_PATH"} {
 		if v, ok := os.LookupEnv(name); ok {
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}
@@ -527,9 +527,16 @@ func MeasureHyperFrames(ctx context.Context, h HyperFrames, source, kind string)
 		return out, err
 	}
 	raw, err := h.run(ctx, dir, "measure", kind, path)
+	if err != nil {
+		return out, fmt.Errorf("HyperFrames %s measurement: %w", kind, err)
+	}
 	var observation map[string]any
-	if err != nil || json.Unmarshal(raw, &observation) != nil || len(observation) == 0 {
-		return out, errors.New("missing or invalid measurement JSON")
+	if parseErr := json.Unmarshal(raw, &observation); parseErr != nil || len(observation) == 0 {
+		detail := strings.TrimSpace(string(raw))
+		if len(detail) > 2048 {
+			detail = detail[:2048]
+		}
+		return out, fmt.Errorf("missing or invalid %s measurement JSON (parse error: %v, output: %s)", kind, parseErr, detail)
 	}
 	after, _, err := hashSource(path, defaultMaxSource)
 	if err != nil || after != hash {

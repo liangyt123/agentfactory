@@ -52,6 +52,23 @@ func TestHyperFramesChecksRequireActualBrowserPass(t *testing.T) {
 	}
 }
 
+func TestHyperFramesForwardsExplicitBrowserPath(t *testing.T) {
+	dir := t.TempDir()
+	executable := filepath.Join(dir, "provider.sh")
+	script := "#!/bin/sh\nprintf '%s|%s' \"$HYPERFRAMES_BROWSER_PATH\" \"$HYPERFRAMES_FFMPEG_PATH\"\n"
+	if err := os.WriteFile(executable, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	browser := filepath.Join(dir, "chrome-headless-shell")
+	ffmpeg := filepath.Join(dir, "ffmpeg")
+	t.Setenv("HYPERFRAMES_BROWSER_PATH", browser)
+	t.Setenv("HYPERFRAMES_FFMPEG_PATH", ffmpeg)
+	raw, err := (HyperFrames{Executable: executable}).run(context.Background(), dir)
+	if err != nil || string(raw) != browser+"|"+ffmpeg {
+		t.Fatalf("explicit native runtime paths were not forwarded: output=%q err=%v", raw, err)
+	}
+}
+
 func TestHyperFramesRejectsWrongTranscriptSource(t *testing.T) {
 	source := Source{SHA256: strings.Repeat("a", 64), DurationMS: 4000}
 	speech := Speech{SchemaVersion: "agentfactory.asr/v1", SourceSHA256: strings.Repeat("b", 64), DurationMS: 4000,
