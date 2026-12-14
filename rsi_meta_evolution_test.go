@@ -69,10 +69,10 @@ func TestRSIMetaRequestStrictDecode(t *testing.T) {
 
 func TestParseRSIMetaStage(t *testing.T) {
 	cases := []struct {
-		stage string
-		kind string
+		stage      string
+		kind       string
 		generation int
-		ok bool
+		ok         bool
 	}{
 		{"rsi-meta-prepare-001", "prepare", 1, true},
 		{"rsi-meta-decide-003", "decide", 3, true},
