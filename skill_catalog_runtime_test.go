@@ -200,6 +200,53 @@ func TestSkillCatalogRuntimeHotReloadKeepsInFlightCompositionPinned(t *testing.T
 	}
 }
 
+func TestSkillCatalogRuntimeRejectsInvalidActiveRecipe(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, recipeRef := runtimeTestRecipe(t, store, "recipe-active-validation")
+	headPath := filepath.Join(t.TempDir(), "skill-catalog.json")
+	initialCatalog, err := mutateSkillCatalog(ctx, store, headPath, func(catalog *skillCatalog) error {
+		return registerCatalogSkill(ctx, store, catalog, recipeRef)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := newSkillCatalogRuntime(ctx, store, headPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	invalid := recipe
+	invalid.ID = "recipe-wrong-active-id"
+	invalidRef, err := saveJSON(ctx, store, invalid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mutateSkillCatalog(ctx, store, headPath, func(catalog *skillCatalog) error {
+		entry := catalog.Skills[recipe.ID]
+		entry.Active = invalidRef
+		entry.History = append(entry.History, catalogRevision{Recipe: invalidRef, Version: invalid.Version})
+		catalog.Skills[recipe.ID] = entry
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := runtime.Reload(ctx); err == nil || changed {
+		t.Fatalf("invalid active Recipe was published: changed=%v err=%v", changed, err)
+	}
+	status, err := runtime.Status()
+	if err != nil || status.Catalog != initialCatalog || status.Generation != 1 {
+		t.Fatalf("invalid candidate replaced the last good snapshot: %+v %v", status, err)
+	}
+	if _, err := runtime.PinSkill(ctx, recipe.ID); err == nil {
+		t.Fatal("new Skill pin accepted an invalid active Recipe")
+	}
+}
+
 func TestSkillCatalogRuntimeWatcherPublishesNewSnapshot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
