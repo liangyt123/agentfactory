@@ -127,10 +127,17 @@ func TestExternalDecisionRepairsOneValidatedContractFailure(t *testing.T) {
 				return nil, errors.New("first request unexpectedly marked as repair")
 			}
 		} else {
-			if request.Context == nil || request.Context.Repair == nil ||
-				!strings.Contains(request.Context.Repair.ValidationFeedback, "status must be accepted") ||
-				string(request.Context.Repair.PreviousResult) != `{"status":"invalid"}` {
-				return nil, errors.New("repair context missing validator feedback or prior result")
+			if request.Context == nil {
+				return nil, errors.New("repair context missing: request context is nil")
+			}
+			if request.Context.Repair == nil {
+				return nil, fmt.Errorf("repair context missing: context=%+v", *request.Context)
+			}
+			if !strings.Contains(request.Context.Repair.ValidationFeedback, "status must be accepted") {
+				return nil, fmt.Errorf("repair feedback mismatch: %q", request.Context.Repair.ValidationFeedback)
+			}
+			if string(request.Context.Repair.PreviousResult) != `{"status":"invalid"}` {
+				return nil, fmt.Errorf("repair previous result mismatch: %q", string(request.Context.Repair.PreviousResult))
 			}
 			result = json.RawMessage(`{"status":"accepted"}`)
 		}
@@ -206,7 +213,9 @@ func TestLocalDecisionRepairsWithSpecificValidatorFeedback(t *testing.T) {
 	}))
 	defer server.Close()
 	p := &decisionProvider{kind: "local", local: &llm.ChatConfig{Endpoint: server.URL, Model: "test", OutputConfig: llm.OutputConfig{Timeout: 3 * time.Second}}}
-	type result struct { Status string `json:"status"` }
+	type result struct {
+		Status string `json:"status"`
+	}
 	out, err := decideJSON[result](context.Background(), p, "local-repair", "review the supplied evidence", func(v result) error {
 		if v.Status != "accepted" {
 			return errors.New("status must be accepted")

@@ -194,6 +194,9 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 		if err != nil {
 			return out, err
 		}
+		if packet.Context == nil || packet.Context.Repair == nil {
+			return out, errors.New("decision repair context lost during request enrichment")
+		}
 	}
 	if err := writeDecision(request, packet); err != nil {
 		return out, err
