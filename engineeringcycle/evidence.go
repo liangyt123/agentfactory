@@ -33,22 +33,22 @@ const (
 )
 
 type Revision struct {
-	Repository        string `json:"repository"`
-	BaseCommit        string `json:"base_commit"`
-	CandidateCommit   string `json:"candidate_commit"`
-	MergeBase         string `json:"merge_base"`
-	BaseTreeSHA256    string `json:"base_tree_sha256"`
+	Repository          string `json:"repository"`
+	BaseCommit          string `json:"base_commit"`
+	CandidateCommit     string `json:"candidate_commit"`
+	MergeBase           string `json:"merge_base"`
+	BaseTreeSHA256      string `json:"base_tree_sha256"`
 	CandidateTreeSHA256 string `json:"candidate_tree_sha256"`
-	PatchSHA256       string `json:"patch_sha256"`
-	ChangedFilesSHA256 string `json:"changed_files_sha256"`
+	PatchSHA256         string `json:"patch_sha256"`
+	ChangedFilesSHA256  string `json:"changed_files_sha256"`
 }
 
 type Environment struct {
-	OS             string `json:"os"`
-	Architecture   string `json:"architecture"`
-	ToolchainSHA256 string `json:"toolchain_sha256"`
+	OS                 string `json:"os"`
+	Architecture       string `json:"architecture"`
+	ToolchainSHA256    string `json:"toolchain_sha256"`
 	DependenciesSHA256 string `json:"dependencies_sha256"`
-	WorkflowSHA256 string `json:"workflow_sha256"`
+	WorkflowSHA256     string `json:"workflow_sha256"`
 }
 
 func (e Environment) Digest() (string, error) {
@@ -61,27 +61,27 @@ func (e Environment) Digest() (string, error) {
 }
 
 type CheckSpec struct {
-	ID         string `json:"id"`
+	ID            string `json:"id"`
 	CommandSHA256 string `json:"command_sha256"`
-	Required   bool   `json:"required"`
+	Required      bool   `json:"required"`
 }
 
 type MetricSpec struct {
-	ID                 string    `json:"id"`
-	WorkloadSHA256     string    `json:"workload_sha256"`
-	Direction          Direction `json:"direction"`
-	MinSamples         int       `json:"min_samples"`
-	MinImprovementBPS  int64     `json:"min_improvement_bps"`
-	MaxRegressionBPS   int64     `json:"max_regression_bps"`
+	ID                string    `json:"id"`
+	WorkloadSHA256    string    `json:"workload_sha256"`
+	Direction         Direction `json:"direction"`
+	MinSamples        int       `json:"min_samples"`
+	MinImprovementBPS int64     `json:"min_improvement_bps"`
+	MaxRegressionBPS  int64     `json:"max_regression_bps"`
 }
 
 type Spec struct {
-	Schema        string      `json:"schema"`
-	Revision      Revision    `json:"revision"`
-	Environment   Environment `json:"environment"`
-	Checks        []CheckSpec `json:"checks"`
+	Schema        string             `json:"schema"`
+	Revision      Revision         `json:"revision"`
+	Environment   Environment   `json:"environment"`
+	Checks        []CheckSpec   `json:"checks"`
 	Metrics       []MetricSpec `json:"metrics"`
-	PrimaryMetric string      `json:"primary_metric"`
+	PrimaryMetric string       `json:"primary_metric"`
 }
 
 type CheckReceipt struct {
@@ -106,14 +106,14 @@ type MetricSample struct {
 }
 
 type MetricResult struct {
-	ID                    string  `json:"id"`
-	Direction             Direction `json:"direction"`
-	Samples               int     `json:"samples"`
-	BaselineMedian        float64 `json:"baseline_median"`
-	CandidateMedian       float64 `json:"candidate_median"`
-	MedianImprovementBPS  int64   `json:"median_improvement_bps"`
-	MinImprovementBPS     int64   `json:"min_improvement_bps"`
-	MaxRegressionBPS      int64   `json:"max_regression_bps"`
+	ID                   string    `json:"id"`
+	Direction            Direction `json:"direction"`
+	Samples              int       `json:"samples"`
+	BaselineMedian       float64   `json:"baseline_median"`
+	CandidateMedian      float64   `json:"candidate_median"`
+	MedianImprovementBPS int64     `json:"median_improvement_bps"`
+	MinImprovementBPS    int64     `json:"min_improvement_bps"`
+	MaxRegressionBPS     int64     `json:"max_regression_bps"`
 }
 
 type Decision struct {
@@ -381,7 +381,7 @@ func Evaluate(spec Spec, checks []CheckReceipt, samples []MetricSample) (Decisio
 			ID: metric.ID, Direction: metric.Direction, Samples: len(seeds),
 			BaselineMedian: median(baseValues), CandidateMedian: median(candidateValues),
 			MedianImprovementBPS: improvement,
-			MinImprovementBPS: metric.MinImprovementBPS, MaxRegressionBPS: metric.MaxRegressionBPS,
+			MinImprovementBPS:    metric.MinImprovementBPS, MaxRegressionBPS: metric.MaxRegressionBPS,
 		}
 		decision.Metrics = append(decision.Metrics, result)
 		if metric.ID == spec.PrimaryMetric && improvement < metric.MinImprovementBPS {
