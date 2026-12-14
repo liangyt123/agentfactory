@@ -228,9 +228,9 @@ func compositionExecutionParallelism(handlers []productionHandler) int {
 		return 1
 	}
 	for _, handler := range handlers {
-		// Replay safety is also the conservative concurrency contract:
-		// do not overlap effectful or otherwise non-replayable capabilities.
-		if !handler.ReplaySafe {
+		// Only explicitly reusable deterministic capabilities are allowed
+		// to overlap. Replay-safe but non-reusable verifiers stay serial.
+		if !handler.ReplaySafe || !handler.Reusable {
 			return 1
 		}
 	}
