@@ -284,6 +284,25 @@ func (c *client) readLoop(r io.Reader) {
 func (c *client) handleAgentMessage(m rpcMessage, sessionID string) error {
 	if m.ID == nil { // session/update notification
 		if m.Method == "session/update" {
+			var update struct {
+				SessionID string `json:"sessionId"`
+				Update struct {
+					Kind string `json:"sessionUpdate"`
+					Content struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"update"`
+			}
+			if err := json.Unmarshal(m.Params, &update); err != nil {
+				return err
+			}
+			if sessionID != "" && update.SessionID == sessionID && update.Update.Kind == "agent_message_chunk" && update.Update.Content.Type == "text" {
+				if len(update.Update.Content.Text) > c.outputLimit-c.output.Len() {
+					return errors.New("ACP output exceeds limit")
+				}
+				c.output.WriteString(update.Update.Content.Text)
+			}
 			return nil
 		}
 		return nil
