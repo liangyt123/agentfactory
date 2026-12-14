@@ -50,7 +50,8 @@ is a valid research outcome.
 Generation 1 receives fresh knapsack calibration traces. Generation 2 receives
 new calibration traces plus generation 1's source-only set-cover comparison.
 Each later generation receives its own fresh calibration traces and the
-previous generations' source-only reports. A generation compares its proposal
+previous generations' source-only reports, including per-seed paired deltas,
+confidence intervals, wins, losses and ties. A generation compares its proposal
 with the previous generation's method on the same source task identities,
 seeds and budgets. These source reports are the only feedback that later
 generations can observe.
