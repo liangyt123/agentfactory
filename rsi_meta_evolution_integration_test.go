@@ -103,12 +103,12 @@ func TestRSIMetaEvolutionStepHarborMultiGenerationExternalEndToEnd(t *testing.T)
 		t.Fatalf("experiment directory is not private: %v %v", info, err)
 	}
 	var evaluation struct {
-		Schema                   string                     `json:"schema"`
-		GenerationCount          int                        `json:"generation_count"`
-		Rows                     []json.RawMessage          `json:"rows"`
-		Paired                   map[string]json.RawMessage `json:"paired"`
-		PromotionAllowed         bool                       `json:"promotion_allowed"`
-		FinalTransferVisibleToModel bool                    `json:"final_transfer_visible_to_model"`
+		Schema                      string                     `json:"schema"`
+		GenerationCount             int                        `json:"generation_count"`
+		Rows                        []json.RawMessage          `json:"rows"`
+		Paired                      map[string]json.RawMessage `json:"paired"`
+		PromotionAllowed            bool                       `json:"promotion_allowed"`
+		FinalTransferVisibleToModel bool                       `json:"final_transfer_visible_to_model"`
 	}
 	raw, err := readDecision(filepath.Join(out, "evaluation.json"))
 	if err != nil || json.Unmarshal(raw, &evaluation) != nil {
@@ -120,9 +120,9 @@ func TestRSIMetaEvolutionStepHarborMultiGenerationExternalEndToEnd(t *testing.T)
 		t.Fatalf("multi-generation evaluation contract violated: %+v", evaluation)
 	}
 	var receipt struct {
-		GenerationCount int                       `json:"generation_count"`
-		Generations     []rsiMetaGenerationRecord `json:"generations"`
-		PromotionAllowed bool                     `json:"promotion_allowed"`
+		GenerationCount  int                       `json:"generation_count"`
+		Generations      []rsiMetaGenerationRecord `json:"generations"`
+		PromotionAllowed bool                      `json:"promotion_allowed"`
 	}
 	raw, err = readDecision(filepath.Join(out, "receipt.json"))
 	if err != nil || json.Unmarshal(raw, &receipt) != nil ||
