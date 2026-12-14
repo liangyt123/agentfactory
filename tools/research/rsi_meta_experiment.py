@@ -1,7 +1,8 @@
 """CPU meta-evolution pilot on real combinatorial optimization solvers.
 
-The experiment is intentionally not an LLM or official RSI-Compass run.
-Run `calibrate` then `evaluate` in a new private output directory.
+This module provides deterministic solver, oracle and transfer primitives for
+the bounded multi-generation RSI meta-research runner. It is not an official
+RSI-Compass implementation.
 """
 import argparse
 import hashlib
