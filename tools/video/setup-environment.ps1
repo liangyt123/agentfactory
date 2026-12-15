@@ -5,7 +5,8 @@ param(
     [string]$NodePath = "",
     [string]$PythonPath = "",
     [string]$ModelPath = "",
-    [string]$ACPConfig = ""
+    [string]$ACPConfig = "",
+    [switch]$PassThru
 )
 $ErrorActionPreference = "Stop"
 
@@ -124,3 +125,11 @@ Write-Host "NVIDIA GPU: $gpu; CUDA devices visible to ASR: $cudaDevices"
 Write-Host "FFmpeg: $env:AF_FFMPEG_BIN (libx264 available)"
 if ($ACPConfig) { Write-Host "ACP config: $ACPConfig (path only; contents not displayed)" }
 else { Write-Host "ACP config: not supplied; external-agent production is not ready" }
+
+if ($PassThru) {
+    [pscustomobject]@{
+        PSTypeName = "AgentFactory.VideoEnvironment"
+        ModelDir = $ModelDir
+        Python = $Python
+    }
+}

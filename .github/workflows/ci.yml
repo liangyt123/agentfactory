@@ -31,6 +31,9 @@ jobs:
               $errors | Format-List | Out-String | Write-Error
             }
           }
+      - name: Test fresh video output and startup logs
+        shell: pwsh
+        run: ./tools/video/test-produce.ps1
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 25

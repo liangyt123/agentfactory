@@ -43,10 +43,15 @@ if ($ModelDir) { $setupArgs.ModelPath = $ModelDir }
 if ($ACPConfig) { $setupArgs.ACPConfig = $ACPConfig }
 if ($InstallEnvironment) { $setupArgs.Install = $true }
 $setup = Join-Path $PSScriptRoot "setup-environment.ps1"
-& $setup @setupArgs
+# Reuse the environment setup actually verified, including any cached model.
+# Installers may also write to stdout; only accept the typed setup record.
+$runtime = @(& $setup @setupArgs -PassThru | ForEach-Object {
+    if ($_.PSTypeNames -contains "AgentFactory.VideoEnvironment") { $_ } else { Write-Host $_ }
+})
+if ($runtime.Count -ne 1) { throw "Expected exactly one verified video environment." }
 $RuntimeRoot = [IO.Path]::GetFullPath($RuntimeRoot)
-if (!$ModelDir) { $ModelDir = Join-Path $RuntimeRoot "model" }
-if (!$Python) { $Python = Join-Path $RuntimeRoot "venv/Scripts/python.exe" }
+$ModelDir = $runtime[0].ModelDir
+$Python = $runtime[0].Python
 $HyperFramesHome = Join-Path $RuntimeRoot "hyperframes"
 if (!$Output) { $Output = Join-Path $repo ("data/outputs/video-" + (Get-Date -Format "yyyyMMdd-HHmmss")) }
 if (![IO.Path]::IsPathRooted($Output)) { $Output = Join-Path (Get-Location).Path $Output }
@@ -92,14 +97,22 @@ else {
     if ($SkipCaptionAudioReview) { $arguments += "-skip-caption-audio-review" }
     if ($AllowUnverifiedASRCandidate) { $arguments += "-allow-unverified-asr-candidate" }
 }
+
+# Only video-produce may create the output directory. Until it succeeds,
+# keep the log separate so a failed launch cannot alter an existing run.
+if (Test-Path -LiteralPath $Output) { throw "Choose a fresh output directory: $Output" }
+$log = [IO.Path]::GetTempFileName()
 Push-Location $repo
 try {
-    $log = Join-Path $Output "production.log"
-    New-Item -ItemType Directory -Force -Path $Output | Out-Null
-    & go @arguments 2>&1 | Tee-Object -FilePath $log
+    $PSNativeCommandUseErrorActionPreference = $false
+    & go @arguments 2>&1 | Tee-Object -LiteralPath $log
     $result = $LASTEXITCODE
 } finally {
     Pop-Location
 }
-if ($result -ne 0) { throw "Production stopped (exit $result). Inspect $Output/run.json and the local project/logs." }
+if ($result -ne 0) {
+    Write-Warning "Production stopped (exit $result). Log: $log"
+    exit $result
+}
+[IO.File]::Move($log, (Join-Path $Output "production.log"))
 Write-Host "Run directory: $Output"

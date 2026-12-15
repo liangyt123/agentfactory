@@ -66,15 +66,25 @@ func TestExecuteBoundProductionDurableReusesCommittedResult(t *testing.T) {
 		},
 	}}
 	first := t.TempDir()
-	second := t.TempDir()
+	second, third, fourth := t.TempDir(), t.TempDir(), t.TempDir()
 	request := productionValues{"value": json.RawMessage("7")}
 	scope := map[string]any{"source_sha256": "source-fixture"}
-	for _, run := range []struct{ output, prior string }{{first, ""}, {second, first}} {
+	for _, run := range []struct {
+		output, prior string
+		assets        *fineAssetConfig
+		want          int32
+	}{
+		{first, "", nil, 1},
+		{second, first, nil, 1},
+		{third, second, &fineAssetConfig{Generate: true}, 2},
+		{fourth, third, &fineAssetConfig{Generate: true, Motion: true}, 3},
+		{t.TempDir(), fourth, nil, 3},
+	} {
 		db, err := videoWorkflowDatabase(run.output, run.prior)
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := videoTemplatePlanningRunID(db, proposal, request, scope)
+		id, err := videoTemplatePlanningRunID(db, proposal, request, scope, productionResources{FineAssets: run.assets, OutputRoot: run.output})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,9 +92,9 @@ func TestExecuteBoundProductionDurableReusesCommittedResult(t *testing.T) {
 		if err != nil || string(got["step"]["value"]) != "7" {
 			t.Fatalf("planning result after reopen: %v, %v", got, err)
 		}
-	}
-	if got := executions.Load(); got != 1 {
-		t.Fatalf("committed durable node reran: executions=%d", got)
+		if got := executions.Load(); got != run.want {
+			t.Fatalf("durable plan executions=%d, want %d for assets=%+v", got, run.want, run.assets)
+		}
 	}
 }
 

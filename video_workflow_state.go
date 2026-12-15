@@ -11,6 +11,7 @@ import (
 
 const videoWorkflowStateFile = "step-harbor-state.json"
 const videoWorkflowDatabaseFile = "step-harbor-video.sqlite"
+const videoWorkflowStateSchema = "agentfactory.video-step-harbor-state/v2"
 
 type videoWorkflowState struct {
 	Schema string `json:"schema"`
@@ -24,19 +25,10 @@ type videoWorkflowState struct {
 func videoWorkflowDatabase(outputRoot, resumeRoot string) (string, error) {
 	stateRoot := outputRoot
 	if resumeRoot != "" {
-		stateRoot = filepath.Clean(resumeRoot)
-		priorState := filepath.Join(stateRoot, videoWorkflowStateFile)
-		raw, err := readVideoResumeFile(priorState)
-		if err == nil {
-			var state videoWorkflowState
-			dec := json.NewDecoder(bytes.NewReader(raw))
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(&state); err != nil || state.Schema != "agentfactory.video-step-harbor-state/v1" || !filepath.IsAbs(state.Root) || filepath.Clean(state.Root) != state.Root {
-				return "", errors.New("invalid durable StepHarbor state pointer")
-			}
-			stateRoot = state.Root
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("read durable StepHarbor state pointer: %w", err)
+		var err error
+		stateRoot, err = videoResumeWorkflowRoot(resumeRoot)
+		if err != nil {
+			return "", err
 		}
 	}
 	info, err := os.Lstat(stateRoot)
@@ -47,11 +39,47 @@ func videoWorkflowDatabase(outputRoot, resumeRoot string) (string, error) {
 	if err != nil || resolved != stateRoot {
 		return "", errors.New("durable StepHarbor state root is not canonical")
 	}
-	state := videoWorkflowState{Schema: "agentfactory.video-step-harbor-state/v1", Root: stateRoot}
+	state := videoWorkflowState{Schema: videoWorkflowStateSchema, Root: stateRoot}
 	if err := writeLocalVideoJSON(filepath.Join(outputRoot, videoWorkflowStateFile), state); err != nil {
 		return "", err
 	}
 	return filepath.Join(stateRoot, videoWorkflowDatabaseFile), nil
+}
+
+// An interrupted resume may have published its startup identity but not
+// its state pointer. Do not silently fork a new ledger in that directory.
+func videoResumeWorkflowRoot(resumeRoot string) (string, error) {
+	roots, err := videoResumeMediaRoots(resumeRoot)
+	if err != nil {
+		return "", err
+	}
+	for _, root := range roots {
+		raw, err := readVideoResumeFile(filepath.Join(root, videoWorkflowStateFile))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("read durable StepHarbor state pointer: %w", err)
+		}
+		if err == nil {
+			var state videoWorkflowState
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&state); err != nil || (state.Schema != videoWorkflowStateSchema && state.Schema != "agentfactory.video-step-harbor-state/v1") || !filepath.IsAbs(state.Root) || filepath.Clean(state.Root) != state.Root {
+				return "", errors.New("invalid durable StepHarbor state pointer")
+			}
+			if state.Schema == videoWorkflowStateSchema {
+				return state.Root, nil
+			}
+			root = state.Root
+		}
+		// An existing v1 or unidentified ledger lacks the resource bindings
+		// needed to distinguish reuse from a new external effect.
+		if _, statErr := os.Lstat(filepath.Join(root, videoWorkflowDatabaseFile)); !errors.Is(statErr, os.ErrNotExist) {
+			return "", errors.New("prior StepHarbor ledger lacks a verified planning identity; reconcile prior effects before starting a new run")
+		}
+		if err == nil {
+			return root, nil
+		}
+	}
+	return roots[0], nil
 }
 
 func videoProductionRunID(name string, proposal recipeProposal, request productionValues, scope any) (string, error) {
@@ -69,9 +97,9 @@ func videoProductionRunID(name string, proposal recipeProposal, request producti
 }
 
 // Scope durable planning to the original database owner, not the current
-// output directory. Preserve the original key so existing first runs can
-// reuse their committed graph. A changed planning input still gets a new ID.
-func videoTemplatePlanningRunID(database string, proposal recipeProposal, inputs productionValues, scope map[string]any) (string, error) {
+// output directory. The handler also reads planning inputs outside the DAG
+// request. Bind them even when unset, so old underspecified keys cannot match.
+func videoTemplatePlanningRunID(database string, proposal recipeProposal, inputs productionValues, scope map[string]any, resources productionResources) (string, error) {
 	if !filepath.IsAbs(database) || filepath.Base(database) != videoWorkflowDatabaseFile {
 		return "", errors.New("invalid video planning database path")
 	}
@@ -80,5 +108,14 @@ func videoTemplatePlanningRunID(database string, proposal recipeProposal, inputs
 		identity[key] = value
 	}
 	identity["output_root"] = filepath.Dir(database)
+	identity["planning_schema"] = videoWorkflowStateSchema
+	identity["fine_assets"] = resources.FineAssets
+	identity["caption_preflight"] = resources.CaptionPreflight
+	identity["caption_resolution"] = resources.CaptionResolution
+	identity["asr_model_dir"] = resources.ASRModel
+	identity["asr_python"] = resources.ASRPython
+	if provider := resources.TemplateModel; provider != nil && provider.bridge != nil {
+		identity["decision_bridge_sha256"] = provider.bridge.configDigest
+	}
 	return videoProductionRunID("video-template-plan", proposal, inputs, identity)
 }

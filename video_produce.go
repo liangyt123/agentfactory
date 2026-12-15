@@ -488,6 +488,9 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil || r == nil {
 			return errors.New("invalid roughcut attempt reference")
 		}
+		if err := restoreVideoASRPublication(&report, *reuseRoot, identity.SHA256, *r); err != nil {
+			return err
+		}
 		a, export, review, err := reuseRoughcutAttempt(ctx, store, *reuseRoot, root, absSource, *r)
 		if err != nil {
 			return err
@@ -766,10 +769,15 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if acceptedRough != nil {
 		resources.RetakeGate = false
+		if acceptedRetakeAttempt == nil {
+			return errors.New("roughcut recovery checkpoint lacks accepted attempt")
+		}
+		// Record eligibility first. A crash must not expose a resumable
+		// roughcut without its original publication restriction.
+		if err := writeVideoASRPublication(root, identity.SHA256, *acceptedRetakeAttempt, report); err != nil {
+			return err
+		}
 		if recoveryEnabled {
-			if acceptedRetakeAttempt == nil {
-				return errors.New("roughcut recovery checkpoint lacks accepted attempt")
-			}
 			if err := writeDecision(filepath.Join(root, videoResumeRoughFile), *acceptedRetakeAttempt); err != nil {
 				return err
 			}
@@ -1064,7 +1072,7 @@ func runVideoProduce(args []string) (retErr error) {
 			"skip_caption_audio_review": *skipCaptionAudioReview,
 			"capability_versions":       capabilityVersions,
 			"asr_device":                asrDevice, "asr_compute_type": asrComputeType,
-		})
+		}, resources)
 		if identityErr != nil {
 			return identityErr
 		}
@@ -1134,9 +1142,7 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	report.Candidate = video
 	report.CaptionAudioReviewSkipped = *skipCaptionAudioReview
-	if *skipCaptionAudioReview {
-		report.Status = "candidate_caption_audio_review_skipped"
-		setLocalVideoStage(&report, "caption_review_pending")
+	if applyVideoPublicationHold(&report) {
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	report.Status = "candidate_needs_review"

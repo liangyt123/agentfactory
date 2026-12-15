@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
 func TestVideoWorkflowDatabaseFollowsResumeChain(t *testing.T) {
@@ -70,5 +73,65 @@ func TestVideoProductionRunIDBindsProposalInputsAndScope(t *testing.T) {
 	}
 	if firstOutput == secondOutput {
 		t.Fatal("run identity did not change with output root")
+	}
+}
+
+func TestVideoTemplatePlanningIdentityBindsResourceInputs(t *testing.T) {
+	db := filepath.Join(t.TempDir(), videoWorkflowDatabaseFile)
+	ref := &artifact.Ref{SHA256: strings.Repeat("a", 64), Size: 4, MediaType: "application/json"}
+	resources := []productionResources{
+		{},
+		{FineAssets: &fineAssetConfig{Generate: true}},
+		{FineAssets: &fineAssetConfig{Generate: true, Motion: true}},
+		{FineAssets: &fineAssetConfig{Library: *ref}},
+		{CaptionPreflight: ref},
+		{CaptionPreflight: ref, CaptionResolution: ref},
+		{ASRModel: "alt-model"},
+		{ASRPython: "alt-python"},
+		{TemplateModel: &decisionProvider{bridge: &decisionBridge{configDigest: "a"}}},
+		{TemplateModel: &decisionProvider{bridge: &decisionBridge{configDigest: "b"}}},
+	}
+	seen := map[string]int{}
+	for i, res := range resources {
+		got, err := videoTemplatePlanningRunID(db, recipeProposal{}, productionValues{}, nil, res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j, ok := seen[got]; ok {
+			t.Errorf("different planning resources %d and %d have identical run ID", j, i)
+		}
+		seen[got] = i
+	}
+}
+
+func TestVideoWorkflowDatabaseRejectsAmbiguousLegacyLedger(t *testing.T) {
+	previous := t.TempDir()
+	legacy := videoWorkflowState{Schema: "agentfactory.video-step-harbor-state/v1", Root: previous}
+	if err := writeLocalVideoJSON(filepath.Join(previous, videoWorkflowStateFile), legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(previous, videoWorkflowDatabaseFile), []byte("legacy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := videoWorkflowDatabase(t.TempDir(), previous); err == nil {
+		t.Fatal("legacy ledger without explicit planning options was automatically reopened")
+	}
+}
+
+func TestVideoWorkflowDatabaseSurvivesFailureBeforeChildState(t *testing.T) {
+	original, child := t.TempDir(), t.TempDir()
+	db, err := videoWorkflowDatabase(original, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []struct{ root, parent string }{{original, ""}, {child, original}} {
+		marker := videoResumeIdentity{Schema: "agentfactory.video-resume/v1", SourceSHA256: strings.Repeat("a", 64), Language: "zh", ResumedFrom: &run.parent}
+		if err := writeLocalVideoJSON(filepath.Join(run.root, videoResumeIdentityFile), marker); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := videoWorkflowDatabase(t.TempDir(), child)
+	if err != nil || got != db {
+		t.Fatalf("lost the durable owner through an interrupted child: %s, %v", got, err)
 	}
 }

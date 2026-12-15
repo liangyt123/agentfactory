@@ -16,6 +16,7 @@ import (
 )
 
 type decisionBridge struct {
+	configDigest        string
 	stageTurns          int
 	slots               chan struct{}
 	acpOnly             bool
@@ -78,7 +79,13 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 	if cfg.Transport == "acp" && (cfg.ACP == nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" || cfg.AudioTool != "" || len(cfg.Args) != 0 || cfg.SupportsVideo || cfg.SupportsMixedMedia) {
 		return nil, errors.New("ACP-only bridge requires ACP config and no MCP fields")
 	}
-	b := &decisionBridge{slots: make(chan struct{}, cfg.Parallel)}
+	// Bind the decoded bridge settings without persisting command arguments.
+	// This identifies configuration, not the actual external model binary.
+	settings, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	b := &decisionBridge{slots: make(chan struct{}, cfg.Parallel), configDigest: digest(settings)}
 	if cfg.ACP != nil {
 		b.stageTurns = cfg.ACP.StageTurns
 		if b.stageTurns == 0 {

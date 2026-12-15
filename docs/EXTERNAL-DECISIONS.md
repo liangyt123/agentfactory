@@ -225,11 +225,21 @@ ASR language, model and production policy. Use an explicitly configured
 MCP/ACP bridge. Do not combine this flag with AF_DECISION_REPLAY_ROOT or
 manual reuse flags. Never resume a still-running job.
 
+The template planning ledger binds the planning resources, including asset
+and caption choices, ASR paths and declared bridge configuration. Existing
+v1 or unidentified SQLite ledgers cannot prove those bindings and are not
+automatically reused. Reconcile prior effects before starting a new run.
+An older checkpoint whose ledger has not been initialized can still resume.
+
 The producer writes resume-source.json (source SHA-256, ASR language and
 parent run directory) before production starts. Media ancestry survives a
 process exit that never writes run.json. The producer also writes
 source-asr-plan-ref.json before the first source review, and
 accepted-roughcut-ref.json after actual roughcut holdout acceptance.
+A reused roughcut is eligible for final publication only if its source-bound
+ASR publication checkpoint records a completed ASR review. An unresolved
+ASR fallback, candidate-only keep mode, or a legacy roughcut without this
+checkpoint may produce a candidate but cannot write the run's final.mp4.
 Each marker uses the existing exclusive decision-file publisher. The new
 run verifies the source identity and selects the most advanced completed
 marker: accepted roughcut, then original ASR plan, then fresh ASR if no
