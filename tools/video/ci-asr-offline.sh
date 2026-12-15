@@ -6,8 +6,8 @@ root="$RUNNER_TEMP/af-asr-offline"
 mkdir -p "$root/wheels" "$root/archives"
 python -m venv "$root/venv"
 py="$root/venv/bin/python"
-"$py" -m pip download --only-binary=:all: --dest "$root/wheels" faster-whisper==1.2.1 av==15.1.0
-"$py" -m pip install --no-index --find-links "$root/wheels" faster-whisper==1.2.1 av==15.1.0
+"$py" -m pip download --only-binary=:all: --dest "$root/wheels" -r tools/video/requirements-runtime.txt
+"$py" -m pip install --no-index --find-links "$root/wheels" -r tools/video/requirements-runtime.txt
 "$py" - "$root/model" "$root/archives/model-revision.txt" <<'PY'
 import sys
 from pathlib import Path

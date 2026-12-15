@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"time"
@@ -18,8 +19,10 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"github.com/liangyt123/stepharbor/plugins/codec/record"
 	"github.com/liangyt123/stepharbor/plugins/storage/memory"
+	"github.com/liangyt123/stepharbor/plugins/storage/sqlite"
 	"github.com/liangyt123/stepharbor/plugins/workflow"
 	"github.com/liangyt123/stepharbor/src/dag"
+	"github.com/liangyt123/stepharbor/src/recovery"
 	"github.com/liangyt123/stepharbor/src/scheduler"
 	"github.com/liangyt123/stepharbor/src/worker"
 )
@@ -238,6 +241,19 @@ func executeBoundProductionTimed(ctx context.Context, p recipeProposal, domain s
 
 // Explicit bounded parallelism for independent trusted experiments. Existing callers stay serial.
 func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domain string, request productionValues, catalog []productionHandler, timeout time.Duration, parallel int) (map[string]productionValues, map[string]string, error) {
+	return executeBoundProductionWithStorage(ctx, p, domain, request, catalog, timeout, parallel, memory.Storage(), "bound-production-run")
+}
+
+// executeBoundProductionDurable is used by resumable production stages. The
+// caller owns a stable SQLite path and content-derived logical run identity.
+func executeBoundProductionDurable(ctx context.Context, p recipeProposal, domain string, request productionValues, catalog []productionHandler, timeout time.Duration, databasePath, runID string) (map[string]productionValues, map[string]string, error) {
+	if !filepath.IsAbs(databasePath) || !recipeIdentifier.MatchString(runID) {
+		return nil, nil, errors.New("durable production requires an absolute database path and valid logical run ID")
+	}
+	return executeBoundProductionWithStorage(ctx, p, domain, request, catalog, timeout, 1, sqlite.Storage(databasePath), runID)
+}
+
+func executeBoundProductionWithStorage(ctx context.Context, p recipeProposal, domain string, request productionValues, catalog []productionHandler, timeout time.Duration, parallel int, storage stepharbor.Storage, runID string) (map[string]productionValues, map[string]string, error) {
 	if parallel < 1 || parallel > 4 {
 		return nil, nil, errors.New("invalid production parallelism")
 	}
@@ -315,6 +331,9 @@ func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domai
 			}
 			out, err := bound[step.ID].Execute(ctx, in)
 			if err != nil {
+				if !bound[step.ID].ReplaySafe {
+					return nil, recovery.Permanent(err)
+				}
 				return nil, err
 			}
 			if err := validateProductionValues(step.Outputs, out); err != nil {
@@ -325,7 +344,10 @@ func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domai
 	}); err != nil {
 		return nil, nil, err
 	}
-	cfg := stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}, Workers: parallel, Middleware: []worker.Middleware{decisionExecutionMiddleware()}}
+	if !recipeIdentifier.MatchString(runID) {
+		return nil, nil, errors.New("production storage requires a valid logical run ID")
+	}
+	cfg := stepharbor.Config{Storage: storage, RecordCodec: record.RecordOptions{}, Workers: parallel, Middleware: []worker.Middleware{decisionExecutionMiddleware()}}
 	if parallel > 1 {
 		cfg.Resources = scheduler.ResourceConfig{CPUSlots: parallel, LiveSlots: parallel}
 	}
@@ -340,18 +362,18 @@ func executeBoundProductionParallel(ctx context.Context, p recipeProposal, domai
 		return nil, nil, err
 	}
 	defer func() { _ = app.Close() }()
-	binding, err := workflow.BindDAG(app, record.RecordOptions{}, "bound-production", "1", dag.Limits{MaxNodes: len(nodes), MaxParallel: parallel}, registry)
+	graphName := "bound-production-" + digest([]byte(runID))[:24]
+	binding, err := workflow.BindDAG(app, record.RecordOptions{}, graphName, "1", dag.Limits{MaxNodes: len(nodes), MaxParallel: parallel}, registry)
 	if err != nil {
 		return nil, nil, err
 	}
-	compiled, err := binding.Compile(workflow.Definition{ID: "bound-production", Version: "1", Nodes: nodes})
+	compiled, err := binding.Compile(workflow.Definition{ID: graphName, Version: "1", Nodes: nodes})
 	if err != nil {
 		return nil, nil, err
 	}
 	if err := app.Start(ctx); err != nil {
 		return nil, nil, err
 	}
-	const runID = "bound-production-run"
 	graph, err := completion.Run(ctx, binding.Handle, runID, compiled.Nodes)
 	if err != nil {
 		snapshot, snapshotErr := binding.Handle.Snapshot(context.Background(), runID)

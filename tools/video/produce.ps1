@@ -1,12 +1,22 @@
 param(
     [Parameter(Mandatory=$true)][string]$Source,
+    [string]$Template = "",
     [string]$Output,
     [string]$Title = "",
     [ValidateSet("full","panel","explain","full-large-caption","panel-large-caption","explain-large-caption","explain-semantic","explain-semantic-large-caption","runtime")][string]$Layout = "explain",
-    [ValidateSet("pauses","keep","reviewed","runtime")][string]$Cuts = "pauses",
+    [ValidateSet("pauses","keep","reviewed","runtime","autonomous")][string]$Cuts = "pauses",
     [string]$ModelDir,
     [string]$Python,
-    [string]$HyperFramesHome = (Join-Path $HOME "hf-provider"),
+    [string]$RuntimeRoot = "",
+    [string]$FFmpegPath = "",
+    [string]$NodePath = "",
+    [switch]$InstallEnvironment,
+    [string]$ACPConfig = "",
+    [string]$ResumeFrom = "",
+    [ValidateSet("external","local")][string]$DecisionProvider = "external",
+    [ValidateRange(1,15)][int]$DecisionWaitMinutes = 15,
+    [switch]$SkipCaptionAudioReview,
+    [switch]$AllowUnverifiedASRCandidate,
     [switch]$AutoAssets,
     [switch]$AssetMotion,
     [string]$AssetLibrary,
@@ -24,26 +34,30 @@ param(
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 $sourcePath = (Resolve-Path -LiteralPath $Source).Path
+if (!$RuntimeRoot) { $RuntimeRoot = Join-Path $repo "data/video-runtime" }
+$setupArgs = @{ RuntimeRoot = $RuntimeRoot }
+if ($FFmpegPath) { $setupArgs.FFmpegPath = $FFmpegPath }
+if ($NodePath) { $setupArgs.NodePath = $NodePath }
+if ($Python) { $setupArgs.PythonPath = $Python }
+if ($ModelDir) { $setupArgs.ModelPath = $ModelDir }
+if ($ACPConfig) { $setupArgs.ACPConfig = $ACPConfig }
+if ($InstallEnvironment) { $setupArgs.Install = $true }
+$setup = Join-Path $PSScriptRoot "setup-environment.ps1"
+& $setup @setupArgs
+$RuntimeRoot = [IO.Path]::GetFullPath($RuntimeRoot)
+if (!$ModelDir) { $ModelDir = Join-Path $RuntimeRoot "model" }
+if (!$Python) { $Python = Join-Path $RuntimeRoot "venv/Scripts/python.exe" }
+$HyperFramesHome = Join-Path $RuntimeRoot "hyperframes"
 if (!$Output) { $Output = Join-Path $repo ("data/outputs/video-" + (Get-Date -Format "yyyyMMdd-HHmmss")) }
 if (![IO.Path]::IsPathRooted($Output)) { $Output = Join-Path (Get-Location).Path $Output }
 if ($Plan) { $Plan = (Resolve-Path -LiteralPath $Plan).Path }
 if ($Approval) { $Approval = (Resolve-Path -LiteralPath $Approval).Path }
-if (!$ModelDir) {
-    $snapshots = Join-Path $HOME ".cache/huggingface/hub/models--Systran--faster-whisper-small/snapshots"
-    $found = @(Get-ChildItem -LiteralPath $snapshots -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "model.bin") -PathType Leaf })
-    if ($found.Count -ne 1) { throw "Specify -ModelDir for an already installed faster-whisper model (model.bin). No model is downloaded." }
-    $ModelDir = $found[0].FullName
-}
+$templatePath = ""
+if ($Template) { $templatePath = (Resolve-Path -LiteralPath $Template).Path }
 $ModelDir = (Resolve-Path -LiteralPath $ModelDir).Path
-if (!$Python) {
-    $existing = Join-Path $HOME ".workbuddy/binaries/python/envs/py312/Scripts/python.exe"
-    if (Test-Path -LiteralPath $existing -PathType Leaf) { $Python = $existing }
-    else { $Python = (Get-Command python.exe -ErrorAction Stop).Source }
-}
-& $Python -c "import faster_whisper"
-if ($LASTEXITCODE -ne 0) { throw "faster-whisper is not installed in the selected Python." }
-$null = Get-Command go,ffmpeg,ffprobe -ErrorAction Stop
+$Python = (Resolve-Path -LiteralPath $Python).Path
 $arguments = @("run", ".", "video-produce", "-source", $sourcePath, "-output", $Output, "-model-dir", $ModelDir, "-python", $Python, "-layout", $Layout, "-cuts", $Cuts)
+if ($templatePath) { $arguments += @("-template", $templatePath) }
 if ($Title) { $arguments += @("-title", $Title) }
 if ($AutoAssets) { $arguments += "-auto-assets" }
 if ($AssetMotion) { $arguments += "-asset-motion" }
@@ -59,6 +73,7 @@ if ($AssetImageProvider) {
 if ($AssetImageLocalCaptions) { $arguments += "-asset-image-local-captions" }
 if ($Plan) { $arguments += @("-plan", $Plan) }
 if ($Approval) { $arguments += @("-approval", $Approval) }
+if ($ResumeFrom) { $arguments += @("-resume-from", (Resolve-Path -LiteralPath $ResumeFrom).Path) }
 if ($PrepareOnly) { $arguments += "-prepare-only" }
 else {
     $node = (Get-Command node.exe -ErrorAction Stop).Source
@@ -72,10 +87,16 @@ else {
     if (!$bin) { throw "Cannot resolve installed HyperFrames bin." }
     $entry = (Resolve-Path -LiteralPath (Join-Path (Split-Path -Parent $manifest) $bin)).Path
     $arguments += @("-hf-executable", $node, "-hf-entry", $entry, "-execute")
+    $arguments += @("-decision-provider", $DecisionProvider, "-decision-wait", "${DecisionWaitMinutes}m")
+    if ($ACPConfig) { $arguments += @("-decision-mcp", (Resolve-Path -LiteralPath $ACPConfig).Path) }
+    if ($SkipCaptionAudioReview) { $arguments += "-skip-caption-audio-review" }
+    if ($AllowUnverifiedASRCandidate) { $arguments += "-allow-unverified-asr-candidate" }
 }
 Push-Location $repo
 try {
-    & go @arguments
+    $log = Join-Path $Output "production.log"
+    New-Item -ItemType Directory -Force -Path $Output | Out-Null
+    & go @arguments 2>&1 | Tee-Object -FilePath $log
     $result = $LASTEXITCODE
 } finally {
     Pop-Location

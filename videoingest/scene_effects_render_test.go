@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,13 +37,18 @@ func TestSceneEffectsActualHyperFrames(t *testing.T) {
 	keys := []SceneKey{{At: 0, Scale: 100, Opacity: 100, Ease: "none"}, {At: 15, Scale: 100, Opacity: 100, Ease: "none"}, {At: 75, X: 300, Scale: 100, Opacity: 100, Ease: "none"}, {At: 110, X: 300, Scale: 100, Opacity: 100, Ease: "none"}}
 	flip := []SceneKey{{At: 0, RotateY: -45, Scale: 80, Opacity: 0, Ease: "none"}, {At: 15, Scale: 100, Opacity: 100, Ease: "power2.out"}, {At: 95, RotateX: 20, Scale: 110, Opacity: 100, Ease: "none"}}
 	plan := EditingPlan{SchemaVersion: EditingPlanSchema, SourceSHA256: identity.SHA256, SourceDurationMS: identity.DurationMS, Frames: frames,
-		FPS: 30, Width: 720, Height: 1280, Layout: "full", Captions: []EditingCaption{{StartFrame: 0, EndFrame: frames, Text: "Mechanism"}}}
+		FPS: 30, Width: 720, Height: 1280, Layout: "full", Captions: []EditingCaption{{StartFrame: 0, EndFrame: frames, Text: "Mechanism explained"}}}
 	plan.SceneProgram = &SceneProgram{Scenes: []Scene{{StartFrame: 0, EndFrame: frames, Background: "#102030", BackdropBlur: 8, FlashFrames: 6,
 		Presenter: SceneBox{X: 210, Y: 650, W: 300, H: 300, Radius: 150},
 		Layers: []SceneLayer{
 			{Kind: "shape", Color: "#ff0000", Box: SceneBox{X: 40, Y: 110, W: 140, H: 100}, Keyframes: keys, Depth: 4},
 			{Kind: "plate", Color: "#7ba6a7", Box: SceneBox{X: 80, Y: 320, W: 320, H: 125}, Keyframes: flip, Shadow: true},
 			{Kind: "document", Color: "#102030", Text: "Mechanism", Box: SceneBox{X: 450, Y: 480, W: 230, H: 160}, Delay: 30},
+			{Kind: "infographic", Color: "#17212B", Box: SceneBox{X: 40, Y: 720, W: 640, H: 260}, Graphic: &SceneGraphic{Elements: []SceneGraphicElement{
+				{Kind: "rect", X: 30, Y: 100, Width: 300, Height: 300, Color: "#1D6973"},
+				{Kind: "text", X: 40, Y: 160, Width: 280, Height: 160, Color: "#FFFFFF", FontSize: 48, Text: "Mechanism"},
+				{Kind: "arrow", X: 390, Y: 250, Width: 160, Color: "#E7B85C", StrokeWidth: 20},
+			}}},
 		}}}}
 	project := filepath.Join(root, "project")
 	receipt, err := RenderHyperFrames(ctx, HyperFrames{Executable: node, Entry: entry}, FFmpegToolchain{}, plan, source, project)
@@ -56,6 +62,10 @@ func TestSceneEffectsActualHyperFrames(t *testing.T) {
 	}
 	if receipt.VideoFrames != frames {
 		t.Fatal(receipt.VideoFrames)
+	}
+	page, err := os.ReadFile(filepath.Join(project, "index.html"))
+	if err != nil || !strings.Contains(string(page), `marker-end="url(#scene-arrow)"`) || !strings.Contains(string(page), "Mechanism</text>") {
+		t.Fatal("typed infographic did not reach the pinned HyperFrames project", err)
 	}
 	final := filepath.Join(project, "final.mp4")
 	pixel := func(sec, crop string) []byte {

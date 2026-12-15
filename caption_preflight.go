@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/liangyt123/agentfactory/videoingest"
@@ -12,15 +14,16 @@ import (
 // Text reconciliation is a draft, not proof of listening or permission to
 // render. The actual editorial audio gate remains independent.
 type captionPreflight struct {
-	Schema     string           `json:"schema_version"`
-	Base       string           `json:"base_plan_sha256"`
-	Hypotheses artifact.Ref     `json:"hypotheses"`
-	Draft      []captionVerdict `json:"draft"`
-	Probes     []asrHypothesis  `json:"focused_asr"`
+	Schema         string                 `json:"schema_version"`
+	Base           string                 `json:"base_plan_sha256"`
+	Hypotheses     artifact.Ref           `json:"hypotheses"`
+	Draft          []captionVerdict       `json:"draft"`
+	Probes         []asrHypothesis        `json:"focused_asr"`
+	Normalizations []captionNormalization `json:"normalizations,omitempty"`
 }
 
 func captionProbeWindows(plan videoingest.EditingPlan, items []captionVerdict) ([]asrWindow, error) {
-	if err := validateCaptionVerdicts(plan.Captions, 0, items); err != nil {
+	if err := validateCaptionTextVerdicts(plan.Captions, 0, items); err != nil {
 		return nil, err
 	}
 	windows := []asrWindow{}
@@ -31,7 +34,7 @@ func captionProbeWindows(plan videoingest.EditingPlan, items []captionVerdict) (
 			c := plan.Captions[i]
 			a := max(int64(0), c.StartFrame*1000/30-800)
 			b := min(plan.SourceDurationMS, (c.EndFrame*1000+29)/30+800)
-			if b <= a || b-a > 30000 || len(windows) >= 64 {
+			if b <= a || b-a > 30000 {
 				return nil, errors.New("caption focus budget exceeded")
 			}
 			windows = append(windows, asrWindow{First: i, End: i + 1, StartMS: a, EndMS: b})
@@ -51,6 +54,29 @@ func validateCaptionPreflight(record hfPlanRecord, h captionHypotheses, e captio
 	windows, err := captionProbeWindows(record.Plan, e.Draft)
 	if err != nil || len(windows) != len(e.Probes) {
 		return errors.New("caption preflight focus coverage mismatch")
+	}
+	if err := validateCaptionTextVerdicts(record.Plan.Captions, 0, e.Draft); err != nil {
+		return err
+	}
+	if err := validateCaptionNormalizations(e.Draft, e.Normalizations); err != nil {
+		return err
+	}
+	// Legacy checkpoints recorded proposals that the old normalizer discarded.
+	// Replay the model's candidate; the current editorial decision owns wording.
+	for _, event := range e.Normalizations {
+		if event.OriginalStatus != "" {
+			continue
+		}
+		if event.Cue < 0 || event.Cue >= len(e.Draft) || e.Draft[event.Cue].Cue != event.Cue ||
+			e.Draft[event.Cue].Before != event.Kept || e.Draft[event.Cue].After != event.Kept ||
+			event.Proposed == "" {
+			return errors.New("invalid legacy caption proposal evidence")
+		}
+		e.Draft[event.Cue].After = event.Proposed
+		e.Draft[event.Cue].Status = captionStatusUncertain
+	}
+	if err := validateCaptionTextVerdicts(record.Plan.Captions, 0, e.Draft); err != nil {
+		return err
 	}
 	for i, p := range e.Probes {
 		w := windows[i]
@@ -106,19 +132,28 @@ func buildCaptionPreflight(ctx context.Context, store artifact.Store, p *decisio
 	cues := record.Plan.Captions
 	for i := 0; i < len(cues); {
 		end, input, err := captionBatch(p, i, len(cues), 24, func(end int) ([]byte, error) {
-			return decisionInput(map[string]any{"first": i, "end_exclusive": end, "context": h.Items[max(0, i-5):min(len(cues), end+5)]}, captionSpecification(cueNumbers(i, end)))
+			return decisionInput(map[string]any{"first": i, "end_exclusive": end, "context": h.Items[max(0, i-5):min(len(cues), end+5)]}, captionPreflightSpecification(cueNumbers(i, end)))
 		})
-		if err != nil || len(input) > 180<<10 {
-			return e, empty, errors.New("caption preflight prompt exceeds budget")
-		}
-		type result struct {
-			Items []captionVerdict `json:"items"`
-		}
-		prompt := "Text-only caption preflight: inspect every cue, including agreeing ASR hypotheses. Propose obvious contextual spelling and domain terminology corrections, not rewriting or fact-checking the speaker. Keep numbers, negations and meaning unchanged. If a word is ambiguous, numeric or meaning-changing, or the original/output cue boundary makes it unclear, mark uncertain and keep before unchanged; the workflow will request focused ASR. Retain means no obvious text issue, NOT verified audio. Correct is a draft only. Do not claim to have heard speech. Output JSON {items:[{cue,before,after,status:retain|correct|uncertain,reason}]} for every cue in [first,end_exclusive), ordered; before is exact output_asr, respect output_specification for cue IDs and maximum text length. INPUT:\n" + string(input)
-		r, err := decideJSON[result](ctx, p, "caption-text-preflight", prompt, func(r result) error { return validateCaptionVerdicts(cues[i:end], i, r.Items) })
 		if err != nil {
 			return e, empty, err
 		}
+		if len(input) > 180<<10 {
+			return e, empty, fmt.Errorf("caption preflight cue batch %d..%d exceeds budget: %d bytes", i, end, len(input))
+		}
+		fmt.Fprintf(os.Stderr, "Caption text preflight batch: cues=%d..%d payload=%d bytes\n", i, end, len(input))
+		type result struct {
+			Items []captionVerdict `json:"items"`
+		}
+		prompt := "Text-only caption calibration: inspect every cue, including agreeing ASR hypotheses. Propose contextually supported spelling and domain terminology corrections without rewriting or fact-checking the speaker. Keep numbers, negations and meaning unchanged. If confidence is insufficient, mark uncertain but preserve the best textual candidate in after; focused ASR will receive both the raw ASR and this candidate. Use the unchanged original in after only when there is no defensible candidate. Retain means no obvious text issue, NOT verified audio. Correct and uncertain are text candidates only, not audio approval. Do not claim to have heard speech. Output JSON {items:[{cue,before,after,status:retain|correct|uncertain,reason}]} for every cue in [first,end_exclusive), ordered; before is exact output_asr, respect output_specification for cue IDs and maximum text length. INPUT:\n" + string(input)
+		r, err := decideJSON[result](ctx, p, "caption-text-preflight", prompt, func(r result) error {
+			candidate := append([]captionVerdict(nil), r.Items...)
+			normalizeCaptionVerdicts(cues[i:end], i, candidate)
+			return validateCaptionTextVerdicts(cues[i:end], i, candidate)
+		})
+		if err != nil {
+			return e, empty, err
+		}
+		e.Normalizations = append(e.Normalizations, normalizeCaptionVerdicts(cues[i:end], i, r.Items)...)
 		e.Draft = append(e.Draft, r.Items...)
 		i = end
 	}
@@ -126,18 +161,23 @@ func buildCaptionPreflight(ctx context.Context, store artifact.Store, p *decisio
 	if err != nil {
 		return e, empty, err
 	}
+	fmt.Fprintf(os.Stderr, "Caption focused ASR windows: count=%d batch_size=%d\n", len(windows), asrWindowBatchLimit)
 	if len(windows) > 0 {
 		speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, record.Transcript, maxArtifact)
 		if err != nil {
 			return e, empty, err
 		}
-		e.Probes, err = recognizeASRWindows(ctx, python, model, source, filepath.Join(root, "caption-focused-asr"), speech, windows)
+		e.Probes, err = recognizeASRWindows(ctx, python, model, source, filepath.Join(root, "caption-focused-asr"), speech, windows, asrWindowBatchLimit)
 		if err != nil {
 			return e, empty, err
 		}
 	}
 	if err := validateCaptionPreflight(record, h, e); err != nil {
-		return e, empty, err
+		path := filepath.Join(root, "caption-preflight-rejected.json")
+		if writeErr := writeLocalVideoJSON(path, e); writeErr != nil {
+			return e, empty, errors.Join(err, fmt.Errorf("persist rejected caption preflight: %w", writeErr))
+		}
+		return e, empty, fmt.Errorf("%w (candidate evidence: %s)", err, path)
 	}
 	after, err := videoingest.RoughCutSource(ctx, source, videoingest.FFmpegToolchain{})
 	if err != nil || after != identity {

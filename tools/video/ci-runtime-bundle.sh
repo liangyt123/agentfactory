@@ -7,8 +7,8 @@ work="$RUNNER_TEMP/af-runtime-build"
 mkdir -p "$root" "$work/bin" "$work/wheels"
 python -m venv "$work/venv"
 py="$work/venv/bin/python"
-"$py" -m pip download --only-binary=:all: --dest "$work/wheels" faster-whisper==1.2.1 av==15.1.0
-"$py" -m pip install --no-index --find-links "$work/wheels" faster-whisper==1.2.1 av==15.1.0
+"$py" -m pip download --only-binary=:all: --dest "$work/wheels" -r tools/video/requirements-runtime.txt
+"$py" -m pip install --no-index --find-links "$work/wheels" -r tools/video/requirements-runtime.txt
 "$py" - "$work/model" "$root/model-revision.txt" <<'PY'
 import sys
 from pathlib import Path

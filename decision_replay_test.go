@@ -76,7 +76,7 @@ func TestDecisionReplayProvider(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p.bridge = &decisionBridge{slots: make(chan struct{}, 1), review: func(_ context.Context, _ string, hash string) (json.RawMessage, error) {
+			p.bridge = &decisionBridge{slots: make(chan struct{}, 1), supportsImage: true, review: func(_ context.Context, _ string, hash string) (json.RawMessage, error) {
 				calls.Add(1)
 				return json.Marshal(decisionResponse{Schema: "agentfactory.external-decision-response/v1", RequestSHA256: hash, Reviewer: "live-fixture", Result: json.RawMessage(`{"ok":true}`)})
 			}}

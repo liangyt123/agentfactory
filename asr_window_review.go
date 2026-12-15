@@ -19,6 +19,7 @@ import (
 var asrWindowScript []byte
 
 const asrReviewReasonMaxBytes = 1200
+const asrWindowBatchLimit = 64
 
 type asrWindow struct {
 	First   int   `json:"first_segment"`
@@ -31,9 +32,10 @@ type asrHypothesis struct {
 	Alternative []videoingest.SpeechSegment `json:"alternative"`
 }
 type asrWindowVerdict struct {
-	Window int    `json:"window"`
-	Choice string `json:"choice"`
-	Reason string `json:"reason"`
+	Window     int    `json:"window"`
+	Choice     string `json:"choice"`
+	Reason     string `json:"reason"`
+	FocusWords []int  `json:"focus_words,omitempty"`
 }
 type asrWindowEvidence struct {
 	Base       artifact.Ref       `json:"base"`
@@ -103,6 +105,21 @@ func applyASRWindowReview(base videoingest.Speech, source videoingest.Source, wi
 		if h.Window != w || d.Window != i || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > asrReviewReasonMaxBytes || w.First < cursor || w.End <= w.First || w.End > len(base.Segments) {
 			return base, errors.New("unbound ASR window review")
 		}
+		if d.Choice == "uncertain" {
+			count := len(speechWords(base.Segments[w.First:w.End]))
+			if len(d.FocusWords) == 0 || len(d.FocusWords) > 8 {
+				return base, errors.New("uncertain ASR window has no bounded focus word IDs")
+			}
+			seen := map[int]bool{}
+			for _, id := range d.FocusWords {
+				if id < 0 || id >= count || seen[id] {
+					return base, errors.New("invalid uncertain ASR focus word IDs")
+				}
+				seen[id] = true
+			}
+		} else if len(d.FocusWords) > 0 {
+			return base, errors.New("non-uncertain ASR verdict includes focus word IDs")
+		}
 		out.Segments = append(out.Segments, base.Segments[cursor:w.First]...)
 		switch d.Choice {
 		case "retain":
@@ -148,7 +165,7 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		return baseRef, empty, nil
 	}
 	dir := filepath.Join(root, "original-asr-review")
-	alternatives, err := recognizeASRWindows(ctx, python, model, path, dir, base, windows)
+	alternatives, err := recognizeASRWindows(ctx, python, model, path, dir, base, windows, asrWindowBatchLimit)
 	if err != nil {
 		return empty, empty, err
 	}
@@ -168,9 +185,9 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 			if alternatives[j].Window != w {
 				return nil, errors.New("ASR window identity mismatch")
 			}
-			input = append(input, map[string]any{"window": j, "range": w, "original": base.Segments[w.First:w.End], "independent": alternatives[j].Alternative})
+			input = append(input, map[string]any{"window": j, "range": w, "original": base.Segments[w.First:w.End], "original_word_ids": focusWordInput(base.Segments[w.First:w.End]), "independent": alternatives[j].Alternative})
 		}
-		contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_window_verdicts", Constraints: map[string]any{"window_ids_in_order": cueNumbers(i, end), "choice_values": []string{"retain", "replace", "uncertain"}, "reason_max_bytes": asrReviewReasonMaxBytes}}
+		contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_window_verdicts", Constraints: map[string]any{"window_ids_in_order": cueNumbers(i, end), "choice_values": []string{"retain", "replace", "uncertain"}, "uncertain_requires_1_to_8_focus_word_ids": true, "focus_word_ids_are_relative_to_original_word_order": true, "reason_max_bytes": asrReviewReasonMaxBytes}}
 		raw, err := decisionInput(map[string]any{"windows": input}, contract)
 		if err != nil || len(raw) > 180<<10 {
 			return nil, errors.New("ASR review prompt exceeds budget")
@@ -178,14 +195,29 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		type result struct {
 			Items []asrWindowVerdict `json:"items"`
 		}
-		prompt := "Compare the whole-file ASR and independent short-window ASR hypotheses. Prefer the hypothesis that preserves all utterances, including false starts and repeated takes (do NOT edit speech yet). Check missing unique facts, numbers, negation and clipped window-edge words. A longer hypothesis is not automatically better. Select retain or replace the ENTIRE window only if supported by the two measured hypotheses; uncertain if neither is reliable. Do not invent text or claim to hear audio. Return JSON {items:[{window: exact ID,choice: retain|replace|uncertain,reason}]} in order. INPUT:\n" + string(raw)
+		prompt := "Compare the whole-file ASR and independent short-window ASR hypotheses. Prefer the hypothesis that preserves all utterances, including false starts and repeated takes (do NOT edit speech yet). Check missing unique facts, numbers, negation and clipped window-edge words. A longer hypothesis is not automatically better. Select retain or replace the ENTIRE window only if supported by the two measured hypotheses; uncertain if neither is reliable. For every uncertain item, return 1–8 exact focus_words IDs from original_word_ids so the application can run local context probes around those words. If no independent hypothesis is supplied, choose the smallest original span that needs another measured probe; do not guess a replacement. Non-uncertain items must return an empty focus_words list. Do not invent text or claim to hear audio. Return JSON {items:[{window: exact ID,choice: retain|replace|uncertain,reason,focus_words:[original word IDs]}]} in order. INPUT:\n" + string(raw)
 		r, err := decideJSON[result](ctx, p, "asr-window-review", prompt, func(r result) error {
 			if len(r.Items) != end-i {
 				return errors.New("missing window verdict")
 			}
 			for k, d := range r.Items {
+				count := len(speechWords(base.Segments[windows[i+k].First:windows[i+k].End]))
 				if d.Window != i+k || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > asrReviewReasonMaxBytes || (d.Choice != "retain" && d.Choice != "replace" && d.Choice != "uncertain") {
 					return errors.New("invalid window verdict")
+				}
+				if d.Choice == "uncertain" {
+					if len(d.FocusWords) == 0 || len(d.FocusWords) > 8 {
+						return errors.New("uncertain window requires 1..8 focus word IDs")
+					}
+					seen := map[int]bool{}
+					for _, id := range d.FocusWords {
+						if id < 0 || id >= count || seen[id] {
+							return errors.New("invalid focus word IDs")
+						}
+						seen[id] = true
+					}
+				} else if len(d.FocusWords) != 0 {
+					return errors.New("non-uncertain window must have empty focus word IDs")
 				}
 			}
 			return nil
@@ -207,9 +239,11 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 	selected := append([]asrHypothesis{}, alternatives...)
 	resolved := append([]asrWindowVerdict{}, decisions...)
 	type focusJob struct {
-		window int
-		first  int
-		end    int
+		window  int
+		first   int
+		end     int
+		reason  string
+		targets []int
 	}
 	jobs := []focusJob{}
 	probes := []asrWindow{}
@@ -217,19 +251,19 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		if d.Choice != "uncertain" {
 			continue
 		}
-		focused, err := focusASRWindows(base, windows[i])
+		focused, err := focusASRWindows(base, windows[i], d.FocusWords...)
 		if err != nil {
 			return empty, empty, err
 		}
-		jobs = append(jobs, focusJob{window: i, first: len(probes), end: len(probes) + len(focused)})
+		jobs = append(jobs, focusJob{window: i, first: len(probes), end: len(probes) + len(focused), reason: d.Reason, targets: append([]int{}, d.FocusWords...)})
 		probes = append(probes, focused...)
 	}
 	// Group all independent focus probes into bounded ASR calls rather than
 	// loading the model and decoding the source for each uncertain parent.
 	measured := []asrHypothesis{}
-	for i := 0; i < len(probes); i += 64 {
-		end := min(i+64, len(probes))
-		out, err := recognizeASRWindows(ctx, python, model, path, filepath.Join(root, fmt.Sprintf("asr-focus-batch-%02d", i/64)), base, probes[i:end])
+	for i := 0; i < len(probes); i += asrWindowBatchLimit {
+		end := min(i+asrWindowBatchLimit, len(probes))
+		out, err := recognizeASRWindows(ctx, python, model, path, filepath.Join(root, fmt.Sprintf("asr-focus-batch-%02d", i/asrWindowBatchLimit)), base, probes[i:end], asrWindowBatchLimit)
 		if err != nil {
 			return empty, empty, err
 		}
@@ -249,7 +283,7 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 	}
 	fusions, err := parallelDecisions(ctx, p, len(jobs), func(ctx context.Context, i int) (focusResult, error) {
 		j := jobs[i]
-		fused, receipt, err := resolveASRFocus(ctx, store, p, base, source, windows[j.window], j.window, measured[j.first:j.end])
+		fused, receipt, err := resolveASRFocus(ctx, store, p, base, source, windows[j.window], j.window, j.reason, j.targets, measured[j.first:j.end])
 		return focusResult{fused: fused, receipt: receipt}, err
 	})
 	if err != nil {
@@ -261,6 +295,7 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		receipts = append(receipts, f.receipt)
 		selected[window].Alternative = f.fused
 		resolved[window].Choice = "replace"
+		resolved[window].FocusWords = nil
 	}
 	revised, err := applyASRWindowReview(base, source, windows, selected, resolved)
 	if err != nil {
@@ -274,7 +309,10 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 	return ref, e, err
 }
 
-func recognizeASRWindows(ctx context.Context, python, model, path, dir string, base videoingest.Speech, windows []asrWindow) ([]asrHypothesis, error) {
+func recognizeASRWindows(ctx context.Context, python, model, path, dir string, base videoingest.Speech, windows []asrWindow, batchSize int) ([]asrHypothesis, error) {
+	if len(windows) == 0 || batchSize < 1 || batchSize > asrWindowBatchLimit {
+		return nil, errors.New("ASR windows or batch size exceed configured bounds")
+	}
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -289,7 +327,7 @@ func recognizeASRWindows(ctx context.Context, python, model, path, dir string, b
 	if err := writeLocalVideoJSON(filepath.Join(dir, "windows.json"), windows); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, python, filepath.Join(dir, "window_review.py"), "--source", path, "--model-dir", model, "--base", filepath.Join(dir, "base.json"), "--windows", filepath.Join(dir, "windows.json"), "--output", filepath.Join(dir, "alternatives.json"), "--language", base.Language)
+	cmd := exec.CommandContext(ctx, python, filepath.Join(dir, "window_review.py"), "--source", path, "--model-dir", model, "--base", filepath.Join(dir, "base.json"), "--windows", filepath.Join(dir, "windows.json"), "--output", filepath.Join(dir, "alternatives.json"), "--language", base.Language, "--batch-size", fmt.Sprint(batchSize))
 	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1")
 	log, err := os.OpenFile(filepath.Join(dir, "review.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {

@@ -6,6 +6,11 @@ if [[ "$mode" != all && "$mode" != --format-only ]]; then
   exit 2
 fi
 cd "$(git rev-parse --show-toplevel)"
+if [[ -n "${AF_FFMPEG_BIN:-}" ]]; then
+  # Ensure every package test and child process sees the selected encoder.
+  # shellcheck disable=SC1091
+  source tools/video/activate-ffmpeg.sh
+fi
 if [[ "$mode" == --format-only ]]; then
   formatter=$(command -v gofmt)
 else

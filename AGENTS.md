@@ -37,13 +37,41 @@ The production task is complete only when the actual requested artifact passes i
 
 For autonomous video production, External Agent is the default decision provider. Do not introduce a mandatory local LLM or API credential. Keep the existing StepHarbor lifecycle, use source-bound decision requests, validate every response, and distinguish live host handoff from durable process resume. Local model execution is explicit opt-in only. See docs/EXTERNAL-DECISIONS.md.
 
+## External LLM output contracts
+
+- Specify the complete response shape in the actual prompt, including envelope identity fields and exactly where the typed task result belongs. Apply the same contract to text-only and multimodal calls.
+- Include a concrete, syntactically valid JSON example matching the request's output schema. For external envelopes, show task fields nested under `result`; never rely on prose such as “return the requested typed result” alone.
+- Mark placeholder values clearly and state which values must be copied exactly from the request (for example request digest, cue/scene IDs, and evidence hashes). Ensure the example does not invent optional fields or contradict the typed validator.
+- Keep strict parsing and domain validation. Add or update a regression test that feeds the example through the same parser and validator used in production. On rejection, inspect prompt, transport, parser, and validator together before retrying; do not loosen the contract to accept a malformed response.
+- Test the full adapter path across transport and modality combinations that the application supports (for example ACP/MCP or replay, each with text and media): envelope identity, typed decoding, domain validation, one bounded repair, and durable replay. A passing text-only unit test does not cover the media branch.
+
 ## Production-only acceptance
 
 Never manually modify a candidate or final artifact outside its registered production workflow. The external host may only supply typed decisions in response to issued requests. If a capability is missing or incorrect, repair the reusable capability or contract, test it, and let StepHarbor rerun it. Do not hand-author a one-off final video, patch media files in place, bypass a gate, or certify a manually repaired product as factory output.
 
+For video composition, keep source-bound subtitles on one authoritative track. Reject full-caption duplicates in cards and scene labels before rendering. A transition effect requires source-bound timing and must avoid active subtitle intervals; if safe timing is unknown, use a clean cut. Validate the compiled timeline and inspect a representative 3–5 second rendered sample before rendering a full video.
+
 ## Local preflight before remote submission
 
 Do not use CI as a formatter. Before creating or updating a remote commit, run actual local gofmt on every changed Go file, then verify gofmt -l is empty. In a local checkout run bash tools/dev/preflight.sh (format, test, build) using the module's Go toolchain; use --format-only if the full toolchain or modules are unavailable. If editing through a remote connector, first stage the changed Go sources locally and run gofmt, then submit the formatted bytes. CI is the independent final regression gate, not a replacement for local checks. Report missing checkout/toolchain/dependencies explicitly; do not claim a full local build when only formatting was run. Do not repeatedly trigger CI for predictable formatting defects.
+
+## Production invocation preflight
+
+Before an expensive or external production run, inspect the latest run report,
+checkpoint markers, artifact references, pending decision journal and tool
+versions. Derive the next stage from those records; do not infer it from the
+last command typed. Validate the complete invocation, including required mode
+flags such as `-execute`, absolute input/tool paths, a fresh output directory,
+the same artifact store for resume, and bridge configuration before launch.
+Check that each planned attachment MIME type is supported; select a registered
+fallback before dispatch when it is not. Validate attachment count, byte
+limits, media integrity and role/metadata length locally before creating a
+decision request. Preflight serialized prompt size and split variable-length
+inputs by bytes as well as item count; do not repeat a deterministic budget
+failure unchanged. Resume the same stopped run after a recoverable failure,
+inspect its exact failure evidence, and avoid repeating a launch until its
+cause is addressed. Record the command, selected checkpoint, actual stage and
+result in the run report or task log.
 
 ## Mechanism-first research and search efficiency (P0)
 
@@ -75,3 +103,12 @@ Follow [docs/ENGINEERING-REPAIR-CONTRACT.md](docs/ENGINEERING-REPAIR-CONTRACT.md
 - After two consecutive failures with the same symptom, stop repeating the same approach and reassess the root cause and strategy.
 - If there is no concrete progress within 60 seconds, report the current state, evidence, blocker, and next action. Do not leave work silently running or repeat tool calls without new information.
 - Report exact commands and outcomes. Distinguish local checks, CI results, replayed evidence, live external execution, and independent acceptance.
+
+## Code-first systems and loop invariants
+
+- Treat executable code and its contracts as the source of truth for system behavior. Before blaming model capability, inspect the full path from inputs and prompts through parsing, validation, state transitions, side effects, and acceptance. Classify failures as code, architecture, test, data/evidence, or environment using concrete evidence.
+- Build all infrastructure on explicit code contracts: typed inputs and outputs, resource selection, budgets, timeouts, retries, persistence, observability, and acceptance. A prompt, operator command, dashboard setting, or successful model response cannot substitute for an enforced contract or durable runtime receipt.
+- Define each autonomous loop's invariant, progress measure, termination condition, idempotency boundary, and checkpoint before implementation. Every retry or repair must consume recorded failure evidence and either change a validated input/mechanism or stop with a precise blocker; never repeat an unchanged failing attempt.
+- Treat model responses as untrusted candidate data. Validate completeness and meaning against the request and independent evidence. If a response is malformed or a validator rejects it, inspect the request construction, transport, parser, and validation contract before asking the model again. Do not compensate for a code defect by weakening constraints or repeatedly rewriting prompts.
+- Make critical runtime choices observable and verifiable in code. Record what resource/provider/adapter/encoder actually ran, not just what was requested. If runtime evidence cannot establish a required property, report it as unknown and block claims that depend on it.
+- Prefer reusable, deterministic code fixes for recurring failures. Keep domain-specific acceptance in the application, generic orchestration in the pinned StepHarbor contract, and independent evidence for actual outcomes. Tests validate code paths; only real execution and scoped independent review establish production acceptance.

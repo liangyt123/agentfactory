@@ -64,3 +64,63 @@ func TestFactRejectsMissingEvidence(t *testing.T) {
 		t.Fatal("fact without evidence was accepted")
 	}
 }
+
+func TestLawMetadataRequiresCitationConsistentScopeAndFalsifiers(t *testing.T) {
+	evidenceID := "ev-" + strings.Repeat("a", 64)
+	law := &LawMetadata{
+		Schema: "agentfactory.knowledge-law/v1", Domain: "video_editing",
+		SourceSHA256: strings.Repeat("b", 64), Applicability: []string{"presenter-led"},
+		Predictions: []string{"graphic stays above captions"}, Falsifiers: []string{"graphic overlaps captions"},
+		SupportingEvidenceIDs: []string{evidenceID},
+	}
+	fact, err := NewFact(Fact{Statement: "Keep explanatory graphics clear of captions", Origin: OriginInferredCandidate,
+		Citations: []Citation{{EvidenceID: evidenceID, Quote: "graphic stays above captions", Role: "supports"}}, Law: law})
+	if err != nil {
+		t.Fatal(err)
+	}
+	law.SupportingEvidenceIDs = []string{"ev-" + strings.Repeat("c", 64)}
+	if _, err := NewFact(Fact{Statement: fact.Statement, Origin: fact.Origin, Citations: fact.Citations, Law: law}); err == nil {
+		t.Fatal("law support detached from fact citation was accepted")
+	}
+}
+
+func TestVideoPlannerAdmissionIsDenyByDefaultAndScopeBound(t *testing.T) {
+	ctx := context.Background()
+	store, err := artifact.NewFilesystem(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := store.Put(ctx, strings.NewReader("independent scoped review"), "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidenceID := "ev-" + strings.Repeat("a", 64)
+	sourceSHA := strings.Repeat("b", 64)
+	fact, err := NewFact(Fact{
+		Statement: "Keep explanatory graphics clear of captions", Origin: OriginInferredCandidate,
+		Citations: []Citation{{EvidenceID: evidenceID, Quote: "graphic stays above captions", Role: "supports"}},
+		Law: &LawMetadata{Schema: "agentfactory.knowledge-law/v1", Domain: "video_editing", SourceSHA256: sourceSHA,
+			Applicability: []string{"presenter-led"}, Predictions: []string{"no overlap"}, Falsifiers: []string{"overlap"}, SupportingEvidenceIDs: []string{evidenceID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := AdmitForVideoPlanner(fact, sourceSHA, "presenter-led"); got.Decision != "excluded" || got.Reason != "not_independently_verified" {
+		t.Fatalf("candidate fact admitted: %+v", got)
+	}
+	verified, err := Promote(fact, Verification{Method: "independent_visual_review", Authority: "human", Verifier: "reviewer-2",
+		Outcome: "passed", Scope: "template presenter-led slots", Evaluation: "in_scope", SourceSHA256: sourceSHA,
+		EvidenceIDs: []string{evidenceID}, Receipt: receipt, VerifiedAt: time.Now().UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := AdmitForVideoPlanner(verified, sourceSHA, "presenter-led"); got.Decision != "constraint" {
+		t.Fatalf("matching scoped law denied: %+v", got)
+	}
+	if got := AdmitForVideoPlanner(verified, strings.Repeat("d", 64), "presenter-led"); got.Decision != "excluded" {
+		t.Fatalf("cross-source law admitted: %+v", got)
+	}
+	if got := AdmitForVideoPlanner(verified, sourceSHA, "montage"); got.Decision != "excluded" {
+		t.Fatalf("out-of-scope law admitted: %+v", got)
+	}
+}

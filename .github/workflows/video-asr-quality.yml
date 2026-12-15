@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/step-harbor-mcp-orchestration]
-    paths: ['.github/workflows/video-asr-quality.yml']
+    paths: ['.github/workflows/video-asr-quality.yml', 'tools/video/requirements-runtime.txt']
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/af-model"
-          python -m pip install faster-whisper==1.2.1 av==15.1.0
+          python -m pip install -r tools/video/requirements-runtime.txt
           python - "$RUNNER_TEMP/af-model" <<'PY'
           import sys
           from pathlib import Path

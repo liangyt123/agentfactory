@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/liangyt123/agentfactory/internal/acpreview"
 	"github.com/liangyt123/agentfactory/mcpclient"
 	"github.com/liangyt123/stepharbor/plugins/workflow"
 	"github.com/liangyt123/stepharbor/src/dag"
@@ -16,7 +18,40 @@ import (
 type decisionBridge struct {
 	stageTurns          int
 	slots               chan struct{}
+	acpOnly             bool
+	supportsVideo       bool
+	supportsImage       bool
+	supportsAudio       bool
 	text, review, audio func(context.Context, string, string) (json.RawMessage, error)
+}
+
+func (b *decisionBridge) routeName() string {
+	if b == nil {
+		return "host_file_handoff"
+	}
+	if b.acpOnly {
+		return "acp_only"
+	}
+	if b.text != nil {
+		return "mcp_plus_acp"
+	}
+	return "mcp"
+}
+
+func (b *decisionBridge) supportsAttachment(mediaType string) bool {
+	if b == nil {
+		return true
+	}
+	switch mediaType {
+	case "video/mp4":
+		return b.supportsVideo
+	case "image/jpeg":
+		return b.supportsImage
+	case "audio/wav":
+		return b.supportsAudio
+	default:
+		return false
+	}
 }
 
 func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider) (func() error, error) {
@@ -24,6 +59,7 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 		Command, Revision, Tool, AudioTool, Transport string
 		Args                                          []string
 		Parallel                                      int
+		SupportsVideo                                 bool
 		ACP                                           *acpDecisionConfig
 	}
 	raw, err := readDecision(path)
@@ -36,6 +72,11 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 	if p == nil || p.kind != "external" || p.bridge != nil || cfg.Parallel < 1 || cfg.Parallel > 8 {
 		return nil, errors.New("decision bridge requires external autonomous execution and parallel 1..8")
 	}
+	// Reject mixed ACP/MCP configuration before probing any executable. A
+	// malformed config must never cause an external process to start.
+	if cfg.Transport == "acp" && (cfg.ACP == nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" || cfg.AudioTool != "" || len(cfg.Args) != 0 || cfg.SupportsVideo) {
+		return nil, errors.New("ACP-only bridge requires ACP config and no MCP fields")
+	}
 	b := &decisionBridge{slots: make(chan struct{}, cfg.Parallel)}
 	if cfg.ACP != nil {
 		b.stageTurns = cfg.ACP.StageTurns
@@ -46,18 +87,32 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 		if err != nil {
 			return nil, err
 		}
+		probeCtx, cancelProbe := context.WithTimeout(ctx, 15*time.Second)
+		defer cancelProbe()
+		fmt.Fprintln(os.Stderr, "ACP capability preflight started")
+		caps, probeErr := acpreview.Probe(probeCtx, cfg.ACP.Config)
+		if probeErr != nil {
+			fmt.Fprintf(os.Stderr, "ACP capability preflight failed: %v\n", probeErr)
+			return nil, fmt.Errorf("ACP capability preflight: %w", probeErr)
+		}
+		b.supportsImage, b.supportsAudio = caps.Image, caps.Audio
+		fmt.Fprintf(os.Stderr, "ACP capability preflight completed: image=%t audio=%t\n", caps.Image, caps.Audio)
 	}
 	if cfg.Transport == "acp" {
-		if b.text == nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" || cfg.AudioTool != "" || len(cfg.Args) != 0 {
+		if b.text == nil {
 			return nil, errors.New("ACP-only bridge requires ACP config and no MCP fields")
 		}
 		b.review, b.audio = b.text, b.text
+		b.acpOnly = true
 		p.bridge = b
 		return func() error { return nil }, nil
 	}
 	if (cfg.Transport != "" && cfg.Transport != "mcp") || cfg.Tool == "" || cfg.Revision == "" {
 		return nil, errors.New("decision MCP requires revision and tool")
 	}
+	b.supportsVideo = cfg.SupportsVideo
+	b.supportsImage = b.review != nil
+	b.supportsAudio = b.audio != nil
 	c, err := mcpclient.Connect(ctx, mcpclient.Config{Name: "decision", Revision: cfg.Revision, Transport: mcpclient.TransportStdio, Command: cfg.Command, Args: cfg.Args, Timeout: min(p.wait, 5*time.Minute), MaxResponseBytes: decisionLimit})
 	if err != nil {
 		return nil, err
@@ -98,13 +153,18 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 
 func (b *decisionBridge) dispatch(ctx context.Context, path, hash string, media []decisionAttachment) error {
 	call := b.review
-	if len(media) == 0 && b.text != nil {
-		call = b.text
-	}
+	hasAudio, hasOther := false, false
 	for _, a := range media {
 		if a.Type == "audio/wav" {
-			call = b.audio
+			hasAudio = true
+		} else {
+			hasOther = true
 		}
+	}
+	if len(media) == 0 && b.text != nil {
+		call = b.text
+	} else if hasAudio && !hasOther {
+		call = b.audio
 	}
 	if call == nil {
 		return errors.New("audio review uncertain: no authorized audio tool")

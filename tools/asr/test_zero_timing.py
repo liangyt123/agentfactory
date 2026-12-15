@@ -29,9 +29,21 @@ class ZeroTimingTest(unittest.TestCase):
         self.assertEqual(result[0]['end'], .2)
 
     def test_reject_unanchored_and_invalid(self):
-        for words in [[w(.1, .2, '甲'), w(.3, .3, '乙'), w(.4, .5, '丙')], [w(.3, .3, '甲')], [w(.2, .1, '甲')], [w(.1, .2, '甲'), w(.2, .2, '乙', 1.1)]]:
+        for words in [[w(.2, .1, '甲')], [w(.1, .2, '甲'), w(.2, .2, '乙', 1.1)]]:
             with self.subTest(words=words), self.assertRaises(ValueError):
                 normalize_segments([seg(words)], 1000)
+
+    def test_unanchored_zero_word_falls_back_to_measured_segment(self):
+        segment = seg([w(.1, .2, '甲'), w(.46, .46, 'S.'), w(.56, .64, '案')])
+        result = normalize_segments([segment], 1000)[0]
+        self.assertEqual((result['start'], result['end'], result['text']), (0, 1, '甲S.案'))
+        self.assertEqual(result['words'], [])
+        self.assertTrue(result['word_timing_fallback'])
+
+    def test_zero_duration_only_word_uses_segment_timing(self):
+        result = normalize_segments([seg([w(.3, .3, '甲')])], 1000)[0]
+        self.assertEqual(result['words'], [])
+        self.assertTrue(result['word_timing_fallback'])
 
 
 if __name__ == '__main__':

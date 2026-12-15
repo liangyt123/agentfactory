@@ -5,39 +5,79 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
-// Focus probes straddle a suspicious long word with different context.
-// Simply shortening the entire window can still hide a restarted phrase.
-func focusASRWindows(base videoingest.Speech, w asrWindow) ([]asrWindow, error) {
+const asrFocusLowConfidence = 0.65
+
+// Focus probes straddle a suspicious long or low-confidence word with
+// different context. Simply shortening the entire window can still hide a
+// restarted phrase.
+func focusASRWindows(base videoingest.Speech, w asrWindow, targetIDs ...int) ([]asrWindow, error) {
 	if w.First < 0 || w.End <= w.First || w.End > len(base.Segments) || w.StartMS < 0 || w.EndMS <= w.StartMS {
 		return nil, errors.New("invalid focus parent")
 	}
 	out := []asrWindow{}
 	seen := map[asrWindow]bool{}
+	type target struct {
+		word videoingest.SpeechWord
+	}
+	longTargets := []target{}
+	uncertainTargets := []target{}
 	for _, seg := range base.Segments[w.First:w.End] {
 		for _, word := range seg.Words {
 			a, b := int64(math.Round(word.Start*1000)), int64(math.Round(word.End*1000))
-			if b-a < 1000 {
-				continue
-			}
-			mid := (a + b) / 2
-			for _, bounds := range [][2]int64{{a - 1800, mid + 150}, {mid - 150, b + 2200}, {a - 1800, b - 200}, {a + 200, b + 2200}} {
-				f := asrWindow{First: w.First, End: w.End, StartMS: max(w.StartMS, bounds[0]), EndMS: min(w.EndMS, bounds[1])}
-				if f.EndMS-f.StartMS < 500 || f.EndMS-f.StartMS > 12000 || seen[f] {
-					continue
-				}
-				seen[f] = true
-				out = append(out, f)
+			long := b-a >= 1000
+			if long {
+				longTargets = append(longTargets, target{word: word})
+			} else if word.Probability > 0 && word.Probability <= asrFocusLowConfidence {
+				uncertainTargets = append(uncertainTargets, target{word: word})
 			}
 		}
 	}
+	targets := longTargets
+	if len(targetIDs) > 0 {
+		allWords := speechWords(base.Segments[w.First:w.End])
+		targets = nil
+		seenTargets := map[int]bool{}
+		for _, id := range targetIDs {
+			if id < 0 || id >= len(allWords) || seenTargets[id] {
+				return nil, errors.New("invalid focus target word IDs")
+			}
+			seenTargets[id] = true
+			targets = append(targets, target{word: allWords[id]})
+		}
+	} else if len(targets) == 0 {
+		sort.SliceStable(uncertainTargets, func(i, j int) bool {
+			return uncertainTargets[i].word.Probability < uncertainTargets[j].word.Probability
+		})
+		if len(uncertainTargets) > 4 {
+			uncertainTargets = uncertainTargets[:4]
+		}
+		targets = uncertainTargets
+	}
+	for _, target := range targets {
+		word := target.word
+		a, b := int64(math.Round(word.Start*1000)), int64(math.Round(word.End*1000))
+		if b <= a {
+			continue
+		}
+		mid := (a + b) / 2
+		for _, bounds := range [][2]int64{{a - 1800, mid + 150}, {mid - 150, b + 2200}, {a - 1800, b - 200}, {a + 200, b + 2200}} {
+			f := asrWindow{First: w.First, End: w.End, StartMS: max(w.StartMS, bounds[0]), EndMS: min(w.EndMS, bounds[1])}
+			if f.EndMS-f.StartMS < 500 || f.EndMS-f.StartMS > 12000 || seen[f] {
+				continue
+			}
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
 	if len(out) == 0 || len(out) > 16 {
-		return nil, errors.New("uncertain ASR has no bounded long-word focus probes")
+		return nil, errors.New("uncertain ASR has no bounded long-word or low-confidence focus probes")
 	}
 	return out, nil
 }
@@ -59,6 +99,7 @@ type asrFocusDecision struct {
 }
 type asrFocusReceipt struct {
 	Window   int              `json:"window"`
+	Targets  []int            `json:"target_word_ids,omitempty"`
 	Probes   artifact.Ref     `json:"probes"`
 	Decision asrFocusDecision `json:"decision"`
 }
@@ -74,7 +115,7 @@ func speechWords(segs []videoingest.SpeechSegment) []videoingest.SpeechWord {
 // Only combine actual measured words, never invent text, interpolate a
 // timestamp or silently replace unaffected speech. The reviewer owns the
 // semantic choice; these checks are necessary but not acoustic proof.
-func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindow, probes []asrHypothesis, d asrFocusDecision) ([]videoingest.SpeechSegment, error) {
+func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindow, probes []asrHypothesis, d asrFocusDecision, targetIDs ...int) ([]videoingest.SpeechSegment, error) {
 	if d.Status != "resolved" || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > 1200 || len(d.Patches) == 0 || len(d.Patches) > 16 {
 		return nil, errors.New("ASR focus unresolved")
 	}
@@ -83,7 +124,7 @@ func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindo
 	}
 	original := base.Segments[w.First:w.End]
 	words := speechWords(original)
-	expected, err := focusASRWindows(base, w)
+	expected, err := focusASRWindows(base, w, targetIDs...)
 	if err != nil || len(expected) != len(probes) {
 		return nil, errors.New("focus probe coverage differs")
 	}
@@ -122,16 +163,24 @@ func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindo
 		}
 	}
 	cursor := 0
+	resolvedTargets := map[int]bool{}
 	for _, p := range d.Patches {
 		if p.First < cursor || p.End <= p.First || p.End > len(words) || p.End-p.First > 80 || len(p.Parts) == 0 || len(p.Parts) > 8 {
 			return nil, errors.New("invalid fusion patch")
 		}
-		long := false
+		suspicious := false
 		for _, v := range words[p.First:p.End] {
-			long = long || math.Round((v.End-v.Start)*1000) >= 1000
+			suspicious = suspicious || math.Round((v.End-v.Start)*1000) >= 1000 || v.Probability > 0 && v.Probability <= asrFocusLowConfidence
 		}
-		if !long {
-			return nil, errors.New("focus patch does not cover suspicious word")
+		coversTarget := false
+		for _, id := range targetIDs {
+			if p.First <= id && id < p.End {
+				coversTarget = true
+				resolvedTargets[id] = true
+			}
+		}
+		if !suspicious && !coversTarget {
+			return nil, errors.New("focus patch does not cover a suspicious or requested word")
 		}
 		copyOriginal(cursor, p.First)
 		var selected []videoingest.SpeechWord
@@ -157,6 +206,11 @@ func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindo
 		}
 		cursor = p.End
 	}
+	for _, id := range targetIDs {
+		if id < 0 || id >= len(words) || !resolvedTargets[id] {
+			return nil, errors.New("focus fusion left a requested word unresolved")
+		}
+	}
 	copyOriginal(cursor, len(words))
 	// Every anomalous long word must be resolved, not merely one of them.
 	for _, v := range speechWords(out) {
@@ -180,7 +234,7 @@ func focusWordInput(segs []videoingest.SpeechSegment) []map[string]any {
 	return out
 }
 
-func resolveASRFocus(ctx context.Context, store artifact.Store, p *decisionProvider, base videoingest.Speech, source videoingest.Source, w asrWindow, window int, probes []asrHypothesis) ([]videoingest.SpeechSegment, asrFocusReceipt, error) {
+func resolveASRFocus(ctx context.Context, store artifact.Store, p *decisionProvider, base videoingest.Speech, source videoingest.Source, w asrWindow, window int, reason string, targetIDs []int, probes []asrHypothesis) ([]videoingest.SpeechSegment, asrFocusReceipt, error) {
 	var receipt asrFocusReceipt
 	ref, err := saveJSON(ctx, store, probes)
 	if err != nil {
@@ -191,23 +245,23 @@ func resolveASRFocus(ctx context.Context, store artifact.Store, p *decisionProvi
 		input = append(input, map[string]any{"probe": i, "range": h.Window, "words": focusWordInput(h.Alternative)})
 	}
 	contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_focus_decision", Constraints: map[string]any{"probe_ids": cueNumbers(0, len(probes)), "status_values": []string{"resolved", "uncertain"}, "uncertain_requires_empty_patches": true}}
-	raw, err := decisionInput(map[string]any{"window": window, "original": focusWordInput(base.Segments[w.First:w.End]), "probes": input}, contract)
+	raw, err := decisionInput(map[string]any{"window": window, "uncertainty_reason": reason, "target_word_ids": targetIDs, "original": focusWordInput(base.Segments[w.First:w.End]), "probes": input}, contract)
 	if err != nil || len(raw) > 180<<10 {
 		return nil, receipt, errors.New("focus review exceeds budget")
 	}
-	prompt := "Resolve the missing or merged speech around long words using the measured overlapping ASR probes. Preserve false starts and repetitions for later semantic editing. Use only exact original and probe word IDs, never invent text or times. Keep unaffected original words unchanged. For each contiguous patch of original word IDs (first inclusive,end_exclusive), choose ordered parts of probe words (probe,first,end_exclusive). Every patch must include an original long word, and its replacement must preserve unique spoken content, fit the original time interval within 300ms, have no overlapping words and no unresolved long word. All long words in this uncertain window must be resolved. Homophones remain ASR hypotheses, not proof. If evidence is insufficient return status uncertain. Do not claim to hear audio. Return JSON {status:resolved|uncertain,reason,patches:[{first,end_exclusive,parts:[{probe,first,end_exclusive}]}]}. INPUT:\n" + string(raw)
+	prompt := "Resolve only the disputed or merged speech identified by uncertainty_reason and target_word_ids, using the measured overlapping ASR probes. Preserve false starts and repetitions for later semantic editing. Use only exact original and probe word IDs, never invent text or times. Keep unaffected original words unchanged. For each contiguous patch of original word IDs (first inclusive,end_exclusive), choose ordered parts of probe words (probe,first,end_exclusive). Every requested target word must be covered by a patch. Replacement must preserve unique spoken content, fit the original time interval within 300ms, have no overlapping words, and resolve every long word in the window. Homophones remain ASR hypotheses, not proof. If evidence is insufficient return status uncertain with no patches. Do not claim to hear audio. Return JSON {status:resolved|uncertain,reason,patches:[{first,end_exclusive,parts:[{probe,first,end_exclusive}]}]}. INPUT:\n" + string(raw)
 	d, err := decideJSON[asrFocusDecision](ctx, p, "asr-focus-fusion", prompt, func(d asrFocusDecision) error {
 		if d.Status == "uncertain" && strings.TrimSpace(d.Reason) != "" && len(d.Reason) <= 1200 && len(d.Patches) == 0 {
 			return nil
 		}
-		_, err := fuseASRFocus(base, source, w, probes, d)
+		_, err := fuseASRFocus(base, source, w, probes, d, targetIDs...)
 		return err
 	}, contract)
 	if err != nil {
 		return nil, receipt, err
 	}
-	receipt = asrFocusReceipt{Window: window, Probes: ref, Decision: d}
-	out, err := fuseASRFocus(base, source, w, probes, d)
+	receipt = asrFocusReceipt{Window: window, Targets: append([]int{}, targetIDs...), Probes: ref, Decision: d}
+	out, err := fuseASRFocus(base, source, w, probes, d, targetIDs...)
 	if err != nil {
 		return nil, receipt, fmt.Errorf("window %d: %w", window, err)
 	}

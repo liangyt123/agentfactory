@@ -164,16 +164,17 @@ could not resolve; no full repository test/build or CI was run here.
 - [x] Add -resume-from to automatic external video production; select the
   accepted roughcut or original ASR plan, verify source identity, and
   restore exact external decisions through the existing validators.
-- [ ] Validate the integrated CLI with real media, persist template study and
-  render checkpoints, cover multi-generation journal ancestry and resume
-  partially completed phases. No whole-graph persistent resume claim.
+- [x] Persist measured, visual, motion and complete template-profile artifacts
+  at stage boundaries; validate source identity, template hash and typed study
+  evidence before reuse.
+- [ ] Validate the integrated CLI with real media, persist render checkpoints,
+  cover multi-generation journal ancestry and resume partially completed
+  phases. No whole-graph persistent resume claim.
 
-Local isolated test: Go 1.23.2 gofmt and race-enabled tests of
-video_resume.go and video_resume_test.go passed (three top-level tests,
-six table cases, identity and invalid-file checks). The Go module proxy
-and direct GitHub checkout are unavailable in this container. Full
-video_produce.go gofmt/build, repository tests and live video acceptance
-remain unverified; CLI edits are limited to the existing stage boundaries.
+Earlier isolated tests covered video_resume identity and invalid-file checks.
+For the current change, gofmt, `git diff --check` and full `go build ./...`
+pass. The full repository test suite and live media recovery/acceptance remain
+unverified; no full production recovery run has been performed here.
 
 ## Generic production checkpoint foundation
 
@@ -237,3 +238,46 @@ semantic and visual ceilings before full production.
 - This verifies the bounded repair code path and synthetic provider fixtures;
   it does not certify a live external agent, media review, or unattended
   production acceptance.
+
+### Template-conditioned production recovery (2026-12-14)
+
+Run r20 reused the previously validated roughcut evidence and remeasured the
+reference template. It stopped at the first template visual request: the
+command used external file handoff without `-decision-mcp`, so no automatic
+agent was dispatched and no `response.json` arrived before the ten-minute
+decision deadline. The template profile was not committed and no candidate
+video was produced. The local Luna subagent quota error was separate from
+this production process. The next run needs either the reviewed automatic
+bridge or an active host that consumes each request and returns its
+request-hash-bound response.
+
+Run r23 used the automatic ACP bridge. Luna returned and passed the template
+visual study. The next motion-study request stopped because ACP cannot accept
+`video/mp4`; this is a media transport limitation, not a Luna quality result.
+An older file-handoff run has a completed motion-study response, but it was
+replayed in later runs and does not prove ACP video review works. The template
+profile was not complete in r23, so no candidate was produced.
+
+The motion study was added after the earlier JPEG-only template visual study
+to cover motion, soundtrack and continuity. It now selects a bridge-aware
+format: continuous MP4 only when video support is explicitly enabled;
+otherwise it sends ordered JPEG frame sheets and matching WAV. The fallback
+keeps sampled visual evidence distinct from unobserved motion between frames.
+No live Luna audio/frame-sheet decision or production run has validated this
+fallback yet.
+
+`-resume-from` now checkpoints template measurements, visual study, motion
+study, and completed profile as immutable artifacts with stage markers bound
+to the template SHA-256. It validates the original source/language identity,
+template hash, artifact digest and completed substage results, then continues
+at the first incomplete template stage. Use the same `-artifacts` store and
+the same `-template` file when resuming. Existing r20–r23 runs predate these
+markers; their template work cannot be recovered from `-resume-from` alone.
+The decision journal can replay an exact completed decision, while a request
+with an ambiguous dispatch and no response remains blocked from redispatch.
+
+The CLI also emits named video stages and per-node durations. External
+decision waits report route, request identity, wait limit and a 15-second
+heartbeat; they do not log prompt or media content. Formatting, diff checks
+and `go build ./...` pass. No new production or semantic acceptance is
+claimed.

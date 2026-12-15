@@ -102,6 +102,54 @@ func TestExternalDecisionResponseBindingAndValidation(t *testing.T) {
 	}
 }
 
+func TestExternalDecisionWithReceiptReturnsBoundHostIdentity(t *testing.T) {
+	p, err := newDecisionProvider("external", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.bind(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		Status string `json:"status"`
+	}
+	dir := filepath.Join(p.root, "000001-template-review")
+	host := make(chan error, 1)
+	go func() {
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			raw, err := os.ReadFile(filepath.Join(dir, "request.json"))
+			if errors.Is(err, os.ErrNotExist) {
+				time.Sleep(10 * time.Millisecond)
+				continue
+			}
+			if err != nil {
+				host <- err
+				return
+			}
+			response := decisionResponse{Schema: "agentfactory.external-decision-response/v1", RequestSHA256: digest(raw), Reviewer: "reported-reviewer", Result: json.RawMessage(`{"status":"accepted"}`)}
+			host <- writeDecision(filepath.Join(dir, "response.json"), response)
+			return
+		}
+		host <- errors.New("request was not published")
+	}()
+	receipt := externalDecisionReceipt{}
+	out, err := externalMediaDecisionWithReceipt(context.Background(), p, "template-review", "review this", nil,
+		func(got result) error {
+			if got.Status != "accepted" {
+				return errors.New("unexpected review result")
+			}
+			return nil
+		}, &receipt)
+	if hostErr := <-host; hostErr != nil {
+		t.Fatal(hostErr)
+	}
+	if err != nil || out.Status != "accepted" || receipt.ID != "000001-template-review" ||
+		!validDecisionSHA256(receipt.RequestSHA256) || !validDecisionSHA256(receipt.ResponseSHA256) || receipt.Reviewer != "reported-reviewer" || receipt.Replayed {
+		t.Fatalf("missing hash-bound response receipt: result=%+v receipt=%+v err=%v", out, receipt, err)
+	}
+}
+
 func TestExternalDecisionRepairsOneValidatedContractFailure(t *testing.T) {
 	p, err := newDecisionProvider("external", 5*time.Second)
 	if err != nil {

@@ -5,6 +5,7 @@ on:
     branches: [feat/step-harbor-mcp-orchestration]
     paths:
       - 'tools/video/ci-asr-offline.sh'
+      - 'tools/video/requirements-runtime.txt'
 permissions:
   contents: read
 concurrency:

@@ -110,26 +110,60 @@ accuracy measurement. No real provider pass is implied by a skipped test.
 
 ## Local raw-video production
 
-Use the new host-authored StepHarbor graph to generate a presentation from
-a single original video. The first run needs local Go 1.25, FFmpeg/FFprobe,
-Node >=22.19, a supported installed Chrome and HyperFrames 0.10.30, Python
-with faster-whisper and an existing model directory. No LLM, vector server
-or extra model download is required.
+Use the host-authored StepHarbor graph to generate a presentation from a
+single original video. The Windows setup below installs the Python ASR
+runtime, multilingual model and HyperFrames package. Go 1.25, FFmpeg/FFprobe,
+Node 22.19.0 and an NVIDIA driver remain machine prerequisites. If Node 22 is
+installed outside `PATH`, pass its `node.exe` using `-NodePath`. No local LLM
+or vector server is required.
 
-Windows PowerShell, from repository root:
+Windows PowerShell, from repository root (Windows Go, FFmpeg/FFprobe, Node
+22, NVIDIA driver/`nvidia-smi` must already be installed):
+
+If more than one FFmpeg is installed, select the full build explicitly. The
+setup and production scripts put its directory first on `PATH`, export
+`AF_FFMPEG_BIN`/`AF_FFPROBE_BIN`, and stop before production if `libx264` is
+missing:
 
 ```powershell
-npm install --prefix "$HOME/hf-provider" hyperframes@0.10.30
-.\tools\video\produce.ps1 -Source "D:\videos\raw.mp4" -Title "财经解说"
+.\tools\video\setup-environment.ps1 -FFmpegPath "C:\tools\ffmpeg\bin"
 ```
 
-The wrapper detects the existing faster-whisper-small snapshot only if
-there is exactly one local matching model.bin; otherwise specify -ModelDir.
-It uses the existing WorkBuddy Python if present, or python.exe; override
-with -Python. It resolves the exact installed package bin. Install the
-provider's supported Chrome explicitly if needed. No package install or
-model download happens inside the wrapper. Source is private; keep local
-network restricted as described above.
+Linux/WSL shells can apply the same check for the current shell by sourcing
+`tools/video/activate-ffmpeg.sh`; set `AF_FFMPEG_BIN` to the executable or its
+`bin` directory first when system FFmpeg is not the desired build.
+
+```powershell
+.\tools\video\setup-environment.ps1 -Install -NodePath "E:\agentfactory-win-hf\node-v22.19.0-win-x64\node.exe" -ACPConfig "C:\path\to\acp.json"
+.\tools\video\setup-environment.ps1 -NodePath "E:\agentfactory-win-hf\node-v22.19.0-win-x64\node.exe" -ACPConfig "C:\path\to\acp.json"
+```
+
+The first command creates `data/video-runtime/`, installs pinned Python and
+HyperFrames dependencies, downloads the multilingual small model at a
+resolved immutable commit, records its commit, checks offline model loading,
+CUDA availability, NVIDIA GPU visibility, `libx264`, and the HyperFrames browser.
+The second command repeats the checks without reinstalling. Pass `-RuntimeRoot`
+if the runtime needs to live elsewhere. The setup requires the NVIDIA
+CUDA/cuDNN runtime needed by CTranslate2; it stops before production if CUDA
+is unavailable.
+
+Produce or resume from a prior durable run (always choose a fresh output):
+
+```powershell
+.\tools\video\produce.ps1 -NodePath "E:\agentfactory-win-hf\node-v22.19.0-win-x64\node.exe" -Source "D:\videos\raw.mp4" -Template "D:\videos\template.mp4" -Output "data\outputs\video-r1" -Title "财经解说" -Layout explain-semantic -Cuts autonomous -DecisionProvider external -ACPConfig "C:\path\to\acp.json" -SkipCaptionAudioReview -AllowUnverifiedASRCandidate
+.\tools\video\produce.ps1 -NodePath "E:\agentfactory-win-hf\node-v22.19.0-win-x64\node.exe" -Source "D:\videos\raw.mp4" -Template "D:\videos\template.mp4" -Output "data\outputs\video-r2" -Title "财经解说" -Layout explain-semantic -Cuts keep -DecisionProvider external -ACPConfig "C:\path\to\acp.json" -ResumeFrom "data\outputs\video-r1" -SkipCaptionAudioReview -AllowUnverifiedASRCandidate
+```
+
+Add `-FFmpegPath "C:\tools\ffmpeg\bin"` to either production command when
+the selected FFmpeg is not already the one on `PATH`.
+
+`-SkipCaptionAudioReview` and `-AllowUnverifiedASRCandidate` keep the result
+candidate-only. The setup script checks only that the ACP config path exists;
+it never prints or copies its contents. The GitHub runtime bundles are
+Linux-targeted, short-lived CI artifacts and do not contain private ACP
+credentials, Windows GPU drivers, or user media. They are not a replacement
+for this local Windows setup. Keep source media private and review the
+result's independent acceptance status before treating it as deliverable.
 
 Cross-platform direct CLI:
 

@@ -174,17 +174,40 @@ func cueNumbers(first, end int) []int {
 
 func captionSpecification(ids []int) decisionSpecification {
 	return decisionSpecification{
-		Schema:              "agentfactory.decision-spec/v1",
-		OutputKind:          "caption_verdicts",
-		RequiredInputFields: []string{"offset", "cues", "audio_start_frame", "context"},
+		Schema:     "agentfactory.decision-spec/v1",
+		OutputKind: "caption_verdicts",
 		Constraints: map[string]any{
-			"cue_ids_in_order":                   ids,
-			"max_caption_runes":                  videoingest.CaptionMaxRunes,
-			"status_values":                      []string{captionStatusRetain, captionStatusCorrect, captionStatusUncertain},
-			"reason_max_bytes":                   captionReasonMaxBytes,
-			"before_must_equal_input":            true,
-			"correct_requires_changed_text":      true,
-			"retain_or_uncertain_preserves_text": true,
+			"cue_ids_in_order":                       ids,
+			"max_caption_runes":                      videoingest.CaptionMaxRunes,
+			"status_values":                          []string{captionStatusRetain, captionStatusCorrect, captionStatusUncertain},
+			"reason_max_bytes":                       captionReasonMaxBytes,
+			"before_must_equal_input":                true,
+			"correct_requires_changed_text":          true,
+			"changed_text_preserves_numeric_tokens":  true,
+			"uncertain_may_keep_best_text_candidate": true,
 		},
 	}
+}
+
+func captionAudioReviewSpecification(ids []int) decisionSpecification {
+	spec := captionSpecification(ids)
+	spec.RequiredInputFields = []string{"offset", "cues", "audio_start_frame", "context"}
+	constraints := spec.Constraints.(map[string]any)
+	constraints["uncertain_preserves_reviewed_text"] = true
+	constraints["uncertain_may_keep_best_text_candidate"] = false
+	return spec
+}
+
+func captionPreflightSpecification(ids []int) decisionSpecification {
+	spec := captionSpecification(ids)
+	spec.OutputKind = "caption_text_preflight"
+	spec.RequiredInputFields = []string{"first", "end_exclusive", "context"}
+	return spec
+}
+
+func captionResolutionSpecification(ids []int) decisionSpecification {
+	spec := captionSpecification(ids)
+	spec.OutputKind = "caption_focused_resolution"
+	spec.RequiredInputFields = []string{"ordered_tasks"}
+	return spec
 }

@@ -6,6 +6,11 @@ One entry point, experimental quality mode:
 
 The default `-decision-provider external` uses the host agent (for example ChatGPT), not a local model or API key. See [EXTERNAL-DECISIONS.md](EXTERNAL-DECISIONS.md). Explicit `-decision-provider local` is optional. No private-media upload is implicit.
 
+Local ASR defaults to CPU `int8`. Set `AF_ASR_DEVICE=cuda` to use a locally
+available CUDA device; the default CUDA compute type is `float16`. An explicit
+`AF_ASR_COMPUTE_TYPE` can select a supported CTranslate2 type. Both full-file
+and focused-window recognition use the same setting and pinned local model.
+
 The original source and independent template are bound by hashes. The template
 uses original HyperFrames cut measurements (including detected flashes) and
 an independent full-duration decoded luminance-change screen. These are
@@ -67,6 +72,6 @@ retrieval is made. Neither path promotes skills from same-input renders.
 Continuous audio/visual verification, source-bound new asset production,
 selective rendering, and automatic cross-source admission remain unresolved.
 
-Continuous review now supplies bounded actual reference and per-scene A/V clips, including scene boundaries, through the external host. Motion, sound and continuity must pass along with composition, relevance, legibility and style. An unavailable audio/video review capability must block acceptance. The publication gate consumes both independent review receipts and the matching actual render; it never accepts merely because a renderer completed. This is not a held-out-source skill test. The scene program cannot yet repair sound defects, so they block the cycle explicitly. No native provider segment-resume claim is made for changed scene plans.
+Review sends bounded reference and per-scene evidence through the external host. When the configured bridge supports video, it may inspect continuous A/V clips. Otherwise, template motion and scene review use source-bound ordered JPEG contact sheets plus synchronized WAV clips, never MP4 attachments. This fallback does not establish behavior between sampled frames; the reviewer must mark unsupported motion or continuity claims uncertain. Motion, sound and continuity must pass along with composition, relevance, legibility and style. Missing audio review or insufficient visual evidence blocks acceptance. The publication gate consumes both independent review receipts and the matching actual render; it never accepts merely because a renderer completed. This is not a held-out-source skill test. The scene program cannot yet repair sound defects, so they block the cycle explicitly. No native provider segment-resume claim is made for changed scene plans.
 
 Development-cycle failures are now indexed by exact reference video hash in the same private artifact root, automatically recalled by subsequent template production runs. Only bounded failure-case IDs, actual plan mechanism categories and failed editorial dimensions enter prompts; no prior speech, stills or held-out labels are reused for optimization. This is a negative-experience hint, not a claim of causality or skill admission. Reusing the same artifact store enables recall.

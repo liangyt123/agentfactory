@@ -30,10 +30,11 @@ type SpeechWord struct {
 }
 
 type SpeechSegment struct {
-	Start float64      `json:"start"`
-	End   float64      `json:"end"`
-	Text  string       `json:"text"`
-	Words []SpeechWord `json:"words"`
+	Start              float64      `json:"start"`
+	End                float64      `json:"end"`
+	Text               string       `json:"text"`
+	Words              []SpeechWord `json:"words"`
+	WordTimingFallback bool         `json:"word_timing_fallback,omitempty"`
 }
 
 type Speech struct {
@@ -128,6 +129,9 @@ func ValidateSpeech(s Speech, source Source) error {
 		}
 		last = segment.End
 		wordStart, wordEnd := segment.Start, segment.Start
+		if segment.WordTimingFallback && len(segment.Words) != 0 {
+			return errors.New("ASR segment has word timing fallback and word intervals")
+		}
 		for i, word := range segment.Words {
 			if !finite(word.Start) || !finite(word.End) || !finite(word.Probability) ||
 				(i > 0 && (word.Start < wordStart || word.End < wordEnd)) ||

@@ -61,6 +61,18 @@ called by a Go executable. On timeout/error, the request remains on disk
 and the run fails closed; do not claim a new process can automatically
 resume that run. Full process-level resume is separate work.
 
+The video CLI reports named stage and production-node start/completion times.
+For external decisions it reports the request ID, purpose, handoff route,
+attachment count, wait limit and request/response paths, then emits a
+15-second waiting heartbeat and a terminal accepted/rejected/stopped event.
+These messages omit prompt text, media content and validator details; the
+private request, response, rejection and run report remain the diagnostic
+records. `route=host_file_handoff` means no automatic bridge was configured:
+an active host must read request.json and write the hash-bound response.json.
+It does not invoke Luna, Codex or another agent by itself. Configure
+-decision-mcp with the reviewed MCP/ACP bridge when automatic dispatch is
+required.
+
 For explicitly requested standalone local testing only, use
 -decision-provider local and set AF_ENDPOINT (exact local HTTP
 chat-completions URL at 127.0.0.1) and AF_MODEL. Local model artifacts
@@ -88,7 +100,7 @@ For autonomous external execution, pass `-decision-mcp /absolute/path/config.jso
 Omit it for the existing file exchange. Example configuration shape only
 
 ```json
-{"Command":"/absolute/path/to/trusted-reviewer","Args":[],"Revision":"reviewed-build-id","Tool":"review","Parallel":1}
+{"Command":"/absolute/path/to/trusted-reviewer","Args":[],"Revision":"reviewed-build-id","Tool":"review","Parallel":1,"SupportsVideo":false}
 ```
 
 The operator authorizes the named local program to read private staged inputs.
@@ -98,6 +110,11 @@ Revision labels the configured build and does not authenticate it.
 Set Parallel from 1 through 8. Add AudioTool only after independently checking
 that the named tool can listen to WAV. Omission blocks audio requests.
 A configured tool name alone cannot certify listening.
+`SupportsVideo` is opt-in and defaults to false. For template motion and
+scene-review requests, a bridge without video support receives source-bound
+ordered JPEG contact sheets plus synchronized WAV instead of MP4. The host
+must mark motion or continuity uncertain when those samples do not support a
+claim; the fallback does not imply observation between sampled frames.
 
 The local adapter requires a discovered read-only, closed-world tool accepted
 by StepHarbor workflow registration. Its arguments are request_path (absolute
@@ -216,6 +233,20 @@ The ASR path remeasures candidates from the bound original transcript.
 All remaining exact decision matches use the prior decision journal and
 current typed validation. A missing response for a matching prior request
 still blocks automatic redispatch. Unmatched decisions use the live bridge.
+If an accepted roughcut remeasurement differs only in recorded FFmpeg/FFprobe
+version strings, resume may reuse it only when every other source-bound plan
+field is identical; the new run records both tool versions and this narrow
+scope in `roughcut-tool-version-drift.json`. Any changed transcript, policy,
+measurement, or cut range still blocks reuse.
+
+Template production also records immutable measured, visual, motion and full
+profile artifacts after each completed substage. The stage marker binds the
+artifact reference to the template source hash. Resume validates the current
+template hash and artifact evidence, then continues from the newest completed
+template stage. Use the same `-artifacts` store and `-template` source. Runs
+created before template markers existed can still replay exact completed
+decisions, but they cannot restore an unrecorded template profile. Render
+and finecut checkpoints are not yet persisted by this recovery path.
 
 No old run is overwritten. A prior final.mp4, invalid checkpoint, source
 mismatch or corrupt evidence is an error, not a reason to silently restart.
@@ -238,13 +269,18 @@ Repair stays at four slots. Each returned item must pass the existing domain che
 
 ACP.StageTurns defaults to 2 (also when set to zero). Set 1 for a fresh
 session per request or 2–4 for bounded reuse within a single caption
-preflight, focused resolution or initial scene planning loop. Media, repair
-and independent evaluation stay separate. Each turn carries its own request
-hash and complete task. A failed turn ends the session without automatic retry.
-The private acp-usage.json records the session digest, turn and optional
-harness usage. Missing usage is unknown. Some providers report cumulative
-counts, so compare accounting semantics before summing. History can increase
-input tokens when prefix caching is unavailable.
+preflight, focused resolution or initial scene planning loop. Media and
+independent evaluation stay separate. If ACP or an embedded provider marker
+reports an output-length stop, AgentFactory retries the complete original
+task once with a compact-output instruction; it never completes the partial
+answer. If that retry is also limited, the decision fails and the partial
+response metadata remains in the private run record. Malformed JSON without
+a length marker retains the separate bounded syntax-only correction. Each
+turn carries its request hash and complete task. The private acp-usage.json
+records the session digest, turn and optional harness usage. Missing usage is
+unknown. Some providers report cumulative counts, so compare accounting
+semantics before summing. History can increase input tokens when prefix
+caching is unavailable.
 
 Offline regrouping of 52 historical disputed cues reduced nine prompts to
 five and 187,961 UTF-8 bytes to 135,711. This measures prompt size only.

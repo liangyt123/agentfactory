@@ -45,7 +45,7 @@ func TestReplayASRReviewRejectsChangedBaseAndResult(t *testing.T) {
 	measured[0].Alternative = []videoingest.SpeechSegment{seg(2, 2.4, "公")}
 	measured[1].Alternative = []videoingest.SpeechSegment{seg(3.1, 3.5, "公司")}
 	decision := asrFocusDecision{Status: "resolved", Reason: "measured restart", Patches: []asrFocusPatch{{First: 1, End: 2, Parts: []asrFocusSpan{{Probe: 0, First: 0, End: 1}, {Probe: 1, First: 0, End: 1}}}}}
-	fused, err := fuseASRFocus(base, source, w, measured, decision)
+	fused, err := fuseASRFocus(base, source, w, measured, decision, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestReplayASRReviewRejectsChangedBaseAndResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := asrWindowEvidence{Base: baseRef, Hypotheses: save([]asrHypothesis{{Window: w}}), Decisions: []asrWindowVerdict{{Window: 0, Choice: "uncertain", Reason: "needs focus"}}, Result: save(revised), Focus: []asrFocusReceipt{{Window: 0, Probes: save(measured), Decision: decision}}}
+	e := asrWindowEvidence{Base: baseRef, Hypotheses: save([]asrHypothesis{{Window: w}}), Decisions: []asrWindowVerdict{{Window: 0, Choice: "uncertain", Reason: "needs focus", FocusWords: []int{1}}}, Result: save(revised), Focus: []asrFocusReceipt{{Window: 0, Targets: []int{1}, Probes: save(measured), Decision: decision}}}
 	ref := save(e)
 	if got, err := replayASRWindowReview(ctx, store, source, baseRef, ref); err != nil || got != e.Result {
 		t.Fatal(got, err)

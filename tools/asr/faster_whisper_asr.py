@@ -56,6 +56,7 @@ def normalize_segments(segments, duration_ms):
         words = []
         last_a, last_b = a, a
         pending = []
+        word_timing_fallback = False
         for word in segment.words or []:
             wa, wb = round(word.start * 1000), round(word.end * 1000)
             probability = float(word.probability)
@@ -74,19 +75,27 @@ def normalize_segments(segments, duration_ms):
                     words[-1]["probability"] = min(words[-1]["probability"], probability)
                 else:
                     if pending and pending[-1][0] != wa:
-                        raise ValueError("unanchored zero-duration ASR word")
+                        word_timing_fallback = True
+                        pending.clear()
                     pending.append((wa, word.word, probability))
                 continue
             if pending and pending[-1][0] != wa:
-                raise ValueError("unanchored zero-duration ASR word")
+                # Keep measured segment text/timing; never invent a word
+                # interval for a token the model did not anchor.
+                word_timing_fallback = True
+                pending.clear()
             combined = "".join(item[1] for item in pending) + word.word
             probability = min([probability] + [item[2] for item in pending])
             pending.clear()
             words.append({"start": wa / 1000, "end": wb / 1000,
                           "text": combined, "probability": probability})
         if pending:
-            raise ValueError("unanchored zero-duration ASR word")
-        result.append({"start": a / 1000, "end": b / 1000, "text": text, "words": words})
+            word_timing_fallback = True
+        if word_timing_fallback:
+            words = []
+            print("ASR word timing unavailable for one segment; retained measured segment text and timing")
+        result.append({"start": a / 1000, "end": b / 1000, "text": text, "words": words,
+                       "word_timing_fallback": word_timing_fallback})
         last_end = b
     return result
 

@@ -1,6 +1,7 @@
 package videoingest
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -36,39 +37,110 @@ type SceneBox struct {
 }
 
 type SceneLayer struct {
-	Kind      string     `json:"kind"`
-	Box       SceneBox   `json:"box"`
-	Color     string     `json:"color"`
-	Text      string     `json:"text"`
-	Delay     int        `json:"delay_frames"`
-	MoveX     int        `json:"entry_x"`
-	MoveY     int        `json:"entry_y"`
-	End       int        `json:"end_offset,omitempty"`
-	Depth     int        `json:"depth,omitempty"`
-	Shadow    bool       `json:"shadow,omitempty"`
-	Asset     int        `json:"asset_index,omitempty"`
-	Keyframes []SceneKey `json:"keyframes,omitempty"`
+	Kind      string        `json:"kind"`
+	Box       SceneBox      `json:"box"`
+	Color     string        `json:"color"`
+	Text      string        `json:"text"`
+	Delay     int           `json:"delay_frames"`
+	MoveX     int           `json:"entry_x"`
+	MoveY     int           `json:"entry_y"`
+	End       int           `json:"end_offset,omitempty"`
+	Depth     int           `json:"depth,omitempty"`
+	Shadow    bool          `json:"shadow,omitempty"`
+	Asset     int           `json:"asset_index,omitempty"`
+	Keyframes []SceneKey    `json:"keyframes,omitempty"`
+	Graphic   *SceneGraphic `json:"graphic,omitempty"`
+}
+
+// SceneGraphic is a bounded, declarative SVG scene. Coordinates use a 0..1000
+// viewBox so the same source-bound diagram scales to any layer box. It contains
+// no SVG, CSS, path data, URLs or executable markup from the planner.
+type SceneGraphic struct {
+	Elements []SceneGraphicElement `json:"elements"`
+}
+
+type SceneGraphicElement struct {
+	Kind        string `json:"kind"`
+	X           int    `json:"x"`
+	Y           int    `json:"y"`
+	Width       int    `json:"width,omitempty"`
+	Height      int    `json:"height,omitempty"`
+	Color       string `json:"color,omitempty"`
+	Stroke      string `json:"stroke,omitempty"`
+	StrokeWidth int    `json:"stroke_width,omitempty"`
+	Text        string `json:"text,omitempty"`
+	FontSize    int    `json:"font_size,omitempty"`
 }
 
 // SceneGeometryLimits is the renderer's current per-scene geometry contract.
 type SceneGeometryLimits struct {
-	CanvasWidth    int `json:"canvas_width"`
-	CanvasHeight   int `json:"canvas_height"`
-	LayerMaxY      int `json:"layer_max_y"`
-	MinBoxSize     int `json:"minimum_box_size"`
-	MaxLayers      int `json:"max_layers"`
-	MaxEntryFrames int `json:"max_entry_frames"`
+	CanvasWidth          int                 `json:"canvas_width"`
+	CanvasHeight         int                 `json:"canvas_height"`
+	LayerMaxY            int                 `json:"layer_max_y"`
+	MinBoxSize           int                 `json:"minimum_box_size"`
+	MinAccentWidth       int                 `json:"minimum_accent_thickness"`
+	MinAccentLength      int                 `json:"minimum_accent_length"`
+	MinAccentRatio       int                 `json:"minimum_accent_aspect_ratio"`
+	MaxLayers            int                 `json:"max_layers"`
+	MaxEntryFrames       int                 `json:"max_entry_frames"`
+	MaxGraphicElements   int                 `json:"max_graphic_elements"`
+	GraphicCoordinateMax int                 `json:"graphic_coordinate_max"`
+	GraphicKinds         []string            `json:"graphic_kinds"`
+	Keyframes            SceneKeyframeLimits `json:"keyframes"`
+}
+
+type SceneKeyframeLimits struct {
+	MinCount           int      `json:"min_count"`
+	MaxCount           int      `json:"max_count"`
+	FirstFrame         int      `json:"first_frame"`
+	MaxX               int      `json:"max_abs_x"`
+	MaxY               int      `json:"max_abs_y"`
+	MaxZ               int      `json:"max_abs_z"`
+	MaxRotateX         int      `json:"max_abs_rotate_x"`
+	MaxRotateY         int      `json:"max_abs_rotate_y"`
+	MaxRotateZ         int      `json:"max_abs_rotate_z"`
+	MinScalePercent    int      `json:"min_scale_percent"`
+	MaxScalePercent    int      `json:"max_scale_percent"`
+	MinOpacityPercent  int      `json:"min_opacity_percent"`
+	MaxOpacityPercent  int      `json:"max_opacity_percent"`
+	EntryFramesMustBe0 bool     `json:"entry_frames_must_be_zero"`
+	AllowedEase        []string `json:"allowed_ease"`
 }
 
 func SceneGeometryContract() SceneGeometryLimits {
-	return SceneGeometryLimits{CanvasWidth: 720, CanvasHeight: 1280, LayerMaxY: 1000, MinBoxSize: 20, MaxLayers: 12, MaxEntryFrames: 30}
+	return SceneGeometryLimits{
+		CanvasWidth: 720, CanvasHeight: 1280, LayerMaxY: 1000, MinBoxSize: 20,
+		MinAccentWidth: 4, MinAccentLength: 20, MinAccentRatio: 4, MaxLayers: 12, MaxEntryFrames: 30,
+		MaxGraphicElements: 24, GraphicCoordinateMax: 1000, GraphicKinds: []string{"rect", "circle", "line", "arrow", "text"},
+		Keyframes: SceneKeyframeLimits{
+			MinCount: 2, MaxCount: 12, FirstFrame: 0, MaxX: 1000, MaxY: 1280, MaxZ: 400,
+			MaxRotateX: 180, MaxRotateY: 180, MaxRotateZ: 360,
+			MinScalePercent: 10, MaxScalePercent: 250, MinOpacityPercent: 0, MaxOpacityPercent: 100,
+			EntryFramesMustBe0: true, AllowedEase: []string{"none", "power2.out", "power2.inOut", "power3.out"},
+		},
+	}
 }
 
 var sceneColor = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
 
 func validSceneBox(b SceneBox, height int, frames int64) bool {
 	limits := SceneGeometryContract()
-	return b.X >= 0 && b.Y >= 0 && b.W >= limits.MinBoxSize && b.H >= limits.MinBoxSize &&
+	return validSceneBoxWithSizeRule(b, height, frames, b.W >= limits.MinBoxSize && b.H >= limits.MinBoxSize)
+}
+
+func validSceneLayerBox(b SceneBox, height int, frames int64, kind string) bool {
+	limits := SceneGeometryContract()
+	minimumSizeOK := b.W >= limits.MinBoxSize && b.H >= limits.MinBoxSize
+	if !minimumSizeOK && (kind == "shape" || kind == "beam") {
+		shortSide, longSide := min(b.W, b.H), max(b.W, b.H)
+		minimumSizeOK = shortSide >= limits.MinAccentWidth && longSide >= limits.MinAccentLength && longSide >= shortSide*limits.MinAccentRatio
+	}
+	return validSceneBoxWithSizeRule(b, height, frames, minimumSizeOK)
+}
+
+func validSceneBoxWithSizeRule(b SceneBox, height int, frames int64, minimumSizeOK bool) bool {
+	limits := SceneGeometryContract()
+	return b.X >= 0 && b.Y >= 0 && minimumSizeOK &&
 		b.W <= limits.CanvasWidth && b.H <= height && b.X <= limits.CanvasWidth-b.W && b.Y <= height-b.H &&
 		b.Radius >= 0 && b.Radius <= min(b.W, b.H)/2 &&
 		b.Rotation >= -180 && b.Rotation <= 180 && b.Entry >= 0 &&
@@ -79,7 +151,94 @@ func validSceneBox(b SceneBox, height int, frames int64) bool {
 // source text or media contents are included in errors.
 func sceneBoxError(scene, layer int, b SceneBox, height int, frames int64) error {
 	limits := SceneGeometryContract()
-	return fmt.Errorf("scene %d layer %d invalid box x=%d y=%d width=%d height=%d radius=%d rotation=%d entry=%d; bounds min_size=%d max_width=%d max_height=%d max_entry=%d available_frames=%d", scene, layer, b.X, b.Y, b.W, b.H, b.Radius, b.Rotation, b.Entry, limits.MinBoxSize, limits.CanvasWidth, height, limits.MaxEntryFrames, frames)
+	return fmt.Errorf("scene %d layer %d invalid box x=%d y=%d width=%d height=%d radius=%d rotation=%d entry=%d; bounds min_size=%d max_width=%d max_height=%d max_x=%d max_y=%d max_radius=%d rotation_range=-180..180 max_entry=%d available_frames=%d",
+		scene, layer, b.X, b.Y, b.W, b.H, b.Radius, b.Rotation, b.Entry, limits.MinBoxSize,
+		limits.CanvasWidth, height, limits.CanvasWidth-b.W, height-b.H, min(b.W, b.H)/2, limits.MaxEntryFrames, frames)
+}
+
+func sceneLayerBoxError(scene, layer int, b SceneBox, height int, frames int64, kind string) error {
+	limits := SceneGeometryContract()
+	return fmt.Errorf("scene %d layer %d invalid %s box x=%d y=%d width=%d height=%d radius=%d rotation=%d entry=%d; minimum is %dx%d, except shape/beam accent lines require short_side>=%d long_side>=%d aspect_ratio>=%d; bounds max_width=%d max_height=%d max_x=%d max_y=%d max_radius=%d rotation_range=-180..180 max_entry=%d available_frames=%d",
+		scene, layer, kind, b.X, b.Y, b.W, b.H, b.Radius, b.Rotation, b.Entry,
+		limits.MinBoxSize, limits.MinBoxSize, limits.MinAccentWidth, limits.MinAccentLength, limits.MinAccentRatio,
+		limits.CanvasWidth, height, limits.CanvasWidth-b.W, height-b.H, min(b.W, b.H)/2, limits.MaxEntryFrames, frames)
+}
+
+func validateSceneGraphic(g SceneGraphic, plan EditingPlan, startFrame, endFrame int64) error {
+	if len(g.Elements) == 0 || len(g.Elements) > 24 {
+		return errors.New("infographic must contain 1..24 typed elements")
+	}
+	for i, e := range g.Elements {
+		if e.X < 0 || e.X > 1000 || e.Y < 0 || e.Y > 1000 || e.StrokeWidth < 0 || e.StrokeWidth > 40 ||
+			(e.Color != "" && !sceneColor.MatchString(e.Color)) || (e.Stroke != "" && !sceneColor.MatchString(e.Stroke)) {
+			return fmt.Errorf("infographic element %d has invalid coordinates, stroke width, or color", i)
+		}
+		switch e.Kind {
+		case "rect", "circle":
+			if e.Width < 1 || e.Width > 1000-e.X || e.Height < 1 || e.Height > 1000-e.Y || e.Color == "" || e.Text != "" || e.FontSize != 0 {
+				return fmt.Errorf("infographic element %d has invalid %s geometry or fields", i, e.Kind)
+			}
+		case "line", "arrow":
+			if (e.Width == 0 && e.Height == 0) || e.X+e.Width < 0 || e.X+e.Width > 1000 || e.Y+e.Height < 0 || e.Y+e.Height > 1000 ||
+				e.Color == "" || e.StrokeWidth < 1 || e.Text != "" || e.FontSize != 0 {
+				return fmt.Errorf("infographic element %d has invalid %s geometry or fields", i, e.Kind)
+			}
+		case "text":
+			if e.Width < 1 || e.Height < 1 || e.Width > 1000-e.X || e.Height > 1000-e.Y || e.FontSize < 12 || e.FontSize > 80 ||
+				e.Color == "" || e.Stroke != "" || strings.TrimSpace(e.Text) == "" || utf8.RuneCountInString(e.Text) > 28 {
+				return fmt.Errorf("infographic text element %d has invalid geometry, style, or text length", i)
+			}
+			if caption, ok := sceneCaptionExactMatch(plan, startFrame, endFrame, e.Text); ok {
+				return fmt.Errorf("infographic text element %d text %q duplicates complete overlapping source caption %q (start_frame=%d,end_frame=%d) in active_text_interval={start_frame:%d,end_frame:%d}; use a meaningful strict shorter exact substring, omit the text element, or remove the infographic if no source-grounded visual remains", i, e.Text, caption.Text, caption.StartFrame, caption.EndFrame, startFrame, endFrame)
+			}
+			if !sceneCaptionContains(plan, startFrame, endFrame, e.Text) {
+				captions, omitted := sceneOverlappingCaptions(plan, startFrame, endFrame, 8)
+				encoded, _ := json.Marshal(captions)
+				return fmt.Errorf("infographic text element %d text %q is not an exact substring of any overlapping source caption; active_text_interval={start_frame:%d,end_frame:%d} overlapping_source_captions=%s omitted_caption_count=%d. Choose a meaningful strict shorter exact excerpt from one listed caption, omit the text element, or remove the infographic if no source-grounded visual remains", i, e.Text, startFrame, endFrame, encoded, omitted)
+			}
+		default:
+			return fmt.Errorf("infographic element %d has unsupported kind %q", i, e.Kind)
+		}
+	}
+	return nil
+}
+
+func sceneCaptionContains(plan EditingPlan, startFrame, endFrame int64, text string) bool {
+	for _, c := range plan.Captions {
+		if c.StartFrame < endFrame && c.EndFrame > startFrame && strings.Contains(c.Text, text) {
+			return true
+		}
+	}
+	return false
+}
+
+func sceneCaptionIsExact(plan EditingPlan, startFrame, endFrame int64, text string) bool {
+	_, ok := sceneCaptionExactMatch(plan, startFrame, endFrame, text)
+	return ok
+}
+
+func sceneCaptionExactMatch(plan EditingPlan, startFrame, endFrame int64, text string) (EditingCaption, bool) {
+	for _, c := range plan.Captions {
+		if c.StartFrame < endFrame && c.EndFrame > startFrame && c.Text == text {
+			return c, true
+		}
+	}
+	return EditingCaption{}, false
+}
+
+func sceneOverlappingCaptions(plan EditingPlan, startFrame, endFrame int64, limit int) ([]map[string]any, int) {
+	captions := []map[string]any{}
+	total := 0
+	for _, c := range plan.Captions {
+		if c.StartFrame >= endFrame || c.EndFrame <= startFrame {
+			continue
+		}
+		total++
+		if len(captions) < limit {
+			captions = append(captions, map[string]any{"start_frame": c.StartFrame, "end_frame": c.EndFrame, "text": c.Text})
+		}
+	}
+	return captions, total - len(captions)
 }
 
 func (p SceneProgram) Validate(plan EditingPlan) error {
@@ -90,28 +249,60 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 	limits := SceneGeometryContract()
 	for sceneIndex, s := range p.Scenes {
 		n := s.EndFrame - s.StartFrame
+		if s.StartFrame != end || n <= 0 || n > 900 || s.EndFrame > plan.Frames {
+			return fmt.Errorf("scene %d invalid interval start=%d end=%d previous_end=%d plan_frames=%d", sceneIndex, s.StartFrame, s.EndFrame, end, plan.Frames)
+		}
 		if !validSceneBox(s.Presenter, limits.CanvasHeight, n) {
 			return sceneBoxError(sceneIndex, -1, s.Presenter, limits.CanvasHeight, n)
 		}
-		if s.StartFrame != end || n <= 0 || n > 900 || s.EndFrame > plan.Frames ||
-			!sceneColor.MatchString(s.Background) || len(s.Layers) > limits.MaxLayers ||
-			s.BackdropBlur < 0 || s.BackdropBlur > 24 || s.FlashFrames < 0 || s.FlashFrames > 12 || int64(s.FlashFrames) >= n ||
-			!validSceneKeys(s.PresenterMotion, n, s.Presenter.Entry) {
-			return errors.New("invalid scene interval, geometry or background")
+		if !sceneColor.MatchString(s.Background) {
+			return fmt.Errorf("scene %d invalid background color", sceneIndex)
+		}
+		if len(s.Layers) > limits.MaxLayers {
+			return fmt.Errorf("scene %d layer count=%d exceeds maximum=%d", sceneIndex, len(s.Layers), limits.MaxLayers)
+		}
+		if s.BackdropBlur < 0 || s.BackdropBlur > 24 {
+			return fmt.Errorf("scene %d backdrop_blur=%d outside 0..24", sceneIndex, s.BackdropBlur)
+		}
+		if s.FlashFrames < 0 || s.FlashFrames > 12 || int64(s.FlashFrames) >= n {
+			return fmt.Errorf("scene %d flash_frames=%d invalid for duration=%d", sceneIndex, s.FlashFrames, n)
+		}
+		if len(s.PresenterMotion) > 0 && s.Presenter.Entry != 0 {
+			return fmt.Errorf("scene %d presenter_motion requires presenter.entry_frames=0 when keyframes are present; got %d", sceneIndex, s.Presenter.Entry)
+		}
+		if !validSceneKeys(s.PresenterMotion, n, s.Presenter.Entry) {
+			return fmt.Errorf("scene %d presenter motion keyframes invalid count=%d duration=%d entry=%d", sceneIndex, len(s.PresenterMotion), n, s.Presenter.Entry)
 		}
 		for layerIndex, l := range s.Layers {
 			endOffset := sceneLayerEnd(l, n)
-			if !validSceneBox(l.Box, limits.LayerMaxY, endOffset-int64(l.Delay)) {
-				return sceneBoxError(sceneIndex, layerIndex, l.Box, limits.LayerMaxY, endOffset-int64(l.Delay))
+			if !validSceneLayerBox(l.Box, limits.LayerMaxY, endOffset-int64(l.Delay), l.Kind) {
+				return sceneLayerBoxError(sceneIndex, layerIndex, l.Box, limits.LayerMaxY, endOffset-int64(l.Delay), l.Kind)
 			}
-			if l.Delay < 0 || int64(l.Delay) >= n || endOffset <= int64(l.Delay) || endOffset > n ||
-				!validSceneKeys(l.Keyframes, endOffset-int64(l.Delay), l.Box.Entry) ||
-				l.Depth < -15 || l.Depth > 30 ||
-				!sceneColor.MatchString(l.Color) || l.MoveX < -720 || l.MoveX > 720 || l.MoveY < -1000 || l.MoveY > 1000 {
-				return errors.New("invalid scene layer")
+			if l.Delay < 0 || int64(l.Delay) >= n || endOffset <= int64(l.Delay) || endOffset > n {
+				return fmt.Errorf("scene %d layer %d invalid timing delay=%d end_offset=%d scene_duration=%d", sceneIndex, layerIndex, l.Delay, endOffset, n)
+			}
+			layerStart, layerEnd := s.StartFrame+int64(l.Delay), s.StartFrame+endOffset
+			keyframeDuration := endOffset - int64(l.Delay)
+			if len(l.Keyframes) > 0 && l.Box.Entry != 0 {
+				return fmt.Errorf("scene %d layer %d keyframes require box.entry_frames=0 when keyframes are present; got %d", sceneIndex, layerIndex, l.Box.Entry)
+			}
+			if !validSceneKeys(l.Keyframes, keyframeDuration, l.Box.Entry) {
+				return fmt.Errorf("scene %d layer %d keyframes invalid count=%d duration=%d entry=%d", sceneIndex, layerIndex, len(l.Keyframes), keyframeDuration, l.Box.Entry)
+			}
+			if l.Depth < -15 || l.Depth > 30 {
+				return fmt.Errorf("scene %d layer %d depth=%d outside -15..30", sceneIndex, layerIndex, l.Depth)
+			}
+			if !sceneColor.MatchString(l.Color) {
+				return fmt.Errorf("scene %d layer %d invalid color", sceneIndex, layerIndex)
+			}
+			if l.MoveX < -720 || l.MoveX > 720 || l.MoveY < -1000 || l.MoveY > 1000 {
+				return fmt.Errorf("scene %d layer %d entry offset out of bounds x=%d y=%d", sceneIndex, layerIndex, l.MoveX, l.MoveY)
 			}
 			if l.Kind != "image" && l.Asset != 0 {
 				return errors.New("asset index only valid for image layer")
+			}
+			if (l.Kind == "infographic") != (l.Graphic != nil) {
+				return fmt.Errorf("scene %d layer %d infographic requires exactly one typed graphic", sceneIndex, layerIndex)
 			}
 			switch l.Kind {
 			case "shape", "plate", "beam":
@@ -126,20 +317,25 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 				if s.StartFrame+int64(l.Delay) < a.Start || s.StartFrame+endOffset > a.End {
 					return errors.New("image layer outside its approved placement interval")
 				}
+			case "infographic":
+				if l.Text != "" {
+					return fmt.Errorf("scene %d layer %d infographic must keep text in typed graphic elements", sceneIndex, layerIndex)
+				}
+				if err := validateSceneGraphic(*l.Graphic, plan, layerStart, layerEnd); err != nil {
+					return fmt.Errorf("scene %d layer %d: %w", sceneIndex, layerIndex, err)
+				}
 			case "text", "document":
 				if !utf8.ValidString(l.Text) || strings.TrimSpace(l.Text) == "" || utf8.RuneCountInString(l.Text) > 28 ||
 					strings.ContainsAny(l.Text, "\r\n") {
 					return errors.New("invalid scene layer text")
 				}
 				found := false
-				for _, c := range plan.Captions {
-					if c.StartFrame < s.EndFrame && c.EndFrame > s.StartFrame && strings.Contains(c.Text, l.Text) {
-						found = true
-						break
-					}
-				}
+				found = sceneCaptionContains(plan, layerStart, layerEnd, l.Text)
 				if !found {
 					return errors.New("scene text must quote overlapping source captions")
+				}
+				if sceneCaptionIsExact(plan, layerStart, layerEnd, l.Text) {
+					return fmt.Errorf("scene %d layer %d repeats a complete subtitle; use one short visual label", sceneIndex, layerIndex)
 				}
 			default:
 				return errors.New("unknown scene primitive")

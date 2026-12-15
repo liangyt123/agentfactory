@@ -20,7 +20,7 @@ func TestACPBridgeConfig(t *testing.T) {
 		config map[string]any
 		ok     bool
 	}{
-		{"acp", map[string]any{"Transport": "acp", "Parallel": 2, "ACP": map[string]any{"Command": os.Args[0], "Revision": "fixture"}}, true},
+		{"acp", map[string]any{"Transport": "acp", "Parallel": 2, "ACP": map[string]any{"Command": os.Args[0], "Args": []string{"-test.run=^TestACPDecisionFixture$", "acp-decision-fixture"}, "Revision": "fixture"}}, true},
 		{"missing ACP", map[string]any{"Transport": "acp", "Parallel": 1}, false},
 		{"relative command", map[string]any{"Transport": "acp", "Parallel": 1, "ACP": map[string]any{"Command": "agent", "Revision": "fixture"}}, false},
 		{"mixed fields", map[string]any{"Transport": "acp", "Parallel": 1, "Tool": "review", "ACP": map[string]any{"Command": os.Args[0], "Revision": "fixture"}}, false},
@@ -220,6 +220,38 @@ func TestACPBatchBudget(t *testing.T) {
 	}
 }
 
+func TestACPLengthLimitDetection(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason, payload string
+		want                  bool
+	}{
+		{name: "ACP stop reason", reason: "max_tokens", want: true},
+		{name: "embedded provider marker", payload: `{"$finish_reason":"length"}`, want: true},
+		{name: "ordinary completion", reason: "end_turn", payload: `{"status":"ok"}`, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := acpOutputWasLengthLimited(tc.reason) || acpPayloadWasLengthLimited(tc.payload); got != tc.want {
+				t.Fatalf("length detection = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestExtractACPEnvelopeWithTransportSuffix(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	valid := `{"schema":"agentfactory.external-decision-response/v1","request_sha256":"` + hash + `","reviewer":"ACP","result":{"value":"brace } and escaped quote \\\" ok"}}`
+	got := extractACPEnvelope([]byte(valid+"</textarea>"), hash)
+	if string(got) != valid {
+		t.Fatalf("complete envelope with transport suffix was not isolated: %s", got)
+	}
+	if got := extractACPEnvelope([]byte(valid+"</textarea>"), strings.Repeat("b", 64)); got != nil {
+		t.Fatal("accepted envelope for a different request")
+	}
+	if got := extractACPEnvelope([]byte(strings.TrimSuffix(valid, "}")+"</textarea>"), hash); got != nil {
+		t.Fatal("accepted incomplete envelope")
+	}
+}
+
 // Fixture returns malformed JSON first and a valid response on a later turn.
 // The rejected bytes must remain available for diagnosing the repair.
 func TestACPJSONRepairFixture(t *testing.T) {
@@ -314,5 +346,23 @@ func TestACPJSONRepairIsBoundAndRecorded(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(p.root, "000001-test", "accepted.json")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestACPTaskResultNormalizerWrapsOnlyDeclaredFields(t *testing.T) {
+	request := decisionRequest{OutputSpecification: &decisionOutputSpecification{Shape: json.RawMessage(`{"type":"object","properties":{"items":{"type":"array"}}}`)}}
+	hash := strings.Repeat("a", 64)
+	raw := []byte(`{"schema":"agentfactory.external-decision-response/v1","request_sha256":"` + hash + `","reviewer":"ACP","items":[]}`)
+	wrapped := normalizeACPTaskResult(raw, request, hash)
+	if len(wrapped) == 0 {
+		t.Fatal("expected task result to be wrapped")
+	}
+	var got decisionResponse
+	if err := decodeDecision(wrapped, &got); err != nil || got.RequestSHA256 != hash || string(got.Result) != `{"items":[]}` {
+		t.Fatalf("unexpected normalized envelope: %+v err=%v", got, err)
+	}
+	unknown := []byte(strings.Replace(string(raw), `"items":[]`, `"other":[]`, 1))
+	if normalizeACPTaskResult(unknown, request, hash) != nil {
+		t.Fatal("wrapped undeclared root result field")
 	}
 }

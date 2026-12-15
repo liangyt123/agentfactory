@@ -56,3 +56,40 @@ func TestFocusFusesMeasuredRetakeAndPreservesSurroundings(t *testing.T) {
 		t.Fatal("uncertain fusion accepted")
 	}
 }
+
+func TestFocusProbesAndFusesLowConfidenceShortWord(t *testing.T) {
+	source := videoingest.Source{SHA256: strings.Repeat("b", 64), DurationMS: 6000}
+	base := videoingest.Speech{SchemaVersion: "agentfactory.asr/v1", SourceSHA256: source.SHA256, DurationMS: 6000, Provider: "fixture", Model: "fixture", Language: "zh", Segments: []videoingest.SpeechSegment{{
+		Start: 1, End: 3.3, Text: "前原后", Words: []videoingest.SpeechWord{
+			{Start: 1, End: 1.4, Text: "前", Probability: .9},
+			{Start: 2, End: 2.4, Text: "原", Probability: .4},
+			{Start: 3, End: 3.3, Text: "后", Probability: .9},
+		},
+	}}}
+	w := asrWindow{First: 0, End: 1, StartMS: 0, EndMS: 4000}
+	windows, err := focusASRWindows(base, w)
+	if err != nil || len(windows) != 4 {
+		t.Fatal(windows, err)
+	}
+	probes := make([]asrHypothesis, len(windows))
+	for i, window := range windows {
+		probes[i].Window = window
+	}
+	probes[0].Alternative = []videoingest.SpeechSegment{{Start: 2, End: 2.2, Text: "改", Words: []videoingest.SpeechWord{{Start: 2, End: 2.2, Text: "改", Probability: .8}}}}
+	probes[1].Alternative = []videoingest.SpeechSegment{{Start: 2.2, End: 2.4, Text: "词", Words: []videoingest.SpeechWord{{Start: 2.2, End: 2.4, Text: "词", Probability: .8}}}}
+	decision := asrFocusDecision{Status: "resolved", Reason: "overlapping measured context supports the split", Patches: []asrFocusPatch{{
+		First: 1, End: 2, Parts: []asrFocusSpan{{Probe: 0, First: 0, End: 1}, {Probe: 1, First: 0, End: 1}},
+	}}}
+	got, err := fuseASRFocus(base, source, w, probes, decision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := speechWords(got)
+	var text strings.Builder
+	for _, word := range words {
+		text.WriteString(word.Text)
+	}
+	if text.String() != "前改词后" {
+		t.Fatal(got)
+	}
+}

@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,8 +71,31 @@ func loadCompositionMedia(ctx context.Context, store artifact.Store, root string
 	return out, video, srt, nil
 }
 
+func loadCompositionMediaFromRoots(ctx context.Context, store artifact.Store, roots []string, ref artifact.Ref) (roughCutExport, string, string, string, error) {
+	var lastErr error
+	for _, root := range roots {
+		if root == "" {
+			continue
+		}
+		export, video, subtitles, err := loadCompositionMedia(ctx, store, root, ref)
+		if err == nil {
+			return export, video, subtitles, root, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no authorized media roots configured")
+	}
+	return roughCutExport{}, "", "", "", lastErr
+}
+
+func resolveCompositionMediaRoot(ctx context.Context, store artifact.Store, roots []string, ref artifact.Ref) (string, error) {
+	_, _, _, root, err := loadCompositionMediaFromRoots(ctx, store, roots, ref)
+	return root, err
+}
+
 func transcribeCompositionMedia(ctx context.Context, store artifact.Store, resources productionResources, ref artifact.Ref) (productionValues, error) {
-	export, video, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, ref)
+	export, video, _, _, err := loadCompositionMediaFromRoots(ctx, store, resources.mediaRoots(), ref)
 	if err != nil {
 		return nil, err
 	}
@@ -88,16 +111,26 @@ func transcribeCompositionMedia(ctx context.Context, store artifact.Store, resou
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
 	script, dest := filepath.Join(dir, "asr.py"), filepath.Join(dir, "result")
 	if err := os.WriteFile(script, roughCutASRScript, 0600); err != nil {
 		return nil, err
 	}
+	device, computeType, err := asrExecutionConfig()
+	if err != nil {
+		return nil, err
+	}
 	cmd := exec.CommandContext(ctx, resources.ASRPython, script, "--source", video, "--model-dir", resources.ASRModel,
-		"--language", original.Language, "--device", "cpu", "--compute-type", "int8", "--output", dest)
-	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-	if err := cmd.Run(); err != nil {
-		return nil, errors.New("offline output ASR failed")
+		"--language", original.Language, "--device", device, "--compute-type", computeType, "--output", dest)
+	logPath := filepath.Join(dir, "asr.log")
+	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stdout, cmd.Stderr = log, log
+	runErr := cmd.Run()
+	closeErr := log.Close()
+	if runErr != nil || closeErr != nil {
+		return nil, fmt.Errorf("offline output ASR failed (device=%s compute_type=%s diagnostics=%s): %w", device, computeType, logPath, errors.Join(runErr, closeErr))
 	}
 	var speech videoingest.Speech
 	if err := decodeCutFile(filepath.Join(dest, "transcript.json"), &speech); err != nil {
@@ -171,4 +204,12 @@ func verifyCompositionMedia(ctx context.Context, store artifact.Store, root, sou
 		return nil, errors.New("rendered media failed scoped verification; receipt " + ref.SHA256)
 	}
 	return capabilityOutput("receipt", ref)
+}
+
+func verifyCompositionMediaFromRoots(ctx context.Context, store artifact.Store, roots []string, source string, media, transcript artifact.Ref, attemptRef *artifact.Ref) (productionValues, error) {
+	root, err := resolveCompositionMediaRoot(ctx, store, roots, media)
+	if err != nil {
+		return nil, err
+	}
+	return verifyCompositionMedia(ctx, store, root, source, media, transcript, attemptRef)
 }

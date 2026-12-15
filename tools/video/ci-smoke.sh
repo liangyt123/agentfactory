@@ -6,6 +6,8 @@ set -euo pipefail
 : "${AF_PYTHON:?absolute python executable}"
 : "${AF_HF_NODE:?absolute node executable}"
 : "${AF_HF_ENTRY:?absolute installed HyperFrames entry}"
+# Fail at setup if the runner's FFmpeg package cannot encode the required H.264.
+source tools/video/activate-ffmpeg.sh
 mkdir -p "$AF_CI_ROOT"
 espeak-ng -v en-us -s 135 -w "$AF_CI_ROOT/voice.wav" \
   'A rabbit lives in a garden. The rabbit eats green grass.'

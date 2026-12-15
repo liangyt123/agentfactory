@@ -33,19 +33,20 @@ func replayASRWindowReview(ctx context.Context, store artifact.Store, source vid
 	seen := map[int]bool{}
 	for _, f := range e.Focus {
 		i := f.Window
-		if i < 0 || i >= len(windows) || seen[i] || choices[i].Choice != "uncertain" || measured[i].Window != windows[i] {
+		if i < 0 || i >= len(windows) || seen[i] || choices[i].Choice != "uncertain" || measured[i].Window != windows[i] || !sameRecipeJSON(choices[i].FocusWords, f.Targets) {
 			return empty, errors.New("unbound focus checkpoint")
 		}
 		probes, err := artifact.ReadJSON[[]asrHypothesis](ctx, store, f.Probes, maxArtifact)
 		if err != nil {
 			return empty, err
 		}
-		fused, err := fuseASRFocus(base, source, windows[i], probes, f.Decision)
+		fused, err := fuseASRFocus(base, source, windows[i], probes, f.Decision, f.Targets...)
 		if err != nil {
 			return empty, err
 		}
 		measured[i].Alternative = fused
 		choices[i].Choice = "replace"
+		choices[i].FocusWords = nil
 		seen[i] = true
 	}
 	revised, err := applyASRWindowReview(base, source, windows, measured, choices)

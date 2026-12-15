@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -47,6 +49,32 @@ func TestBoundProductionExecutesRealAlgorithmDAG(t *testing.T) {
 	}
 	if string(out["find"]["index"]) != "1" || string(out["check"]["valid"]) != "true" || versions["find"] != "algorithm/lower_bound@v1" {
 		t.Fatalf("incorrect algorithm execution: %v %v", out, versions)
+	}
+}
+
+func TestExecuteBoundProductionDurableReusesCommittedResult(t *testing.T) {
+	var executions atomic.Int32
+	field := contractField("value", "integer")
+	proposal := recipeProposal{
+		Inputs: []recipeField{field},
+		Steps:  []recipeStep{{ID: "step", Owner: "plugin", Execution: "tool", CapabilityID: "count", Inputs: []recipeField{field}, Outputs: []recipeField{field}, Bindings: []recipeBinding{{Input: "value", Source: "request", Output: "value"}}}},
+	}
+	catalog := []productionHandler{{
+		Descriptor: productionCapabilityDescriptor{Domain: "test", ID: "count", Version: "v1", Purpose: "count once", Inputs: []recipeField{field}, Outputs: []recipeField{field}},
+		Execute: func(_ context.Context, in productionValues) (productionValues, error) {
+			executions.Add(1)
+			return in, nil
+		},
+	}}
+	db := filepath.Join(t.TempDir(), "workflow.sqlite")
+	request := productionValues{"value": json.RawMessage("7")}
+	for i := 0; i < 2; i++ {
+		if _, _, err := executeBoundProductionDurable(context.Background(), proposal, "test", request, catalog, 0, db, "test-video-run"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := executions.Load(); got != 1 {
+		t.Fatalf("committed durable node reran: executions=%d", got)
 	}
 }
 

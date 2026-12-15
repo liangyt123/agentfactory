@@ -21,6 +21,7 @@ func isArtifactContract(kind string) bool {
 type productionResources struct {
 	Source                 string
 	OutputRoot             string
+	MediaRoots             []string
 	RuntimeCatalog         string
 	GameImage              string
 	ASRPython              string
@@ -35,6 +36,29 @@ type productionResources struct {
 	CaptionPreflight       *artifact.Ref
 	CaptionResolution      *artifact.Ref
 	SkipCaptionAudioReview bool
+}
+
+func (r productionResources) mediaRoots() []string {
+	roots := make([]string, 0, 1+len(r.MediaRoots))
+	if r.OutputRoot != "" {
+		roots = append(roots, r.OutputRoot)
+	}
+	for _, root := range r.MediaRoots {
+		if root == "" {
+			continue
+		}
+		duplicate := false
+		for _, existing := range roots {
+			if filepath.Clean(existing) == filepath.Clean(root) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			roots = append(roots, root)
+		}
+	}
+	return roots
 }
 
 func contractField(name, kind string) recipeField {
@@ -125,6 +149,10 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				return fn(ctx, values)
 			},
 		})
+	}
+	addVersion := func(version, domain, id, purpose string, in, result []recipeField, replay, reuse bool, fn func(context.Context, productionValues) (productionValues, error)) {
+		add(domain, id, purpose, in, result, replay, reuse, fn)
+		out[len(out)-1].Descriptor.Version = version
 	}
 	decision := contractField("decision", "artifact-cut-decision")
 	add("video", "roughcut_decision", "Compile an explicit approved roughcut EDL; structural only",
@@ -282,10 +310,10 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				if err != nil {
 					return nil, err
 				}
-				return verifyCompositionMedia(ctx, store, resources.OutputRoot, resources.Source, m, s, nil)
+				return verifyCompositionMediaFromRoots(ctx, store, resources.mediaRoots(), resources.Source, m, s, nil)
 			})
 		if resources.ASRModel != "" && resources.ASRPython != "" {
-			add("video", "roughcut_reasr", "Transcribe the rendered video using the explicitly configured offline ASR",
+			addVersion("v2", "video", "roughcut_reasr", "Transcribe the rendered video using the explicitly configured offline ASR and preserve execution diagnostics",
 				[]recipeField{contractField("media", "artifact-rendered-media")}, []recipeField{contractField("transcript", "artifact-speech")}, false, false,
 				func(ctx context.Context, in productionValues) (productionValues, error) {
 					m, err := capabilityRef(in, "media")
@@ -324,7 +352,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 			})
 	}
 	if resources.OutputRoot != "" {
-		add("video", "hyperframes_plan", "Compile source-bound captions and a controlled vertical presentation layout",
+		addVersion("v8", "video", "hyperframes_plan", "Compile source-bound captions and validated typed infographic scene layers for controlled vertical layout",
 			[]recipeField{contractField("media", "artifact-rendered-media"), contractField("transcript", "artifact-speech"), contractField("title", "string"), contractField("layout", "string")},
 			[]recipeField{contractField("editing_plan", "artifact-editing-plan")}, false, false,
 			func(ctx context.Context, in productionValues) (productionValues, error) {
@@ -340,7 +368,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				if json.Unmarshal(in["title"], &title) != nil || json.Unmarshal(in["layout"], &layout) != nil {
 					return nil, errors.New("invalid editing layout or title")
 				}
-				export, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, media)
+				export, source, _, _, err := loadCompositionMediaFromRoots(ctx, store, resources.mediaRoots(), media)
 				if err != nil {
 					return nil, err
 				}
@@ -402,7 +430,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				return capabilityOutput("editing_plan", result)
 			})
 		if resources.HFExecutable != "" {
-			add("video", "hyperframes_render", "Render a controlled local HyperFrames composition and inspect the actual MP4",
+			addVersion("v3", "video", "hyperframes_render", "Render source-bound HyperFrames compositions with single-caption template overlays and inspect the actual MP4",
 				[]recipeField{contractField("editing_plan", "artifact-editing-plan")},
 				[]recipeField{contractField("render", "artifact-hyperframes-render")}, false, false,
 				func(ctx context.Context, in productionValues) (productionValues, error) {
@@ -414,7 +442,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					if err != nil || record.Media == nil {
 						return nil, errors.New("composition requires an editing plan bound to rendered media")
 					}
-					_, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, *record.Media)
+					_, source, _, _, err := loadCompositionMediaFromRoots(ctx, store, resources.mediaRoots(), *record.Media)
 					if err != nil {
 						return nil, err
 					}

@@ -157,13 +157,27 @@ func externalDecision[T any](ctx context.Context, p *decisionProvider, purpose, 
 }
 
 func externalMediaDecision[T any](ctx context.Context, p *decisionProvider, purpose, prompt string, media []decisionMedia, validate func(T) error, specs ...decisionSpecification) (T, error) {
-	return externalMediaDecisionAttempt(ctx, p, purpose, prompt, media, validate, nil, specs...)
+	return externalMediaDecisionAttempt(ctx, p, purpose, prompt, media, validate, nil, nil, specs...)
+}
+
+type externalDecisionReceipt struct {
+	ID             string `json:"decision_id"`
+	RequestSHA256  string `json:"request_sha256"`
+	ResponseSHA256 string `json:"response_sha256"`
+	Reviewer       string `json:"reviewer"`
+	Scope          string `json:"scope"`
+	Replayed       bool   `json:"replayed"`
+}
+
+func externalMediaDecisionWithReceipt[T any](ctx context.Context, p *decisionProvider, purpose, prompt string, media []decisionMedia,
+	validate func(T) error, receipt *externalDecisionReceipt, specs ...decisionSpecification) (T, error) {
+	return externalMediaDecisionAttempt(ctx, p, purpose, prompt, media, validate, nil, receipt, specs...)
 }
 
 // externalMediaDecisionAttempt permits exactly one new, hash-bound request
 // after a complete response fails the authoritative domain validator. Transport,
 // identity, decoding, timeout and evidence-integrity failures are never repaired.
-func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvider, purpose, prompt string, media []decisionMedia, validate func(T) error, repair *decisionRepairContext, specs ...decisionSpecification) (T, error) {
+func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvider, purpose, prompt string, media []decisionMedia, validate func(T) error, repair *decisionRepairContext, receipt *externalDecisionReceipt, specs ...decisionSpecification) (T, error) {
 	var out T
 	if ctx == nil || p == nil || p.root == "" || !filepath.IsAbs(p.root) || len(prompt) == 0 || len(prompt) > 256<<10 ||
 		!recipeIdentifier.MatchString(purpose) || validate == nil {
@@ -171,6 +185,14 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 	}
 	if err := ctx.Err(); err != nil {
 		return out, err
+	}
+	if p.bridge != nil {
+		for _, item := range media {
+			if !p.bridge.supportsAttachment(item.Type) {
+				fmt.Fprintf(os.Stderr, "External decision blocked before dispatch: purpose=%s route=%s attachment=%s\n", purpose, p.bridge.routeName(), item.Type)
+				return out, fmt.Errorf("%s bridge cannot route %s; configure an authorized MCP media reviewer", p.bridge.routeName(), item.Type)
+			}
+		}
 	}
 	id := fmt.Sprintf("%06d-%s", p.counter.Add(1), purpose)
 	dir := filepath.Join(p.root, id)
@@ -208,9 +230,16 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 	hash := digest(raw)
 	p.pending.Add(1)
 	defer p.pending.Add(-1)
-	fmt.Fprintln(os.Stderr, "External decision requested:", request)
+	waitStarted := time.Now()
+	route := "host_file_handoff"
+	if p.bridge != nil {
+		route = p.bridge.routeName()
+	}
+	fmt.Fprintf(os.Stderr, "External decision waiting: id=%s purpose=%s route=%s attachments=%d wait_limit=%s request=%s response=%s\n",
+		id, purpose, route, len(attachments), p.wait, request, response)
 	ctx, cancel := context.WithTimeout(ctx, p.wait)
 	defer cancel()
+	nextProgress := waitStarted.Add(15 * time.Second)
 	replayed := false
 	if p.replay != nil {
 		replayed, err = p.replay.restore(ctx, dir, hash, packet)
@@ -227,6 +256,7 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 	defer ticker.Stop()
 	for {
 		if err := ctx.Err(); err != nil {
+			fmt.Fprintf(os.Stderr, "External decision stopped: id=%s purpose=%s elapsed=%s reason=%s\n", id, purpose, time.Since(waitStarted).Round(time.Second), err)
 			return out, fmt.Errorf("external decision pending at %s: %w", request, err)
 		}
 		raw, err := readDecision(response)
@@ -250,6 +280,7 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 				return out, err
 			}
 			if validationErr := validate(out); validationErr != nil {
+				fmt.Fprintf(os.Stderr, "External decision rejected: id=%s purpose=%s elapsed=%s; see private rejected.json\n", id, purpose, time.Since(waitStarted).Round(time.Second))
 				feedback := truncateDecisionFeedback(validationErr.Error(), 2048)
 				if err := writeDecision(filepath.Join(dir, "rejected.json"), map[string]any{
 					"request_sha256": hash, "response_sha256": digest(raw),
@@ -258,7 +289,14 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 					return out, err
 				}
 				if replayed {
-					return out, fmt.Errorf("replayed external decision failed current validation: %w", validationErr)
+					priorAccepted, replayErr := replayPriorDecisionAccepted(dir)
+					if replayErr != nil {
+						return out, replayErr
+					}
+					if priorAccepted {
+						return out, fmt.Errorf("replayed external decision failed current validation: %w", validationErr)
+					}
+					fmt.Fprintf(os.Stderr, "Rejected prior decision replayed as repair context: id=%s purpose=%s\n", id, purpose)
 				}
 				if repair != nil {
 					return out, fmt.Errorf("external decision rejected after one bounded repair: %w", validationErr)
@@ -267,16 +305,21 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 				if repairErr != nil {
 					return out, validationErr
 				}
-				return externalMediaDecisionAttempt(ctx, p, purpose, decisionRepairPrompt(prompt), media, validate, repairContext, specs...)
+				return externalMediaDecisionAttempt(ctx, p, purpose, decisionRepairPrompt(prompt), media, validate, repairContext, receipt, specs...)
 			}
 			scope := "validated response contract, not authenticated model identity"
 			if replayed {
 				scope = "replayed response contract, not fresh independent review or authenticated model identity"
 			}
-			receipt := map[string]any{"request_sha256": hash, "response_sha256": digest(raw), "reviewer": envelope.Reviewer, "scope": scope}
-			if err := writeDecision(filepath.Join(dir, "accepted.json"), receipt); err != nil {
+			acceptedReceipt := map[string]any{"request_sha256": hash, "response_sha256": digest(raw), "reviewer": envelope.Reviewer, "scope": scope}
+			if err := writeDecision(filepath.Join(dir, "accepted.json"), acceptedReceipt); err != nil {
 				return out, err
 			}
+			if receipt != nil {
+				*receipt = externalDecisionReceipt{ID: id, RequestSHA256: hash, ResponseSHA256: digest(raw),
+					Reviewer: envelope.Reviewer, Scope: scope, Replayed: replayed}
+			}
+			fmt.Fprintf(os.Stderr, "External decision accepted: id=%s purpose=%s elapsed=%s replayed=%t\n", id, purpose, time.Since(waitStarted).Round(time.Second), replayed)
 			return out, nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {
@@ -285,8 +328,28 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:
+			now := time.Now()
+			if !now.Before(nextProgress) {
+				fmt.Fprintf(os.Stderr, "External decision still waiting: id=%s purpose=%s elapsed=%s response_exists=false route=%s\n", id, purpose, now.Sub(waitStarted).Round(time.Second), route)
+				nextProgress = now.Add(15 * time.Second)
+			}
 		}
 	}
+}
+
+func replayPriorDecisionAccepted(dir string) (bool, error) {
+	raw, err := readDecision(filepath.Join(dir, "replay.json"))
+	if err != nil {
+		return false, fmt.Errorf("replayed decision acceptance scope unavailable: %w", err)
+	}
+	var receipt struct {
+		Schema        string `json:"schema"`
+		PriorAccepted bool   `json:"prior_accepted"`
+	}
+	if err := json.Unmarshal(raw, &receipt); err != nil || receipt.Schema != "agentfactory.external-decision-replay/v1" {
+		return false, errors.New("invalid replay acceptance scope")
+	}
+	return receipt.PriorAccepted, nil
 }
 
 func truncateDecisionFeedback(value string, maxBytes int) string {

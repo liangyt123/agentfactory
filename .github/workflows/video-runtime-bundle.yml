@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/video-runtime-bundle.yml'
       - 'tools/video/ci-runtime-bundle.sh'
+      - 'tools/video/requirements-runtime.txt'
 permissions:
   contents: read
 concurrency:

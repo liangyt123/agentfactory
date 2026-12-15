@@ -28,6 +28,8 @@ const (
 var (
 	factIDPattern     = regexp.MustCompile(`^kf-[a-f0-9]{64}$`)
 	evidenceIDPattern = regexp.MustCompile(`^ev-[a-f0-9]{64}$`)
+	unknownIDPattern  = regexp.MustCompile(`^unk-[a-f0-9]{64}$`)
+	digestPattern     = regexp.MustCompile(`^[a-f0-9]{64}$`)
 )
 
 type Origin string
@@ -64,14 +66,31 @@ type Detail struct {
 }
 
 type Verification struct {
-	Method      string       `json:"method"`
-	Authority   string       `json:"authority"`
-	Verifier    string       `json:"verifier"`
-	Outcome     string       `json:"outcome"`
-	Scope       string       `json:"scope"`
-	EvidenceIDs []string     `json:"evidence_ids"`
-	Receipt     artifact.Ref `json:"receipt"`
-	VerifiedAt  time.Time    `json:"verified_at"`
+	Method       string       `json:"method"`
+	Authority    string       `json:"authority"`
+	Verifier     string       `json:"verifier"`
+	Outcome      string       `json:"outcome"`
+	Scope        string       `json:"scope"`
+	Evaluation   string       `json:"evaluation_level,omitempty"`
+	SourceSHA256 string       `json:"source_sha256,omitempty"`
+	EvidenceIDs  []string     `json:"evidence_ids"`
+	Receipt      artifact.Ref `json:"receipt"`
+	VerifiedAt   time.Time    `json:"verified_at"`
+}
+
+// LawMetadata gives a fact's falsifiable claim an explicit, machine-checked
+// applicability scope. Evidence citations remain authoritative.
+type LawMetadata struct {
+	Schema                string   `json:"schema"`
+	Domain                string   `json:"domain"`
+	SourceSHA256          string   `json:"source_sha256,omitempty"`
+	Applicability         []string `json:"applicability"`
+	ExcludedConditions    []string `json:"excluded_conditions,omitempty"`
+	Predictions           []string `json:"predictions"`
+	Falsifiers            []string `json:"falsifiers"`
+	SupportingEvidenceIDs []string `json:"supporting_evidence_ids"`
+	ContradictingIDs      []string `json:"contradicting_evidence_ids,omitempty"`
+	OpenUnknownIDs        []string `json:"open_unknown_ids,omitempty"`
 }
 
 type Fact struct {
@@ -87,6 +106,7 @@ type Fact struct {
 	Limitations   []string       `json:"limitations,omitempty"`
 	Receipts      []artifact.Ref `json:"receipts,omitempty"`
 	Verification  *Verification  `json:"verification,omitempty"`
+	Law           *LawMetadata   `json:"law,omitempty"`
 	CreatedAt     time.Time      `json:"created_at"`
 }
 
@@ -102,6 +122,7 @@ type factPayload struct {
 	Limitations   []string       `json:"limitations,omitempty"`
 	Receipts      []artifact.Ref `json:"receipts,omitempty"`
 	Verification  *Verification  `json:"verification,omitempty"`
+	Law           *LawMetadata   `json:"law,omitempty"`
 }
 
 func factID(p factPayload) string {
@@ -116,8 +137,23 @@ func payload(f Fact) factPayload {
 		Statement: f.Statement, Origin: f.Origin, Status: f.Status,
 		Citations: append([]Citation(nil), f.Citations...), Details: append([]Detail(nil), f.Details...),
 		Limitations: append([]string(nil), f.Limitations...), Receipts: append([]artifact.Ref(nil), f.Receipts...),
-		Verification: f.Verification,
+		Verification: f.Verification, Law: cloneLaw(f.Law),
 	}
+}
+
+func cloneLaw(in *LawMetadata) *LawMetadata {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	out.Applicability = append([]string(nil), in.Applicability...)
+	out.ExcludedConditions = append([]string(nil), in.ExcludedConditions...)
+	out.Predictions = append([]string(nil), in.Predictions...)
+	out.Falsifiers = append([]string(nil), in.Falsifiers...)
+	out.SupportingEvidenceIDs = append([]string(nil), in.SupportingEvidenceIDs...)
+	out.ContradictingIDs = append([]string(nil), in.ContradictingIDs...)
+	out.OpenUnknownIDs = append([]string(nil), in.OpenUnknownIDs...)
+	return &out
 }
 
 // NewFact creates a candidate fact. The ID is stable for the same content and
@@ -195,6 +231,11 @@ func (f Fact) Validate() error {
 			}
 		}
 	}
+	if f.Law != nil {
+		if err := validateLaw(*f.Law, f.Citations); err != nil {
+			return err
+		}
+	}
 	for _, limitation := range f.Limitations {
 		if strings.TrimSpace(limitation) == "" || len(limitation) > 512 {
 			return errors.New("knowledge: invalid limitation")
@@ -232,6 +273,12 @@ func validateVerification(v Verification, citations []Citation) error {
 		v.Outcome != "passed" || v.Receipt.Validate() != nil || v.VerifiedAt.IsZero() || len(v.EvidenceIDs) == 0 || len(v.EvidenceIDs) > maxCitations {
 		return errors.New("knowledge: invalid verification receipt")
 	}
+	if v.Evaluation != "" && v.Evaluation != "in_scope" && v.Evaluation != "heldout_transfer" {
+		return errors.New("knowledge: invalid verification evaluation level")
+	}
+	if v.SourceSHA256 != "" && !digestPattern.MatchString(v.SourceSHA256) {
+		return errors.New("knowledge: invalid verification source digest")
+	}
 	switch v.Authority {
 	case "runtime", "automated_test", "human", "differential_test":
 	default:
@@ -245,6 +292,110 @@ func validateVerification(v Verification, citations []Citation) error {
 		seen[id] = true
 	}
 	return nil
+}
+
+func validateLaw(law LawMetadata, citations []Citation) error {
+	if law.Schema != "agentfactory.knowledge-law/v1" || strings.TrimSpace(law.Domain) == "" || len(law.Domain) > 128 ||
+		(law.SourceSHA256 != "" && !digestPattern.MatchString(law.SourceSHA256)) || len(law.Applicability) == 0 || len(law.Applicability) > 32 ||
+		len(law.ExcludedConditions) > 64 || len(law.Predictions) == 0 || len(law.Predictions) > 32 ||
+		len(law.Falsifiers) == 0 || len(law.Falsifiers) > 32 || len(law.SupportingEvidenceIDs) == 0 ||
+		len(law.SupportingEvidenceIDs) > maxCitations || len(law.ContradictingIDs) > maxCitations || len(law.OpenUnknownIDs) > 256 {
+		return errors.New("knowledge: invalid law metadata")
+	}
+	for _, values := range [][]string{law.Applicability, law.ExcludedConditions, law.Predictions, law.Falsifiers} {
+		for _, value := range values {
+			if strings.TrimSpace(value) == "" || len(value) > 512 {
+				return errors.New("knowledge: invalid law metadata text")
+			}
+		}
+	}
+	supports, contradicts := map[string]bool{}, map[string]bool{}
+	for _, c := range citations {
+		if c.Role == "supports" {
+			supports[c.EvidenceID] = true
+		}
+		if c.Role == "contradicts" {
+			contradicts[c.EvidenceID] = true
+		}
+	}
+	if !uniqueIDs(law.SupportingEvidenceIDs, evidenceIDPattern) || !uniqueIDs(law.ContradictingIDs, evidenceIDPattern) ||
+		!uniqueIDs(law.OpenUnknownIDs, unknownIDPattern) {
+		return errors.New("knowledge: invalid or duplicate law links")
+	}
+	for _, id := range law.SupportingEvidenceIDs {
+		if !supports[id] {
+			return errors.New("knowledge: law support does not match fact citations")
+		}
+	}
+	for _, id := range law.ContradictingIDs {
+		if !contradicts[id] {
+			return errors.New("knowledge: law contradiction does not match fact citations")
+		}
+	}
+	for id := range supports {
+		if !containsString(law.SupportingEvidenceIDs, id) {
+			return errors.New("knowledge: unindexed law support citation")
+		}
+	}
+	for id := range contradicts {
+		if !containsString(law.ContradictingIDs, id) {
+			return errors.New("knowledge: unindexed law contradiction citation")
+		}
+	}
+	return nil
+}
+
+func uniqueIDs(values []string, pattern *regexp.Regexp) bool {
+	seen := map[string]bool{}
+	for _, value := range values {
+		if !pattern.MatchString(value) || seen[value] {
+			return false
+		}
+		seen[value] = true
+	}
+	return true
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+type PlannerAdmission struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+}
+
+// AdmitForVideoPlanner is deny-by-default: only a verified law bound to the
+// exact source and slot class can become a planning constraint.
+func AdmitForVideoPlanner(f Fact, sourceSHA256, slotClass string) PlannerAdmission {
+	deny := func(reason string) PlannerAdmission { return PlannerAdmission{Decision: "excluded", Reason: reason} }
+	if f.Validate() != nil {
+		return deny("invalid_fact")
+	}
+	if f.Status != StatusExperimentallyVerified || f.Verification == nil {
+		return deny("not_independently_verified")
+	}
+	if f.Law == nil || f.Law.Domain != "video_editing" {
+		return deny("missing_typed_law_scope")
+	}
+	if !digestPattern.MatchString(sourceSHA256) || slotClass == "" {
+		return deny("missing_planner_scope")
+	}
+	if f.Law.SourceSHA256 != sourceSHA256 || f.Verification.SourceSHA256 != sourceSHA256 || f.Verification.Evaluation != "in_scope" {
+		return deny("source_or_evaluation_scope_mismatch")
+	}
+	if !containsString(f.Law.Applicability, slotClass) {
+		return deny("slot_scope_mismatch")
+	}
+	if len(f.Law.OpenUnknownIDs) != 0 || len(f.Law.ContradictingIDs) != 0 {
+		return deny("unresolved_conflict_or_unknown")
+	}
+	return PlannerAdmission{Decision: "constraint", Reason: "verified_in_exact_source_and_slot_scope"}
 }
 
 // Promote creates a new immutable fact revision. A model assessment alone is

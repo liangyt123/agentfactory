@@ -29,6 +29,50 @@ type captionVerdict struct {
 	Reason string `json:"reason"`
 }
 
+type captionNormalization struct {
+	Cue            int    `json:"cue"`
+	Proposed       string `json:"proposed_text"`
+	Kept           string `json:"kept_text"`
+	OriginalStatus string `json:"original_status"`
+	Reason         string `json:"reason"`
+}
+
+// Validate caption shape locally. Editorial wording and numeric interpretation
+// belong to the source-bound LLM decision, not a lexical number filter.
+func normalizeCaptionVerdicts(cues []videoingest.EditingCaption, offset int, items []captionVerdict) []captionNormalization {
+	return nil
+}
+
+func validateCaptionNormalizations(items []captionVerdict, events []captionNormalization) error {
+	seen := map[int]bool{}
+	for _, e := range events {
+		if e.Cue < 0 || e.Cue >= len(items) {
+			return fmt.Errorf("caption normalization cue %d outside verdicts (count=%d)", e.Cue, len(items))
+		}
+		// Earlier caption-preflight artifacts recorded the proposal separately
+		// but left it in After while marking the verdict uncertain. Accept that
+		// candidate-bearing form for replay: uncertainty is still preserved and
+		// the later focused-ASR/resolution gate decides whether it can proceed.
+		legacyUncertainCandidate := e.OriginalStatus == captionStatusUncertain &&
+			items[e.Cue].After == e.Proposed
+		if seen[e.Cue] || e.Proposed == "" || e.Kept == "" || e.Proposed == e.Kept || e.Reason == "" ||
+			items[e.Cue].Cue != e.Cue || (items[e.Cue].After != e.Kept && !legacyUncertainCandidate) ||
+			items[e.Cue].Before != e.Kept || items[e.Cue].Status != captionStatusUncertain {
+			return fmt.Errorf("invalid caption normalization evidence for cue %d (status=%s verdict=%d/%d proposed_empty=%t kept_empty=%t duplicate=%t)",
+				e.Cue, items[e.Cue].Status, items[e.Cue].Cue, e.Cue, e.Proposed == "", e.Kept == "", seen[e.Cue])
+		}
+		if e.OriginalStatus == captionStatusCorrect {
+			if videoingest.CaptionNumbersPreserved(e.Kept, e.Proposed) {
+				return errors.New("caption normalization does not bind a numeric violation")
+			}
+		} else if e.OriginalStatus != captionStatusRetain && e.OriginalStatus != captionStatusUncertain {
+			return errors.New("invalid normalized caption status")
+		}
+		seen[e.Cue] = true
+	}
+	return nil
+}
+
 type captionDecisionEvidence struct {
 	SourceSHA  string           `json:"source_sha256"`
 	Transcript artifact.Ref     `json:"transcript"`
@@ -48,6 +92,17 @@ func captionBaseDigest(record hfPlanRecord) (string, error) {
 }
 
 func validateCaptionVerdicts(cues []videoingest.EditingCaption, offset int, items []captionVerdict) error {
+	return validateCaptionVerdictsMode(cues, offset, items, false)
+}
+
+// Text-only calibration can retain an unverified candidate even when its
+// status is uncertain. Audio review uses the stricter validator above, where
+// uncertain means preserve the exact text supplied for listening.
+func validateCaptionTextVerdicts(cues []videoingest.EditingCaption, offset int, items []captionVerdict) error {
+	return validateCaptionVerdictsMode(cues, offset, items, true)
+}
+
+func validateCaptionVerdictsMode(cues []videoingest.EditingCaption, offset int, items []captionVerdict, textOnly bool) error {
 	if len(items) != len(cues) {
 		return errors.New("caption review must cover each cue")
 	}
@@ -57,9 +112,13 @@ func validateCaptionVerdicts(cues []videoingest.EditingCaption, offset int, item
 			return errors.New("unbound or invalid caption review")
 		}
 		switch v.Status {
-		case captionStatusRetain, captionStatusUncertain:
+		case captionStatusRetain:
 			if v.After != v.Before {
-				return errors.New("retain/uncertain cannot change caption")
+				return errors.New("retain cannot change caption")
+			}
+		case captionStatusUncertain:
+			if !textOnly && v.After != v.Before {
+				return fmt.Errorf("caption cue %d is audio-uncertain; preserve reviewed text exactly (before=%q after=%q)", v.Cue, v.Before, v.After)
 			}
 		case captionStatusCorrect:
 			if v.After == v.Before {
@@ -172,7 +231,7 @@ func reviewCaptionDecision(ctx context.Context, store artifact.Store, record hfP
 		if resolved != nil {
 			data["focused_resolution_not_approved"] = resolved.Verdicts[i:end]
 		}
-		contract := captionSpecification(cueNumbers(i, end))
+		contract := captionAudioReviewSpecification(cueNumbers(i, end))
 		input, err := decisionInput(data, contract)
 		if err != nil {
 			return record, err

@@ -359,6 +359,11 @@ func runArgs(args []string) error {
 		return runDirectorCycle(args[1:])
 	}
 	if len(args) > 0 && args[0] == "video-produce" {
+		if !containsHelpFlag(args[1:]) {
+			if err := verifyH264FFmpeg(os.Getenv("AF_FFMPEG_BIN")); err != nil {
+				return err
+			}
+		}
 		return runVideoProduce(args[1:])
 	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "hyperframes-") {
@@ -612,7 +617,20 @@ func runArgs(args []string) error {
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(inv)
 }
+
+func containsHelpFlag(args []string) bool {
+	for _, arg := range args {
+		if arg == "-h" || arg == "--help" || arg == "-help" {
+			return true
+		}
+	}
+	return false
+}
 func main() {
+	if e := configureFFmpegEnvironment(); e != nil {
+		fmt.Fprintln(os.Stderr, e)
+		os.Exit(1)
+	}
 	if e := run(); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)

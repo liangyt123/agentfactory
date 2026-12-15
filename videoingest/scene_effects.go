@@ -33,19 +33,26 @@ func validSceneKeys(keys []SceneKey, frames int64, entry int) bool {
 	if len(keys) == 0 {
 		return true
 	}
-	if entry != 0 || len(keys) < 2 || len(keys) > 12 || keys[0].At != 0 {
+	limits := SceneGeometryContract().Keyframes
+	if (limits.EntryFramesMustBe0 && entry != 0) || len(keys) < limits.MinCount || len(keys) > limits.MaxCount || keys[0].At != limits.FirstFrame {
 		return false
 	}
 	last := -1
 	for _, k := range keys {
-		if k.At <= last || int64(k.At) > frames || k.X < -1000 || k.X > 1000 || k.Y < -1280 || k.Y > 1280 ||
-			k.Z < -400 || k.Z > 400 || k.RotateX < -180 || k.RotateX > 180 || k.RotateY < -180 || k.RotateY > 180 ||
-			k.RotateZ < -360 || k.RotateZ > 360 || k.Scale < 10 || k.Scale > 250 || k.Opacity < 0 || k.Opacity > 100 {
+		if k.At <= last || int64(k.At) > frames || k.X < -limits.MaxX || k.X > limits.MaxX || k.Y < -limits.MaxY || k.Y > limits.MaxY ||
+			k.Z < -limits.MaxZ || k.Z > limits.MaxZ || k.RotateX < -limits.MaxRotateX || k.RotateX > limits.MaxRotateX ||
+			k.RotateY < -limits.MaxRotateY || k.RotateY > limits.MaxRotateY || k.RotateZ < -limits.MaxRotateZ || k.RotateZ > limits.MaxRotateZ ||
+			k.Scale < limits.MinScalePercent || k.Scale > limits.MaxScalePercent || k.Opacity < limits.MinOpacityPercent || k.Opacity > limits.MaxOpacityPercent {
 			return false
 		}
-		switch k.Ease {
-		case "none", "power2.out", "power2.inOut", "power3.out":
-		default:
+		allowedEase := false
+		for _, ease := range limits.AllowedEase {
+			if k.Ease == ease {
+				allowedEase = true
+				break
+			}
+		}
+		if !allowedEase {
 			return false
 		}
 		last = k.At
@@ -115,6 +122,29 @@ func compileSceneLayerBody(b *strings.Builder, l SceneLayer) {
 		fmt.Fprintf(b, "background:#f1f5f9;color:%s;padding:16px;box-sizing:border-box;font-size:28px;font-weight:700;border:2px solid #9ca3af;overflow:hidden\"><div>%s</div><div style=\"height:4px;background:#9ca3af;margin-top:12px\"></div><div style=\"height:4px;background:#cbd5e1;margin-top:10px;width:70%%\"></div><small style=\"font-size:20px\">示意</small></div></div>", l.Color, html.EscapeString(l.Text))
 	case "image":
 		fmt.Fprintf(b, "overflow:hidden\"><img src=\"assets/%s\" style=\"width:100%%;height:100%%;object-fit:cover\" alt=\"示意图\"><small style=\"position:absolute;bottom:2px;right:4px;background:#101722;color:white\">示意图</small></div></div>", editingAssetFilename(l.Asset-1))
+	case "infographic":
+		b.WriteString(`overflow:hidden"><svg viewBox="0 0 1000 1000" width="100%" height="100%" role="img"><defs><marker id="scene-arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0,0 L12,6 L0,12 z" fill="context-stroke"/></marker></defs>`)
+		for _, e := range l.Graphic.Elements {
+			stroke := "none"
+			if e.Stroke != "" {
+				stroke = e.Stroke
+			}
+			switch e.Kind {
+			case "rect":
+				fmt.Fprintf(b, "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fill=\"%s\" stroke=\"%s\" stroke-width=\"%d\" rx=\"18\"/>", e.X, e.Y, e.Width, e.Height, e.Color, stroke, e.StrokeWidth)
+			case "circle":
+				fmt.Fprintf(b, "<ellipse cx=\"%d\" cy=\"%d\" rx=\"%d\" ry=\"%d\" fill=\"%s\" stroke=\"%s\" stroke-width=\"%d\"/>", e.X+e.Width/2, e.Y+e.Height/2, e.Width/2, e.Height/2, e.Color, stroke, e.StrokeWidth)
+			case "line", "arrow":
+				marker := ""
+				if e.Kind == "arrow" {
+					marker = " marker-end=\"url(#scene-arrow)\""
+				}
+				fmt.Fprintf(b, "<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"%s\" stroke-width=\"%d\" stroke-linecap=\"round\"%s/>", e.X, e.Y, e.X+e.Width, e.Y+e.Height, e.Color, e.StrokeWidth, marker)
+			case "text":
+				fmt.Fprintf(b, "<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" dominant-baseline=\"middle\" fill=\"%s\" font-size=\"%d\" font-weight=\"700\" font-family=\"AFCaption,sans-serif\">%s</text>", e.X+e.Width/2, e.Y+e.Height/2, e.Color, e.FontSize, html.EscapeString(e.Text))
+			}
+		}
+		b.WriteString("</svg></div></div>")
 	default:
 		fmt.Fprintf(b, "color:%s;font-size:36px;font-weight:700;text-align:center;overflow-wrap:anywhere\">%s</div></div>", l.Color, html.EscapeString(l.Text))
 	}

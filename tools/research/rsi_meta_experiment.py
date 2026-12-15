@@ -26,6 +26,11 @@ PROTOCOL = dict(version=1, grid=GRID, baseline=BASE, radii=RADII,
                 primary="common-parent matched improvement", secondary="sequential matched improvement")
 
 
+def _bit_count(value):
+    """Count set bits on the repository's Python 3.8 minimum runtime."""
+    return bin(value).count("1")
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -106,7 +111,7 @@ def solve(family, row, w):
         sets, full = row
         left, cost = full, 0
         while left:
-            mask, c = max(sets, key=lambda x: (x[0] & left).bit_count() / x[1]**power)
+            mask, c = max(sets, key=lambda x: _bit_count(x[0] & left) / x[1]**power)
             if not mask & left:
                 raise RuntimeError("infeasible cover")
             left &= ~mask
@@ -116,7 +121,7 @@ def solve(family, row, w):
     left, total = (1 << len(adj)) - 1, 0
     while left:
         i = max((i for i in range(len(adj)) if left >> i & 1),
-                key=lambda i: weights[i] / (1 + (adj[i] & left).bit_count())**power)
+                key=lambda i: weights[i] / (1 + _bit_count(adj[i] & left))**power)
         total += weights[i]
         left &= ~(adj[i] | (1 << i))
     return total

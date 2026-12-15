@@ -76,3 +76,29 @@ func TestSkipCaptionAudioReviewRejectsConflictingModes(t *testing.T) {
 		}
 	}
 }
+
+func TestASRExecutionConfig(t *testing.T) {
+	cases := []struct {
+		name, device, compute, wantDevice, wantCompute string
+		wantError                                      bool
+	}{
+		{name: "default CPU", wantDevice: "cpu", wantCompute: "int8"},
+		{name: "CUDA default", device: "cuda", wantDevice: "cuda", wantCompute: "float16"},
+		{name: "explicit CUDA compute", device: "cuda", compute: "int8_float16", wantDevice: "cuda", wantCompute: "int8_float16"},
+		{name: "invalid device", device: "metal", wantError: true},
+		{name: "invalid compute", device: "cpu", compute: "fast", wantError: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AF_ASR_DEVICE", tc.device)
+			t.Setenv("AF_ASR_COMPUTE_TYPE", tc.compute)
+			device, compute, err := asrExecutionConfig()
+			if (err != nil) != tc.wantError {
+				t.Fatalf("device=%s compute=%s err=%v", device, compute, err)
+			}
+			if err == nil && (device != tc.wantDevice || compute != tc.wantCompute) {
+				t.Fatalf("device=%s compute=%s, want %s/%s", device, compute, tc.wantDevice, tc.wantCompute)
+			}
+		})
+	}
+}

@@ -38,6 +38,24 @@ func TestReferenceResearchCoverage(t *testing.T) {
 	}
 }
 
+func TestVisualResearchRequiresBoundedCandidateConclusion(t *testing.T) {
+	findings := []visualFinding{
+		{Samples: []int{0}, Observation: "A clear lower caption band is visible.", Transfer: "Keep critical graphics above the lower caption band",
+			Applicability: []string{"presenter-led"}, Predictions: []string{"the graphic remains legible during speech"},
+			Falsifiers: []string{"the graphic overlaps a caption"}},
+		{Samples: []int{1}, Observation: "A chart occupies the center.", Transfer: "Keep the chart centered",
+			Applicability: []string{"full-screen-graphic"}, Predictions: []string{"the chart remains the dominant element"},
+			Falsifiers: []string{"a competing element dominates the chart"}},
+	}
+	if err := validateVisualFindings(findings, 2); err != nil {
+		t.Fatalf("source-bound candidate conclusions should validate: %v", err)
+	}
+	findings[0].Transfer = ""
+	if validateVisualFindings(findings, 2) == nil {
+		t.Fatal("empty candidate conclusion was accepted")
+	}
+}
+
 func TestEditorialGateRejectsUnheardAudio(t *testing.T) {
 	v := sceneVisualVerdict{Scene: 0, Samples: []string{"image", "clip"}, Composition: "pass", Relevance: "pass", Legibility: "pass", Style: "pass", Motion: "pass", Sound: "uncertain", Continuity: "pass", Reason: "audio not inspected"}
 	if v.passed() || visualVerdictsPassed([]sceneVisualVerdict{v}, 1) {

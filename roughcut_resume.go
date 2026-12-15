@@ -1,14 +1,27 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
+
+type roughcutToolVersionDrift struct {
+	Schema      string                   `json:"schema"`
+	Plan        artifact.Ref             `json:"plan"`
+	SourceSHA   string                   `json:"source_sha256"`
+	Recorded    videoingest.ToolVersions `json:"recorded_tool_versions"`
+	Current     videoingest.ToolVersions `json:"current_tool_versions"`
+	ReusedScope string                   `json:"reuse_scope"`
+}
 
 // Stage only an independently revalidated actual attempt into a new run.
 // No old run report is trusted as acceptance, and no renderer is invoked.
@@ -16,7 +29,10 @@ func reuseRoughcutAttempt(ctx context.Context, store artifact.Store, priorRoot, 
 	var export roughCutExport
 	var receipt artifact.Ref
 	a, err := artifact.ReadJSON[autoCutAttempt](ctx, store, ref, maxArtifact)
-	if err != nil || a.Audit.Status != "clean" {
+	if err != nil {
+		return a, export, receipt, fmt.Errorf("read accepted roughcut attempt %s from configured artifact store: %w", ref.SHA256, err)
+	}
+	if a.Audit.Status != "clean" {
 		return a, export, receipt, errors.New("reuse requires clean actual-output retake evidence")
 	}
 	m, err := capabilityRef(a.Results["roughcut"], "media")
@@ -44,8 +60,25 @@ func reuseRoughcutAttempt(ctx context.Context, store artifact.Store, priorRoot, 
 		return a, export, receipt, err
 	}
 	rebuilt, err := rebuildRoughCutPlan(ctx, store, source, videoingest.FFmpegToolchain{}, original, plan)
-	if err != nil || !sameRecipeJSON(plan, rebuilt) {
-		return a, export, receipt, errors.New("reuse plan differs from current source-bound reconstruction")
+	if err != nil {
+		return a, export, receipt, fmt.Errorf("rebuild source-bound roughcut plan: %w", err)
+	}
+	if !sameRecipeJSON(plan, rebuilt) {
+		changed := jsonTopLevelDifferences(plan, rebuilt)
+		if len(changed) != 1 || changed[0] != "tool_versions" {
+			return a, export, receipt, fmt.Errorf("reuse plan differs from current source-bound reconstruction; changed fields: %v", changed)
+		}
+		storedComparable, currentComparable := plan, rebuilt
+		storedComparable.ToolVersions, currentComparable.ToolVersions = videoingest.ToolVersions{}, videoingest.ToolVersions{}
+		if !sameRecipeJSON(storedComparable, currentComparable) {
+			return a, export, receipt, errors.New("roughcut tool version drift also changed source-bound plan data")
+		}
+		if err := writeLocalVideoJSON(filepath.Join(root, "roughcut-tool-version-drift.json"), roughcutToolVersionDrift{
+			Schema: "agentfactory.roughcut-tool-version-drift/v1", Plan: export.Plan, SourceSHA: plan.Source.SHA256,
+			Recorded: plan.ToolVersions, Current: rebuilt.ToolVersions,
+			ReusedScope: "Only tool_versions differ; transcript, source measurements, policy and selected cut ranges are identical. The prior source-bound review remains attached to its recorded toolchain."}); err != nil {
+			return a, export, receipt, err
+		}
 	}
 	media, err := artifact.ReadJSON[compositionMedia](ctx, store, m, maxArtifact)
 	if err != nil {
@@ -77,4 +110,37 @@ func reuseRoughcutAttempt(ctx context.Context, store artifact.Store, priorRoot, 
 		return a, export, receipt, err
 	}
 	return a, export, receipt, nil
+}
+
+func jsonTopLevelDifferences(a, b any) []string {
+	left, _ := json.Marshal(a)
+	right, _ := json.Marshal(b)
+	var aFields, bFields map[string]json.RawMessage
+	_ = json.Unmarshal(left, &aFields)
+	_ = json.Unmarshal(right, &bFields)
+	changed := make([]string, 0)
+	for key, value := range aFields {
+		if other, ok := bFields[key]; !ok || !bytes.Equal(value, other) {
+			changed = append(changed, key)
+		}
+	}
+	for key := range bFields {
+		if _, ok := aFields[key]; !ok {
+			changed = append(changed, key)
+		}
+	}
+	sort.Strings(changed)
+	return changed
+}
+
+func sameRoughcutPlanExceptToolVersions(a, b videoingest.RoughCutPlan) bool {
+	if sameRecipeJSON(a, b) {
+		return true
+	}
+	changed := jsonTopLevelDifferences(a, b)
+	if len(changed) != 1 || changed[0] != "tool_versions" {
+		return false
+	}
+	a.ToolVersions, b.ToolVersions = videoingest.ToolVersions{}, videoingest.ToolVersions{}
+	return sameRecipeJSON(a, b)
 }

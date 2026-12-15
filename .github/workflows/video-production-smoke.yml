@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/video-production-smoke.yml'
       - 'tools/video/ci-smoke.sh'
+      - 'tools/video/requirements-runtime.txt'
 permissions:
   contents: read
 concurrency:
@@ -53,9 +54,9 @@ jobs:
           deps="$RUNNER_TEMP/af-deps"
           python -m venv "$RUNNER_TEMP/af-venv"
           py="$RUNNER_TEMP/af-venv/bin/python"
-          if ! "$py" -m pip install --no-index --find-links "$deps/wheels" faster-whisper==1.2.1 av==15.1.0; then
-            "$py" -m pip download --dest "$deps/wheels" --only-binary=:all: faster-whisper==1.2.1 av==15.1.0
-            "$py" -m pip install --no-index --find-links "$deps/wheels" faster-whisper==1.2.1 av==15.1.0
+          if ! "$py" -m pip install --no-index --find-links "$deps/wheels" -r tools/video/requirements-runtime.txt; then
+            "$py" -m pip download --dest "$deps/wheels" --only-binary=:all: -r tools/video/requirements-runtime.txt
+            "$py" -m pip install --no-index --find-links "$deps/wheels" -r tools/video/requirements-runtime.txt
           fi
           model="$deps/model"
           # Download the entire pinned snapshot: older converted models can use vocabulary.txt.

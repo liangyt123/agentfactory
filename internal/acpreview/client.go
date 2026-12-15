@@ -32,15 +32,36 @@ type Config struct {
 	Model             string
 	ConfigOptionID    string
 	ConfigOptionValue string
-	OutputLimit       int
+	// OutputLimit bounds bytes received through ACP message chunks. It does not
+	// configure or increase the agent model's generated-token budget.
+	OutputLimit int
 }
 
 type Result struct {
-	Text       string
-	StopReason string
-	SessionID  string
-	Usage      *acp.Usage
-	Turn       int
+	Text        string
+	StopReason  string
+	SessionID   string
+	Usage       *acp.Usage
+	Turn        int
+	Chunks      int
+	Messages    int
+	OutputBytes int
+}
+
+// Capabilities reports media types advertised by the ACP agent. Probe starts
+// the configured host, initializes ACP and opens a session, but sends no prompt.
+type Capabilities struct {
+	Image bool
+	Audio bool
+}
+
+func Probe(ctx context.Context, cfg Config) (Capabilities, error) {
+	r, err := openSession(ctx, ctx, cfg, nil)
+	if err != nil {
+		return Capabilities{}, err
+	}
+	defer r.close()
+	return Capabilities{Image: r.caps.Image, Audio: r.caps.Audio}, nil
 }
 
 // Run preserves the existing text-only entry point.
@@ -245,6 +266,10 @@ func (r *sessionRunner) prompt(ctx context.Context, prompt string, media []Attac
 	client.mu.Lock()
 	client.output.Reset()
 	client.session = r.id
+	client.messageID = ""
+	client.haveMessage = false
+	client.messages = 0
+	client.chunks = 0
 	client.mu.Unlock()
 	request := acp.PromptRequest{SessionId: r.id, Prompt: blocks}
 	encoded, err := json.Marshal(request)
@@ -263,6 +288,7 @@ func (r *sessionRunner) prompt(ctx context.Context, prompt string, media []Attac
 		return result, fmt.Errorf("ACP session/prompt: %w", err)
 	}
 	result.Text, result.StopReason = client.output.String(), string(response.StopReason)
+	result.Chunks, result.Messages, result.OutputBytes = client.chunks, client.messages, client.output.Len()
 	if result.StopReason != "end_turn" || strings.TrimSpace(result.Text) == "" {
 		return result, fmt.Errorf("ACP incomplete response (stop reason %q)", result.StopReason)
 	}
@@ -329,12 +355,16 @@ func selectOption(cfg Config, options []acp.SessionConfigOption) (acp.SessionCon
 }
 
 type reviewClient struct {
-	mu      sync.Mutex
-	session acp.SessionId
-	output  bytes.Buffer
-	limit   int
-	err     error
-	cancel  context.CancelFunc
+	mu          sync.Mutex
+	session     acp.SessionId
+	messageID   string
+	haveMessage bool
+	messages    int
+	chunks      int
+	output      bytes.Buffer
+	limit       int
+	err         error
+	cancel      context.CancelFunc
 }
 
 var _ acp.Client = (*reviewClient)(nil)
@@ -348,6 +378,22 @@ func (c *reviewClient) SessionUpdate(_ context.Context, p acp.SessionNotificatio
 	if c.session == "" || p.SessionId != c.session || p.Update.AgentMessageChunk == nil || p.Update.AgentMessageChunk.Content.Text == nil {
 		return nil
 	}
+	if p.Update.AgentMessageChunk.MessageId != nil {
+		id := *p.Update.AgentMessageChunk.MessageId
+		if c.messageID != "" && id != c.messageID {
+			// ACP chunks append within a message. A changed messageId starts a
+			// new message; keep the latest complete agent message for JSON calls.
+			c.output.Reset()
+			c.messages++
+		} else if !c.haveMessage {
+			c.messages++
+		}
+		c.messageID = id
+		c.haveMessage = true
+	} else if !c.haveMessage {
+		c.messages++
+		c.haveMessage = true
+	}
 	text := p.Update.AgentMessageChunk.Content.Text.Text
 	if len(text) > c.limit-c.output.Len() {
 		c.err = errors.New("ACP output exceeds limit")
@@ -355,6 +401,7 @@ func (c *reviewClient) SessionUpdate(_ context.Context, p acp.SessionNotificatio
 		return c.err
 	}
 	c.output.WriteString(text)
+	c.chunks++
 	return nil
 }
 

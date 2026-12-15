@@ -12,6 +12,25 @@ on:
 permissions:
   contents: read
 jobs:
+  windows-video-scripts:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parse Windows video environment scripts
+        shell: pwsh
+        run: |
+          $files = @('tools/video/setup-environment.ps1', 'tools/video/produce.ps1')
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | Format-List | Out-String | Write-Error
+            }
+          }
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 25

@@ -64,7 +64,7 @@ func templateRepairTargets(p videoingest.SceneProgram, attempt templateFineAttem
 
 // The shared production cycle owns scheduling and repair budget. This
 // adapter binds actual renders and localizes quality defects to scene data.
-func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources productionResources, handlers []productionHandler, initial artifact.Ref, repairs int) (productionValues, artifact.Ref, error) {
+func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources productionResources, handlers []productionHandler, initial artifact.Ref, repairs int, journal *productioncycle.Journal) (productionValues, artifact.Ref, error) {
 	if resources.TemplateProfile == nil || resources.TemplateModel == nil {
 		return nil, artifact.Ref{}, errors.New("template cycle requires measured reference and authorized planner")
 	}
@@ -121,7 +121,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 	var selected productionValues
 	var selectedEvidence artifact.Ref
 	opt := productioncycle.Options{
-		Initial: initial, MaxRepairs: repairs, PhaseTimeout: 45 * time.Minute,
+		Initial: initial, MaxRepairs: repairs, PhaseTimeout: 45 * time.Minute, Journal: journal,
 		Development: productioncycle.Suite{Ref: dev, CaseIDs: []string{"rhythm_screen", "sampled_visual", "editorial_av"}},
 		Holdout:     productioncycle.Suite{Ref: hold, CaseIDs: []string{"actual_render_identity", "editorial_holdout_av"}},
 		CheckCandidate: func(ctx context.Context, r artifact.Ref) error {
@@ -197,7 +197,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		if err != nil {
 			return v, err
 		}
-		_, source, _, err := loadCompositionMedia(ctx, store, resources.OutputRoot, *record.Media)
+		_, source, _, _, err := loadCompositionMediaFromRoots(ctx, store, resources.mediaRoots(), *record.Media)
 		if err != nil {
 			return v, err
 		}

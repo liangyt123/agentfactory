@@ -11,8 +11,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
+	"github.com/liangyt123/agentfactory/productioncycle"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
@@ -38,12 +40,15 @@ type localVideoRun struct {
 	Template                  *artifact.Ref           `json:"template,omitempty"`
 	TemplateCheck             *artifact.Ref           `json:"template_check,omitempty"`
 	ASRReview                 *artifact.Ref           `json:"asr_window_review,omitempty"`
+	ASRReviewStatus           string                  `json:"asr_window_review_status,omitempty"`
+	ASRReviewFailure          string                  `json:"asr_window_review_failure,omitempty"`
 	CaptionResolution         *artifact.Ref           `json:"caption_resolution,omitempty"`
 	CaptionAudioReviewSkipped bool                    `json:"caption_audio_review_skipped,omitempty"`
 	CaptionPreflight          *artifact.Ref           `json:"caption_preflight,omitempty"`
 	CaptionHypotheses         *artifact.Ref           `json:"caption_hypotheses,omitempty"`
 	ReusedRoughcut            *artifact.Ref           `json:"reused_roughcut_attempt,omitempty"`
 	ResumedFrom               string                  `json:"resumed_from,omitempty"`
+	stageStartedAt            time.Time
 }
 
 func writeLocalVideoJSON(path string, value any) error {
@@ -54,9 +59,26 @@ func writeLocalVideoJSON(path string, value any) error {
 	return os.WriteFile(path, append(raw, '\n'), 0600)
 }
 
+func setLocalVideoStage(report *localVideoRun, stage string) {
+	if report == nil || stage == "" || report.Stage == stage {
+		return
+	}
+	now := time.Now()
+	if report.Stage != "" && !report.stageStartedAt.IsZero() {
+		fmt.Fprintf(os.Stderr, "Video stage completed: stage=%s elapsed=%s\n", report.Stage, now.Sub(report.stageStartedAt).Round(time.Second))
+	}
+	report.Stage = stage
+	report.stageStartedAt = now
+	fmt.Fprintln(os.Stderr, "Video stage started:", stage)
+}
+
 func localVideoASR(ctx context.Context, store artifact.Store, python, model, source, root, name, language string, preview ...videoingest.ASRAudioInput) (artifact.Ref, videoingest.Speech, error) {
 	var ref artifact.Ref
 	var speech videoingest.Speech
+	device, computeType, err := asrExecutionConfig()
+	if err != nil {
+		return ref, speech, err
+	}
 	script := filepath.Join(root, name+"-asr.py")
 	if err := os.WriteFile(script, roughCutASRScript, 0600); err != nil {
 		return ref, speech, err
@@ -67,7 +89,7 @@ func localVideoASR(ctx context.Context, store artifact.Store, python, model, sou
 		return ref, speech, err
 	}
 	cmd := exec.CommandContext(ctx, python, script, "--source", source, "--model-dir", model,
-		"--language", language, "--device", "cpu", "--compute-type", "int8", "--output", dest)
+		"--language", language, "--device", device, "--compute-type", computeType, "--output", dest)
 	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1")
 	cmd.Stdout, cmd.Stderr = log, log
 	runErr := cmd.Run()
@@ -96,6 +118,30 @@ func localVideoASR(ctx context.Context, store artifact.Store, python, model, sou
 	}
 	ref, err = saveJSON(ctx, store, speech)
 	return ref, speech, err
+}
+
+func asrExecutionConfig() (string, string, error) {
+	device := strings.TrimSpace(os.Getenv("AF_ASR_DEVICE"))
+	if device == "" {
+		device = "cpu"
+	}
+	if device != "cpu" && device != "cuda" {
+		return "", "", errors.New("AF_ASR_DEVICE must be cpu or cuda")
+	}
+	computeType := strings.TrimSpace(os.Getenv("AF_ASR_COMPUTE_TYPE"))
+	if computeType == "" {
+		if device == "cuda" {
+			computeType = "float16"
+		} else {
+			computeType = "int8"
+		}
+	}
+	switch computeType {
+	case "int8", "int8_float32", "int8_float16", "float16", "float32", "bfloat16":
+		return device, computeType, nil
+	default:
+		return "", "", errors.New("AF_ASR_COMPUTE_TYPE is unsupported")
+	}
 }
 
 // Explicit pause-only mode cannot approve any content candidate. Prefer
@@ -169,6 +215,7 @@ func runVideoProduce(args []string) (retErr error) {
 	fs := flag.NewFlagSet("video-produce", flag.ContinueOnError)
 	source := fs.String("source", "", "private original oral-presentation video")
 	template := fs.String("template", "", "private reference video for measured experimental scene planning")
+	templateKnowledgePath := fs.String("template-knowledge-facts", "", "absolute JSON file of promoted Knowledge artifact refs from the same artifact store")
 	wikiCheckout := fs.String("resource2skill-checkout", os.Getenv("AF_RESOURCE2SKILL_CHECKOUT"), "trusted pinned Resource2Skill checkout")
 	wikiRoot := fs.String("resource2skill-wiki", os.Getenv("AF_RESOURCE2SKILL_WIKI"), "private Resource2Skill video wiki")
 	output := fs.String("output", "", "new private run directory")
@@ -196,6 +243,7 @@ func runVideoProduce(args []string) (retErr error) {
 	mode := fs.String("cuts", "pauses", "pauses, keep, reviewed, runtime or autonomous")
 	decisionKind := fs.String("decision-provider", "external", "external host (default) or explicitly configured local model")
 	skipCaptionAudioReview := fs.Bool("skip-caption-audio-review", false, "skip audio caption review after LLM text review; keep output as an unapproved candidate")
+	allowUnverifiedASRCandidate := fs.Bool("allow-unverified-asr-candidate", false, "continue candidate-only production with the measured base transcript when ASR review remains uncertain; never publish as final")
 	decisionMCP := fs.String("decision-mcp", "", "trusted local stdio MCP review configuration")
 	decisionWait := fs.Duration("decision-wait", 10*time.Minute, "per external decision deadline, bounded by production phase deadline")
 	repairs := fs.Int("max-retake-repairs", 3, "autonomous roughcut repair budget 1..3")
@@ -208,7 +256,7 @@ func runVideoProduce(args []string) (retErr error) {
 	reuseResolved := fs.String("reuse-caption-resolution", "", "reuse exact focused caption resolution draft in template review")
 	reuseCaption := fs.String("reuse-caption-preflight", "", "reuse exact caption preflight evidence for template planning")
 	captionAuditOnly := fs.Bool("caption-audit-only", false, "stop after actual roughcut checkpoint and aligned caption evidence; no rendering")
-	resumeFrom := fs.String("resume-from", "", "recover completed ASR or roughcut and exact decisions from a stopped prior run")
+	resumeFrom := fs.String("resume-from", "", "recover completed ASR, roughcut, template studies and exact decisions from a stopped prior run")
 	reuseRough := fs.String("reuse-roughcut-attempt", "", "reverify and reuse an actual clean roughcut attempt")
 	reuseRoot := fs.String("reuse-roughcut-root", "", "private prior roughcut run directory")
 	reuseASR := fs.String("reuse-asr-plan", "", "reuse original source-bound ASR from an older plan, remeasure current candidates")
@@ -231,13 +279,17 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	var resume videoResumeSelection
 	if *resumeFrom != "" {
-		if !*execute || *mode != "autonomous" || *decisionKind != "external" || *decisionMCP == "" || *from != "" || *reuseRough != "" || *reuseRoot != "" || *reuseASR != "" || *reuseASRReview != "" || *reuseReview || *reuseCaption != "" || *reuseResolved != "" || os.Getenv("AF_DECISION_REPLAY_ROOT") != "" {
-			return errors.New("resume-from requires autonomous external execution with an automatic bridge and no competing reuse options")
+		candidateKeep := *mode == "keep" && *allowUnverifiedASRCandidate
+		if !*execute || (*mode != "autonomous" && !candidateKeep) || *decisionKind != "external" || *decisionMCP == "" || *from != "" || *reuseRough != "" || *reuseRoot != "" || *reuseASR != "" || *reuseASRReview != "" || *reuseReview || *reuseCaption != "" || *reuseResolved != "" || os.Getenv("AF_DECISION_REPLAY_ROOT") != "" {
+			return errors.New("resume-from requires autonomous external execution, or explicit candidate-only keep mode, with an automatic bridge and no competing reuse options")
 		}
 		var err error
 		resume, err = selectVideoResume(*resumeFrom, *output)
 		if err != nil {
 			return err
+		}
+		if resume.TemplateProfile != "" && *template == "" {
+			return errors.New("prior run has template checkpoints; resume with the same -template input")
 		}
 		if resume.Roughcut != "" {
 			*reuseRough, *reuseRoot = resume.Roughcut, resume.Root
@@ -252,8 +304,8 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 		}
 	}
-	if *skipCaptionAudioReview && (!*execute || *mode != "autonomous" || *template == "" || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly) {
-		return errors.New("skip-caption-audio-review requires autonomous template execution and cannot be combined with caption-only modes")
+	if *skipCaptionAudioReview && (!*execute || (*mode != "autonomous" && !(*mode == "keep" && *allowUnverifiedASRCandidate)) || *template == "" || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly) {
+		return errors.New("skip-caption-audio-review requires autonomous execution or explicit candidate-only keep mode and cannot be combined with caption-only modes")
 	}
 	if *reuseResolved != "" && (*reuseCaption == "" || *template == "" || *captionResolutionOnly || *captionPreflightOnly || *captionAuditOnly) {
 		return errors.New("reuse-caption-resolution requires template and reuse-caption-preflight in full production")
@@ -267,7 +319,7 @@ func runVideoProduce(args []string) (retErr error) {
 	if (*reuseRough == "") != (*reuseRoot == "") || (*reuseRough != "" && (!*execute || *mode != "autonomous" || *from != "" || *reuseASR != "" || *reuseASRReview != "" || *reuseReview || *approvalPath != "")) {
 		return errors.New("roughcut reuse requires autonomous execution, both reuse flags and no competing source plan or approval")
 	}
-	if *reuseASR != "" && (!*execute || *mode != "autonomous" || *from != "") {
+	if *reuseASR != "" && (!*execute || (*mode != "autonomous" && !(*mode == "keep" && *allowUnverifiedASRCandidate)) || *from != "") {
 		return errors.New("reuse-asr-plan requires autonomous execution without -plan")
 	}
 	if *reuseASRReview != "" && (*reuseASR == "" || *reuseReview) {
@@ -285,11 +337,11 @@ func runVideoProduce(args []string) (retErr error) {
 	if *repairs < 1 || *repairs > 3 {
 		return errors.New("max-retake-repairs must be 1..3")
 	}
-	if *template != "" && (!*execute || *mode != "autonomous" || !filepath.IsAbs(*entry)) {
-		return errors.New("template production requires autonomous execution and pinned HyperFrames entry")
+	if *template != "" && (!*execute || (*mode != "autonomous" && !(*mode == "keep" && *allowUnverifiedASRCandidate)) || !filepath.IsAbs(*entry)) {
+		return errors.New("template production requires autonomous execution or explicit candidate-only keep mode, and pinned HyperFrames entry")
 	}
 	var retakeModel *decisionProvider
-	if *execute && *mode == "autonomous" {
+	if *execute && (*mode == "autonomous" || (*mode == "keep" && *allowUnverifiedASRCandidate)) {
 		var err error
 		retakeModel, err = newDecisionProvider(*decisionKind, *decisionWait)
 		if err != nil {
@@ -382,7 +434,13 @@ func runVideoProduce(args []string) (retErr error) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		return err
 	}
-	report := localVideoRun{SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", Stage: "prepare", ResumedFrom: resume.Root, CaptionAudioReviewSkipped: *skipCaptionAudioReview}
+	report := localVideoRun{SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", ResumedFrom: resume.Root, CaptionAudioReviewSkipped: *skipCaptionAudioReview}
+	if *execute && *mode == "keep" && *allowUnverifiedASRCandidate {
+		report.ASRReviewStatus = "not_run_candidate_only_all_source_content_retained"
+		report.ASRReviewFailure = "semantic source review was not run; source content is retained without content cuts"
+	}
+	runStartedAt := time.Now()
+	setLocalVideoStage(&report, "prepare")
 	if retakeModel != nil {
 		if err := retakeModel.bind(root); err != nil {
 			return err
@@ -400,6 +458,7 @@ func runVideoProduce(args []string) (retErr error) {
 				report.Status = "external_decision_incomplete"
 			}
 		}
+		fmt.Fprintf(os.Stderr, "Video run ended: status=%s stage=%s elapsed=%s error=%t\n", report.Status, report.Stage, time.Since(runStartedAt).Round(time.Second), retErr != nil)
 		retErr = errors.Join(retErr, writeLocalVideoJSON(filepath.Join(root, "run.json"), report))
 		fmt.Fprintln(os.Stderr, "Local run report:", filepath.Join(root, "run.json"))
 	}()
@@ -421,7 +480,7 @@ func runVideoProduce(args []string) (retErr error) {
 	var acceptedRough map[string]productionValues
 	var acceptedRetakeAttempt *artifact.Ref
 	if *reuseRough != "" {
-		report.Stage = "roughcut_checkpoint_verify"
+		setLocalVideoStage(&report, "roughcut_checkpoint_verify")
 		r, err := parseRecipeArtifactRef(*reuseRough)
 		if err != nil || r == nil {
 			return errors.New("invalid roughcut attempt reference")
@@ -435,7 +494,7 @@ func runVideoProduce(args []string) (retErr error) {
 		report.Plan, report.Approval, report.RoughReview, report.ReusedRoughcut = &planRef, &approvalRef, &review, r
 	} else {
 		if *from == "" {
-			fmt.Fprintln(os.Stderr, "Stage: original offline ASR")
+			setLocalVideoStage(&report, "original_offline_asr")
 			var ref artifact.Ref
 			var speech videoingest.Speech
 			if *reuseASR != "" {
@@ -494,7 +553,7 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 		}
 		if *execute && *mode == "autonomous" {
-			report.Stage = "source_asr_window_review"
+			setLocalVideoStage(&report, "source_asr_window_review")
 			var revised, evidence artifact.Ref
 			if *reuseASRReview != "" {
 				r, parseErr := parseRecipeArtifactRef(*reuseASRReview)
@@ -507,7 +566,15 @@ func runVideoProduce(args []string) (retErr error) {
 				revised, evidence, err = reviewOriginalASR(ctx, store, retakeModel, py, absModel, absSource, root, identity, plan.Transcript)
 			}
 			if err != nil {
-				return err
+				if !*allowUnverifiedASRCandidate {
+					return err
+				}
+				revised = plan.Transcript
+				report.ASRReviewStatus = "unverified_candidate_only"
+				report.ASRReviewFailure = err.Error()
+				fmt.Fprintf(os.Stderr, "ASR review unresolved; continuing with measured base transcript for candidate only: %v\n", err)
+			} else {
+				report.ASRReviewStatus = "reviewed"
 			}
 			if evidence.SHA256 != "" {
 				report.ASRReview = &evidence
@@ -532,7 +599,7 @@ func runVideoProduce(args []string) (retErr error) {
 					return err
 				}
 			}
-			report.Stage = "source_retake_review"
+			setLocalVideoStage(&report, "source_retake_review")
 			// Preserve the remeasured base even when the external review stops.
 			if err := writeLocalVideoJSON(filepath.Join(root, "base-plan-ref.json"), planRef); err != nil {
 				return err
@@ -561,10 +628,11 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		if *prepare {
-			report.Status, report.Stage = "prepared_for_review", "prepared"
+			report.Status = "prepared_for_review"
+			setLocalVideoStage(&report, "prepared")
 			return json.NewEncoder(os.Stdout).Encode(planRef)
 		}
-		report.Stage = "approval"
+		setLocalVideoStage(&report, "approval")
 		approved := videoingest.CutApproval{Plan: planRef, IDs: []string{}}
 		switch *mode {
 		case "pauses":
@@ -607,7 +675,7 @@ func runVideoProduce(args []string) (retErr error) {
 			approved = videoingest.CutApproval{Plan: planRef, IDs: selectRuntimeCuts(plan, active), RuntimePolicy: &catalog.Active, RuntimeCatalog: head}
 		}
 		if *execute && *mode == "autonomous" {
-			report.Stage = "roughcut_projected_preflight"
+			setLocalVideoStage(&report, "roughcut_projected_preflight")
 			plan, planRef, approved, err = preflightRoughcut(ctx, store, retakeModel, absSource, root, tools, plan, planRef, approved)
 			if err != nil {
 				return err
@@ -644,11 +712,27 @@ func runVideoProduce(args []string) (retErr error) {
 		experienceRoot = filepath.Join(absArtifacts, "scene-experience")
 	}
 	var profileRef *artifact.Ref
+	mediaRoots := []string{root}
+	if resume.Root != "" {
+		ancestors, err := videoResumeMediaRoots(resume.Root)
+		if err != nil {
+			return err
+		}
+		mediaRoots = append(mediaRoots, ancestors...)
+	}
+	var workflowDatabase string
+	if *template != "" {
+		workflowDatabase, err = videoWorkflowDatabase(root, resume.Root)
+		if err != nil {
+			return err
+		}
+	}
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
-		ASRPython: py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
+		MediaRoots: mediaRoots,
+		ASRPython:  py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
 		TemplateProfile: profileRef, TemplateModel: retakeModel, ExperienceRoot: experienceRoot, SkipCaptionAudioReview: *skipCaptionAudioReview}
 	if *mode == "autonomous" && acceptedRough == nil {
-		report.Stage = "autonomous_roughcut"
+		setLocalVideoStage(&report, "autonomous_roughcut")
 		cycle, selected, review, err := runAutoRoughcut(ctx, store, resources, planRef, approvalRef, retakeModel, *repairs)
 		if err != nil {
 			return err
@@ -689,7 +773,7 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	if *captionAuditOnly || *captionPreflightOnly || *captionResolutionOnly {
-		report.Stage = "caption_hypothesis_alignment"
+		setLocalVideoStage(&report, "caption_hypothesis_alignment")
 		m, err := capabilityRef(acceptedRough["roughcut"], "media")
 		if err != nil {
 			return err
@@ -698,7 +782,7 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return err
 		}
-		export, video, _, err := loadCompositionMedia(ctx, store, root, m)
+		export, video, _, _, err := loadCompositionMediaFromRoots(ctx, store, mediaRoots, m)
 		if err != nil {
 			return err
 		}
@@ -719,7 +803,7 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		if *captionResolutionOnly {
-			report.Stage = "caption_focused_resolution"
+			setLocalVideoStage(&report, "caption_focused_resolution")
 			prior, err := parseRecipeArtifactRef(*reuseCaption)
 			if err != nil || prior == nil {
 				return errors.New("invalid caption preflight reference")
@@ -729,11 +813,12 @@ func runVideoProduce(args []string) (retErr error) {
 				return err
 			}
 			report.CaptionPreflight, report.CaptionResolution = prior, &ref
-			report.Status, report.Stage = "caption_resolution_ready_not_approved", "caption_review_pending"
+			report.Status = "caption_resolution_ready_not_approved"
+			setLocalVideoStage(&report, "caption_review_pending")
 			return json.NewEncoder(os.Stdout).Encode(report)
 		}
 		if *captionPreflightOnly {
-			report.Stage = "caption_text_preflight"
+			setLocalVideoStage(&report, "caption_text_preflight")
 			draft, draftRef, err := buildCaptionPreflight(ctx, store, retakeModel, record, e, video, root, py, absModel)
 			if err != nil {
 				return err
@@ -746,42 +831,143 @@ func runVideoProduce(args []string) (retErr error) {
 				return err
 			}
 		}
-		report.Status, report.Stage = "caption_hypotheses_ready_not_approved", "caption_review_pending"
+		report.Status = "caption_hypotheses_ready_not_approved"
+		setLocalVideoStage(&report, "caption_review_pending")
 		if *captionPreflightOnly {
 			report.Status = "caption_preflight_ready_not_approved"
 		}
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	if *template != "" {
-		report.Stage = "template_measurement"
-		profile, err := measureTemplateReference(ctx, videoingest.HyperFrames{Executable: *executable, Entry: *entry}, *template)
+		templateSource, err := videoingest.RoughCutSource(ctx, *template, videoingest.FFmpegToolchain{})
 		if err != nil {
-			return err
+			return fmt.Errorf("identify template source: %w", err)
 		}
-		if profile.Rhythm.SourceSHA == identity.SHA256 {
-			return errors.New("template must be independent of raw input")
+		var profile templateReference
+		checkpointStage := ""
+		if resume.TemplateProfile != "" {
+			checkpoint, err := readVideoTemplateCheckpoint(resume.TemplateProfile)
+			if err != nil {
+				return fmt.Errorf("read prior template checkpoint: %w", err)
+			}
+			if checkpoint.TemplateSHA != templateSource.SHA256 {
+				return errors.New("prior template checkpoint belongs to a different template source")
+			}
+			profile, err = artifact.ReadJSON[templateReference](ctx, store, checkpoint.Profile, maxArtifact)
+			if err != nil || profile.Rhythm.SourceSHA != templateSource.SHA256 || profile.Cuts.SourceSHA256 != templateSource.SHA256 {
+				return errors.New("prior template checkpoint artifact is missing, corrupt, or source-mismatched")
+			}
+			discoveryConfigured := *wikiCheckout != "" || *wikiRoot != ""
+			if checkpoint.Stage == "profile" && profile.Wiki == nil && profile.WikiStatus == "" && !discoveryConfigured {
+				// Older complete checkpoints did not record that optional discovery
+				// was intentionally unconfigured.
+				profile.WikiStatus = "not_configured"
+			}
+			if err := validateVideoTemplateCheckpoint(checkpoint.Stage, profile, discoveryConfigured); err != nil {
+				return err
+			}
+			checkpointStage = checkpoint.Stage
+			fmt.Fprintf(os.Stderr, "Resuming template production checkpoint: stage=%s sha256=%s\n", checkpointStage, templateSource.SHA256)
+		} else {
+			setLocalVideoStage(&report, "template_measurement")
+			profile, err = measureTemplateReference(ctx, videoingest.HyperFrames{Executable: *executable, Entry: *entry}, *template)
+			if err != nil {
+				return err
+			}
+			if profile.Rhythm.SourceSHA != templateSource.SHA256 || profile.Rhythm.SourceSHA == identity.SHA256 {
+				return errors.New("template changed during measurement or is not independent of raw input")
+			}
+			ref, err := saveJSON(ctx, store, profile)
+			if err != nil {
+				return err
+			}
+			if err := writeVideoTemplateCheckpoint(root, "measured", templateSource.SHA256, ref); err != nil {
+				return err
+			}
+			checkpointStage = "measured"
 		}
 		profile.Failures, err = loadSceneExperience(ctx, store, experienceRoot, profile.Rhythm.SourceSHA)
 		if err != nil {
 			return err
 		}
-		report.Stage = "template_visual_study"
-		profile.Visual, err = studyTemplateVisual(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
+		if checkpointStage == "measured" {
+			setLocalVideoStage(&report, "template_visual_study")
+			profile.Visual, err = studyTemplateVisual(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
+			if err != nil {
+				return err
+			}
+			ref, err := saveJSON(ctx, store, profile)
+			if err != nil {
+				return err
+			}
+			if err := writeVideoTemplateCheckpoint(root, "visual", templateSource.SHA256, ref); err != nil {
+				return err
+			}
+			checkpointStage = "visual"
+		}
+		if checkpointStage == "visual" {
+			setLocalVideoStage(&report, "template_motion_study")
+			profile.Motion, err = studyTemplateMotion(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
+			if err != nil {
+				return err
+			}
+			ref, err := saveJSON(ctx, store, profile)
+			if err != nil {
+				return err
+			}
+			if err := writeVideoTemplateCheckpoint(root, "motion", templateSource.SHA256, ref); err != nil {
+				return err
+			}
+			checkpointStage = "motion"
+		}
+		if checkpointStage != "profile" {
+			setLocalVideoStage(&report, "template_skill_discovery")
+			profile.Wiki, err = loadSceneWiki(ctx, store, py, *wikiCheckout, *wikiRoot, root)
+			if err != nil {
+				return err
+			}
+			if profile.Wiki == nil {
+				profile.WikiStatus = "not_configured"
+			} else {
+				profile.WikiStatus = "completed"
+			}
+		}
+		if len(profile.Evidence) == 0 {
+			profile.Evidence, err = registerTemplateEvidence(ctx, store, profile)
+			if err != nil {
+				return fmt.Errorf("register source-bound template research evidence: %w", err)
+			}
+		}
+		if err := validateTemplateEvidenceRefs(ctx, store, templateSource.SHA256, profile.Evidence); err != nil {
+			return fmt.Errorf("validate source-bound template research evidence: %w", err)
+		}
+		providedKnowledge, err := loadTemplateKnowledgeRefs(*templateKnowledgePath)
 		if err != nil {
 			return err
 		}
-		report.Stage = "template_motion_study"
-		profile.Motion, err = studyTemplateMotion(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
+		candidateKnowledge, err := registerTemplateKnowledgeFacts(ctx, store, profile, profile.KnowledgeFacts)
+		if err != nil {
+			return fmt.Errorf("register candidate template laws: %w", err)
+		}
+		profile.KnowledgeFacts, err = mergeKnowledgeRefs(ctx, store, profile.KnowledgeFacts, candidateKnowledge, providedKnowledge)
 		if err != nil {
 			return err
 		}
-		report.Stage = "template_skill_discovery"
-		profile.Wiki, err = loadSceneWiki(ctx, store, py, *wikiCheckout, *wikiRoot, root)
+		if err := validateTemplateKnowledgeRefs(ctx, store, templateSource.SHA256, profile.KnowledgeFacts); err != nil {
+			return fmt.Errorf("validate template knowledge facts: %w", err)
+		}
+		profile.Unknowns, err = registerTemplateUnknowns(ctx, store, profile, profile.Unknowns)
 		if err != nil {
-			return err
+			return fmt.Errorf("register template research unknowns: %w", err)
+		}
+		if err := validateTemplateUnknownRefs(ctx, store, templateSource.SHA256, profile.Evidence, profile.KnowledgeFacts, profile.Unknowns); err != nil {
+			return fmt.Errorf("validate template research unknowns: %w", err)
 		}
 		ref, err := saveJSON(ctx, store, profile)
 		if err != nil {
+			return err
+		}
+		if err := writeVideoTemplateCheckpoint(root, "profile", templateSource.SHA256, ref); err != nil {
 			return err
 		}
 		profileRef, report.Template = &ref, &ref
@@ -811,8 +997,15 @@ func runVideoProduce(args []string) (retErr error) {
 	for i := range handlers {
 		h := handlers[i]
 		handlers[i].Execute = func(ctx context.Context, input productionValues) (productionValues, error) {
-			fmt.Fprintln(os.Stderr, "Stage:", h.Descriptor.ID)
-			return h.Execute(ctx, input)
+			started := time.Now()
+			fmt.Fprintln(os.Stderr, "Production node started:", h.Descriptor.ID)
+			output, err := h.Execute(ctx, input)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Production node failed: id=%s elapsed=%s (details saved in run report)\n", h.Descriptor.ID, time.Since(started).Round(time.Second))
+				return output, err
+			}
+			fmt.Fprintf(os.Stderr, "Production node completed: id=%s elapsed=%s\n", h.Descriptor.ID, time.Since(started).Round(time.Second))
+			return output, nil
 		}
 	}
 	graph, err := localVideoGraph(handlers)
@@ -837,14 +1030,42 @@ func runVideoProduce(args []string) (retErr error) {
 		in["media"] = acceptedRough["roughcut"]["media"]
 		in["transcript"] = acceptedRough["reasr"]["transcript"]
 	}
-	report.Stage = "production_dag"
+	setLocalVideoStage(&report, "production_dag")
 	var results map[string]productionValues
 	var versions map[string]string
 	if profileRef != nil {
-		report.Stage = "template_scene_planning"
+		setLocalVideoStage(&report, "template_scene_planning")
 		planGraph := graph
-		planGraph.Steps = planGraph.Steps[:1]
-		results, versions, err = executeBoundProductionTimed(ctx, planGraph, "video", in, handlers, 45*time.Minute)
+		if acceptedRough != nil {
+			planGraph.Steps = planGraph.Steps[:1]
+		} else {
+			// Without an accepted roughcut checkpoint, planning must execute the
+			// source render and ASR nodes before HyperFrames can plan the edit.
+			planGraph.Steps = planGraph.Steps[:4]
+		}
+		boundCapabilities, err := bindProductionHandlers(planGraph, "video", handlers)
+		if err != nil {
+			return err
+		}
+		capabilityVersions := make(map[string]string, len(boundCapabilities))
+		for stepID, handler := range boundCapabilities {
+			capabilityVersions[stepID] = handler.Descriptor.Version
+		}
+		asrDevice, asrComputeType, err := asrExecutionConfig()
+		if err != nil {
+			return err
+		}
+		workflowRunID, identityErr := videoProductionRunID("video-template-plan", planGraph, in, map[string]any{
+			"output_root": root, "source_sha256": identity.SHA256, "template_profile": resources.TemplateProfile,
+			"provider": retakeModel.identity(), "mode": *mode, "retake_gate": *retakeGate,
+			"skip_caption_audio_review": *skipCaptionAudioReview,
+			"capability_versions":       capabilityVersions,
+			"asr_device":                asrDevice, "asr_compute_type": asrComputeType,
+		})
+		if identityErr != nil {
+			return identityErr
+		}
+		results, versions, err = executeBoundProductionDurable(ctx, planGraph, "video", in, handlers, 45*time.Minute, workflowDatabase, workflowRunID)
 		if err != nil {
 			return err
 		}
@@ -852,8 +1073,17 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return err
 		}
-		report.Stage = "template_finecut_cycle"
-		selected, evidence, err := runTemplateFineCycle(ctx, store, resources, handlers, initial, *fineRepairs)
+		setLocalVideoStage(&report, "template_finecut_cycle")
+		journal, err := productioncycle.OpenJournal(filepath.Join(root, "template-finecut-cycle-journal"), map[string]any{
+			"schema": "agentfactory.template-finecut-cycle/v1", "initial": initial, "profile": *resources.TemplateProfile,
+			"decision_provider": retakeModel.identity(), "repairs": *fineRepairs, "skip_caption_audio_review": resources.SkipCaptionAudioReview,
+		})
+		if err != nil {
+			return err
+		}
+		selected, evidence, err := runTemplateFineCycle(ctx, store, resources, handlers, initial, *fineRepairs, journal)
+		closeErr := journal.Close()
+		err = errors.Join(err, closeErr)
 		if err != nil {
 			return err
 		}
@@ -902,10 +1132,12 @@ func runVideoProduce(args []string) (retErr error) {
 	report.Candidate = video
 	report.CaptionAudioReviewSkipped = *skipCaptionAudioReview
 	if *skipCaptionAudioReview {
-		report.Status, report.Stage = "candidate_caption_audio_review_skipped", "caption_review_pending"
+		report.Status = "candidate_caption_audio_review_skipped"
+		setLocalVideoStage(&report, "caption_review_pending")
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
-	report.Status, report.Stage = "candidate_needs_review", "independent_verification"
+	report.Status = "candidate_needs_review"
+	setLocalVideoStage(&report, "independent_verification")
 	mediaRef, err := capabilityRef(results["roughcut"], "media")
 	if err != nil {
 		return err
@@ -930,7 +1162,7 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	report.RoughReview = &reviewRef
-	_, clean, _, err := loadCompositionMedia(ctx, store, root, mediaRef)
+	_, clean, _, _, err := loadCompositionMediaFromRoots(ctx, store, resources.mediaRoots(), mediaRef)
 	if err != nil {
 		return err
 	}
@@ -993,7 +1225,7 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	if profileRef != nil {
-		report.Stage = "template_quality_review"
+		setLocalVideoStage(&report, "template_quality_review")
 		if report.TemplateCheck == nil {
 			return errors.New("template acceptance receipt missing")
 		}

@@ -167,8 +167,49 @@ func (r *decisionReplay) restore(ctx context.Context, dir, hash string, req deci
 		return false, err
 	}
 	response, err := readDecision(filepath.Join(old.dir, "response.json"))
+	recoveredCorrection := false
+	correctionEvidenceHash := ""
 	if errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("prior decision %s has no response; refusing ambiguous redispatch", filepath.Base(old.dir))
+		// A prior provider response with a mismatched outer identity is evidence
+		// of a completed but unusable call. Preserve it and issue a fresh,
+		// request-bound decision; never relabel that answer as belonging to this
+		// request.
+		rejectedRaw, rejectedErr := readDecision(filepath.Join(old.dir, "acp-envelope-rejected.json"))
+		var rejected struct {
+			RequestSHA256 string          `json:"request_sha256"`
+			Raw           string          `json:"raw"`
+			Error         string          `json:"error"`
+			Checks        map[string]bool `json:"checks,omitempty"`
+		}
+		if rejectedErr == nil && decodeDecision(rejectedRaw, &rejected) == nil && rejected.RequestSHA256 == old.hash && rejected.Error == "ACP decision response identity mismatch" && json.Valid([]byte(rejected.Raw)) {
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+			return false, writeDecision(filepath.Join(dir, "replay-rejected-prior.json"), map[string]any{
+				"schema": "agentfactory.external-decision-rejected-prior/v1", "prior_directory": old.dir,
+				"prior_request_sha256": old.hash, "prior_rejected_evidence_sha256": digest(rejectedRaw),
+				"request_sha256": hash, "action": "redispatch_exact_request",
+			})
+		}
+		// An ACP correction may have returned a complete but delimiter-damaged
+		// envelope before the adapter could publish response.json. Recover only
+		// that exact request-bound evidence, then let the caller's typed and
+		// domain validators accept or reject it as usual.
+		correctionRaw, correctionErr := readDecision(filepath.Join(old.dir, "acp-json-correction.json"))
+		var correction struct {
+			RequestSHA256 string `json:"request_sha256"`
+			Raw           string `json:"raw"`
+		}
+		if correctionErr != nil || decodeDecision(correctionRaw, &correction) != nil || correction.RequestSHA256 != old.hash {
+			return false, fmt.Errorf("prior decision %s has no complete response; refusing ambiguous redispatch", filepath.Base(old.dir))
+		}
+		response = extractACPEnvelope([]byte(correction.Raw), old.hash)
+		if response == nil {
+			return false, fmt.Errorf("prior decision %s ACP correction is not structurally recoverable", filepath.Base(old.dir))
+		}
+		recoveredCorrection = true
+		correctionEvidenceHash = digest(correctionRaw)
+		err = nil
 	}
 	if err != nil {
 		return false, err
@@ -209,7 +250,9 @@ func (r *decisionReplay) restore(ctx context.Context, dir, hash string, req deci
 		"schema":          "agentfactory.external-decision-replay/v1",
 		"prior_directory": old.dir, "prior_request_sha256": old.hash,
 		"prior_response_sha256": responseHash, "prior_accepted": accepted,
-		"request_sha256": hash, "prior_missing_decision_context": legacyContext, "prior_missing_output_specification": legacySpec,
+		"prior_response_recovered_from_acp_correction": recoveredCorrection,
+		"prior_acp_correction_evidence_sha256":         correctionEvidenceHash,
+		"request_sha256":                               hash, "prior_missing_decision_context": legacyContext, "prior_missing_output_specification": legacySpec,
 	}); err != nil {
 		return false, err
 	}

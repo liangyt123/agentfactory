@@ -122,8 +122,11 @@ func rebuildRoughCutPlan(ctx context.Context, store artifact.Store, source strin
 			return base, errors.New("invalid source review evidence")
 		}
 		rebuilt, err := rebuildRoughCutPlan(ctx, store, source, tools, speech, prior)
-		if err != nil || !sameRecipeJSON(rebuilt, prior) {
-			return base, errors.New("source review base differs from original evidence")
+		if err != nil {
+			return base, fmt.Errorf("rebuild reviewed source-plan base: %w", err)
+		}
+		if !sameRoughcutPlanExceptToolVersions(rebuilt, prior) {
+			return base, fmt.Errorf("source review base differs from original evidence; changed fields: %v", jsonTopLevelDifferences(prior, rebuilt))
 		}
 		if e.ReusedFrom != nil {
 			old, err := loadReusableSourceReview(ctx, store, rebuilt, *e.ReusedFrom)

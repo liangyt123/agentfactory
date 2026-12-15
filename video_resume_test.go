@@ -75,6 +75,24 @@ func TestVideoResumeIdentity(t *testing.T) {
 	}
 }
 
+func TestVideoResumeMediaRootsFollowCheckedAncestry(t *testing.T) {
+	root := t.TempDir()
+	parent := t.TempDir()
+	for _, item := range []struct{ dir, resumedFrom string }{{root, parent}, {parent, ""}} {
+		raw, err := json.Marshal(map[string]string{"resumed_from": item.resumedFrom})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(item.dir, "run.json"), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roots, err := videoResumeMediaRoots(root)
+	if err != nil || len(roots) != 2 || roots[0] != root || roots[1] != parent {
+		t.Fatalf("unexpected media ancestry: %v err=%v", roots, err)
+	}
+}
+
 func TestVideoResumeRejectsUnsafeCheckpoints(t *testing.T) {
 	prior := t.TempDir()
 	out := filepath.Join(t.TempDir(), "new")

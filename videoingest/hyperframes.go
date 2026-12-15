@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -21,6 +22,8 @@ import (
 const HyperFramesVersion = "0.10.30"
 const EditingPlanSchema = "agentfactory.editing-plan/v1"
 const editingMaxFrames = int64(30 * 60 * 30)
+
+var hyperFramesANSI = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 // Named profiles are bounded and deterministic; no arbitrary model code.
 func editingBaseLayout(layout string) string {
@@ -72,9 +75,39 @@ func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout 
 	p := EditingPlan{SchemaVersion: EditingPlanSchema, SourceSHA256: source.SHA256,
 		SourceDurationMS: source.DurationMS, Frames: frames, FPS: 30, Width: 720, Height: 1280,
 		Title: strings.TrimSpace(title), Layout: layout, Captions: []EditingCaption{}}
-	tokens, err := CutTokens(speech, source)
-	if err != nil {
-		return p, err
+	hasWordTimingFallback := false
+	for _, segment := range speech.Segments {
+		hasWordTimingFallback = hasWordTimingFallback || segment.WordTimingFallback
+	}
+	var tokens []CutToken
+	if hasWordTimingFallback {
+		if err := ValidateSpeech(speech, source); err != nil {
+			return p, err
+		}
+		for i, segment := range speech.Segments {
+			if segment.WordTimingFallback {
+				tokens = append(tokens, CutToken{Index: len(tokens), Segment: i, Text: segment.Text,
+					StartMS: int64(math.Round(segment.Start * 1000)), EndMS: int64(math.Round(segment.End * 1000))})
+				continue
+			}
+			part := speech
+			part.Segments = []SpeechSegment{segment}
+			wordTokens, err := CutTokens(part, source)
+			if err != nil {
+				return p, err
+			}
+			for _, token := range wordTokens {
+				token.Index = len(tokens)
+				token.Segment = i
+				tokens = append(tokens, token)
+			}
+		}
+	} else {
+		var err error
+		tokens, err = CutTokens(speech, source)
+		if err != nil {
+			return p, err
+		}
 	}
 	for i := 0; i < len(tokens); {
 		j := i
@@ -203,9 +236,14 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	if p.Title != "" {
 		fmt.Fprintf(&b, "<div id=\"title\" class=\"clip\" data-start=\"0\" data-duration=\"%s\" data-track-index=\"1\" data-layout-allow-overlap=\"true\">%s</div>", duration, html.EscapeString(p.Title))
 	}
-	for i, c := range p.Cards {
-		fmt.Fprintf(&b, "<div id=\"quote-%04d\" class=\"clip quote\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\">%s</div>",
-			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
+	// In template-conditioned scene mode the planner owns supporting graphics,
+	// while the caption track remains the single source of complete text.
+	// Emitting deterministic quote cards here would repeat those captions.
+	if p.SceneProgram == nil {
+		for i, c := range p.Cards {
+			fmt.Fprintf(&b, "<div id=\"quote-%04d\" class=\"clip quote\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\">%s</div>",
+				i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
+		}
 	}
 	compileEditingAssets(&b, p)
 	for i, c := range p.Captions {
@@ -237,19 +275,141 @@ func (h HyperFrames) run(ctx context.Context, dir string, args ...string) ([]byt
 	if !filepath.IsAbs(h.Executable) || (h.Entry != "" && !filepath.IsAbs(h.Entry)) {
 		return nil, errors.New("HyperFrames requires absolute trusted executable and optional entry paths")
 	}
+	windowsNode := strings.EqualFold(filepath.Ext(h.Executable), ".exe")
+	toWindowsPath := func(path string) (string, error) {
+		if !windowsNode {
+			return path, nil
+		}
+		out, err := exec.Command("wslpath", "-w", path).Output()
+		if err != nil {
+			return "", fmt.Errorf("convert WSL path for Windows Node: %w", err)
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
 	if h.Entry != "" {
-		args = append([]string{h.Entry}, args...)
+		entry, err := toWindowsPath(h.Entry)
+		if err != nil {
+			return nil, err
+		}
+		args = append([]string{entry}, args...)
+	}
+	if windowsNode {
+		for i, arg := range args {
+			if filepath.IsAbs(arg) && filepath.VolumeName(arg) == "" {
+				converted, err := toWindowsPath(arg)
+				if err != nil {
+					return nil, fmt.Errorf("convert HyperFrames argument path: %w", err)
+				}
+				args[i] = converted
+			}
+		}
 	}
 	cmd := exec.CommandContext(ctx, h.Executable, args...)
 	cmd.Dir = dir
 	// Opt out of telemetry and do not pass ambient API tokens/proxies.
 	// This is a trusted native process, not an OS network sandbox.
-	for _, name := range []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA", "XDG_CACHE_HOME", "FONTCONFIG_PATH", "HYPERFRAMES_CACHE_DIR", "HYPERFRAMES_BROWSER_PATH", "HYPERFRAMES_FFMPEG_PATH"} {
+	envNames := []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA", "XDG_CACHE_HOME", "FONTCONFIG_PATH", "HYPERFRAMES_CACHE_DIR", "HYPERFRAMES_EXTRACT_CACHE_DIR", "HYPERFRAMES_BROWSER_PATH", "HYPERFRAMES_FFMPEG_PATH", "HYPERFRAMES_FFPROBE_PATH", "HYPERFRAMES_DEBUG_GPU_PROBE", "PRODUCER_BROWSER_GPU_MODE", "PRODUCER_LOW_MEMORY_MODE", "PRODUCER_PUPPETEER_LAUNCH_TIMEOUT_MS", "PRODUCER_PUPPETEER_PROTOCOL_TIMEOUT_MS", "HF_DEBUG_RENDER"}
+	providerEnv := map[string]string{"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_DEBUG_GPU_PROBE": "1", "HF_DEBUG_RENDER": "1"}
+	for _, name := range envNames {
 		if v, ok := os.LookupEnv(name); ok {
-			cmd.Env = append(cmd.Env, name+"="+v)
+			if windowsNode && name == "PATH" {
+				// The WSL PATH contains Linux entries; retain the Windows PATH
+				// inherited by PowerShell instead.
+				continue
+			}
+			if windowsNode && (strings.HasSuffix(name, "_PATH") || strings.HasSuffix(name, "_DIR") || name == "TEMP" || name == "TMP") && filepath.IsAbs(v) {
+				converted, err := toWindowsPath(v)
+				if err != nil {
+					return nil, fmt.Errorf("convert %s for Windows Node: %w", name, err)
+				}
+				v = converted
+			}
+			providerEnv[name] = v
 		}
 	}
-	cmd.Env = append(cmd.Env, "HYPERFRAMES_NO_TELEMETRY=1", "DO_NOT_TRACK=1", "HYPERFRAMES_CONFIG_DIR="+filepath.Join(dir, ".hf-config"))
+
+	configDir := filepath.Join(dir, ".hf-config")
+	if windowsNode {
+		// WSL interop discards TEMP/TMP overrides when it starts a .exe, so
+		// start Windows Node from PowerShell and set a clean, bounded environment
+		// there. os.TempDir() on Windows only observes TEMP/TMP, not TMPDIR.
+		linuxTemp := strings.TrimSpace(os.Getenv("AF_HYPERFRAMES_TEMP_DIR"))
+		if linuxTemp == "" {
+			linuxTemp = filepath.Join(dir, ".hyperframes-tmp")
+		}
+		if !filepath.IsAbs(linuxTemp) {
+			return nil, errors.New("AF_HYPERFRAMES_TEMP_DIR must be an absolute WSL path")
+		}
+		if err := os.MkdirAll(linuxTemp, 0700); err != nil {
+			return nil, fmt.Errorf("prepare Windows HyperFrames temp directory: %w", err)
+		}
+		windowsTemp, err := toWindowsPath(linuxTemp)
+		if err != nil {
+			return nil, fmt.Errorf("convert Windows HyperFrames temp directory: %w", err)
+		}
+		providerEnv["TEMP"], providerEnv["TMP"] = windowsTemp, windowsTemp
+		configDir, err = toWindowsPath(configDir)
+		if err != nil {
+			return nil, err
+		}
+		providerEnv["HYPERFRAMES_CONFIG_DIR"] = configDir
+		workingDir, err := toWindowsPath(dir)
+		if err != nil {
+			return nil, fmt.Errorf("convert HyperFrames working directory for Windows Node: %w", err)
+		}
+		quotePS := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
+		var script strings.Builder
+		script.WriteString("$keep=@('PATH','USERPROFILE','SystemRoot','WINDIR','COMSPEC','PATHEXT','PSModulePath'); $saved=@{}; foreach($n in $keep){$v=[Environment]::GetEnvironmentVariable($n,'Process'); if($null -ne $v){$saved[$n]=$v}}; Get-ChildItem Env: | ForEach-Object {Remove-Item ('Env:'+ $_.Name) -ErrorAction SilentlyContinue}; foreach($n in $saved.Keys){[Environment]::SetEnvironmentVariable($n,$saved[$n],'Process')}; ")
+		for name, value := range providerEnv {
+			script.WriteString("$env:")
+			script.WriteString(name)
+			script.WriteString("=")
+			script.WriteString(quotePS(value))
+			script.WriteString("; ")
+		}
+		script.WriteString("Set-Location -LiteralPath ")
+		script.WriteString(quotePS(workingDir))
+		script.WriteString("; $exe=")
+		windowsExecutable, err := toWindowsPath(h.Executable)
+		if err != nil {
+			return nil, fmt.Errorf("convert Windows Node executable path: %w", err)
+		}
+		script.WriteString(quotePS(windowsExecutable))
+		script.WriteString("; $argv=@(")
+		for i, arg := range args {
+			if i != 0 {
+				script.WriteString(",")
+			}
+			script.WriteString(quotePS(arg))
+		}
+		script.WriteString("); & $exe @argv; exit $LASTEXITCODE")
+		wrapper, err := os.CreateTemp(dir, "af-hf-*.ps1")
+		if err != nil {
+			return nil, fmt.Errorf("create isolated Windows Node launcher: %w", err)
+		}
+		wrapperPath := wrapper.Name()
+		defer os.Remove(wrapperPath)
+		if _, err := io.WriteString(wrapper, script.String()); err != nil {
+			_ = wrapper.Close()
+			return nil, fmt.Errorf("write isolated Windows Node launcher: %w", err)
+		}
+		if err := wrapper.Close(); err != nil {
+			return nil, fmt.Errorf("close isolated Windows Node launcher: %w", err)
+		}
+		windowsWrapper, err := toWindowsPath(wrapperPath)
+		if err != nil {
+			return nil, fmt.Errorf("convert Windows Node launcher path: %w", err)
+		}
+		cmd = exec.CommandContext(ctx, "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", windowsWrapper)
+		cmd.Dir = dir
+	} else {
+		for name, value := range providerEnv {
+			cmd.Env = append(cmd.Env, name+"="+value)
+		}
+	}
+	if !windowsNode {
+		cmd.Env = append(cmd.Env, "HYPERFRAMES_CONFIG_DIR="+configDir)
+	}
 	var stdout, stderr cappedBuffer
 	stdout.limit, stderr.limit = 4<<20, 1<<20
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -274,7 +434,36 @@ func (h HyperFrames) run(ctx context.Context, dir string, args ...string) ([]byt
 		}
 		return nil, fmt.Errorf("HyperFrames %s failed (process: %v, output overflow: %t): %s", command, err, stdout.overflow || stderr.overflow, detail)
 	}
+	if hyperFramesOperation(args) == "render" {
+		if err := errors.Join(
+			os.WriteFile(filepath.Join(dir, "render.stdout"), stdout.buffer.Bytes(), 0600),
+			os.WriteFile(filepath.Join(dir, "render.stderr"), stderr.buffer.Bytes(), 0600),
+		); err != nil {
+			return nil, fmt.Errorf("persist HyperFrames render diagnostics: %w", err)
+		}
+	}
 	return stdout.buffer.Bytes(), nil
+}
+
+func hyperFramesOperation(args []string) string {
+	for _, arg := range args {
+		switch arg {
+		case "--version", "lint", "check", "render", "measure":
+			return strings.TrimPrefix(arg, "--")
+		}
+	}
+	return "provider"
+}
+
+func hyperFramesRenderArgs(video string) []string {
+	// The HyperFrames project is its process cwd; a relative output works for
+	// both native and WSL Node and avoids passing WSL paths through Win32 argv.
+	// Omitting --workers selects HyperFrames' resource-aware auto sizing.
+	args := []string{"render", "--output", filepath.Base(video), "--fps", "30", "--no-low-memory-mode", "--browser-gpu", "--gpu", "--no-best-effort", "--quality", "draft"}
+	if cacheDir := strings.TrimSpace(os.Getenv("HYPERFRAMES_EXTRACT_CACHE_DIR")); cacheDir != "" {
+		args = append(args, "--frames-cache-dir", cacheDir)
+	}
+	return args
 }
 
 func (h HyperFrames) version(ctx context.Context, dir string) error {
@@ -284,7 +473,11 @@ func (h HyperFrames) version(ctx context.Context, dir string) error {
 	}
 	fields := strings.Fields(string(raw))
 	if len(fields) == 0 || strings.TrimPrefix(fields[len(fields)-1], "v") != HyperFramesVersion {
-		return errors.New("unexpected HyperFrames version; install exact pinned release")
+		detail := strings.TrimSpace(string(raw))
+		if len(detail) > 512 {
+			detail = detail[:512]
+		}
+		return fmt.Errorf("unexpected HyperFrames version %q; install exact pinned release", detail)
 	}
 	return nil
 }
@@ -317,21 +510,99 @@ func validHyperFramesChecks(lint, check []byte) error {
 }
 
 type HyperFramesReceipt struct {
-	SchemaVersion string          `json:"schema_version"`
-	Version       string          `json:"hyperframes_version"`
-	Status        string          `json:"status"`
-	SourceSHA256  string          `json:"source_sha256"`
-	FontSHA256    string          `json:"font_sha256"`
-	HTMLSHA256    string          `json:"html_sha256"`
-	VideoSHA256   string          `json:"video_sha256"`
-	VideoFrames   int64           `json:"video_frames"`
-	VideoMS       int64           `json:"video_ms"`
-	AudioMS       int64           `json:"audio_ms"`
-	Lint          json.RawMessage `json:"lint"`
-	Check         json.RawMessage `json:"check"`
-	Limitations   []string        `json:"limitations"`
+	SchemaVersion string                     `json:"schema_version"`
+	Version       string                     `json:"hyperframes_version"`
+	Status        string                     `json:"status"`
+	SourceSHA256  string                     `json:"source_sha256"`
+	FontSHA256    string                     `json:"font_sha256"`
+	HTMLSHA256    string                     `json:"html_sha256"`
+	VideoSHA256   string                     `json:"video_sha256"`
+	VideoFrames   int64                      `json:"video_frames"`
+	VideoMS       int64                      `json:"video_ms"`
+	AudioMS       int64                      `json:"audio_ms"`
+	Runtime       HyperFramesRuntimeEvidence `json:"runtime"`
+	Lint          json.RawMessage            `json:"lint"`
+	Check         json.RawMessage            `json:"check"`
+	Limitations   []string                   `json:"limitations"`
 
 	Assets []fineassets.Observation `json:"assets,omitempty"`
+}
+
+// Runtime evidence reports the actual capture mode and encoder when the
+// pinned provider exposes them. It deliberately does not infer a GPU model
+// from a D3D11 backend or from the requested CLI flags.
+type HyperFramesRuntimeEvidence struct {
+	CaptureMode         string `json:"capture_mode,omitempty"`
+	BrowserGPUMode      string `json:"browser_gpu_mode,omitempty"`
+	BrowserGPUProbeWarn bool   `json:"browser_gpu_probe_warning,omitempty"`
+	VideoEncoder        string `json:"video_encoder,omitempty"`
+	HardwareEncoder     bool   `json:"hardware_encoder,omitempty"`
+	EncoderEvidence     string `json:"encoder_evidence,omitempty"`
+}
+
+func hyperFramesRuntimeEvidence(renderOutput []byte, encoder string) HyperFramesRuntimeEvidence {
+	clean := hyperFramesANSI.ReplaceAllString(string(renderOutput), "")
+	lower := strings.ToLower(clean)
+	evidence := HyperFramesRuntimeEvidence{
+		BrowserGPUProbeWarn: strings.Contains(lower, "browsergpumode=hardware was requested, but") || strings.Contains(lower, "browsergpumode probe → software"),
+		VideoEncoder:        strings.TrimSpace(encoder),
+	}
+	for _, line := range strings.Split(clean, "\n") {
+		line = strings.TrimSpace(line)
+		low := strings.ToLower(line)
+		if strings.Contains(low, " capture") && strings.Contains(low, " gpu") {
+			before, _, _ := strings.Cut(low, " capture")
+			if before != "" {
+				evidence.CaptureMode = strings.TrimSpace(before)
+			}
+			if strings.Contains(low, "hardware gpu") {
+				evidence.BrowserGPUMode = "hardware"
+			} else if strings.Contains(low, "software gpu") {
+				evidence.BrowserGPUMode = "software"
+			} else if strings.Contains(low, "auto-detect gpu") {
+				evidence.BrowserGPUMode = "auto"
+			}
+		}
+		if strings.Contains(low, "[gpuencoder]") && strings.Contains(low, "encoding with ") {
+			if _, after, ok := strings.Cut(low, "encoding with "); ok {
+				if fields := strings.Fields(after); len(fields) > 0 {
+					evidence.VideoEncoder = fields[0]
+					evidence.EncoderEvidence = "provider_fallback_diagnostic"
+				}
+			}
+		}
+	}
+	if evidence.VideoEncoder != "" && evidence.EncoderEvidence == "" {
+		evidence.EncoderEvidence = "ffprobe_stream_encoder_tag"
+	}
+	name := strings.ToLower(evidence.VideoEncoder)
+	evidence.HardwareEncoder = strings.Contains(name, "_nvenc") || strings.Contains(name, "_qsv") || strings.Contains(name, "_amf") || strings.Contains(name, "_vaapi") || strings.Contains(name, "_videotoolbox")
+	return evidence
+}
+
+func hyperFramesVideoEncoder(ctx context.Context, tools FFmpegToolchain, path string) (string, error) {
+	_, ffprobe := tools.binaries()
+	raw, _, err := runProcess(ctx, ffprobe, []string{"-v", "error", "-select_streams", "v:0", "-show_entries", "stream_tags=encoder", "-of", "json", path}, maxProcessOutput)
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		Streams []struct {
+			Tags map[string]string `json:"tags"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return "", fmt.Errorf("decode ffprobe encoder evidence: %w", err)
+	}
+	if len(result.Streams) == 0 {
+		return "", errors.New("ffprobe encoder evidence has no video stream")
+	}
+	for key, value := range result.Streams[0].Tags {
+		if strings.EqualFold(key, "encoder") {
+			return strings.TrimSpace(value), nil
+		}
+	}
+	return "", nil
 }
 
 func InspectEditingSource(ctx context.Context, path string, tools FFmpegToolchain) (Source, int64, error) {
@@ -434,7 +705,17 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 		return out, err
 	}
 	video := filepath.Join(output, "final.mp4")
-	if _, err := h.run(ctx, output, "render", "--output", video, "--fps", "30", "--workers", "1", "--low-memory-mode", "--no-best-effort", "--quality", "draft"); err != nil {
+	renderOutput, err := h.run(ctx, output, hyperFramesRenderArgs(video)...)
+	if err != nil {
+		return out, err
+	}
+	renderStderr, err := os.ReadFile(filepath.Join(output, "render.stderr"))
+	if err != nil {
+		return out, fmt.Errorf("read HyperFrames render diagnostics: %w", err)
+	}
+	renderOutput = append(append(renderOutput, '\n'), renderStderr...)
+	videoEncoder, err := hyperFramesVideoEncoder(ctx, tools, video)
+	if err != nil {
 		return out, err
 	}
 	ffmpeg, _ := tools.binaries()
@@ -483,6 +764,7 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	out = HyperFramesReceipt{SchemaVersion: "agentfactory.hyperframes-render/v1", Version: HyperFramesVersion,
 		Assets: assetObservations,
 		Status: "rendered_structural_checks_passed", SourceSHA256: identity.SHA256, HTMLSHA256: pageHash, FontSHA256: fontHash,
+		Runtime:     hyperFramesRuntimeEvidence(renderOutput, videoEncoder),
 		VideoSHA256: rendered.SHA256, VideoFrames: count, VideoMS: int64(math.Round(vsec * 1000)),
 		AudioMS: int64(math.Round(asec * 1000)), Lint: lint, Check: check,
 		Limitations: []string{"Provider checks and output stream checks do not establish caption accuracy, semantic fidelity or perceptual lip sync.", "Draft quality, bounded layouts and transcript excerpts; long renders and visual fidelity require local acceptance."}}
