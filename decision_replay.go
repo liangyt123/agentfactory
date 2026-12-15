@@ -170,26 +170,10 @@ func (r *decisionReplay) restore(ctx context.Context, dir, hash string, req deci
 	recoveredCorrection := false
 	correctionEvidenceHash := ""
 	if errors.Is(err, os.ErrNotExist) {
-		// A prior provider response with a mismatched outer identity is evidence
-		// of a completed but unusable call. Preserve it and issue a fresh,
-		// request-bound decision; never relabel that answer as belonging to this
-		// request.
-		rejectedRaw, rejectedErr := readDecision(filepath.Join(old.dir, "acp-envelope-rejected.json"))
-		var rejected struct {
-			RequestSHA256 string          `json:"request_sha256"`
-			Raw           string          `json:"raw"`
-			Error         string          `json:"error"`
-			Checks        map[string]bool `json:"checks,omitempty"`
-		}
-		if rejectedErr == nil && decodeDecision(rejectedRaw, &rejected) == nil && rejected.RequestSHA256 == old.hash && rejected.Error == "ACP decision response identity mismatch" && json.Valid([]byte(rejected.Raw)) {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-			return false, writeDecision(filepath.Join(dir, "replay-rejected-prior.json"), map[string]any{
-				"schema": "agentfactory.external-decision-rejected-prior/v1", "prior_directory": old.dir,
-				"prior_request_sha256": old.hash, "prior_rejected_evidence_sha256": digest(rejectedRaw),
-				"request_sha256": hash, "action": "redispatch_exact_request",
-			})
+		// Rejection is terminal evidence for automatic resume. It does not
+		// authorize another call or conversion into an accepted response.
+		if _, rejectedErr := os.Lstat(filepath.Join(old.dir, "acp-envelope-rejected.json")); !errors.Is(rejectedErr, os.ErrNotExist) {
+			return false, fmt.Errorf("prior decision %s has a rejected ACP envelope; refusing automatic redispatch", filepath.Base(old.dir))
 		}
 		// An ACP correction may have returned a complete but delimiter-damaged
 		// envelope before the adapter could publish response.json. Recover only

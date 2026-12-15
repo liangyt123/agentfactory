@@ -255,7 +255,8 @@ func TestExtractACPEnvelopeWithTransportSuffix(t *testing.T) {
 // Fixture returns malformed JSON first and a valid response on a later turn.
 // The rejected bytes must remain available for diagnosing the repair.
 func TestACPJSONRepairFixture(t *testing.T) {
-	if os.Args[len(os.Args)-1] != "acp-json-repair-fixture" {
+	mode := os.Args[len(os.Args)-1]
+	if mode != "acp-json-repair-fixture" && mode != "acp-wrong-hash-fixture" && mode != "acp-wrong-hash-flat-fixture" {
 		return
 	}
 	scanner := bufio.NewScanner(os.Stdin)
@@ -296,7 +297,15 @@ func TestACPJSONRepairFixture(t *testing.T) {
 			}
 			text := `{"schema":"agentfactory.external-decision-response/v1","request_sha256":"` + hash + `","reviewer":"fixture","result":{"ok":true}}`
 			if turns == 1 {
-				text = text[:len(text)-1]
+				switch mode {
+				case "acp-json-repair-fixture":
+					text = text[:len(text)-1]
+				case "acp-wrong-hash-fixture":
+					text = strings.Replace(text, hash, strings.Repeat("f", 64), 1)
+				case "acp-wrong-hash-flat-fixture":
+					text = strings.Replace(text, hash, strings.Repeat("f", 64), 1)
+					text = strings.Replace(text, `"result":{"ok":true}}`, `"ok":true}`, 1)
+				}
 			}
 			if err := enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "json-repair", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": text}}}}); err != nil {
 				os.Exit(4)
@@ -364,5 +373,51 @@ func TestACPTaskResultNormalizerWrapsOnlyDeclaredFields(t *testing.T) {
 	unknown := []byte(strings.Replace(string(raw), `"items":[]`, `"other":[]`, 1))
 	if normalizeACPTaskResult(unknown, request, hash) != nil {
 		t.Fatal("wrapped undeclared root result field")
+	}
+}
+
+func TestACPWrongRequestHashDoesNotRetry(t *testing.T) {
+	for _, mode := range []string{"acp-wrong-hash-fixture", "acp-wrong-hash-flat-fixture"} {
+		t.Run(mode, func(t *testing.T) {
+			p, err := newDecisionProvider("external", 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.bind(t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			cfg := filepath.Join(t.TempDir(), "config.json")
+			if err := writeDecision(cfg, map[string]any{"Transport": "acp", "Parallel": 1, "ACP": map[string]any{
+				"Command": os.Args[0], "Revision": "fixture", "Args": []string{"-test.run=^TestACPJSONRepairFixture$", mode},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			closeBridge, err := connectDecisionBridge(context.Background(), cfg, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeBridge()
+			ctx, closeStage := p.textStage(context.Background())
+			defer closeStage()
+			type result struct {
+				OK bool `json:"ok"`
+			}
+			_, err = externalDecision(ctx, p, "test", "return JSON", func(result) error {
+				t.Error("unbound result reached domain validation")
+				return nil
+			})
+			if err == nil {
+				t.Fatal("wrong-hash result was retried instead of rejected")
+			}
+			dir := filepath.Join(p.root, "000001-test")
+			if _, err := os.Stat(filepath.Join(dir, "acp-envelope-rejected.json")); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"acp-identity-correction.json", "acp-json-correction.json", "response.json", "accepted.json"} {
+				if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("%s unexpectedly exists: %v", name, err)
+				}
+			}
+		})
 	}
 }

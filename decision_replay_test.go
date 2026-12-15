@@ -32,9 +32,17 @@ func replayFixture(t *testing.T, root, id, prompt, mode string, media []decision
 		t.Fatal(err)
 	}
 	hash := digest(raw)
-	if mode == "missing" {
+	if mode == "missing" || mode == "identity-rejected" {
 		if err := writeDecision(filepath.Join(dir, "dispatch.json"), map[string]string{"request_sha256": hash}); err != nil {
 			t.Fatal(err)
+		}
+		if mode == "identity-rejected" {
+			if err := writeDecision(filepath.Join(dir, "acp-envelope-rejected.json"), map[string]any{
+				"request_sha256": hash, "raw": `{"request_sha256":"different"}`,
+				"error": "ACP decision response identity mismatch",
+			}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return dir
 	}
@@ -63,7 +71,7 @@ func replayFixture(t *testing.T, root, id, prompt, mode string, media []decision
 }
 
 func TestDecisionReplayProvider(t *testing.T) {
-	for _, mode := range []string{"accepted", "unaccepted", "missing", "wrong-hash", "wrong-receipt", "duplicate", "changed-media", "changed-request", "new-prompt", "invalid-result"} {
+	for _, mode := range []string{"accepted", "unaccepted", "missing", "identity-rejected", "wrong-hash", "wrong-receipt", "duplicate", "changed-media", "changed-request", "new-prompt", "invalid-result"} {
 		t.Run(mode, func(t *testing.T) {
 			prior := t.TempDir()
 			media := []decisionMedia{{Type: "image/jpeg", Role: "source", Bytes: []byte("original")}}

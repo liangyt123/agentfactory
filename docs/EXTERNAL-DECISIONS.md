@@ -236,7 +236,10 @@ source-bound media, plan, transcript and acoustic retention before reuse.
 The ASR path remeasures candidates from the bound original transcript.
 All remaining exact decision matches use the prior decision journal and
 current typed validation. A missing response for a matching prior request
-still blocks automatic redispatch. Unmatched decisions use the live bridge.
+still blocks automatic redispatch. A rejected ACP envelope also blocks automatic
+redispatch, even when a private rejection record exists. Only malformed JSON
+may enter syntax correction; a structurally valid response with a wrong
+identity is not retried. Unmatched decisions use the live bridge.
 If an accepted roughcut remeasurement differs only in recorded FFmpeg/FFprobe
 version strings, resume may reuse it only when every other source-bound plan
 field is identical; the new run records both tool versions and this narrow
