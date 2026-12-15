@@ -143,8 +143,8 @@ func TestACPDecisionFixture(t *testing.T) {
 			if len(m.Params.Prompt) != 3 || m.Params.Prompt[2].Type != "audio" || m.Params.Prompt[2].Data != base64.StdEncoding.EncodeToString([]byte("evidence")) {
 				os.Exit(2)
 			}
-			_, request, ok := strings.Cut(m.Params.Prompt[0].Text, "\nRequest:\n")
-			if !ok {
+			preamble, request, ok := strings.Cut(m.Params.Prompt[0].Text, "\nTASK AND ATTACHMENT MANIFEST:\n")
+			if !ok || !json.Valid([]byte(request)) || !strings.Contains(preamble, digest([]byte(request))) {
 				os.Exit(2)
 			}
 			response, err := json.Marshal(decisionResponse{"agentfactory.external-decision-response/v1", digest([]byte(request)), "fixture", json.RawMessage(`{"ok":true}`)})

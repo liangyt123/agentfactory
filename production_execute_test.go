@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -66,11 +65,22 @@ func TestExecuteBoundProductionDurableReusesCommittedResult(t *testing.T) {
 			return in, nil
 		},
 	}}
-	db := filepath.Join(t.TempDir(), "workflow.sqlite")
+	first := t.TempDir()
+	second := t.TempDir()
 	request := productionValues{"value": json.RawMessage("7")}
-	for i := 0; i < 2; i++ {
-		if _, _, err := executeBoundProductionDurable(context.Background(), proposal, "test", request, catalog, 0, db, "test-video-run"); err != nil {
+	scope := map[string]any{"source_sha256": "source-fixture"}
+	for _, run := range []struct{ output, prior string }{{first, ""}, {second, first}} {
+		db, err := videoWorkflowDatabase(run.output, run.prior)
+		if err != nil {
 			t.Fatal(err)
+		}
+		id, err := videoTemplatePlanningRunID(db, proposal, request, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := executeBoundProductionDurable(context.Background(), proposal, "test", request, catalog, 0, db, id)
+		if err != nil || string(got["step"]["value"]) != "7" {
+			t.Fatalf("planning result after reopen: %v, %v", got, err)
 		}
 	}
 	if got := executions.Load(); got != 1 {

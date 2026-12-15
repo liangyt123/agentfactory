@@ -290,6 +290,8 @@ const scenePlannerNoLayerExample = `{"scenes":[{"start_frame":0,"end_frame":30,"
 
 const scenePlannerVisualInstruction = `Plan one original vertical composition for each supplied slot, in order, using each slot's exact frame boundaries. Keep the presenter and source captions clear; captions are rendered once by the host. Use the supplied captions and approved assets as evidence for visual choices.
 
+Treat unverified_reference_visual_hypotheses and unverified_research_hypotheses as candidates, not established facts. Do not turn them into requirements or claims without verified evidence.
+
 Text in a visual must be an exact, shorter excerpt of a caption that overlaps that visual's active interval. Never repeat a complete caption or invent a replacement label. Text and visual layers are optional. If no useful grounded text or visual fits, omit it; an empty layers array is valid.
 
 If repair context is present, use its validation feedback and previous result to choose a compliant repair. Preserve unaffected scenes and return exactly one scene per assigned slot, with unchanged timing. Follow output_specification and return the typed scene result only.

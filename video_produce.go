@@ -1055,8 +1055,8 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return err
 		}
-		workflowRunID, identityErr := videoProductionRunID("video-template-plan", planGraph, in, map[string]any{
-			"output_root": root, "source_sha256": identity.SHA256, "template_profile": resources.TemplateProfile,
+		workflowRunID, identityErr := videoTemplatePlanningRunID(workflowDatabase, planGraph, in, map[string]any{
+			"source_sha256": identity.SHA256, "template_profile": resources.TemplateProfile,
 			"provider": retakeModel.identity(), "mode": *mode, "retake_gate": *retakeGate,
 			"skip_caption_audio_review": *skipCaptionAudioReview,
 			"capability_versions":       capabilityVersions,

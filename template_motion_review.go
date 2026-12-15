@@ -185,6 +185,11 @@ func studyTemplateMotion(ctx context.Context, store artifact.Store, p *decisionP
 	// an MP4 encoder that may not be installed locally.
 	canVideo := p.bridge != nil && p.bridge.supportsAttachment("video/mp4")
 	canAudio := p.bridge == nil || p.bridge.supportsAttachment("audio/wav") || canVideo
+	if canAudio && !canVideo {
+		if err := p.bridge.checkMixedMedia(); err != nil {
+			return nil, err
+		}
+	}
 	if canAudio {
 		out.AudioStatus = "reviewed"
 	} else {

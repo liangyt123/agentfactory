@@ -22,6 +22,7 @@ type decisionBridge struct {
 	supportsVideo       bool
 	supportsImage       bool
 	supportsAudio       bool
+	supportsMixedMedia  bool
 	text, review, audio func(context.Context, string, string) (json.RawMessage, error)
 }
 
@@ -48,7 +49,7 @@ func (b *decisionBridge) supportsAttachment(mediaType string) bool {
 	case "image/jpeg":
 		return b.supportsImage
 	case "audio/wav":
-		return b.supportsAudio
+		return b.supportsAudio || b.supportsMixedMedia
 	default:
 		return false
 	}
@@ -59,7 +60,7 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 		Command, Revision, Tool, AudioTool, Transport string
 		Args                                          []string
 		Parallel                                      int
-		SupportsVideo                                 bool
+		SupportsVideo, SupportsMixedMedia             bool
 		ACP                                           *acpDecisionConfig
 	}
 	raw, err := readDecision(path)
@@ -74,7 +75,7 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 	}
 	// Reject mixed ACP/MCP configuration before probing any executable. A
 	// malformed config must never cause an external process to start.
-	if cfg.Transport == "acp" && (cfg.ACP == nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" || cfg.AudioTool != "" || len(cfg.Args) != 0 || cfg.SupportsVideo) {
+	if cfg.Transport == "acp" && (cfg.ACP == nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" || cfg.AudioTool != "" || len(cfg.Args) != 0 || cfg.SupportsVideo || cfg.SupportsMixedMedia) {
 		return nil, errors.New("ACP-only bridge requires ACP config and no MCP fields")
 	}
 	b := &decisionBridge{slots: make(chan struct{}, cfg.Parallel)}
@@ -104,6 +105,7 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 		}
 		b.review, b.audio = b.text, b.text
 		b.acpOnly = true
+		b.supportsMixedMedia = b.supportsImage && b.supportsAudio
 		p.bridge = b
 		return func() error { return nil }, nil
 	}
@@ -111,8 +113,6 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 		return nil, errors.New("decision MCP requires revision and tool")
 	}
 	b.supportsVideo = cfg.SupportsVideo
-	b.supportsImage = b.review != nil
-	b.supportsAudio = b.audio != nil
 	c, err := mcpclient.Connect(ctx, mcpclient.Config{Name: "decision", Revision: cfg.Revision, Transport: mcpclient.TransportStdio, Command: cfg.Command, Args: cfg.Args, Timeout: min(p.wait, 5*time.Minute), MaxResponseBytes: decisionLimit})
 	if err != nil {
 		return nil, err
@@ -147,8 +147,20 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 			b.audio = invoke
 		}
 	}
+	b.supportsImage = b.review != nil
+	b.supportsAudio = b.audio != nil
+	b.supportsMixedMedia = cfg.SupportsMixedMedia
 	p.bridge = b
 	return c.Close, nil
+}
+
+// An AudioTool declaration covers audio-only requests, not the main review
+// tool. Mixed media must stay together for synchronized evidence review.
+func (b *decisionBridge) checkMixedMedia() error {
+	if b != nil && !b.supportsMixedMedia {
+		return errors.New("bridge has no authorized mixed-media reviewer; use ACP with image and audio support or explicitly configure MCP SupportsMixedMedia")
+	}
+	return nil
 }
 
 func (b *decisionBridge) dispatch(ctx context.Context, path, hash string, media []decisionAttachment) error {
@@ -163,7 +175,11 @@ func (b *decisionBridge) dispatch(ctx context.Context, path, hash string, media 
 	}
 	if len(media) == 0 && b.text != nil {
 		call = b.text
-	} else if hasAudio && !hasOther {
+	} else if hasAudio && hasOther {
+		if err := b.checkMixedMedia(); err != nil {
+			return err
+		}
+	} else if hasAudio {
 		call = b.audio
 	}
 	if call == nil {

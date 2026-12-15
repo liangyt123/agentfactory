@@ -67,3 +67,18 @@ func videoProductionRunID(name string, proposal recipeProposal, request producti
 	}
 	return name + "-" + digest(raw)[:32], nil
 }
+
+// Scope durable planning to the original database owner, not the current
+// output directory. Preserve the original key so existing first runs can
+// reuse their committed graph. A changed planning input still gets a new ID.
+func videoTemplatePlanningRunID(database string, proposal recipeProposal, inputs productionValues, scope map[string]any) (string, error) {
+	if !filepath.IsAbs(database) || filepath.Base(database) != videoWorkflowDatabaseFile {
+		return "", errors.New("invalid video planning database path")
+	}
+	identity := make(map[string]any, len(scope)+1)
+	for key, value := range scope {
+		identity[key] = value
+	}
+	identity["output_root"] = filepath.Dir(database)
+	return videoProductionRunID("video-template-plan", proposal, inputs, identity)
+}

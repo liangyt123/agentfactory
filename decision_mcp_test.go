@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestDecisionStdioFixture(t *testing.T) {
@@ -80,5 +82,65 @@ func TestDecisionAmbiguousDispatch(t *testing.T) {
 	cancel()
 	if !errors.Is(b.dispatch(ctx, path, digest(raw), nil), context.Canceled) {
 		t.Fatal("queue cancellation")
+	}
+}
+
+func TestMCPMixedMediaRequiresExplicitCapability(t *testing.T) {
+	media := []decisionMedia{
+		{Type: "image/jpeg", Role: "ordered frame sheet", Bytes: []byte("frame")},
+		{Type: "audio/wav", Role: "synchronized audio", Bytes: []byte("audio")},
+	}
+	for _, tc := range []struct {
+		name  string
+		mixed bool
+	}{{"audio tool only", false}, {"authorized mixed reviewer", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			p, err := newDecisionProvider("external", 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.bind(root); err != nil {
+				t.Fatal(err)
+			}
+			cfg := filepath.Join(root, "config.json")
+			if err := writeDecision(cfg, map[string]any{
+				"Command": os.Args[0], "Revision": "fixture", "Parallel": 1,
+				"Args": []string{"-test.run=^TestDecisionStdioFixture$", "fixture"},
+				"Tool": "review", "AudioTool": "review", "SupportsMixedMedia": tc.mixed,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			closeClient, err := connectDecisionBridge(context.Background(), cfg, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeClient()
+			if !p.bridge.supportsAttachment("image/jpeg") || !p.bridge.supportsAttachment("audio/wav") {
+				t.Fatal("configured reviewers do not expose their individual modalities")
+			}
+			got, err := externalMediaDecision(context.Background(), p, "motion-review", "inspect the supplied evidence", media, func(result map[string]bool) error {
+				if !result["ok"] {
+					return errors.New("missing reviewer result")
+				}
+				return nil
+			})
+			accepted := filepath.Join(p.root, "000001-motion-review", "accepted.json")
+			if tc.mixed {
+				if err != nil || !got["ok"] {
+					t.Fatalf("mixed review did not pass: %v %v", got, err)
+				}
+				if _, err := os.Stat(accepted); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err == nil || !strings.Contains(err.Error(), "no authorized mixed-media reviewer") {
+					t.Fatalf("unexpected mixed review result: %v %v", got, err)
+				}
+				if _, err := os.Lstat(filepath.Dir(accepted)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("unsupported request was staged: %v", err)
+				}
+			}
+		})
 	}
 }

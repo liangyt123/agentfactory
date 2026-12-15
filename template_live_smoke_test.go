@@ -16,8 +16,15 @@ import (
 )
 
 func TestLiveTemplateResearchLoop(t *testing.T) {
+	template := os.Getenv("AF_LIVE_TEMPLATE")
+	if template == "" {
+		t.Skip("set AF_LIVE_TEMPLATE to run the live template loop with an external reviewer")
+	}
+	if !filepath.IsAbs(template) {
+		t.Fatal("AF_LIVE_TEMPLATE must be an absolute path")
+	}
 	ctx := context.Background()
-	root, err := os.MkdirTemp("/tmp", "agentfactory-template-live-")
+	root, err := os.MkdirTemp("", "agentfactory-template-live-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +40,6 @@ func TestLiveTemplateResearchLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	template := "/mnt/c/Users/liang/Downloads/agentfactory-template/template.mp4"
 	source, err := videoingest.RoughCutSource(ctx, template, videoingest.FFmpegToolchain{})
 	if err != nil {
 		t.Fatal(err)

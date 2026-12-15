@@ -187,10 +187,21 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 		return out, err
 	}
 	if p.bridge != nil {
+		hasAudio, hasVisual := false, false
 		for _, item := range media {
+			if item.Type == "audio/wav" {
+				hasAudio = true
+			} else {
+				hasVisual = true
+			}
 			if !p.bridge.supportsAttachment(item.Type) {
 				fmt.Fprintf(os.Stderr, "External decision blocked before dispatch: purpose=%s route=%s attachment=%s\n", purpose, p.bridge.routeName(), item.Type)
 				return out, fmt.Errorf("%s bridge cannot route %s; configure an authorized MCP media reviewer", p.bridge.routeName(), item.Type)
+			}
+		}
+		if hasAudio && hasVisual {
+			if err := p.bridge.checkMixedMedia(); err != nil {
+				return out, err
 			}
 		}
 	}

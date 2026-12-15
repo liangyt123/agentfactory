@@ -159,8 +159,12 @@ Advertising audio support does not establish actual listening quality.
 For mixed workloads keep the existing MCP config (Transport omitted or
 "mcp") and add the nested ACP object. ACP handles requests without media;
 MCP retains image/video review and the explicitly authorized AudioTool handles
-WAV-containing requests. Parallel bounds both routes together. This is an
-explicit routing policy, not a silent retry or capability downgrade.
+audio-only requests. For synchronized JPEG + WAV requests, set the MCP
+configuration's `SupportsMixedMedia: true` only after verifying that `Tool`
+can actually review both inputs together. An AudioTool alone does not grant
+that capability to Tool. Unconfigured mixed requests stop before dispatch;
+ACP-only dispatch instead requires the agent to advertise both modalities.
+Parallel bounds the routes together. This does not silently discard audio.
 
 All routes reuse the existing request/response hashes, dispatch marker and
 typed validation/acceptance receipt. The SDK fixtures are synthetic, but the
