@@ -447,6 +447,9 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	if recoveryEnabled {
+		// Record the parent before any stage can write output that depends on
+		// ancestor media; an abrupt shutdown may never write run.json.
+		resumeIdentity.ResumedFrom = &resume.Root
 		if err := writeDecision(filepath.Join(root, videoResumeIdentityFile), resumeIdentity); err != nil {
 			return err
 		}

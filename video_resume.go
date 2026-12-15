@@ -22,9 +22,10 @@ const (
 )
 
 type videoResumeIdentity struct {
-	Schema       string `json:"schema"`
-	SourceSHA256 string `json:"source_sha256"`
-	Language     string `json:"language"`
+	Schema       string  `json:"schema"`
+	SourceSHA256 string  `json:"source_sha256"`
+	Language     string  `json:"language"`
+	ResumedFrom  *string `json:"resumed_from,omitempty"`
 }
 
 type videoResumeSelection struct {
@@ -97,10 +98,9 @@ func selectVideoResume(prior, output string) (videoResumeSelection, error) {
 	return out, nil
 }
 
-// Include earlier run directories in source-bound media lookup. A resume may
-// itself be a resumed run; its editing plan can still reference media in an
-// ancestor directory. Every ancestor comes from the durable run report and is
-// checked as a real canonical directory before use.
+// Include earlier run directories in source-bound media lookup. A resumed
+// editing plan can reference media in a prior output directory. New runs
+// publish their immediate parent at startup; older runs used the exit report.
 func videoResumeMediaRoots(root string) ([]string, error) {
 	roots := []string{}
 	seen := map[string]bool{}
@@ -119,28 +119,49 @@ func videoResumeMediaRoots(root string) ([]string, error) {
 		}
 		seen[current] = true
 		roots = append(roots, current)
-		raw, err := readVideoResumeFile(filepath.Join(current, "run.json"))
-		if errors.Is(err, os.ErrNotExist) {
-			break
-		}
+		parent, err := videoResumeParent(current)
 		if err != nil {
-			return nil, fmt.Errorf("read video resume ancestry report: %w", err)
+			return nil, err
 		}
-		var report struct {
-			ResumedFrom string `json:"resumed_from"`
-		}
-		if err := json.Unmarshal(raw, &report); err != nil {
-			return nil, errors.New("invalid video resume ancestry report")
-		}
-		if report.ResumedFrom == "" {
+		if parent == "" {
 			break
 		}
-		if !filepath.IsAbs(report.ResumedFrom) || filepath.Clean(report.ResumedFrom) != report.ResumedFrom {
+		if !filepath.IsAbs(parent) || filepath.Clean(parent) != parent {
 			return nil, errors.New("video resume ancestry path is not absolute and canonical")
 		}
-		current = report.ResumedFrom
+		current = parent
 	}
 	return roots, nil
+}
+
+func videoResumeParent(root string) (string, error) {
+	raw, err := readVideoResumeFile(filepath.Join(root, videoResumeIdentityFile))
+	if err == nil {
+		var identity videoResumeIdentity
+		if err := json.Unmarshal(raw, &identity); err != nil || identity.Schema != "agentfactory.video-resume/v1" {
+			return "", errors.New("invalid video resume startup identity")
+		}
+		if identity.ResumedFrom != nil {
+			return *identity.ResumedFrom, nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("read video resume startup identity: %w", err)
+	}
+
+	raw, err = readVideoResumeFile(filepath.Join(root, "run.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read video resume ancestry report: %w", err)
+	}
+	var report struct {
+		ResumedFrom string `json:"resumed_from"`
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		return "", errors.New("invalid video resume ancestry report")
+	}
+	return report.ResumedFrom, nil
 }
 
 func readVideoTemplateCheckpoint(path string) (videoTemplateCheckpoint, error) {
@@ -279,7 +300,8 @@ func checkVideoResumeIdentity(prior string, current videoResumeIdentity) error {
 	if err := json.Unmarshal(raw, &previous); err != nil {
 		return err
 	}
-	if previous != current || current.Schema != "agentfactory.video-resume/v1" || len(current.SourceSHA256) != 64 || current.Language == "" {
+	if previous.Schema != current.Schema || previous.SourceSHA256 != current.SourceSHA256 || previous.Language != current.Language ||
+		current.Schema != "agentfactory.video-resume/v1" || len(current.SourceSHA256) != 64 || current.Language == "" {
 		return errors.New("prior video source or ASR language differs")
 	}
 	return nil

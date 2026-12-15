@@ -225,7 +225,9 @@ ASR language, model and production policy. Use an explicitly configured
 MCP/ACP bridge. Do not combine this flag with AF_DECISION_REPLAY_ROOT or
 manual reuse flags. Never resume a still-running job.
 
-The producer writes resume-source.json (source SHA-256 and ASR language),
+The producer writes resume-source.json (source SHA-256, ASR language and
+parent run directory) before production starts. Media ancestry survives a
+process exit that never writes run.json. The producer also writes
 source-asr-plan-ref.json before the first source review, and
 accepted-roughcut-ref.json after actual roughcut holdout acceptance.
 Each marker uses the existing exclusive decision-file publisher. The new

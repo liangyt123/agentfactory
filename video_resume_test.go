@@ -119,3 +119,27 @@ func TestVideoResumeRejectsUnsafeCheckpoints(t *testing.T) {
 		t.Fatal("accepted symlink checkpoint")
 	}
 }
+
+func TestVideoResumeMediaRootsAfterCrashWithoutRunReport(t *testing.T) {
+	first, second, third := t.TempDir(), t.TempDir(), t.TempDir()
+	identity := videoResumeIdentity{Schema: "agentfactory.video-resume/v1", SourceSHA256: strings.Repeat("a", 64), Language: "zh"}
+	// These are the startup checkpoints. Neither interrupted child has a run.json.
+	for _, run := range []struct{ root, parent string }{{first, ""}, {second, first}, {third, second}} {
+		raw, err := json.Marshal(map[string]string{
+			"schema": identity.Schema, "source_sha256": identity.SourceSHA256, "language": identity.Language, "resumed_from": run.parent,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(run.root, videoResumeIdentityFile), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkVideoResumeIdentity(run.root, identity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roots, err := videoResumeMediaRoots(third)
+	if err != nil || len(roots) != 3 || roots[0] != third || roots[1] != second || roots[2] != first {
+		t.Fatalf("startup checkpoint did not preserve prior media roots: %v, %v", roots, err)
+	}
+}
