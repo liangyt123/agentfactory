@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -1255,13 +1258,12 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	dest := filepath.Join(root, "final.mp4")
-	if err := copyAcceptedVideo(video, dest); err != nil {
+	if err := copyAcceptedVideoVerified(video, dest, render.Receipt.VideoSHA256); err != nil {
 		return err
 	}
 	accepted, err := videoingest.RoughCutSource(ctx, dest, tools)
 	if err != nil || accepted.SHA256 != render.Receipt.VideoSHA256 {
-		_ = os.Remove(dest)
-		return errors.New("published video hash mismatch")
+		return errors.New("published video verification failed; destination not removed")
 	}
 	report.Final, report.Stage, report.Status = dest, "complete", "scoped_checks_passed"
 	if profileRef != nil {
@@ -1271,19 +1273,59 @@ func runVideoProduce(args []string) (retErr error) {
 }
 
 func copyAcceptedVideo(source, destination string) error {
+	return copyAcceptedVideoVerified(source, destination, "")
+}
+
+// Stage on the destination filesystem. A hard link establishes the complete
+// name atomically and fails if it already exists. Never copy directly into
+// the final name, and do not silently downgrade on unsupported filesystems.
+func copyAcceptedVideoVerified(source, destination, expectedSHA string) error {
 	in, err := os.Open(source)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	info, err := in.Stat()
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, in)
-	err = errors.Join(err, out.Close())
-	if err != nil {
-		_ = os.Remove(destination)
+	if !info.Mode().IsRegular() {
+		return errors.New("video publication source must be a regular file")
 	}
-	return err
+	dir := filepath.Dir(destination)
+	out, err := os.CreateTemp(dir, ".af-publication-*")
+	if err != nil {
+		return err
+	}
+	temp := out.Name()
+	defer os.Remove(temp)
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(out, h), in)
+	if err == nil && n != info.Size() {
+		err = errors.New("publication source size changed")
+	}
+	if err == nil && expectedSHA != "" && hex.EncodeToString(h.Sum(nil)) != expectedSHA {
+		err = errors.New("publication source digest changed")
+	}
+	if err != nil {
+		return errors.Join(err, out.Close())
+	}
+	if err := errors.Join(out.Sync(), out.Close()); err != nil {
+		return err
+	}
+	if err := os.Link(temp, destination); err != nil {
+		return fmt.Errorf("atomic no-clobber video publication requires a same-filesystem hard link: %w", err)
+	}
+	// Windows does not support FlushFileBuffers on an ordinary directory
+	// handle. The file itself was flushed and link creation is no-clobber.
+	if runtime.GOOS != "windows" {
+		d, err := os.Open(dir)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(d.Sync(), d.Close()); err != nil {
+			return fmt.Errorf("complete video exists but publication directory sync failed: %w", err)
+		}
+	}
+	return nil
 }

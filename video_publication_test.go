@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,5 +76,39 @@ func TestRoughcutASRPublicationSurvivesReuseWithoutExitReport(t *testing.T) {
 	}
 	if err := restoreVideoASRPublication(&localVideoRun{}, bad, source, attempt); err == nil {
 		t.Fatal("accepted invalid ASR publication checkpoint")
+	}
+}
+
+func TestVideoPublicationVerifiedAndNoClobber(t *testing.T) {
+	d := t.TempDir()
+	src, dst := filepath.Join(d, "source.mp4"), filepath.Join(d, "final.mp4")
+	content := []byte("synthetic complete video contents")
+	if err := os.WriteFile(src, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyAcceptedVideoVerified(src, dst, strings.Repeat("f", 64)); err == nil {
+		t.Fatal("wrong digest published")
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatal("partial result left visible", err)
+	}
+	verify := func() bool { return copyAcceptedVideoVerified(src, dst, digest(content)) == nil }
+	ch := make(chan bool, 2)
+	for range 2 {
+		go func() { ch <- verify() }()
+	}
+	if a, b := <-ch, <-ch; a == b {
+		t.Fatal("expected exactly one publisher to own final name")
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || !bytes.Equal(got, content) {
+		t.Fatal("partial or different publication", err)
+	}
+	if err := copyAcceptedVideo(src, dst); err == nil {
+		t.Fatal("existing final overwritten")
+	}
+	paths, _ := filepath.Glob(filepath.Join(d, ".af-publication-*"))
+	if len(paths) > 0 {
+		t.Fatal("temp files leaked")
 	}
 }
