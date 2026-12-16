@@ -555,7 +555,8 @@ type HyperFramesReceipt struct {
 	Check         json.RawMessage            `json:"check"`
 	Limitations   []string                   `json:"limitations"`
 
-	Assets []fineassets.Observation `json:"assets,omitempty"`
+	Narration *NarrationReceipt        `json:"narration,omitempty"`
+	Assets    []fineassets.Observation `json:"assets,omitempty"`
 }
 
 // Runtime evidence reports the actual capture mode and encoder when the
@@ -734,8 +735,8 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	if err := validHyperFramesChecks(lint, check); err != nil {
 		return out, err
 	}
-	video := filepath.Join(output, "final.mp4")
-	renderOutput, err := h.run(ctx, output, hyperFramesRenderArgs(video)...)
+	rendererVideo := filepath.Join(output, "renderer.mp4")
+	renderOutput, err := h.run(ctx, output, hyperFramesRenderArgs(rendererVideo)...)
 	if err != nil {
 		return out, err
 	}
@@ -744,9 +745,13 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 		return out, fmt.Errorf("read HyperFrames render diagnostics: %w", err)
 	}
 	renderOutput = append(append(renderOutput, '\n'), renderStderr...)
-	videoEncoder, err := hyperFramesVideoEncoder(ctx, tools, video)
+	videoEncoder, err := hyperFramesVideoEncoder(ctx, tools, rendererVideo)
 	if err != nil {
 		return out, err
+	}
+	video, narration, err := preserveNarration(ctx, tools, copyPath, rendererVideo, output)
+	if err != nil {
+		return out, fmt.Errorf("validate source narration: %w", err)
 	}
 	ffmpeg, _ := tools.binaries()
 	if _, _, err := runProcess(ctx, ffmpeg, []string{"-v", "error", "-xerror", "-nostdin", "-protocol_whitelist", "file,pipe", "-i", video,
@@ -791,9 +796,13 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 			return out, errors.New("rendered video changed during asset verification")
 		}
 	}
+	if err := os.Rename(video, filepath.Join(output, "final.mp4")); err != nil {
+		return out, err
+	}
 	out = HyperFramesReceipt{SchemaVersion: "agentfactory.hyperframes-render/v1", Version: HyperFramesVersion,
-		Assets: assetObservations,
-		Status: "rendered_structural_checks_passed", SourceSHA256: identity.SHA256, HTMLSHA256: pageHash, FontSHA256: fontHash,
+		Narration: &narration,
+		Assets:    assetObservations,
+		Status:    "rendered_structural_checks_passed", SourceSHA256: identity.SHA256, HTMLSHA256: pageHash, FontSHA256: fontHash,
 		Runtime:     hyperFramesRuntimeEvidence(renderOutput, videoEncoder),
 		VideoSHA256: rendered.SHA256, VideoFrames: count, VideoMS: int64(math.Round(vsec * 1000)),
 		AudioMS: int64(math.Round(asec * 1000)), Lint: lint, Check: check,
