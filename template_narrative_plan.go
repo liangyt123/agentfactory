@@ -364,7 +364,7 @@ func runNarrativePlan(args []string, w io.Writer) error {
 		}
 		if answer.Status == "no_match" {
 			plan, e := narratorOnly(t, rule.Selection)
-			plan.AutoRequestSHA256 = request.RequestSHA256
+			plan.AutoRequestSHA256 = classified.requestDigest
 			if e != nil {
 				return e
 			}
@@ -385,7 +385,7 @@ func runNarrativePlan(args []string, w io.Writer) error {
 	if *auto {
 		plan.Classification = narrativeFirstPassMethod
 		plan.AutoStatus = "identified"
-		plan.AutoRequestSHA256 = request.RequestSHA256
+		plan.AutoRequestSHA256 = classified.requestDigest
 		plan.BoundRoles = boundRoleAudit(t, roles, classified, aliases)
 	}
 	return json.NewEncoder(w).Encode(plan)
