@@ -141,6 +141,12 @@ func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selecti
 		return out, err
 	}
 	projected, err := projectTemplateRule(templaterules.Selection{Name: selection.Name, Version: selection.Version.Version}, ref, p)
+	if err == nil && selection.Rule.Style != nil {
+		projected.Rule.Style, err = projectTemplateStyle(p)
+		if err == nil && selection.Rule.Style.Continuity != nil && selection.Rule.Style.Continuity.Origin == "editorial-override" {
+			err = styleHandoffOverride(projected.Rule.Style)
+		}
+	}
 	if err != nil || !sameRecipeJSON(projected, selection.Version) {
 		return out, errors.New("registered rule differs from its verified typed projection")
 	}
@@ -233,6 +239,8 @@ func runTemplateRules(command string, args []string) error {
 	}
 	db := fs.String("template-rule-db", "", "independent application-level SQLite rules file")
 	name := fs.String("template-rule", "", "explicit immutable name@version")
+	ease := fs.Bool("ease-presenter-handoff", false, "explicit target editorial override (requires -style-package)")
+	style := fs.Bool("style-package", false, "project executable style only from reviewed evidence; register as a new version")
 	checkpoint := fs.String("analysis", "", "completed template-rule-analyze profile checkpoint")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -275,6 +283,18 @@ func runTemplateRules(command string, args []string) error {
 	spec, err := projectTemplateRule(sel, ref, p)
 	if err != nil {
 		return err
+	}
+	if *ease && !*style {
+		return errors.New("presenter handoff override requires -style-package")
+	}
+	if *style {
+		spec.Rule.Style, err = projectTemplateStyle(p)
+		if err == nil && *ease {
+			err = styleHandoffOverride(spec.Rule.Style)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	resolved, err := templaterules.Register(ctx, *db, spec)
 	if err != nil {

@@ -109,6 +109,18 @@ type templateSceneEvidence struct {
 // Template transitions are system-owned. The current reference study records
 // only a global flash count, not enough timing evidence to place flashes
 // safely around subtitles, so generated scene programs must use clean cuts.
+func hostOwnedStyle(s videoingest.Scene) bool {
+	if s.StylePresenterFit || s.PresenterContinuity != nil {
+		return true
+	}
+	for _, l := range s.Layers {
+		if l.AssetRole != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func validateTemplateSceneProgram(program videoingest.SceneProgram, plan videoingest.EditingPlan) error {
 	if err := program.Validate(plan); err != nil {
 		return err
@@ -243,7 +255,10 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 					return record, errors.New("scene program lacks its exact fixed rule")
 				}
 				fixedRule = &rule
-				from = templateSlotsWithCadence(record.Plan, rule.Selection.Rule.MedianShotFrames, nil)
+				if (e.StoryboardPolicy == styledStoryboardPolicy) != (rule.Selection.Rule.Style != nil) {
+					return record, errors.New("style program differs from exact rule policy")
+				}
+				from = templateDirectorSlots(record.Plan, rule.Selection.Rule, c, e.StoryboardPolicy)
 			} else if isAudienceStoryboardPolicy(e.StoryboardPolicy) {
 				return record, errors.New("audience storyboard must carry resolved rule evidence")
 			}
@@ -252,7 +267,11 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			}
 			reserved := c.storyboard(e.StoryboardPolicy, from)
 			if fixedRule != nil {
-				reserved = c.audienceStoryboardForPolicy(from, fixedRule.Selection.Rule, e.StoryboardPolicy)
+				if e.StoryboardPolicy == styledStoryboardPolicy {
+					reserved = c.styledStoryboard(from, fixedRule.Selection.Rule)
+				} else {
+					reserved = c.audienceStoryboardForPolicy(from, fixedRule.Selection.Rule, e.StoryboardPolicy)
+				}
 			}
 			record.Plan.StoryboardCarries = nil
 			for i, slot := range from {
@@ -265,6 +284,8 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 						return record, errors.New("host-owned graphic differs from bound storyboard")
 					}
 					record.Plan.StoryboardCarries = append(record.Plan.StoryboardCarries, fixed.Carry...)
+				} else if hostOwnedStyle(got) {
+					return record, errors.New("renderer refused unowned style elements")
 				} else if err := c.check(got); err != nil {
 					return record, err
 				}
@@ -430,7 +451,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		slots = templateSlotsWithCadence(record.Plan, rule.Selection.Rule.MedianShotFrames, nil)
 	}
 	prior := record.Plan.SceneProgram
-	if affected != nil && (prior == nil || len(prior.Scenes) != len(slots)) {
+	if affected != nil && prior == nil {
 		return record, errors.New("repair requires an existing complete scene program")
 	}
 	program := videoingest.SceneProgram{Scenes: []videoingest.Scene{}}
@@ -454,6 +475,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		storyboardPolicy = sourceBranchPolicy
 		if fixedRule != nil {
 			storyboardPolicy = audienceStoryboardPolicy
+			if fixedRule.Selection.Rule.Style != nil {
+				storyboardPolicy = styledStoryboardPolicy
+			}
 		}
 	} else if record.SceneEvidence != nil {
 		prev, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *record.SceneEvidence, maxArtifact)
@@ -469,9 +493,20 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		if !isAudienceStoryboardPolicy(storyboardPolicy) {
 			return record, errors.New("cannot repair a different fixed director policy")
 		}
-		reserved = clock.audienceStoryboardForPolicy(slots, fixedRule.Selection.Rule, storyboardPolicy)
+		if (storyboardPolicy == styledStoryboardPolicy) != (fixedRule.Selection.Rule.Style != nil) {
+			return record, errors.New("style program differs from exact rule policy")
+		}
+		slots = templateDirectorSlots(record.Plan, fixedRule.Selection.Rule, clock, storyboardPolicy)
+		if storyboardPolicy == styledStoryboardPolicy {
+			reserved = clock.styledStoryboard(slots, fixedRule.Selection.Rule)
+		} else {
+			reserved = clock.audienceStoryboardForPolicy(slots, fixedRule.Selection.Rule, storyboardPolicy)
+		}
 	}
 
+	if affected != nil && len(prior.Scenes) != len(slots) {
+		return record, errors.New("repair requires exact slot coverage")
+	}
 	compactFallbackStart := int64(-1)
 	observation := &directorRunObservation{kind: "initial", start: time.Now()}
 	if affected != nil {
@@ -574,6 +609,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 				return err
 			}
 			for _, s := range out.Scenes {
+				if hostOwnedStyle(s) {
+					return errors.New("style geometry, motion and asset roles are host-owned")
+				}
 				if err := clock.check(s); err != nil {
 					return err
 				}

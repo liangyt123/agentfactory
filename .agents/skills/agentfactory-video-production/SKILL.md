@@ -48,3 +48,11 @@ base visual, reveal each configuration at its own spoken term, and retire the
 diagram on the topic change. Negative: drawing a growth trend because the
 reference used a chart, or revealing a second named category before the cue.
 Those are not template transfers; use the presenter when evidence is absent.
+
+### Optional executable template style
+
+After the reference evidence is reviewed, `template-rule-register --style-package` can register a **new** explicit name/version with executable style. Quote neither the reference topic nor its clock in the target. Use the resolved style and exact digest on both planning and replay. Registration fails if no narrow, reviewed style mechanism can be projected; do not change an old selector's bytes.
+
+- **Asset:** Require the target's approved words in their verified order and timing. The initial host-owned route draws a labeled schematic from approved named stages; it does not claim real footage or automatically fetch a lookalike. Leave a missing or negated style claim out and keep the presenter or the existing independently evidenced scene.
+- **Colors:** Report roles (background, primary form, body text, accent), not sampled skin/pixel colors. Use the deterministic readable fallback if intended foreground roles do not all meet 4.5:1 over the actual opaque background of the diagram.
+- **Continuity:** Retain the observed cut by default when the reference evidence describes a cut. If explicitly requested, `--ease-presenter-handoff` stores a separate editorial override in the new version. It is not evidence that the reference eased. The timed compiler uses one continuous source video and safe contained framing, not guessed face crops or crossfaded duplicates. A change of topic may cut. Do not claim a same-source reproduction without the original reference sources/layers.

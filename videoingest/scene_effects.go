@@ -130,7 +130,11 @@ func compileSceneLayerBody(b *strings.Builder, l SceneLayer) {
 	case "image":
 		fmt.Fprintf(b, "overflow:hidden\"><img src=\"assets/%s\" style=\"width:100%%;height:100%%;object-fit:cover\" alt=\"示意图\"><small style=\"position:absolute;bottom:2px;right:4px;background:#101722;color:white\">示意图</small></div></div>", editingAssetFilename(l.Asset-1))
 	case "infographic":
-		b.WriteString(`overflow:hidden"><svg viewBox="0 0 1000 1000" width="100%" height="100%" role="img"><defs><marker id="scene-arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0,0 L12,6 L0,12 z" fill="context-stroke"/></marker></defs>`)
+		viewport := "0 0 1000 1000"
+		if l.AssetRole == "subject-evidence" {
+			viewport = "90 230 820 570"
+		}
+		fmt.Fprintf(b, `overflow:hidden"><svg viewBox="%s" width="100%%" height="100%%" role="img"><defs><marker id="scene-arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0,0 L12,6 L0,12 z" fill="context-stroke"/></marker></defs>`, viewport)
 		for _, e := range l.Graphic.Elements {
 			stroke := "none"
 			if e.Stroke != "" {
@@ -151,7 +155,11 @@ func compileSceneLayerBody(b *strings.Builder, l SceneLayer) {
 				fmt.Fprintf(b, "<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" dominant-baseline=\"middle\" fill=\"%s\" font-size=\"%d\" font-weight=\"700\" font-family=\"AFCaption,sans-serif\">%s</text>", e.X+e.Width/2, e.Y+e.Height/2, e.Color, e.FontSize, html.EscapeString(e.Text))
 			}
 		}
-		b.WriteString("</svg></div></div>")
+		b.WriteString("</svg>")
+		if l.AssetRole == "subject-evidence" {
+			b.WriteString(`<small style="position:absolute;right:4px;bottom:0;color:white;background:#101722;font-size:20px">示意图</small>`)
+		}
+		b.WriteString("</div></div>")
 	default:
 		fmt.Fprintf(b, "color:%s;font-size:36px;font-weight:700;text-align:center;overflow-wrap:anywhere\">%s</div></div>", l.Color, html.EscapeString(l.Text))
 	}

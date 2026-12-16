@@ -13,7 +13,7 @@ const audienceStoryboardPolicyV1 = "audience-structure/v1"
 const audienceStoryboardPolicy = "audience-structure/v2"
 
 func isAudienceStoryboardPolicy(p string) bool {
-	return p == audienceStoryboardPolicy || p == audienceStoryboardPolicyV1
+	return p == audienceStoryboardPolicy || p == audienceStoryboardPolicyV1 || p == styledStoryboardPolicy
 }
 
 type audienceParagraph struct {
@@ -83,8 +83,20 @@ func audienceParagraphs(p videoingest.EditingPlan, slots []sceneSlot) []audience
 }
 
 func audienceContext(rule ruleEvidence, p videoingest.EditingPlan, slots []sceneSlot) map[string]any {
-	return map[string]any{"template_rule": rule.Selection.Rule, "template_rule_version": rule.Selection.Name + "@" + rule.Selection.Version.Version,
+	relative := rule.Selection.Rule
+	relative.Style = nil
+	if rule.Selection.Rule.Style != nil {
+		relative.Details = append([]templaterules.Detail(nil), relative.Details...)
+		for i := range relative.Details {
+			relative.Details[i].Stills = nil
+		}
+	}
+	context := map[string]any{"template_rule": relative, "template_rule_version": rule.Selection.Name + "@" + rule.Selection.Version.Version,
 		"rule_digest": rule.Selection.Digest, "paragraph_objectives": audienceParagraphs(p, slots), "slots": slots}
+	if s := publicDirectorStyle(rule.Selection.Rule); s != nil {
+		context["executable_style"] = s
+	}
+	return context
 }
 
 const audienceDirectorInstruction = `DIRECTOR CONTRACT: optimize for the viewer learning the new subject, not for similarity in topic or frame-by-frame copying. The fixed template_rule supplies transferable cadence, visual roles, and reviewed nonbinding structural hints; it supplies zero facts about the target. Prefer subject-specific original geometry or authorized assets to a stock panel. Maintain the same recognizable object/rows across neighboring shots when the same point continues; reveal a new element at its approved word window, retire it on a topic change or at its evidenced interval. Match source qualifications and negation. An empty speaker-led scene is the correct answer when there is no explanatory visual, not an excuse to make a card with a single restated noun. The last output remains a typed design array; never return rationale. `

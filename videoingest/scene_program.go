@@ -16,14 +16,16 @@ type SceneProgram struct {
 }
 
 type Scene struct {
-	StartFrame      int64        `json:"start_frame"`
-	EndFrame        int64        `json:"end_frame"`
-	Presenter       SceneBox     `json:"presenter"`
-	Background      string       `json:"background"`
-	Layers          []SceneLayer `json:"layers"`
-	BackdropBlur    int          `json:"backdrop_blur,omitempty"`
-	FlashFrames     int          `json:"flash_frames,omitempty"`
-	PresenterMotion []SceneKey   `json:"presenter_motion,omitempty"`
+	StartFrame          int64                `json:"start_frame"`
+	EndFrame            int64                `json:"end_frame"`
+	Presenter           SceneBox             `json:"presenter"`
+	Background          string               `json:"background"`
+	Layers              []SceneLayer         `json:"layers"`
+	BackdropBlur        int                  `json:"backdrop_blur,omitempty"`
+	FlashFrames         int                  `json:"flash_frames,omitempty"`
+	StylePresenterFit   bool                 `json:"style_presenter_fit,omitempty"`
+	PresenterContinuity *PresenterContinuity `json:"presenter_continuity,omitempty"`
+	PresenterMotion     []SceneKey           `json:"presenter_motion,omitempty"`
 }
 
 type SceneBox struct {
@@ -37,6 +39,7 @@ type SceneBox struct {
 }
 
 type SceneLayer struct {
+	AssetRole string        `json:"asset_role,omitempty"`
 	Kind      string        `json:"kind"`
 	Box       SceneBox      `json:"box"`
 	Color     string        `json:"color"`
@@ -267,6 +270,16 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 		if s.FlashFrames < 0 || s.FlashFrames > 12 || int64(s.FlashFrames) >= n {
 			return fmt.Errorf("scene %d flash_frames=%d invalid for duration=%d", sceneIndex, s.FlashFrames, n)
 		}
+		var prior *Scene
+		if sceneIndex > 0 {
+			prior = &p.Scenes[sceneIndex-1]
+		}
+		if s.StylePresenterFit && !circularScenePresenter(s.Presenter) {
+			return fmt.Errorf("scene %d invalid contained presenter", sceneIndex)
+		}
+		if !presenterContinuityValid(s, prior) {
+			return fmt.Errorf("scene %d invalid single presenter continuity", sceneIndex)
+		}
 		if len(s.PresenterMotion) > 0 && s.Presenter.Entry != 0 {
 			return fmt.Errorf("scene %d presenter_motion requires presenter.entry_frames=0 when keyframes are present; got %d", sceneIndex, s.Presenter.Entry)
 		}
@@ -297,6 +310,9 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 			}
 			if l.MoveX < -720 || l.MoveX > 720 || l.MoveY < -1000 || l.MoveY > 1000 {
 				return fmt.Errorf("scene %d layer %d entry offset out of bounds x=%d y=%d", sceneIndex, layerIndex, l.MoveX, l.MoveY)
+			}
+			if l.AssetRole != "" && (l.AssetRole != "subject-evidence" || l.Kind != "infographic" || l.Graphic == nil) {
+				return errors.New("invalid host subject evidence role")
 			}
 			if l.Kind != "image" && l.Asset != 0 {
 				return errors.New("asset index only valid for image layer")
@@ -355,6 +371,10 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 	var js strings.Builder
 	js.WriteString("const tl=gsap.timeline({paused:true});")
 	compileSceneBackdrop(b, &js, p)
+	fit := false
+	for _, s := range p.SceneProgram.Scenes {
+		fit = fit || s.PresenterContinuity != nil || s.StylePresenterFit
+	}
 	for i, s := range p.SceneProgram.Scenes {
 		t := gsapFrameTime(s.StartFrame)
 		box := s.Presenter
@@ -364,6 +384,9 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			fmt.Fprintf(&js, "tl.fromTo('#presenter-wrap',{rotation:%d,scale:0.8},{rotation:0,scale:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
 				box.Rotation, hfSeconds(int64(box.Entry)), t)
 		}
+		if fit {
+			compilePresenterContinuity(&js, s)
+		}
 		compileSceneKeys(&js, "presenter-wrap", s.StartFrame, s.PresenterMotion)
 		compileSceneFlash(b, &js, i, s)
 		for j, l := range s.Layers {
@@ -371,8 +394,12 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			start := s.StartFrame + int64(l.Delay)
 			box := l.Box
 			end := s.StartFrame + sceneLayerEnd(l, s.EndFrame-s.StartFrame)
-			fmt.Fprintf(b, "<div id=\"%s\" class=\"clip\" style=\"left:%dpx;top:%dpx;width:%dpx;height:%dpx;z-index:%d;perspective:800px\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"%d\" data-layout-allow-overlap=\"true\"><div id=\"%s-inner\" style=\"width:100%%;height:100%%;border-radius:%dpx;transform-origin:center;transform-style:preserve-3d;",
-				id, box.X, box.Y, box.W, box.H, 20+l.Depth, hfSeconds(start), hfSeconds(end-start), j+5, id, box.Radius)
+			roleAttr := ""
+			if l.AssetRole != "" {
+				roleAttr = fmt.Sprintf(` data-asset-role="%s"`, l.AssetRole)
+			}
+			fmt.Fprintf(b, "<div id=\"%s\" class=\"clip\"%s style=\"left:%dpx;top:%dpx;width:%dpx;height:%dpx;z-index:%d;perspective:800px\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"%d\" data-layout-allow-overlap=\"true\"><div id=\"%s-inner\" style=\"width:100%%;height:100%%;border-radius:%dpx;transform-origin:center;transform-style:preserve-3d;",
+				id, roleAttr, box.X, box.Y, box.W, box.H, 20+l.Depth, hfSeconds(start), hfSeconds(end-start), j+5, id, box.Radius)
 			compileSceneLayerBody(b, l)
 			if box.Entry > 0 {
 				fmt.Fprintf(&js, "tl.fromTo('#%s-inner',{x:%d,y:%d,rotation:%d,opacity:0},{x:0,y:0,rotation:0,opacity:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
