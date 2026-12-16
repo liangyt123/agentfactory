@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -144,5 +145,84 @@ func TestAudienceParagraphsAdaptToDifferentSubject(t *testing.T) {
 	got = audienceParagraphs(p, []sceneSlot{{StartFrame: 75, EndFrame: 170}})
 	if strings.Contains(got[0].Objective, "one evidenced state") {
 		t.Fatalf("negation received positive process summary: %+v", got)
+	}
+}
+
+func TestFixedRuleSurvivesActualRenderPreflightAndRejectsSubstitution(t *testing.T) {
+	ctx := context.Background()
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg required to verify the real render preflight")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe required to verify the real render preflight")
+	}
+	source := filepath.Join(t.TempDir(), "source.mp4")
+	if b, err := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=96x160:r=30", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "6", "-c:v", "libx264", "-threads", "1", "-c:a", "aac", source).CombinedOutput(); err != nil {
+		t.Fatalf("create fixture: %v: %s", err, b)
+	}
+	id, _, err := videoingest.InspectEditingSource(ctx, source, videoingest.FFmpegToolchain{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := []videoingest.SpeechWord{{End: 1, Text: "本季"}, {Start: 1, End: 2, Text: "交付率稳在"}, {Start: 2, End: 3, Text: "17%"}, {Start: 3, End: 6, Text: "随后复查"}}
+	speech, err := saveJSON(ctx, store, videoingest.Speech{SchemaVersion: "agentfactory.asr/v1", SourceSHA256: id.SHA256, DurationMS: id.DurationMS, Provider: "synthetic", Model: "synthetic", Language: "zh", Segments: []videoingest.SpeechSegment{{End: 6, Text: "本季交付率稳在17%随后复查", Words: words}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := compileHFPlan(ctx, store, source, speech, nil, "", "full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refSHA := strings.Repeat("b", 64)
+	profile, err := saveJSON(ctx, store, templateReference{Rhythm: finevisual.Rhythm{SourceSHA: refSHA, Samples: 6}, Cuts: videoingest.HyperFramesMeasurement{SourceSHA256: refSHA}, ShotFrames: 180})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(t.TempDir(), "rules.sqlite")
+	getRef := func(version string) artifact.Ref {
+		t.Helper()
+		r, e := templaterules.Register(ctx, db, templaterules.Version{Name: "source", Version: version, TemplateSHA256: refSHA, Evidence: templaterules.Ref{SHA256: profile.SHA256, Size: profile.Size, MediaType: profile.MediaType}, Rule: templaterules.Rule{Policy: templaterules.Policy, MedianShotFrames: 180, Mechanisms: []templaterules.Mechanism{{Role: "explain", Structure: "presenter-with-graphic", Progression: "reveal-when-supported"}}}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		out, e := saveJSON(ctx, store, ruleEvidence{Profile: profile, Selection: r})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return out
+	}
+	a, b := getRef("1"), getRef("2")
+	base.TemplateRule = &a
+	cfg := &decisionProvider{kind: "external", root: t.TempDir()}
+	edited, err := buildTemplateScenes(ctx, store, base, profile, cfg)
+	if err != nil || cfg.counter.Load() != 0 {
+		t.Fatalf("host fixture storyboard: %v", err)
+	}
+	if err = verifyHFPlanForRender(ctx, store, edited, source); err != nil {
+		t.Fatalf("identical rule rejected before rendering: %v", err)
+	}
+	bad := edited
+	bad.TemplateRule = &b
+	if err = verifyHFPlanForRender(ctx, store, bad, source); err == nil {
+		t.Fatal("render accepted valid but different version")
+	}
+	evidence, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *edited.SceneEvidence, maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence.Program.Scenes[0].Layers[1].Delay--
+	tref, err := saveJSON(ctx, store, evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad = edited
+	bad.SceneEvidence = &tref
+	bad.Plan.SceneProgram = &evidence.Program
+	if err = verifyHFPlanForRender(ctx, store, bad, source); err == nil {
+		t.Fatal("render accepted earlier reveal despite the same rule")
 	}
 }

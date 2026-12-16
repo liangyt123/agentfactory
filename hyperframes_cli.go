@@ -48,11 +48,14 @@ func compileHFPlan(ctx context.Context, store artifact.Store, source string, tra
 	return out, err
 }
 
-func renderHFPlan(ctx context.Context, store artifact.Store, ref artifact.Ref, record hfPlanRecord, source, output string, provider videoingest.HyperFrames) (hfRenderRecord, error) {
-	out := hfRenderRecord{SchemaVersion: "agentfactory.hyperframes-export/v1", Plan: ref}
+// Rebuild the exact editing inputs and replay all evidence before calling the
+// renderer. The pinned rule is part of the scene base hash, not a late style
+// annotation; installing it after replay would invalidate an otherwise valid
+// source-bound storyboard.
+func verifyHFPlanForRender(ctx context.Context, store artifact.Store, record hfPlanRecord, source string) error {
 	rebuilt, err := compileHFPlan(ctx, store, source, record.Transcript, record.Media, record.Plan.Title, record.Plan.Layout)
 	if record.CaptionEvidence != nil && record.CaptionTextEvidence != nil {
-		return out, errors.New("conflicting caption evidence")
+		return errors.New("conflicting caption evidence")
 	}
 	if err == nil && record.CaptionTextEvidence != nil {
 		rebuilt, err = replayCaptionTextDecision(ctx, store, rebuilt, *record.CaptionTextEvidence)
@@ -63,12 +66,36 @@ func renderHFPlan(ctx context.Context, store artifact.Store, ref artifact.Ref, r
 	if err == nil && record.AssetEvidence != nil {
 		rebuilt, err = replayFineAssets(ctx, store, rebuilt, *record.AssetEvidence)
 	}
-	if err == nil && record.SceneEvidence != nil {
+	if err != nil {
+		return fmt.Errorf("rebuild source and caption evidence: %w", err)
+	}
+	if record.TemplateRule != nil {
+		if record.SceneEvidence == nil {
+			return errors.New("fixed rule requires source-bound scene evidence")
+		}
+		if _, err = readRuleResolution(ctx, store, *record.TemplateRule); err != nil {
+			return fmt.Errorf("replay fixed template rule: %w", err)
+		}
+		rebuilt.TemplateRule = record.TemplateRule
+	}
+	if record.SceneEvidence != nil {
 		rebuilt, err = replayTemplateScenes(ctx, store, rebuilt, *record.SceneEvidence)
+		if err != nil {
+			return fmt.Errorf("replay source-bound scene evidence: %w", err)
+		}
 	}
-	if err != nil || !sameRecipeJSON(rebuilt, record) {
-		return out, errors.New("editing plan does not match the original source and transcript")
+	if !sameRecipeJSON(rebuilt, record) {
+		return errors.New("editing plan does not match the original source and transcript")
 	}
+	return nil
+}
+
+func renderHFPlan(ctx context.Context, store artifact.Store, ref artifact.Ref, record hfPlanRecord, source, output string, provider videoingest.HyperFrames) (hfRenderRecord, error) {
+	out := hfRenderRecord{SchemaVersion: "agentfactory.hyperframes-export/v1", Plan: ref}
+	if err := verifyHFPlanForRender(ctx, store, record, source); err != nil {
+		return out, err
+	}
+	var err error
 	out.Receipt, err = videoingest.RenderHyperFrames(ctx, provider, videoingest.FFmpegToolchain{}, record.Plan, source, output)
 	return out, err
 }

@@ -517,6 +517,10 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		fixedRuleRef, fixedProfileRef = &ref, &evidence.Profile
 		report.TemplateRule, report.Template = fixedRuleRef, fixedProfileRef
+		if err := writeVideoTemplateCheckpoint(root, "profile", evidence.Selection.TemplateSHA256, evidence.Profile); err != nil {
+			return err
+		}
+
 	}
 
 	if *execute && *layout == "runtime" {
@@ -1166,7 +1170,11 @@ func runVideoProduce(args []string) (retErr error) {
 			results = make(map[string]productionValues)
 			versions = map[string]string{"editing": "video/verified-storyboard-resume@v1"}
 			if resources.TemplateRule != nil {
-				fmt.Fprintln(os.Stderr, "Reused verified source inputs; planned a fresh storyboard with the fixed rule")
+				if initial == *priorRef {
+					fmt.Fprintln(os.Stderr, "Reverified exact same-rule storyboard checkpoint; render remains new")
+				} else {
+					fmt.Fprintln(os.Stderr, "Reused verified source inputs; planned a fresh storyboard with the fixed rule")
+				}
 			} else {
 				fmt.Fprintln(os.Stderr, "Reused verified editing inputs and refreshed host-owned storyboard; render and acceptance remain new")
 			}

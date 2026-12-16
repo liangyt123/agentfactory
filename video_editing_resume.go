@@ -56,6 +56,16 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 		}
 	}
 	if resources.TemplateRule != nil {
+		if prior.TemplateRule != nil && *resources.TemplateRule == *prior.TemplateRule {
+			ev, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *prior.SceneEvidence, maxArtifact)
+			if err != nil || ev.Reference != *resources.TemplateProfile {
+				return empty, errors.New("fixed rule checkpoint has wrong reference evidence")
+			}
+			if err = verifyHFPlanForRender(ctx, store, prior, source); err != nil {
+				return empty, err
+			}
+			return priorRef, nil
+		}
 		// Only approved source-side inputs are replayed. The selected rule may
 		// refer to a different analysis; no old storyboard or its verdict is read.
 		if resources.TemplateModel == nil {
