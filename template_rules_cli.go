@@ -148,7 +148,11 @@ func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selecti
 		}
 	}
 	if err == nil && selection.Rule.Narrative != nil {
-		projected.Rule.Narrative, err = buildNarrativeGroup(ctx, store, narrativeArtifact(selection.Rule.Narrative.Evidence), selection.TemplateSHA256)
+		if selection.Rule.Narrative.Policy == templaterules.NarrativeFusedOpening {
+			projected.Rule.Narrative, err = buildFusedOpening(ctx, store, narrativeArtifact(selection.Rule.Narrative.Evidence), selection.TemplateSHA256)
+		} else {
+			projected.Rule.Narrative, err = buildNarrativeGroup(ctx, store, narrativeArtifact(selection.Rule.Narrative.Evidence), selection.TemplateSHA256)
+		}
 	}
 	if err != nil || !sameRecipeJSON(projected, selection.Version) {
 		return out, errors.New("registered rule differs from its verified typed projection")
@@ -245,6 +249,7 @@ func runTemplateRules(command string, args []string) error {
 	ease := fs.Bool("ease-presenter-handoff", false, "explicit target editorial override (requires -style-package)")
 	style := fs.Bool("style-package", false, "project executable style only from reviewed evidence; register as a new version")
 	narrative := fs.String("narrative-evidence", "", "checked private opening manifest")
+	fused := fs.String("narrative-fused", "", "private registration_ref JSON from template-opening-fuse")
 	narrativeImages := fs.String("narrative-images", "", "optional directory of hash-named JPEG/PNG evidence for offline import")
 	checkpoint := fs.String("analysis", "", "completed template-rule-analyze profile checkpoint")
 	if err := fs.Parse(args); err != nil {
@@ -297,6 +302,19 @@ func runTemplateRules(command string, args []string) error {
 		if err == nil && *ease {
 			err = styleHandoffOverride(spec.Rule.Style)
 		}
+		if err != nil {
+			return err
+		}
+	}
+	if *fused != "" {
+		if *narrative != "" || *narrativeImages != "" {
+			return errors.New("choose one of verified fused or legacy manually reviewed opening evidence")
+		}
+		var proof artifact.Ref
+		if err = readNarrativeFile(*fused, 8<<10, &proof); err != nil {
+			return err
+		}
+		spec.Rule.Narrative, err = buildFusedOpening(ctx, store, proof, profileRef.TemplateSHA)
 		if err != nil {
 			return err
 		}

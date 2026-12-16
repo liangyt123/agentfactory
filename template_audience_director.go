@@ -85,7 +85,7 @@ func audienceParagraphs(p videoingest.EditingPlan, slots []sceneSlot) []audience
 func audienceContext(rule ruleEvidence, p videoingest.EditingPlan, slots []sceneSlot) map[string]any {
 	relative := rule.Selection.Rule
 	relative.Style = nil
-	relative.Narrative = nil // plan-only; do not send private reference evidence to a director
+	relative.Narrative = nil // Never send private reference evidence to a director.
 	if rule.Selection.Rule.Style != nil {
 		relative.Details = append([]templaterules.Detail(nil), relative.Details...)
 		for i := range relative.Details {
@@ -96,6 +96,12 @@ func audienceContext(rule ruleEvidence, p videoingest.EditingPlan, slots []scene
 		"rule_digest": rule.Selection.Digest, "paragraph_objectives": audienceParagraphs(p, slots), "slots": slots}
 	if s := publicDirectorStyle(rule.Selection.Rule); s != nil {
 		context["executable_style"] = s
+	}
+	if n := rule.Selection.Rule.Narrative; n != nil && n.Policy == templaterules.NarrativeFusedOpening && len(slots) > 0 && slots[0].StartFrame < 750 {
+		context["verified_opening_transfer"] = map[string]any{
+			"roles": n.Steps,
+			"rule":  "Use only for target opening slots and only where approved target narration supports the same discourse role. Preserve a single underlying subject with authorized target assets; if none, stay on presenter. Preparatory cues may orient the viewer but must never reveal a later fact. No template visual clocks, topics or evidence are target inputs; never force an absent role.",
+		}
 	}
 	return context
 }
