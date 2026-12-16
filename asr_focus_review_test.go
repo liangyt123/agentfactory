@@ -93,3 +93,20 @@ func TestFocusProbesAndFusesLowConfidenceShortWord(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestASRExplicitFocusTargetsMatchProbeBudget(t *testing.T) {
+	var words []videoingest.SpeechWord
+	for i := 1; i <= 5; i++ {
+		start := float64(i) * 2
+		words = append(words, videoingest.SpeechWord{Start: start, End: start + .4, Text: "词", Probability: .5})
+	}
+	base := videoingest.Speech{Segments: []videoingest.SpeechSegment{{Start: 2, End: 10.4, Text: "词词词词词", Words: words}}}
+	w := asrWindow{First: 0, End: 1, StartMS: 0, EndMS: 12000}
+	probes, err := focusASRWindows(base, w, 0, 1, 2, 3)
+	if err != nil || len(probes) != maxASRFocusProbes {
+		t.Fatalf("max contractual selection must run: %d probes, %v", len(probes), err)
+	}
+	if _, err := focusASRWindows(base, w, 0, 1, 2, 3, 4); err == nil || !strings.Contains(err.Error(), "at most") {
+		t.Fatalf("over-budget selection did not fail at decision boundary: %v", err)
+	}
+}

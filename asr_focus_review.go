@@ -13,6 +13,8 @@ import (
 )
 
 const asrFocusLowConfidence = 0.65
+const maxASRFocusProbes = 16
+const maxASRFocusTargets = maxASRFocusProbes / 4
 
 // Focus probes straddle a suspicious long or low-confidence word with
 // different context. Simply shortening the entire window can still hide a
@@ -20,6 +22,9 @@ const asrFocusLowConfidence = 0.65
 func focusASRWindows(base videoingest.Speech, w asrWindow, targetIDs ...int) ([]asrWindow, error) {
 	if w.First < 0 || w.End <= w.First || w.End > len(base.Segments) || w.StartMS < 0 || w.EndMS <= w.StartMS {
 		return nil, errors.New("invalid focus parent")
+	}
+	if len(targetIDs) > maxASRFocusTargets {
+		return nil, fmt.Errorf("ASR focus supports at most %d explicit target words", maxASRFocusTargets)
 	}
 	out := []asrWindow{}
 	seen := map[asrWindow]bool{}
@@ -55,8 +60,8 @@ func focusASRWindows(base videoingest.Speech, w asrWindow, targetIDs ...int) ([]
 		sort.SliceStable(uncertainTargets, func(i, j int) bool {
 			return uncertainTargets[i].word.Probability < uncertainTargets[j].word.Probability
 		})
-		if len(uncertainTargets) > 4 {
-			uncertainTargets = uncertainTargets[:4]
+		if len(uncertainTargets) > maxASRFocusTargets {
+			uncertainTargets = uncertainTargets[:maxASRFocusTargets]
 		}
 		targets = uncertainTargets
 	}
@@ -76,7 +81,7 @@ func focusASRWindows(base videoingest.Speech, w asrWindow, targetIDs ...int) ([]
 			out = append(out, f)
 		}
 	}
-	if len(out) == 0 || len(out) > 16 {
+	if len(out) == 0 || len(out) > maxASRFocusProbes {
 		return nil, errors.New("uncertain ASR has no bounded long-word or low-confidence focus probes")
 	}
 	return out, nil
