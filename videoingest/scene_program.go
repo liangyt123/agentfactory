@@ -330,7 +330,7 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 					return errors.New("invalid scene layer text")
 				}
 				found := false
-				found = sceneCaptionContains(plan, layerStart, layerEnd, l.Text)
+				found = sceneCaptionContains(plan, layerStart, layerEnd, l.Text) || l.Kind == "text" && plan.allowsStoryboardText(layerStart, layerEnd, l.Text)
 				if !found {
 					return errors.New("scene text must quote overlapping source captions")
 				}

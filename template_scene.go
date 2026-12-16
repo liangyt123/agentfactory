@@ -172,6 +172,7 @@ func templateSlotsWithCadence(p videoingest.EditingPlan, shotFrames int64, caden
 func sceneBaseDigest(record hfPlanRecord) (string, error) {
 	record.SceneEvidence = nil
 	record.Plan.CaptionTailJoins = nil
+	record.Plan.StoryboardCarries = nil
 	record.Plan.SceneProgram = nil
 	raw, err := json.Marshal(record)
 	if err != nil {
@@ -202,26 +203,34 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			return record, err
 		}
 		if e.StoryboardPolicy != "" {
-			if e.StoryboardPolicy != measuredStoryboardPolicy {
+			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy {
 				return record, errors.New("unsupported storyboard policy")
 			}
 			from := templateSlotsWithCadence(record.Plan, profile.ShotFrames, profile.ShotCadence)
 			if len(from) != len(e.Program.Scenes) {
 				return record, errors.New("storyboard lost exact slot coverage")
 			}
+			reserved := c.storyboard(e.StoryboardPolicy, from)
+			record.Plan.StoryboardCarries = nil
 			for i, slot := range from {
 				got := e.Program.Scenes[i]
 				if got.StartFrame != slot.StartFrame || got.EndFrame != slot.EndFrame {
 					return record, errors.New("storyboard slot boundary differs from source")
 				}
-				if fixed, ok := c.measuredShot(slot); ok && !sameRecipeJSON(fixed, got) {
-					return record, errors.New("host-owned measurement differs from bound storyboard")
+				if fixed, ok := reserved[i]; ok {
+					if !sameRecipeJSON(fixed.Scene, got) {
+						return record, errors.New("host-owned graphic differs from bound storyboard")
+					}
+					record.Plan.StoryboardCarries = append(record.Plan.StoryboardCarries, fixed.Carry...)
+				} else if err := c.check(got); err != nil {
+					return record, err
 				}
 			}
-		}
-		for _, s := range e.Program.Scenes {
-			if err := c.check(s); err != nil {
-				return record, err
+		} else {
+			for _, s := range e.Program.Scenes {
+				if err := c.check(s); err != nil {
+					return record, err
+				}
 			}
 		}
 	}
@@ -387,9 +396,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		size = 8
 	}
 	var storyboardPolicy string
-	reserved := map[int]videoingest.Scene{}
+	reserved := map[int]reservedStoryboardShot{}
 	if prior == nil {
-		storyboardPolicy = measuredStoryboardPolicy
+		storyboardPolicy = sourceBranchPolicy
 	} else if record.SceneEvidence != nil {
 		prev, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *record.SceneEvidence, maxArtifact)
 		if err != nil {
@@ -397,20 +406,16 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		}
 		storyboardPolicy = prev.StoryboardPolicy
 	}
-	if storyboardPolicy == measuredStoryboardPolicy {
-		for i, slot := range slots {
-			if shot, ok := clock.measuredShot(slot); ok {
-				reserved[i] = shot
-			}
-		}
+	if storyboardPolicy == measuredStoryboardPolicy || storyboardPolicy == sourceBranchPolicy {
+		reserved = clock.storyboard(storyboardPolicy, slots)
 	}
 	compactFallbackStart := int64(-1)
 	for i := 0; i < len(slots); {
 		if shot, ok := reserved[i]; ok {
 			if affected[i] {
-				return record, recovery.Permanent(errors.New("independent review rejected a source-bound measurement; repair source evidence instead of regenerating unchanged artwork"))
+				return record, recovery.Permanent(errors.New("independent review rejected a source-bound graphic; repair source evidence instead of regenerating unchanged artwork"))
 			}
-			program.Scenes = append(program.Scenes, shot)
+			program.Scenes = append(program.Scenes, shot.Scene)
 			i++
 			continue
 		}
@@ -495,6 +500,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			// Validate the prefix on its own timeline after shifting, without
 			// modifying the source-bound timing of the returned program.
 			local := record.Plan
+			local.StoryboardCarries = nil
 			origin := batch[0].StartFrame
 			local.Frames = batch[len(batch)-1].EndFrame - origin
 			local.Assets = append(local.Assets[:0:0], record.Plan.Assets...)
@@ -548,6 +554,12 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			compactFallbackStart = -1
 		}
 		i += len(batch)
+	}
+	record.Plan.StoryboardCarries = nil
+	for i := range slots {
+		if shot, ok := reserved[i]; ok {
+			record.Plan.StoryboardCarries = append(record.Plan.StoryboardCarries, shot.Carry...)
+		}
 	}
 	if err := validateTemplateSceneProgram(program, record.Plan); err != nil {
 		return record, err

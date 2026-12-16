@@ -55,18 +55,19 @@ type EditingCard struct {
 }
 
 type EditingPlan struct {
-	SchemaVersion    string            `json:"schema_version"`
-	SourceSHA256     string            `json:"source_sha256"`
-	SourceDurationMS int64             `json:"source_duration_ms"`
-	Frames           int64             `json:"frames"`
-	FPS              int               `json:"fps"`
-	Width            int               `json:"width"`
-	Height           int               `json:"height"`
-	Layout           string            `json:"layout"`
-	Title            string            `json:"title"`
-	CaptionTailJoins []CaptionTailJoin `json:"caption_tail_joins,omitempty"`
-	Captions         []EditingCaption  `json:"captions"`
-	Cards            []EditingCard     `json:"cards,omitempty"`
+	SchemaVersion     string            `json:"schema_version"`
+	SourceSHA256      string            `json:"source_sha256"`
+	SourceDurationMS  int64             `json:"source_duration_ms"`
+	Frames            int64             `json:"frames"`
+	FPS               int               `json:"fps"`
+	Width             int               `json:"width"`
+	Height            int               `json:"height"`
+	Layout            string            `json:"layout"`
+	Title             string            `json:"title"`
+	StoryboardCarries []StoryboardCarry `json:"storyboard_carries,omitempty"`
+	CaptionTailJoins  []CaptionTailJoin `json:"caption_tail_joins,omitempty"`
+	Captions          []EditingCaption  `json:"captions"`
+	Cards             []EditingCard     `json:"cards,omitempty"`
 
 	Assets       []fineassets.Placement `json:"assets,omitempty"`
 	SceneProgram *SceneProgram          `json:"scene_program,omitempty"`
@@ -187,6 +188,11 @@ func (p EditingPlan) Validate() error {
 			return errors.New("invalid caption text or timing")
 		}
 		last = c.EndFrame
+	}
+	for _, claim := range p.StoryboardCarries {
+		if !p.allowsStoryboardCarry(claim) {
+			return errors.New("invalid source storyboard carry")
+		}
 	}
 	if _, err := p.DisplayCaptions(); err != nil {
 		return err
