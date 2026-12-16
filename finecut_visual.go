@@ -22,8 +22,9 @@ func measureFinePlan(ctx context.Context, plan videoingest.EditingPlan, source, 
 	for _, c := range plan.Captions {
 		intervals = append(intervals, finevisual.Interval{Start: c.StartFrame, End: c.EndFrame})
 	}
-	cards := make([]finevisual.Interval, 0, len(plan.Cards))
-	for _, c := range plan.Cards {
+	rendered := plan.RenderedQuoteCards()
+	cards := make([]finevisual.Interval, 0, len(rendered))
+	for _, c := range rendered {
 		cards = append(cards, finevisual.Interval{Start: c.StartFrame, End: c.EndFrame})
 	}
 	return finevisual.MeasureWithCards(ctx, "", source, video, plan.SourceSHA256, videoSHA, plan.Frames, intervals, cards)

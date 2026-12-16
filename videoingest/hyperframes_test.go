@@ -293,7 +293,13 @@ func TestTemplateSceneProgramDoesNotRenderDuplicateQuoteCard(t *testing.T) {
 	if err != nil || len(p.Cards) != 1 {
 		t.Fatal(p, err)
 	}
+	if len(p.RenderedQuoteCards()) != len(p.Cards) {
+		t.Fatal("legacy quote lane was suppressed")
+	}
 	p.SceneProgram = &SceneProgram{Scenes: []Scene{{StartFrame: 0, EndFrame: p.Frames, Background: "#102030", Presenter: SceneBox{W: 720, H: 1280}}}}
+	if len(p.RenderedQuoteCards()) != 0 {
+		t.Fatal("pixel checker would sample quote cards absent from scene output")
+	}
 	page, err := CompileHyperFrames(p)
 	if err != nil {
 		t.Fatal(err)

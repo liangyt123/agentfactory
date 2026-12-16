@@ -29,3 +29,14 @@ func TestSceneWikiRejectsPromotionClaim(t *testing.T) {
 		t.Fatal("unverified promotion accepted")
 	}
 }
+
+func TestUsedSceneMechanismsRecordsTypedInfographic(t *testing.T) {
+	program := videoingest.SceneProgram{Scenes: []videoingest.Scene{{
+		Presenter: videoingest.SceneBox{W: 720, H: 1280},
+		Layers:    []videoingest.SceneLayer{{Kind: "infographic"}},
+	}}}
+	got := usedSceneMechanisms(program)
+	if !sameRecipeJSON(got, []string{"layer_infographic"}) {
+		t.Fatalf("expected the typed infographic mechanism, got %v", got)
+	}
+}

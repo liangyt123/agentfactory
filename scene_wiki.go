@@ -133,7 +133,7 @@ func usedSceneMechanisms(p videoingest.SceneProgram) []string {
 			}
 		}
 	}
-	ordered := []string{"circular_presenter", "blurred_backdrop", "flash_transition", "presenter_keyframes", "independent_layers", "layer_shape", "layer_text", "layer_plate", "layer_beam", "layer_document", "layer_image", "object_keyframes", "perspective_motion"}
+	ordered := []string{"circular_presenter", "blurred_backdrop", "flash_transition", "presenter_keyframes", "independent_layers", "layer_shape", "layer_text", "layer_plate", "layer_beam", "layer_document", "layer_image", "layer_infographic", "object_keyframes", "perspective_motion"}
 	out := []string{}
 	for _, key := range ordered {
 		if flags[key] {

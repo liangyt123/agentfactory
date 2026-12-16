@@ -159,6 +159,16 @@ func deriveEditingCards(p *EditingPlan) error {
 	return nil
 }
 
+// RenderedQuoteCards is the deterministic quote overlay lane used by both
+// the compiler and its pixel checker. A typed scene program supplies its own
+// supporting graphics while still rendering the unchanged subtitle lane.
+func (p EditingPlan) RenderedQuoteCards() []EditingCard {
+	if p.SceneProgram != nil {
+		return nil
+	}
+	return p.Cards
+}
+
 func (p EditingPlan) Validate() error {
 	if p.SchemaVersion != EditingPlanSchema || !validSemanticDigest(p.SourceSHA256) ||
 		p.Frames < 30 || p.Frames > editingMaxFrames || p.FPS != 30 || p.Width != 720 || p.Height != 1280 ||
@@ -236,14 +246,9 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	if p.Title != "" {
 		fmt.Fprintf(&b, "<div id=\"title\" class=\"clip\" data-start=\"0\" data-duration=\"%s\" data-track-index=\"1\" data-layout-allow-overlap=\"true\">%s</div>", duration, html.EscapeString(p.Title))
 	}
-	// In template-conditioned scene mode the planner owns supporting graphics,
-	// while the caption track remains the single source of complete text.
-	// Emitting deterministic quote cards here would repeat those captions.
-	if p.SceneProgram == nil {
-		for i, c := range p.Cards {
-			fmt.Fprintf(&b, "<div id=\"quote-%04d\" class=\"clip quote\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\">%s</div>",
-				i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
-		}
+	for i, c := range p.RenderedQuoteCards() {
+		fmt.Fprintf(&b, "<div id=\"quote-%04d\" class=\"clip quote\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\">%s</div>",
+			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
 	}
 	compileEditingAssets(&b, p)
 	for i, c := range p.Captions {
