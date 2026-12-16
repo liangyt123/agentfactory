@@ -203,7 +203,7 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			return record, err
 		}
 		if e.StoryboardPolicy != "" {
-			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy {
+			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy && e.StoryboardPolicy != sourceBranchPolicyV1 {
 				return record, errors.New("unsupported storyboard policy")
 			}
 			from := templateSlotsWithCadence(record.Plan, profile.ShotFrames, profile.ShotCadence)
@@ -406,7 +406,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		}
 		storyboardPolicy = prev.StoryboardPolicy
 	}
-	if storyboardPolicy == measuredStoryboardPolicy || storyboardPolicy == sourceBranchPolicy {
+	if storyboardPolicy == measuredStoryboardPolicy || storyboardPolicy == sourceBranchPolicy || storyboardPolicy == sourceBranchPolicyV1 {
 		reserved = clock.storyboard(storyboardPolicy, slots)
 	}
 	compactFallbackStart := int64(-1)

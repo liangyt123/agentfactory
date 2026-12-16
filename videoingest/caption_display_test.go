@@ -37,3 +37,22 @@ func TestCaptionDisplayRestoresOnlyTimedContinuation(t *testing.T) {
 		t.Fatal("unsupported timing was not a clean no-join", err)
 	}
 }
+
+func TestCaptionAtomicNamesKeepApprovedTextAndCanOverrideUnsafeBreak(t *testing.T) {
+	text := "一个是美股储存巨头闪迪，单日暴涨超13%<&"
+	prefix := "一个是美股储存巨头"
+	html, explicit := renderCaptionText(text, len([]rune(prefix+"闪")))
+	if explicit || strings.Contains(html, "<br>") ||
+		!strings.Contains(html, `<span class="caption-atomic">闪迪</span>`) ||
+		!strings.HasSuffix(html, "&lt;&amp;") {
+		t.Fatal(html, explicit)
+	}
+	html, explicit = renderCaptionText("名词像SK 海力士结束", len([]rune("名词像SK 海力士")))
+	if !explicit || strings.Count(html, "<span") != 1 || !strings.Contains(html, `SK 海力士</span><br>结束`) {
+		t.Fatal(html, explicit)
+	}
+	html, explicit = renderCaptionText("普通字符照常换行", 0)
+	if explicit || html != "普通字符照常换行" {
+		t.Fatal(html, explicit)
+	}
+}

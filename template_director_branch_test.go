@@ -88,3 +88,59 @@ func TestDirectorClassifiesWithStableOrderedSourceClaims(t *testing.T) {
 		t.Fatal("untimed second group was manufactured")
 	}
 }
+
+func TestDirectorSplitsExampleAcrossExactlyOneAdjacentCue(t *testing.T) {
+	c := directorClock{
+		Cues: []videoingest.EditingCaption{
+			{StartFrame: 0, EndFrame: 84, Text: "这个赛道重点关注两类企业"},
+			{StartFrame: 84, EndFrame: 171, Text: "一类是像闪迪、SK海力士这样的"},
+			{StartFrame: 171, EndFrame: 258, Text: "原厂享受涨价和紧缺的红利"},
+			{StartFrame: 258, EndFrame: 318, Text: "二是国内的模组厂商"},
+		},
+		Words: []sourceOnset{{Frame: 48, Text: "两"}, {Frame: 54, Text: "类"}, {Frame: 60, Text: "起"},
+			{Frame: 85, Text: "一类是像"}, {Frame: 112, Text: "闪迪"}, {Frame: 157, Text: "这样的"},
+			{Frame: 172, Text: "原"}, {Frame: 179, Text: "厂"}, {Frame: 199, Text: "享受涨价"},
+			{Frame: 259, Text: "二是"}, {Frame: 272, Text: "国内的"}, {Frame: 280, Text: "模组厂商"}},
+	}
+	if len(c.orderedPairsForPolicy(sourceBranchPolicyV1)) != 0 {
+		t.Fatal("changed prior replay semantics")
+	}
+	pairs := c.orderedPairs()
+	if len(pairs) != 1 {
+		t.Fatal("split branch was missed", pairs)
+	}
+	e := pairs[0]
+	if e.Overview.Text != "两类" || e.Overview.First != 48 || e.B.Text != "原厂" || e.B.First != 172 || e.B.Cue != 2 ||
+		e.B2.Text != "国内的模组厂商" || e.B2.First != 272 {
+		t.Fatal("branch changed approved wording or timing", e)
+	}
+	slot := sceneSlot{StartFrame: 250, EndFrame: 311}
+	got, ok := c.branchProjection(slot, e)
+	if !ok {
+		t.Fatal("no classification scene")
+	}
+	active := map[string]int{}
+	for _, l := range got.Scene.Layers {
+		if l.Box.Y+l.Box.H > 460 {
+			t.Fatal("classification panel crosses into presenter area", l.Box)
+		}
+		if l.Text != "" {
+			active[l.Text] = l.Delay
+		}
+	}
+	if len(active) != 3 || active["两类"] != 0 || active["原厂"] != 0 || active["国内的模组厂商"] != 22 {
+		t.Fatal("first branch did not persist or second was early", active)
+	}
+	bad := c
+	bad.Words = append([]sourceOnset(nil), c.Words...)
+	bad.Words[6].Text = "圆"
+	if len(bad.orderedPairs()) != 0 {
+		t.Fatal("cross-cue label allowed without original word evidence")
+	}
+	bad = c
+	bad.Cues = append([]videoingest.EditingCaption(nil), c.Cues...)
+	bad.Cues[2].StartFrame += 16
+	if len(bad.orderedPairs()) != 0 {
+		t.Fatal("cross-cue label bridged an excessive gap")
+	}
+}

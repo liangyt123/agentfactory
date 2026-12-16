@@ -232,7 +232,7 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><style>")
-	b.WriteString("@font-face{font-family:AFCaption;src:url('assets/caption-font.ttc')}html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#101722;color:#fff;font-family:AFCaption,sans-serif}#root{position:relative;width:720px;height:1280px;overflow:hidden;background:#101722}.clip{position:absolute;box-sizing:border-box}#presenter{object-fit:contain;z-index:0}#title{left:72px;top:112px;width:576px;padding:18px 24px;background:#101722;color:#fff;font-size:32px;line-height:1.3;text-align:center;z-index:2;overflow-wrap:anywhere}.caption{left:72px;bottom:140px;width:576px;padding:14px 20px;background:#101722;color:white;font-size:34px;line-height:1.3;text-align:center;text-wrap:balance;overflow-wrap:anywhere;z-index:3}")
+	b.WriteString("@font-face{font-family:AFCaption;src:url('assets/caption-font.ttc')}html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#101722;color:#fff;font-family:AFCaption,sans-serif}#root{position:relative;width:720px;height:1280px;overflow:hidden;background:#101722}.clip{position:absolute;box-sizing:border-box}#presenter{object-fit:contain;z-index:0}#title{left:72px;top:112px;width:576px;padding:18px 24px;background:#101722;color:#fff;font-size:32px;line-height:1.3;text-align:center;z-index:2;overflow-wrap:anywhere}.caption{left:72px;bottom:140px;width:576px;padding:14px 20px;background:#101722;color:white;font-size:34px;line-height:1.3;text-align:center;text-wrap:balance;overflow-wrap:anywhere;z-index:3}.caption-atomic{display:inline-block;white-space:nowrap;overflow-wrap:normal;word-break:normal}")
 	if editingBaseLayout(p.Layout) == "full" {
 		b.WriteString("#presenter{left:0;top:0;width:720px;height:1280px}")
 	} else if editingBaseLayout(p.Layout) == "panel" {
@@ -269,10 +269,9 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 		return "", err
 	}
 	for i, c := range display {
-		class, rendered := "clip caption", html.EscapeString(c.Text)
-		if c.BreakAfter > 0 {
-			r := []rune(c.Text)
-			rendered = html.EscapeString(string(r[:c.BreakAfter])) + "<br>" + html.EscapeString(string(r[c.BreakAfter:]))
+		class := "clip caption"
+		rendered, explicit := renderCaptionText(c.Text, c.BreakAfter)
+		if explicit {
 			class += " caption-tail-joined"
 			if strings.HasSuffix(p.Layout, "-large-caption") {
 				class += " caption-tail-large"
