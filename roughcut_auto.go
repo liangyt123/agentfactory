@@ -174,7 +174,8 @@ func auditAutoRetakes(ctx context.Context, cfg *decisionProvider, purpose string
 	if err != nil {
 		return retakeAudit{}, nil, err
 	}
-	raw, err := decisionInput(map[string]any{"segments": segments, "recalled_candidates": recalled}, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "retake_audit", Constraints: map[string]any{"segment_ids": cueNumbers(0, len(segments)), "status_values": []string{"clean", "repair", "uncertain"}, "recall_evidence_is_producer_owned": true}})
+	contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "retake_audit", Constraints: map[string]any{"segment_ids": cueNumbers(0, len(segments)), "status_values": []string{"clean", "repair", "uncertain"}, "recall_evidence_is_producer_owned": true}}
+	raw, err := decisionInput(map[string]any{"segments": segments, "recalled_candidates": recalled}, contract)
 	if err != nil || len(segments) == 0 || len(raw) > 96<<10 {
 		return retakeAudit{}, nil, errors.New("semantic audit coverage exceeds bounded transcript input; split source")
 	}
@@ -184,15 +185,20 @@ func auditAutoRetakes(ctx context.Context, cfg *decisionProvider, purpose string
 	} else if purpose == "roughcut-audio-audit" {
 		prompt = strings.Replace(prompt, "this actual oral-presentation ASR", "this actual audio-preview ASR (before video rendering)", 1)
 	}
-	out, err := decideJSON[retakeAudit](ctx, cfg, purpose, prompt, func(out retakeAudit) error {
-		if len(out.Recall) != 0 {
-			return errors.New("model cannot supply recall evidence")
-		}
+	type auditChoice struct {
+		Status  string               `json:"status"`
+		Issues  []retakeIssue        `json:"issues"`
+		Reviews []retakeRecallReview `json:"recall_reviews"`
+	}
+	out := retakeAudit{}
+	_, err = decideJSON(ctx, cfg, purpose, prompt, func(choice auditChoice) error {
+		out = retakeAudit{Status: choice.Status, Issues: choice.Issues, Reviews: choice.Reviews}
 		return validateRecallCoverage(out, recalled, segments)
-	})
+	}, contract)
 	if err == nil {
 		out.Recall = recalled
 	}
+
 	return out, segments, err
 }
 

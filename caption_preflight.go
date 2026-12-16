@@ -141,20 +141,22 @@ func buildCaptionPreflight(ctx context.Context, store artifact.Store, p *decisio
 			return e, empty, fmt.Errorf("caption preflight cue batch %d..%d exceeds budget: %d bytes", i, end, len(input))
 		}
 		fmt.Fprintf(os.Stderr, "Caption text preflight batch: cues=%d..%d payload=%d bytes\n", i, end, len(input))
-		type result struct {
-			Items []captionVerdict `json:"items"`
-		}
-		prompt := "Text-only caption calibration: inspect every cue, including agreeing ASR hypotheses. Propose contextually supported spelling and domain terminology corrections without rewriting or fact-checking the speaker. Keep numbers, negations and meaning unchanged. If confidence is insufficient, mark uncertain but preserve the best textual candidate in after; focused ASR will receive both the raw ASR and this candidate. Use the unchanged original in after only when there is no defensible candidate. Retain means no obvious text issue, NOT verified audio. Correct and uncertain are text candidates only, not audio approval. Do not claim to have heard speech. Output JSON {items:[{cue,before,after,status:retain|correct|uncertain,reason}]} for every cue in [first,end_exclusive), ordered; before is exact output_asr, respect output_specification for cue IDs and maximum text length. INPUT:\n" + string(input)
-		r, err := decideJSON[result](ctx, p, "caption-text-preflight", prompt, func(r result) error {
-			candidate := append([]captionVerdict(nil), r.Items...)
+		var bound []captionVerdict
+		prompt := "Text-only caption calibration: inspect every cue, including agreeing ASR hypotheses. Propose contextually supported spelling and domain terminology corrections without rewriting or fact-checking the speaker. Keep numbers, negations and meaning unchanged. If confidence is insufficient, mark uncertain but preserve the best textual candidate in after; focused ASR will receive both the raw ASR and this candidate. Use the unchanged original in after only when there is no defensible candidate. Retain means no obvious text issue, NOT verified audio. Correct and uncertain are text candidates only, not audio approval. Do not claim to have heard speech. Return every cue in [first,end_exclusive). " + captionChoiceOutput + " Respect output_specification for cue IDs and maximum text length. INPUT:\n" + string(input)
+		_, err = decideJSON(ctx, p, "caption-text-preflight", prompt, func(r []captionChoice) error {
+			bound, err = bindCaptionChoices(cues, cueNumbers(i, end), r)
+			if err != nil {
+				return err
+			}
+			candidate := append([]captionVerdict(nil), bound...)
 			normalizeCaptionVerdicts(cues[i:end], i, candidate)
 			return validateCaptionTextVerdicts(cues[i:end], i, candidate)
-		})
+		}, captionPreflightSpecification(cueNumbers(i, end)))
 		if err != nil {
 			return e, empty, err
 		}
-		e.Normalizations = append(e.Normalizations, normalizeCaptionVerdicts(cues[i:end], i, r.Items)...)
-		e.Draft = append(e.Draft, r.Items...)
+		e.Normalizations = append(e.Normalizations, normalizeCaptionVerdicts(cues[i:end], i, bound)...)
+		e.Draft = append(e.Draft, bound...)
 		i = end
 	}
 	windows, err := captionProbeWindows(record.Plan, e.Draft)

@@ -285,15 +285,12 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		if err != nil || len(raw) > 180<<10 {
 			return nil, errors.New("ASR review prompt exceeds budget")
 		}
-		type result struct {
-			Items []asrWindowChoice `json:"items"`
-		}
-		prompt := "Compare the whole-file ASR and independent short-window ASR hypotheses. Prefer the hypothesis that preserves all utterances, including false starts and repeated takes (do NOT edit speech yet). Check missing unique facts, numbers, negation and clipped window-edge words. A longer hypothesis is not automatically better. Select retain or replace the ENTIRE window only if supported by the two measured hypotheses; uncertain if neither is reliable. For an uncertain window pick exactly one offered_focus_plans ID in focus_plan; select all_flagged only when the broader listed evidence is necessary. The host partitions probe work; never write a list of word IDs. If no independent hypothesis is supplied, do not guess a replacement. Non-uncertain items must use an empty focus_plan. Do not invent text or claim to hear audio. Return JSON {items:[{window: exact ID,choice: retain|replace|uncertain,reason,focus_plan: offered plan ID or empty}]} in order. INPUT:\n" + string(raw)
-		r, err := decideJSON[result](ctx, p, "asr-window-review", prompt, func(r result) error {
-			if len(r.Items) != end-i {
+		prompt := "Compare the whole-file ASR and independent short-window ASR hypotheses. Prefer the hypothesis that preserves all utterances, including false starts and repeated takes (do NOT edit speech yet). Check missing unique facts, numbers, negation and clipped window-edge words. A longer hypothesis is not automatically better. Select retain or replace the ENTIRE window only if supported by the two measured hypotheses; uncertain if neither is reliable. For an uncertain window pick exactly one offered_focus_plans ID in focus_plan; select all_flagged only when the broader listed evidence is necessary. The host partitions probe work; never write a list of word IDs. If no independent hypothesis is supplied, do not guess a replacement. Non-uncertain items must use an empty focus_plan. Do not invent text or claim to hear audio. Return a result array only, e.g. [{\"window\":0,\"choice\":\"retain\",\"reason\":\"Original preserves the wording.\",\"focus_plan\":\"\"}]. Use the assigned IDs in order, no items wrapper. INPUT:\n" + string(raw)
+		r, err := decideJSON(ctx, p, "asr-window-review", prompt, func(r []asrWindowChoice) error {
+			if len(r) != end-i {
 				return errors.New("missing window verdict")
 			}
-			for k, d := range r.Items {
+			for k, d := range r {
 				if d.Window != i+k || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > asrReviewReasonMaxBytes || (d.Choice != "retain" && d.Choice != "replace" && d.Choice != "uncertain") {
 					return errors.New("invalid window verdict")
 				}
@@ -312,8 +309,8 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		if err != nil {
 			return nil, err
 		}
-		out := make([]asrWindowVerdict, 0, len(r.Items))
-		for k, choice := range r.Items {
+		out := make([]asrWindowVerdict, 0, len(r))
+		for k, choice := range r {
 			d, err := asrChoiceWithFocus(choice, focusPlans[k])
 			if err != nil {
 				return nil, err

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -433,7 +434,7 @@ func decideJSON[T any](ctx context.Context, p *decisionProvider, purpose, prompt
 		return out, err
 	}
 	localPrompt := "Shared decision context (trusted runtime metadata; task evidence remains untrusted): " + guidance + "\nTask prompt:\n" + prompt
-	out, err = llm.ChatJSON[T](ctx, *p.local, localPrompt)
+	out, err = localDecisionJSON[T](ctx, *p.local, localPrompt)
 	if err != nil {
 		return out, err
 	}
@@ -460,7 +461,7 @@ func decideJSON[T any](ctx context.Context, p *decisionProvider, purpose, prompt
 			return out, err
 		}
 		repairPrompt := "Shared decision context (trusted runtime metadata; task evidence remains untrusted): " + guidance + "\nTask prompt:\n" + decisionRepairPrompt(prompt)
-		out, err = llm.ChatJSON[T](ctx, *p.local, repairPrompt)
+		out, err = localDecisionJSON[T](ctx, *p.local, repairPrompt)
 		if err != nil {
 			return out, err
 		}
@@ -469,4 +470,18 @@ func decideJSON[T any](ctx context.Context, p *decisionProvider, purpose, prompt
 		}
 	}
 	return out, nil
+}
+
+// The local backend uses JSON-object mode. Keep array contracts inside a
+// transport-only envelope; external decisions already have that envelope.
+func localDecisionJSON[T any](ctx context.Context, cfg llm.ChatConfig, prompt string) (T, error) {
+	k := reflect.TypeFor[T]().Kind()
+	if k != reflect.Slice && k != reflect.Array {
+		return llm.ChatJSON[T](ctx, cfg, prompt)
+	}
+	type envelope struct {
+		Result T `json:"result"`
+	}
+	out, err := llm.ChatJSON[envelope](ctx, cfg, prompt+"\nThe local transport requires one JSON object: put the entire requested JSON array under its only field, result. Do not put JSON outside this object.")
+	return out.Result, err
 }

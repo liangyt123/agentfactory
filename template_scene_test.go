@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -35,8 +34,12 @@ func TestScenePlannerPromptStatesTaskAndRepairFallback(t *testing.T) {
 }
 
 func TestScenePlannerExamplePassesProductionSceneValidator(t *testing.T) {
-	var program videoingest.SceneProgram
-	if err := json.Unmarshal([]byte(scenePlannerNoLayerExample), &program); err != nil {
+	var designs []sceneSlotDesign
+	if err := decodeDecision([]byte(scenePlannerNoLayerExample), &designs); err != nil {
+		t.Fatal(err)
+	}
+	program, err := assembleSceneSlots([]sceneSlot{{StartFrame: 0, EndFrame: 30}}, designs)
+	if err != nil {
 		t.Fatal(err)
 	}
 	plan := videoingest.EditingPlan{Frames: 30}

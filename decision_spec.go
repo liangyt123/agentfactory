@@ -181,7 +181,7 @@ func captionSpecification(ids []int) decisionSpecification {
 			"max_caption_runes":                      videoingest.CaptionMaxRunes,
 			"status_values":                          []string{captionStatusRetain, captionStatusCorrect, captionStatusUncertain},
 			"reason_max_bytes":                       captionReasonMaxBytes,
-			"before_must_equal_input":                true,
+			"before_bound_from_request_by_host":      true,
 			"correct_requires_changed_text":          true,
 			"changed_text_preserves_numeric_tokens":  true,
 			"uncertain_may_keep_best_text_candidate": true,

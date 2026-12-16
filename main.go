@@ -313,6 +313,9 @@ func run() error {
 // fresh FlagSet for each invocation instead of mutating the process-global
 // default set permanently.
 func runArgs(args []string) error {
+	if len(args) > 0 && args[0] == "decision-submit" {
+		return runDecisionSubmit(args[1:], os.Stdin)
+	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "finecut-assets-") {
 		return runFineAssets(args[0], args[1:])
 	}

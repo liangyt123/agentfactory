@@ -17,13 +17,17 @@ func TestScenePlanningRequestIncludesApprovedTimelineAndGeometry(t *testing.T) {
 		t.Fatal(err)
 	}
 	var request struct {
-		Cues []videoingest.EditingCaption `json:"approved_cues"`
-		IDs  []int64                      `json:"required_start_frame_ids"`
+		Cues  []videoingest.EditingCaption `json:"approved_cues"`
+		Slots []struct {
+			ID         int   `json:"slot_id"`
+			StartFrame int64 `json:"start_frame"`
+			EndFrame   int64 `json:"end_frame"`
+		} `json:"slots"`
 		Spec struct {
 			Constraints videoingest.SceneGeometryLimits `json:"constraints"`
 		} `json:"output_specification"`
 	}
-	if err := json.Unmarshal(raw, &request); err != nil || !reflect.DeepEqual(request.Cues, p.Captions) || !reflect.DeepEqual(request.IDs, []int64{100, 160}) || !reflect.DeepEqual(request.Spec.Constraints, spec.Constraints) {
+	if err := json.Unmarshal(raw, &request); err != nil || !reflect.DeepEqual(request.Cues, p.Captions) || len(request.Slots) != 2 || request.Slots[0].ID != 1 || request.Slots[0].StartFrame != 100 || request.Slots[1].ID != 2 || request.Slots[1].EndFrame != 250 || !reflect.DeepEqual(request.Spec.Constraints, spec.Constraints) {
 		t.Fatal("planner payload drift", err)
 	}
 	slots[1].StartFrame++

@@ -136,17 +136,20 @@ func resolveCaptionPreflight(ctx context.Context, store artifact.Store, p *decis
 		if err != nil || len(raw) > 180<<10 {
 			return empty, errors.New("caption resolution prompt exceeds budget")
 		}
-		type result struct {
-			Items []captionVerdict `json:"items"`
+		ids := make([]int, 0, end-i)
+		for _, probe := range draft.Probes[i:end] {
+			ids = append(ids, probe.Window.First)
 		}
-		prompt := "Resolve only the disputed subtitle cues using the raw output ASR, prior text candidate, and measured original/output/focused ASR hypotheses. This is text/ASR evidence, not auditory verification. Correct obvious contextual homophones or preserve the best supported textual candidate. Preserve spoken meaning, numbers and negation; do not infer missing facts or invent speaker names. If independently recognized text and context remain inconclusive, use uncertain; after must still contain the best textual candidate, which may be the raw output ASR only when no defensible correction exists. Return JSON {items:[{cue,before,after,status:retain|correct|uncertain,reason}]} in supplied order; before exactly the raw output_asr, respect output_specification for cue IDs and maximum text length. Explain evidence rather than claiming to hear audio. INPUT:\n" + string(raw)
-		r, err := decideJSON[result](ctx, p, "caption-focused-resolution", prompt, func(r result) error {
-			if len(r.Items) != end-i {
-				return errors.New("missing caption resolution choices")
+		var bound []captionVerdict
+		prompt := "Resolve only the disputed subtitle cues using the raw output ASR, prior text candidate, and measured original/output/focused ASR hypotheses. This is text/ASR evidence, not auditory verification. Correct obvious contextual homophones or preserve the best supported textual candidate. Preserve spoken meaning, numbers and negation; do not infer missing facts or invent speaker names. If independently recognized text and context remain inconclusive, use uncertain; after must still contain the best textual candidate, which may be the raw output ASR only when no defensible correction exists. " + captionChoiceOutput + " Respect output_specification for cue IDs and maximum text length. Explain evidence rather than claiming to hear audio. INPUT:\n" + string(raw)
+		_, err = decideJSON(ctx, p, "caption-focused-resolution", prompt, func(r []captionChoice) error {
+			bound, err = bindCaptionChoices(record.Plan.Captions, ids, r)
+			if err != nil {
+				return err
 			}
-			for k, v := range r.Items {
-				j := draft.Probes[i+k].Window.First
-				v = r.Items[k]
+			for k, v := range bound {
+				j := ids[k]
+
 				if err := validateCaptionTextVerdicts(record.Plan.Captions[j:j+1], j, []captionVerdict{v}); err != nil {
 					return err
 				}
@@ -160,11 +163,11 @@ func resolveCaptionPreflight(ctx context.Context, store artifact.Store, p *decis
 				}
 			}
 			return nil
-		})
+		}, captionResolutionSpecification(ids))
 		if err != nil {
 			return empty, err
 		}
-		choices = append(choices, r.Items...)
+		choices = append(choices, bound...)
 		i = end
 	}
 	verdicts, uncertain, err := applyCaptionResolution(record.Plan, draft, choices)

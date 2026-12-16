@@ -124,9 +124,9 @@ func TestTemplateSemanticRejectionUsesLLMCorrectionThenReReview(t *testing.T) {
 	responses := []struct {
 		id, result string
 	}{
-		{"000001-template-audit-review", `{"reviews":[{"round":1,"finding_index":0,"reviewed_status":"reviewed","conclusion_verdict":"revise","uncertainty_verdict":"not_applicable","reason":"The candidate is too broad for the cited frame.","correction_request":"Narrow it to the visible subtitle relationship."}]}`},
+		{"000001-template-audit-review", `[{"finding_index":0,"conclusion_verdict":"revise","uncertainty_verdict":"not_applicable","reason":"The candidate is too broad for the cited frame.","correction_request":"Narrow it to the visible subtitle relationship."}]`},
 		{"000002-template-correction", `{"findings":[{"text":"In this template, key graphics remain above the subtitle band.","status":"reviewed"}]}`},
-		{"000003-template-audit-review", `{"reviews":[{"round":2,"finding_index":0,"reviewed_status":"reviewed","conclusion_verdict":"adequate","uncertainty_verdict":"not_applicable","reason":"The revised conclusion is source-specific and bounded."}]}`},
+		{"000003-template-audit-review", `[{"finding_index":0,"conclusion_verdict":"adequate","uncertainty_verdict":"not_applicable","reason":"The revised conclusion is source-specific and bounded."}]`},
 	}
 	host := make(chan error, 1)
 	go func() {
