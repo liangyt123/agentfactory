@@ -18,11 +18,13 @@ import (
 	"time"
 
 	"github.com/liangyt123/agentfactory/productioncycle"
+	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
 type localVideoRun struct {
+	TemplateRule              *artifact.Ref           `json:"resolved_template_rule,omitempty"`
 	SchemaVersion             string                  `json:"schema_version"`
 	Status                    string                  `json:"status"`
 	Stage                     string                  `json:"stage"`
@@ -218,6 +220,8 @@ func runVideoProduce(args []string) (retErr error) {
 	fs := flag.NewFlagSet("video-produce", flag.ContinueOnError)
 	source := fs.String("source", "", "private original oral-presentation video")
 	template := fs.String("template", "", "private reference video for measured experimental scene planning")
+	templateRule := fs.String("template-rule", "", "use immutable name@version instead of measuring a template")
+	templateRuleDB := fs.String("template-rule-db", "", "application-level SQLite rule library")
 	templateKnowledgePath := fs.String("template-knowledge-facts", "", "absolute JSON file of promoted Knowledge artifact refs from the same artifact store")
 	wikiCheckout := fs.String("resource2skill-checkout", os.Getenv("AF_RESOURCE2SKILL_CHECKOUT"), "trusted pinned Resource2Skill checkout")
 	wikiRoot := fs.String("resource2skill-wiki", os.Getenv("AF_RESOURCE2SKILL_WIKI"), "private Resource2Skill video wiki")
@@ -282,6 +286,15 @@ func runVideoProduce(args []string) (retErr error) {
 		(*execute && ((*mode == "reviewed") != (*approvalPath != "") || (*mode == "reviewed" && *from == ""))) {
 		return errors.New("require source, new output, local model and exactly one of -prepare-only or -execute; reviewed mode requires -plan and -approval")
 	}
+	if (*templateRule == "") != (*templateRuleDB == "") || (*templateRule != "" && (*template != "" || *templateReviewRevision != "" || *templateKnowledgePath != "" || *wikiCheckout != "" || *wikiRoot != "")) {
+		return errors.New("use exactly one of raw template inputs or a fixed template-rule with template-rule-db")
+	}
+	if *templateRule != "" {
+		if _, err := templaterules.Parse(*templateRule); err != nil {
+			return err
+		}
+	}
+	hasTemplate := *template != "" || *templateRule != ""
 	reuseEditing := *reuseEditingPath
 	var resume videoResumeSelection
 	if *resumeFrom != "" {
@@ -294,7 +307,7 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return err
 		}
-		if resume.TemplateProfile != "" && *template == "" {
+		if resume.TemplateProfile != "" && !hasTemplate {
 			return errors.New("prior run has template checkpoints; resume with the same -template input")
 		}
 		if reuseEditing == "" {
@@ -316,13 +329,13 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 		}
 	}
-	if reuseEditing != "" && (resume.Root == "" || *template == "" || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly || *mode != "autonomous") {
+	if reuseEditing != "" && (resume.Root == "" || !hasTemplate || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly || *mode != "autonomous") {
 		return errors.New("reuse-editing-checkpoint requires autonomous template resume")
 	}
-	if *skipCaptionAudioReview && (!*execute || (*mode != "autonomous" && !(*mode == "keep" && *allowUnverifiedASRCandidate)) || *template == "" || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly) {
+	if *skipCaptionAudioReview && (!*execute || (*mode != "autonomous" && !(*mode == "keep" && *allowUnverifiedASRCandidate)) || !hasTemplate || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly) {
 		return errors.New("skip-caption-audio-review requires autonomous execution or explicit candidate-only keep mode and cannot be combined with caption-only modes")
 	}
-	if *reuseResolved != "" && (*reuseCaption == "" || *template == "" || *captionResolutionOnly || *captionPreflightOnly || *captionAuditOnly) {
+	if *reuseResolved != "" && (*reuseCaption == "" || !hasTemplate || *captionResolutionOnly || *captionPreflightOnly || *captionAuditOnly) {
 		return errors.New("reuse-caption-resolution requires template and reuse-caption-preflight in full production")
 	}
 	if *captionResolutionOnly && (*reuseCaption == "" || *captionPreflightOnly || *captionAuditOnly) {
@@ -352,7 +365,7 @@ func runVideoProduce(args []string) (retErr error) {
 	if *repairs < 1 || *repairs > 3 {
 		return errors.New("max-retake-repairs must be 1..3")
 	}
-	if *template != "" && (!*execute || (*mode != "autonomous" && !(*mode == "keep" && *allowUnverifiedASRCandidate)) || !filepath.IsAbs(*entry)) {
+	if hasTemplate && (!*execute || (*mode != "autonomous" && !(*mode == "keep" && *allowUnverifiedASRCandidate)) || !filepath.IsAbs(*entry)) {
 		return errors.New("template production requires autonomous execution or explicit candidate-only keep mode, and pinned HyperFrames entry")
 	}
 	var retakeModel *decisionProvider
@@ -492,6 +505,20 @@ func runVideoProduce(args []string) (retErr error) {
 	if err != nil {
 		return err
 	}
+	var fixedRuleRef, fixedProfileRef *artifact.Ref
+	if *templateRule != "" {
+		setLocalVideoStage(&report, "resolve_template_rule")
+		ref, evidence, err := resolveTemplateRuleProduction(ctx, store, *templateRuleDB, *templateRule)
+		if err != nil {
+			return fmt.Errorf("resolve fixed template rule: %w", err)
+		}
+		if evidence.Selection.TemplateSHA256 == identity.SHA256 {
+			return errors.New("template rule source is not independent of original input")
+		}
+		fixedRuleRef, fixedProfileRef = &ref, &evidence.Profile
+		report.TemplateRule, report.Template = fixedRuleRef, fixedProfileRef
+	}
+
 	if *execute && *layout == "runtime" {
 		catalog, head, err := loadFineCatalog(ctx, store, *fineCatalogPath)
 		if err != nil || head == nil {
@@ -733,14 +760,14 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	experienceRoot := ""
-	if *template != "" {
+	if hasTemplate {
 		absArtifacts, err := filepath.Abs(*artifacts)
 		if err != nil {
 			return err
 		}
 		experienceRoot = filepath.Join(absArtifacts, "scene-experience")
 	}
-	var profileRef *artifact.Ref
+	profileRef := fixedProfileRef
 	mediaRoots := []string{root}
 	if resume.Root != "" {
 		ancestors, err := videoResumeMediaRoots(resume.Root)
@@ -750,7 +777,7 @@ func runVideoProduce(args []string) (retErr error) {
 		mediaRoots = append(mediaRoots, ancestors...)
 	}
 	var workflowDatabase string
-	if *template != "" {
+	if hasTemplate {
 		ledgerRoot := resume.Root
 		if retakeModel.bridge == nil || reuseEditing != "" {
 			ledgerRoot = ""
@@ -1082,6 +1109,7 @@ func runVideoProduce(args []string) (retErr error) {
 		report.CaptionResolution = ref
 	}
 	resources.TemplateProfile = profileRef
+	resources.TemplateRule = fixedRuleRef
 	handlers := applicationProductionCatalog(store, resources)
 	// Emit stage names, not raw transcript contents or local credentials.
 	for i := range handlers {
@@ -1137,7 +1165,11 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			results = make(map[string]productionValues)
 			versions = map[string]string{"editing": "video/verified-storyboard-resume@v1"}
-			fmt.Fprintln(os.Stderr, "Reused verified editing inputs and refreshed host-owned storyboard; render and acceptance remain new")
+			if resources.TemplateRule != nil {
+				fmt.Fprintln(os.Stderr, "Reused verified source inputs; planned a fresh storyboard with the fixed rule")
+			} else {
+				fmt.Fprintln(os.Stderr, "Reused verified editing inputs and refreshed host-owned storyboard; render and acceptance remain new")
+			}
 		} else {
 			planGraph := graph
 			if acceptedRough != nil {
@@ -1159,13 +1191,17 @@ func runVideoProduce(args []string) (retErr error) {
 			if err != nil {
 				return err
 			}
-			workflowRunID, identityErr := videoTemplatePlanningRunID(workflowDatabase, planGraph, in, map[string]any{
+			planIdentity := map[string]any{
 				"source_sha256": identity.SHA256, "template_profile": resources.TemplateProfile,
 				"provider": retakeModel.identity(), "mode": *mode, "retake_gate": *retakeGate,
 				"skip_caption_audio_review": *skipCaptionAudioReview,
 				"capability_versions":       capabilityVersions,
 				"asr_device":                asrDevice, "asr_compute_type": asrComputeType,
-			}, resources)
+			}
+			if resources.TemplateRule != nil {
+				planIdentity["template_rule"] = resources.TemplateRule
+			}
+			workflowRunID, identityErr := videoTemplatePlanningRunID(workflowDatabase, planGraph, in, planIdentity, resources)
 			if identityErr != nil {
 				return identityErr
 			}
@@ -1185,10 +1221,14 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 
 		setLocalVideoStage(&report, "template_finecut_cycle")
-		journal, err := productioncycle.OpenJournal(filepath.Join(root, "template-finecut-cycle-journal"), map[string]any{
+		fineIdentity := map[string]any{
 			"schema": "agentfactory.template-finecut-cycle/v1", "initial": initial, "profile": *resources.TemplateProfile,
 			"decision_provider": retakeModel.identity(), "repairs": *fineRepairs, "skip_caption_audio_review": resources.SkipCaptionAudioReview,
-		})
+		}
+		if resources.TemplateRule != nil {
+			fineIdentity["template_rule"] = resources.TemplateRule
+		}
+		journal, err := productioncycle.OpenJournal(filepath.Join(root, "template-finecut-cycle-journal"), fineIdentity)
 		if err != nil {
 			return err
 		}

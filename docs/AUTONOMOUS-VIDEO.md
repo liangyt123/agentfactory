@@ -103,3 +103,48 @@ and evaluates the resulting candidate anew; a candidate checkpoint is not
 evidence of final approval. For an archived editing reference from an
 older version, explicitly provide `-reuse-editing-checkpoint <ref.json>`
 with a stopped parent that contains the matching roughcut and template.
+
+## Register and use a measured reference without reprocessing it for each film
+
+Reference analysis and target production are separate operations. In a private
+workspace, with the project's existing local HyperFrames and decision transport:
+
+```sh
+agentfactory template-rule-analyze -template /private/reference.mp4 \
+  -output /private/new-template-analysis -artifacts /private/cas \
+  -hf-executable /absolute/node -hf-entry /absolute/hyperframes/index.mjs
+
+agentfactory template-rule-register -analysis /private/new-template-analysis/template-profile-ref.json \
+  -template-rule-db /private/template-rules.sqlite -template-rule my-reference@1 \
+  -artifacts /private/cas
+```
+
+Add `-template-rule my-reference@1 -template-rule-db /private/template-rules.sqlite`
+to the normal autonomous `video-produce` invocation **instead of** `-template`.
+Use the same accessible CAS. Unknown names or versions, a version collision,
+and missing or altered evidence are errors; there is no `latest` alias. Repeating
+registration of identical content is safe. Use a new explicit version to
+register a new analysis. Do not use the StepHarbor state database as this
+catalog. Neither the SQLite catalog nor its CAS is intended for Git.
+
+The catalog stores a closed narrative/structural rule, bounded sustained shot
+duration quantiles, evidence-indexed qualitative composition details when the
+extractor can identify them, explicit unknown fields, and the digest of the
+private reviewed reference profile. Original shots, raw narration, captions,
+target storyboards and perceptual judgments are not copied into the SQLite
+catalog. The finecut gate continues to consume actual reference stills and
+synchronized evidence from the verified CAS. Production resolves the pinned rule
+before the expensive target steps and binds the result to the persisted plan.
+
+The director uses the rule as guidance and the target's approved cues and word
+clock as its only factual and timing authority. Adjacent cues can form a single
+point with one continuous explanatory layout. Evidence-backed details are
+guidance, not an obligation to use the same position or palette in every scene.
+Unknown timing cannot justify an animated transition. Unknown audio style
+does not authorize music or alter the speech track. A presenter-only shot is
+preferred to an unexplained label or invented illustration.
+
+If exact source-side media and audio-reviewed captions are independently
+reverified via the existing editing checkpoint, fixed-rule production can
+reuse those inputs; it still builds a fresh storyboard. This never reuses a
+render, source-specific storyboard or new film's independent holdout.

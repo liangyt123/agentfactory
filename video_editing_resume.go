@@ -55,6 +55,19 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 			return empty, err
 		}
 	}
+	if resources.TemplateRule != nil {
+		// Only approved source-side inputs are replayed. The selected rule may
+		// refer to a different analysis; no old storyboard or its verdict is read.
+		if resources.TemplateModel == nil {
+			return empty, errors.New("fixed template rule production requires an authorized decision provider")
+		}
+		base.TemplateRule = resources.TemplateRule
+		base, err = buildTemplateScenes(ctx, store, base, *resources.TemplateProfile, resources.TemplateModel)
+		if err != nil {
+			return empty, err
+		}
+		return saveJSON(ctx, store, base)
+	}
 	e, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *prior.SceneEvidence, maxArtifact)
 	if err != nil || e.Reference != *resources.TemplateProfile || !sameRecipeJSON(e.Program, *prior.Plan.SceneProgram) {
 		return empty, errors.New("editing checkpoint scenes differ from bound program or template")

@@ -361,6 +361,9 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == "director-cycle" {
 		return runDirectorCycle(args[1:])
 	}
+	if len(args) > 0 && (args[0] == "template-rule-analyze" || args[0] == "template-rule-register") {
+		return runTemplateRules(args[0], args[1:])
+	}
 	if len(args) > 0 && args[0] == "video-produce" {
 		if !containsHelpFlag(args[1:]) {
 			if err := verifyH264FFmpeg(os.Getenv("AF_FFMPEG_BIN")); err != nil {

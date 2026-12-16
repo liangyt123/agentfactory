@@ -7,6 +7,7 @@ require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/liangyt123/stepharbor v0.0.0-20261209135039-d03af54007cc
 	github.com/modelcontextprotocol/go-sdk v1.8.0
+	modernc.org/sqlite v1.56.0
 )
 
 require (
@@ -35,5 +36,4 @@ require (
 	modernc.org/libc v1.74.4 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
-	modernc.org/sqlite v1.56.0 // indirect
 )

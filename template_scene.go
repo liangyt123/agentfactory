@@ -231,14 +231,28 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			return record, err
 		}
 		if e.StoryboardPolicy != "" {
-			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy && e.StoryboardPolicy != sourceBranchPolicyV1 {
+			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy && e.StoryboardPolicy != sourceBranchPolicyV1 && e.StoryboardPolicy != audienceStoryboardPolicy {
 				return record, errors.New("unsupported storyboard policy")
 			}
 			from := templateSlotsWithCadence(record.Plan, profile.ShotFrames, profile.ShotCadence)
+			var fixedRule *ruleEvidence
+			if record.TemplateRule != nil {
+				rule, err := readRuleResolution(ctx, store, *record.TemplateRule)
+				if err != nil || rule.Profile != e.Reference || e.StoryboardPolicy != audienceStoryboardPolicy {
+					return record, errors.New("scene program lacks its exact fixed rule")
+				}
+				fixedRule = &rule
+				from = templateSlotsWithCadence(record.Plan, rule.Selection.Rule.MedianShotFrames, nil)
+			} else if e.StoryboardPolicy == audienceStoryboardPolicy {
+				return record, errors.New("audience storyboard must carry resolved rule evidence")
+			}
 			if len(from) != len(e.Program.Scenes) {
 				return record, errors.New("storyboard lost exact slot coverage")
 			}
 			reserved := c.storyboard(e.StoryboardPolicy, from)
+			if fixedRule != nil {
+				reserved = c.audienceStoryboard(from, fixedRule.Selection.Rule)
+			}
 			record.Plan.StoryboardCarries = nil
 			for i, slot := range from {
 				got := e.Program.Scenes[i]
@@ -404,6 +418,16 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	rhythm := profile.Rhythm
 	rhythm.Windows = nil
 	slots := templateSlotsWithCadence(record.Plan, profile.ShotFrames, profile.ShotCadence)
+	var fixedRule *ruleEvidence
+	if record.TemplateRule != nil {
+		rule, err := readRuleResolution(ctx, store, *record.TemplateRule)
+		if err != nil || reference != rule.Profile {
+			return record, errors.New("planner requires its exact registered reference rule")
+		}
+		fixedRule = &rule
+		// The cadence distribution is a guide, not a copied scene timeline.
+		slots = templateSlotsWithCadence(record.Plan, rule.Selection.Rule.MedianShotFrames, nil)
+	}
 	prior := record.Plan.SceneProgram
 	if affected != nil && (prior == nil || len(prior.Scenes) != len(slots)) {
 		return record, errors.New("repair requires an existing complete scene program")
@@ -427,6 +451,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	reserved := map[int]reservedStoryboardShot{}
 	if prior == nil {
 		storyboardPolicy = sourceBranchPolicy
+		if fixedRule != nil {
+			storyboardPolicy = audienceStoryboardPolicy
+		}
 	} else if record.SceneEvidence != nil {
 		prev, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *record.SceneEvidence, maxArtifact)
 		if err != nil {
@@ -437,6 +464,13 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if storyboardPolicy == measuredStoryboardPolicy || storyboardPolicy == sourceBranchPolicy || storyboardPolicy == sourceBranchPolicyV1 {
 		reserved = clock.storyboard(storyboardPolicy, slots)
 	}
+	if fixedRule != nil {
+		if storyboardPolicy != audienceStoryboardPolicy {
+			return record, errors.New("cannot repair a different fixed director policy")
+		}
+		reserved = clock.audienceStoryboard(slots, fixedRule.Selection.Rule)
+	}
+
 	compactFallbackStart := int64(-1)
 	for i := 0; i < len(slots); {
 		if shot, ok := reserved[i]; ok {
@@ -456,9 +490,14 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		}
 		batch := slots[i:end]
 		compactFallback := len(batch) == 1 && compactFallbackStart == batch[0].StartFrame
-		input, err := templateScenePlanningContext(ctx, store, profile, rhythm, batch)
-		if err != nil {
-			return record, err
+		var input map[string]any
+		if fixedRule != nil {
+			input = audienceContext(*fixedRule, record.Plan, batch)
+		} else {
+			input, err = templateScenePlanningContext(ctx, store, profile, rhythm, batch)
+			if err != nil {
+				return record, err
+			}
 		}
 		assets := []map[string]any{}
 		for j, asset := range record.Plan.Assets {
@@ -468,20 +507,20 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			assets = append(assets, map[string]any{"asset_index": j + 1, "description": asset.Text, "start_frame": asset.Start, "end_frame": asset.End})
 		}
 		input["staged_assets"] = assets
-		if len(profile.Failures) > 0 {
+		if fixedRule == nil && len(profile.Failures) > 0 {
 			input["prior_development_failures"] = profile.Failures
 		}
-		if profile.Wiki != nil {
+		if fixedRule == nil && profile.Wiki != nil {
 			context, err := artifact.ReadJSON[sceneWikiContext](ctx, store, *profile.Wiki, maxArtifact)
 			if err != nil || !context.valid() {
 				return record, errors.New("invalid Resource2Skill context")
 			}
 			input["retrieved_skill_references"] = context.Entries
 		}
-		if profile.Visual != nil {
+		if fixedRule == nil && profile.Visual != nil {
 			input["unverified_reference_visual_hypotheses"] = profile.Visual.Findings
 		}
-		if profile.Motion != nil {
+		if fixedRule == nil && profile.Motion != nil {
 			input["unverified_reference_motion_hypotheses"] = profile.Motion.Findings
 		}
 		if affected != nil {
@@ -510,6 +549,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			return record, errors.New("scene planning input exceeds budget")
 		}
 		prompt := scenePlannerVisualInstruction + string(raw)
+		if fixedRule != nil {
+			prompt = audienceDirectorInstruction + prompt
+		}
 		if compactFallback {
 			prompt = compactSceneFallbackInstruction + prompt
 		}

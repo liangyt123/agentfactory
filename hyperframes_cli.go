@@ -24,6 +24,7 @@ type hfPlanRecord struct {
 	CaptionEvidence     *artifact.Ref `json:"caption_evidence,omitempty"`
 	AssetEvidence       *artifact.Ref `json:"asset_evidence,omitempty"`
 	SceneEvidence       *artifact.Ref `json:"scene_evidence,omitempty"`
+	TemplateRule        *artifact.Ref `json:"template_rule,omitempty"`
 }
 
 type hfRenderRecord struct {

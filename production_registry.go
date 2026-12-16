@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
@@ -31,6 +32,8 @@ type productionResources struct {
 	FineAssets             *fineAssetConfig
 	RetakeGate             bool
 	TemplateProfile        *artifact.Ref
+	TemplateRuleDB         string
+	TemplateRule           *artifact.Ref
 	TemplateModel          *decisionProvider
 	ExperienceRoot         string
 	CaptionPreflight       *artifact.Ref
@@ -351,6 +354,33 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				return capabilityOutput("receipt", result)
 			})
 	}
+	if resources.TemplateRuleDB != "" {
+		add("video", "resolve_template_rule", "Resolve and verify an immutable application rule and its evidence",
+			[]recipeField{contractField(ruleSelectionField, "string")}, []recipeField{contractField(ruleResolutionField, "artifact-template-rule")}, true, false,
+			func(ctx context.Context, in productionValues) (productionValues, error) {
+				var raw string
+				if err := json.Unmarshal(in[ruleSelectionField], &raw); err != nil {
+					return nil, err
+				}
+				sel, err := templaterules.Parse(raw)
+				if err != nil {
+					return nil, err
+				}
+				rule, err := templaterules.Resolve(ctx, resources.TemplateRuleDB, sel)
+				if err != nil {
+					return nil, err
+				}
+				evidence, err := verifyRegisteredTemplate(ctx, store, rule)
+				if err != nil {
+					return nil, err
+				}
+				ref, err := saveJSON(ctx, store, evidence)
+				if err != nil {
+					return nil, err
+				}
+				return capabilityOutput(ruleResolutionField, ref)
+			})
+	}
 	if resources.OutputRoot != "" {
 		addVersion("v8", "video", "hyperframes_plan", "Compile source-bound captions and validated typed infographic scene layers for controlled vertical layout",
 			[]recipeField{contractField("media", "artifact-rendered-media"), contractField("transcript", "artifact-speech"), contractField("title", "string"), contractField("layout", "string")},
@@ -418,6 +448,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					if resources.TemplateModel == nil {
 						return nil, errors.New("template planning requires an authorized decision provider")
 					}
+					record.TemplateRule = resources.TemplateRule
 					record, err = buildTemplateScenes(ctx, store, record, *resources.TemplateProfile, resources.TemplateModel)
 				}
 				if err != nil {
