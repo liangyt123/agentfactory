@@ -9,7 +9,12 @@ import (
 	"github.com/liangyt123/agentfactory/videoingest"
 )
 
-const audienceStoryboardPolicy = "audience-structure/v1"
+const audienceStoryboardPolicyV1 = "audience-structure/v1"
+const audienceStoryboardPolicy = "audience-structure/v2"
+
+func isAudienceStoryboardPolicy(p string) bool {
+	return p == audienceStoryboardPolicy || p == audienceStoryboardPolicyV1
+}
 
 type audienceParagraph struct {
 	Start     int64  `json:"start_frame"`
@@ -159,8 +164,77 @@ func packagingShape(kind int) videoingest.SceneGraphic {
 	return videoingest.SceneGraphic{Elements: e}
 }
 
-func projectPackaging(slot sceneSlot, ep processStages) (reservedStoryboardShot, bool) {
+// A presenter whose face track is unknown occupies a disjoint portrait zone
+// instead of sharing its pixels with a card. Derive positions from the same
+// canvas and caption boundary as the renderer, preserving the portrait
+// aspect ratio. Smaller/non-portrait layouts simply fall back to the speaker.
+type safeExplainerZones struct {
+	Presenter, Panel, Graphic, Label videoingest.SceneBox
+}
+
+func explainerZones(l videoingest.SceneGeometryLimits) (safeExplainerZones, bool) {
+	var z safeExplainerZones
+	if l.CanvasWidth <= 0 || l.CanvasHeight <= 0 || l.LayerMaxY <= 0 || l.LayerMaxY > l.CanvasHeight || l.MinBoxSize <= 0 {
+		return z, false
+	}
+	margin := max(l.MinBoxSize, l.CanvasWidth/32)
+	panelH := min(l.CanvasHeight/5, l.LayerMaxY/3)
+	panelY := l.LayerMaxY - margin - panelH
+	presentH := panelY - 2*margin
+	if presentH <= 0 {
+		return z, false
+	}
+	presentW := presentH * l.CanvasWidth / l.CanvasHeight
+	w := l.CanvasWidth - 2*margin
+	// A tiny cluttered panel or postage-stamp presenter communicates less than
+	// the original shot. Omit rather than relax the subtitle exclusion.
+	if panelH < 8*l.MinBoxSize || w < 12*l.MinBoxSize || presentW < 10*l.MinBoxSize || presentH < 12*l.MinBoxSize {
+		return z, false
+	}
+	z.Presenter = videoingest.SceneBox{X: (l.CanvasWidth - presentW) / 2, Y: margin, W: presentW, H: presentH}
+	z.Panel = videoingest.SceneBox{X: margin, Y: panelY, W: w, H: panelH, Radius: min(margin, panelH/2)}
+	labelH := max(2*l.MinBoxSize, panelH/5)
+	z.Label = videoingest.SceneBox{X: 2 * margin, Y: panelY + margin/2, W: w - 2*margin, H: labelH}
+	z.Graphic = videoingest.SceneBox{X: 2 * margin, Y: z.Label.Y + labelH, W: w - 2*margin, H: panelH - (z.Label.Y - panelY) - labelH - margin/2}
+	if z.Graphic.W < l.MinBoxSize || z.Graphic.H < l.MinBoxSize {
+		return safeExplainerZones{}, false
+	}
+	return z, true
+}
+
+func projectPackaging(slot sceneSlot, ep processStages, policy string) (reservedStoryboardShot, bool) {
 	scene := videoingest.Scene{StartFrame: slot.StartFrame, EndFrame: slot.EndFrame, Presenter: videoingest.SceneBox{W: 720, H: 1280}, Background: "#142630"}
+	zones := safeExplainerZones{
+		Presenter: scene.Presenter,
+		Panel:     videoingest.SceneBox{X: 82, Y: 685, W: 556, H: 265, Radius: 22},
+		Graphic:   videoingest.SceneBox{X: 105, Y: 697, W: 510, H: 235},
+		Label:     videoingest.SceneBox{X: 170, Y: 705, W: 380, H: 48},
+	}
+	if policy == audienceStoryboardPolicy {
+		var ok bool
+		zones, ok = explainerZones(videoingest.SceneGeometryContract())
+		if !ok {
+			return reservedStoryboardShot{}, false
+		}
+		scene.Presenter = zones.Presenter
+		// Let the presenter occupy the frame until shortly before the first
+		// explained word. An equal scale transformation preserves the portrait
+		// aspect; the last pre-card key enters the computed disjoint viewport.
+		const settleFrames int64 = 8
+		if onset := ep.Intro.First - slot.StartFrame; onset >= settleFrames && ep.Intro.First+directorLabelHold <= slot.EndFrame {
+			limits := videoingest.SceneGeometryContract()
+			scene.Presenter = videoingest.SceneBox{W: limits.CanvasWidth, H: limits.CanvasHeight}
+			base := videoingest.SceneKey{At: 0, Scale: 100, Opacity: 100, Ease: "none"}
+			scene.PresenterMotion = append(scene.PresenterMotion, base)
+			if at := onset - settleFrames; at > 0 {
+				hold := base
+				hold.At = int(at)
+				scene.PresenterMotion = append(scene.PresenterMotion, hold)
+			}
+			scene.PresenterMotion = append(scene.PresenterMotion, videoingest.SceneKey{At: int(onset), Scale: (zones.Presenter.H*100 + limits.CanvasHeight/2) / limits.CanvasHeight, Opacity: 100, Y: zones.Presenter.Y + zones.Presenter.H/2 - limits.CanvasHeight/2, Ease: "power2.out"})
+		}
+	}
+
 	// Preserve the same exact anchor across cue and slot boundaries. Keep
 	// subtitles off the graphic, and do not carry a textual label beyond its
 	// approved cue. Geometry is deliberately schematic, not claimed to scale.
@@ -171,8 +245,8 @@ func projectPackaging(slot sceneSlot, ep processStages) (reservedStoryboardShot,
 			continue
 		}
 		graphic := packagingShape(i)
-		scene.Layers = append(scene.Layers, videoingest.SceneLayer{Kind: "shape", Color: "#E7F3F1", Box: videoingest.SceneBox{X: 82, Y: 685, W: 556, H: 265, Radius: 22}, Delay: int(a - slot.StartFrame), End: int(b - slot.StartFrame)})
-		scene.Layers = append(scene.Layers, videoingest.SceneLayer{Kind: "infographic", Color: "#258C83", Box: videoingest.SceneBox{X: 105, Y: 697, W: 510, H: 235}, Graphic: &graphic, Delay: int(a - slot.StartFrame), End: int(b - slot.StartFrame)})
+		scene.Layers = append(scene.Layers, videoingest.SceneLayer{Kind: "shape", Color: "#E7F3F1", Box: zones.Panel, Delay: int(a - slot.StartFrame), End: int(b - slot.StartFrame)})
+		scene.Layers = append(scene.Layers, videoingest.SceneLayer{Kind: "infographic", Color: "#258C83", Box: zones.Graphic, Graphic: &graphic, Delay: int(a - slot.StartFrame), End: int(b - slot.StartFrame)})
 		var label directorWindow
 		if i == 0 {
 			label = ep.Intro
@@ -182,13 +256,16 @@ func projectPackaging(slot sceneSlot, ep processStages) (reservedStoryboardShot,
 			label = ep.Stack
 		}
 		if a == label.First && min(b, label.Until)-a >= directorLabelHold {
-			scene.Layers = append(scene.Layers, videoingest.SceneLayer{Kind: "text", Color: "#143944", Text: label.Text, Box: videoingest.SceneBox{X: 170, Y: 705, W: 380, H: 48}, Delay: int(a - slot.StartFrame), End: int(min(b, label.Until) - slot.StartFrame)})
+			scene.Layers = append(scene.Layers, videoingest.SceneLayer{Kind: "text", Color: "#143944", Text: label.Text, Box: zones.Label, Delay: int(a - slot.StartFrame), End: int(min(b, label.Until) - slot.StartFrame)})
 		}
 	}
 	return reservedStoryboardShot{Scene: scene}, len(scene.Layers) > 0
 }
 
 func (c directorClock) audienceStoryboard(slots []sceneSlot, rule templaterules.Rule) map[int]reservedStoryboardShot {
+	return c.audienceStoryboardForPolicy(slots, rule, audienceStoryboardPolicy)
+}
+func (c directorClock) audienceStoryboardForPolicy(slots []sceneSlot, rule templaterules.Rule, policy string) map[int]reservedStoryboardShot {
 	out := c.storyboard(sourceBranchPolicy, slots)
 	suited := false
 	for _, m := range rule.Mechanisms {
@@ -205,7 +282,7 @@ func (c directorClock) audienceStoryboard(slots []sceneSlot, rule templaterules.
 			if _, exists := out[i]; exists {
 				continue
 			}
-			if shot, ok := projectPackaging(s, ep); ok {
+			if shot, ok := projectPackaging(s, ep, policy); ok {
 				out[i] = shot
 			}
 		}

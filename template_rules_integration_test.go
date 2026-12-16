@@ -226,3 +226,64 @@ func TestFixedRuleSurvivesActualRenderPreflightAndRejectsSubstitution(t *testing
 		t.Fatal("render accepted earlier reveal despite the same rule")
 	}
 }
+
+func TestControlledGraphicNeverIntersectsPresenterOrCaptionZone(t *testing.T) {
+	ep := processStages{
+		Intro: directorWindow{First: 9, Until: 45, Text: "单颗芯片"},
+		Side:  directorWindow{First: 51, Until: 100, Text: "2.5D"},
+		Stack: directorWindow{First: 78, Until: 100, Text: "3D"},
+	}
+	slot := sceneSlot{StartFrame: 0, EndFrame: 110}
+	old, ok := projectPackaging(slot, ep, audienceStoryboardPolicyV1)
+	if !ok || old.Scene.Presenter.W != 720 || old.Scene.Presenter.H != 1280 {
+		t.Fatal("historical policy must remain byte-replayable")
+	}
+	fresh, ok := projectPackaging(slot, ep, audienceStoryboardPolicy)
+	if !ok {
+		t.Fatal("current canvas unexpectedly fell back")
+	}
+	limits := videoingest.SceneGeometryContract()
+	zones, fit := explainerZones(limits)
+	if !fit {
+		t.Fatal("default presenter/graphic zones absent")
+	}
+	box := zones.Presenter
+	last := fresh.Scene.PresenterMotion[len(fresh.Scene.PresenterMotion)-1]
+	if last.At != int(ep.Intro.First) || last.Scale >= 100 || last.Scale < 50 {
+		t.Fatal("did not finish smooth accommodation at the evidenced reveal")
+	}
+	// Reconstruct the actual scaled presenter bounds, including rounded scale.
+	activeBottom := limits.CanvasHeight/2 + last.Y + (limits.CanvasHeight*last.Scale+199)/200
+	if activeBottom > zones.Panel.Y {
+		t.Fatal("first card appears during presenter movement")
+	}
+	if box.H < limits.CanvasHeight/2 || box.W < limits.CanvasWidth/2 {
+		t.Fatalf("presenter viewport reduced to small inset: %+v", box)
+	}
+	if got := box.W*limits.CanvasHeight - box.H*limits.CanvasWidth; got <= -limits.CanvasHeight || got >= limits.CanvasHeight {
+		t.Fatalf("portrait crop changed aspect: %+v", box)
+	}
+	position := map[string][]videoingest.SceneBox{}
+	for _, l := range fresh.Scene.Layers {
+		if l.Box.Y < box.Y+box.H || l.Box.Y+l.Box.H > limits.LayerMaxY {
+			t.Fatalf("%s intersects face/presenter or caption area: %+v", l.Kind, l.Box)
+		}
+		position[l.Kind] = append(position[l.Kind], l.Box)
+	}
+	for kind, boxes := range position {
+		if len(boxes) != 3 || boxes[0] != boxes[1] || boxes[1] != boxes[2] {
+			t.Fatalf("%s moved anchor between reveals: %v", kind, boxes)
+		}
+	}
+	clear := limits
+	clear.LayerMaxY = limits.MinBoxSize * 4
+	if _, ok := explainerZones(clear); ok {
+		t.Fatal("cramped frame should remain presenter-only")
+	}
+	for i, l := range fresh.Scene.Layers {
+		prev := old.Scene.Layers[i]
+		if l.Delay != prev.Delay || l.End != prev.End || l.Text != prev.Text {
+			t.Fatal("layout correction changed speech-bound timing or labels")
+		}
+	}
+}

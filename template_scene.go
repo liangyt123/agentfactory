@@ -231,19 +231,19 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			return record, err
 		}
 		if e.StoryboardPolicy != "" {
-			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy && e.StoryboardPolicy != sourceBranchPolicyV1 && e.StoryboardPolicy != audienceStoryboardPolicy {
+			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy && e.StoryboardPolicy != sourceBranchPolicyV1 && !isAudienceStoryboardPolicy(e.StoryboardPolicy) {
 				return record, errors.New("unsupported storyboard policy")
 			}
 			from := templateSlotsWithCadence(record.Plan, profile.ShotFrames, profile.ShotCadence)
 			var fixedRule *ruleEvidence
 			if record.TemplateRule != nil {
 				rule, err := readRuleResolution(ctx, store, *record.TemplateRule)
-				if err != nil || rule.Profile != e.Reference || e.StoryboardPolicy != audienceStoryboardPolicy {
+				if err != nil || rule.Profile != e.Reference || !isAudienceStoryboardPolicy(e.StoryboardPolicy) {
 					return record, errors.New("scene program lacks its exact fixed rule")
 				}
 				fixedRule = &rule
 				from = templateSlotsWithCadence(record.Plan, rule.Selection.Rule.MedianShotFrames, nil)
-			} else if e.StoryboardPolicy == audienceStoryboardPolicy {
+			} else if isAudienceStoryboardPolicy(e.StoryboardPolicy) {
 				return record, errors.New("audience storyboard must carry resolved rule evidence")
 			}
 			if len(from) != len(e.Program.Scenes) {
@@ -251,7 +251,7 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			}
 			reserved := c.storyboard(e.StoryboardPolicy, from)
 			if fixedRule != nil {
-				reserved = c.audienceStoryboard(from, fixedRule.Selection.Rule)
+				reserved = c.audienceStoryboardForPolicy(from, fixedRule.Selection.Rule, e.StoryboardPolicy)
 			}
 			record.Plan.StoryboardCarries = nil
 			for i, slot := range from {
@@ -465,10 +465,10 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		reserved = clock.storyboard(storyboardPolicy, slots)
 	}
 	if fixedRule != nil {
-		if storyboardPolicy != audienceStoryboardPolicy {
+		if !isAudienceStoryboardPolicy(storyboardPolicy) {
 			return record, errors.New("cannot repair a different fixed director policy")
 		}
-		reserved = clock.audienceStoryboard(slots, fixedRule.Selection.Rule)
+		reserved = clock.audienceStoryboardForPolicy(slots, fixedRule.Selection.Rule, storyboardPolicy)
 	}
 
 	compactFallbackStart := int64(-1)

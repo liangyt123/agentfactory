@@ -144,6 +144,14 @@ Unknown timing cannot justify an animated transition. Unknown audio style
 does not authorize music or alter the speech track. A presenter-only shot is
 preferred to an unexplained label or invented illustration.
 
+For a host-compiled process diagram with no trusted presenter face track,
+the audience director uses distinct presenter and graphic regions. The
+presenter retains the full portrait picture in its own viewport, and the
+card ends before the subtitle exclusion zone. If those regions cannot fit,
+use a clean presenter shot. The graphic does not enter before its sourced
+word cue and retains the same anchor between process stages. Previous
+versioned scene programs remain replayable for historical candidates.
+
 If exact source-side media and audio-reviewed captions are independently
 reverified via the existing editing checkpoint, fixed-rule production can
 reuse those inputs; it still builds a fresh storyboard. This never reuses a
