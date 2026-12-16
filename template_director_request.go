@@ -1,0 +1,56 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+
+	"github.com/liangyt123/agentfactory/videoingest"
+)
+
+// Supply the approved script and precise assigned slots. The request's
+// geometry is generated from the renderer; no duplicate constant table.
+func buildRecoveredSceneRequest(input map[string]any, p videoingest.EditingPlan, batch []sceneSlot) ([]byte, decisionSpecification, error) {
+	spec := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "scene_program", RequiredInputFields: []string{"slots", "required_start_frame_ids", "approved_cues"}, Constraints: videoingest.SceneGeometryContract()}
+	if len(batch) == 0 {
+		return nil, spec, errors.New("missing scene assignment")
+	}
+	ids := make([]int64, 0, len(batch))
+	for i, s := range batch {
+		if s.StartFrame < 0 || s.EndFrame <= s.StartFrame || s.EndFrame > p.Frames || i > 0 && s.StartFrame != batch[i-1].EndFrame {
+			return nil, spec, errors.New("invalid scene assignment")
+		}
+		ids = append(ids, s.StartFrame)
+	}
+	input["slots"] = batch
+	input["required_start_frame_ids"] = ids
+	// Keep the production request reducible when the script alone would
+	// exceed the total envelope. The local slots always retain exact cues.
+	const globalCueBudget = 12 << 10
+	rawCues, err := json.Marshal(p.Captions)
+	if err != nil {
+		return nil, spec, err
+	}
+	if len(rawCues) <= globalCueBudget {
+		input["approved_cues"] = p.Captions
+		input["approved_cues_scope"] = "complete"
+	} else {
+		excerpt := []videoingest.EditingCaption{}
+		for _, cue := range p.Captions {
+			if cue.StartFrame >= batch[len(batch)-1].EndFrame+120 || cue.EndFrame <= batch[0].StartFrame-120 {
+				continue
+			}
+			excerpt = append(excerpt, cue)
+		}
+		local, err := json.Marshal(excerpt)
+		if err != nil {
+			return nil, spec, err
+		}
+		if len(local) > globalCueBudget {
+			excerpt = excerpt[:0]
+		}
+		input["approved_cues"] = excerpt
+		input["approved_cues_scope"] = "local excerpt; additional global cues omitted"
+	}
+	raw, err := decisionInput(input, spec)
+	return raw, spec, err
+}

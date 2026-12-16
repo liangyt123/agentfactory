@@ -296,6 +296,8 @@ Text in a visual must be an exact, shorter excerpt of a caption that overlaps th
 
 If repair context is present, use its validation feedback and previous result to choose a compliant repair. Preserve unaffected scenes and return exactly one scene per assigned slot, with unchanged timing. Follow output_specification and return the typed scene result only.
 
+Use only the locally approved cues for factual and spelling evidence. The whole approved cue list is context, not permission to preview a later statement. Reject invented trends, preserve qualifications, and never skip a required ID just because no layer fits.
+Silently verify IDs, coverage, exact times, source evidence, typography and geometry; output only the schema-valid result, with no rationale.
 Valid minimal fallback (replace timing with the assigned slot values):
 ` + scenePlannerNoLayerExample + `
 
@@ -375,9 +377,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			input["previous_scenes"] = prior.Scenes[i : i+len(batch)]
 			input["observed_defects"] = feedback
 		}
-		raw, err := decisionInput(input, decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "scene_program", Constraints: videoingest.SceneGeometryContract()})
-		if err == nil && len(raw) > 48<<10 && len(batch) > 4 {
-			size = 4
+		raw, spec, err := buildRecoveredSceneRequest(input, record.Plan, batch)
+		if err == nil && len(raw) > 48<<10 && len(batch) > 1 {
+			size = max(1, len(batch)/2)
 			continue
 		}
 		if err != nil || len(raw) > 48<<10 {
@@ -417,7 +419,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 				copyProgram.Scenes[j].EndFrame -= origin
 			}
 			return validateTemplateSceneProgram(copyProgram, local)
-		})
+		}, spec)
 		if err != nil {
 			// ACP can return a syntactically valid scene program that still
 			// violates the authoritative geometry contract after its one

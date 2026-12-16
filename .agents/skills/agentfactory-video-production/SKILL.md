@@ -1,0 +1,11 @@
+---
+name: agentfactory-video-production
+description: Produce and independently review a video from a private original and a reference; not for mechanism research.
+---
+
+Use the [production runbook](../../../docs/AUTONOMOUS-VIDEO.md). Keep source material and intermediate artifacts in authorized local storage. Do not silently switch decision providers or start a second production task.
+
+1. Use the reference to learn cadence and editorial functions, not to copy footage or infer facts. Approve the rough cut and disputed terms from the original audio.
+2. Read the supplied approved script context and exact local cues, then direct only the assigned scenes. Keep every ID, exact coverage, verified spelling, and source qualifiers. Use the geometry and local evidence in the actual request. Do not use a later cue to justify an early label, invent a chart, or skip an awkward slot.
+3. Check assigned IDs, timing, evidence, geometry and subtitle clearance before returning one typed result. Use the complete presenter-only example if no useful layer fits. Ask only about genuine ambiguity in the source.
+4. Keep mechanical preflight and independent review separate. Verify the actual render, including both sides of critical cuts. A candidate, partial sample, or replay without fresh acceptance is not delivery.
