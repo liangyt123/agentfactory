@@ -356,7 +356,7 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 	js.WriteString("const tl=gsap.timeline({paused:true});")
 	compileSceneBackdrop(b, &js, p)
 	for i, s := range p.SceneProgram.Scenes {
-		t := hfSeconds(s.StartFrame)
+		t := gsapFrameTime(s.StartFrame)
 		box := s.Presenter
 		fmt.Fprintf(&js, "tl.set('#root',{backgroundColor:'%s'},%s);tl.set('#presenter-wrap',{left:%d,top:%d,width:%d,height:%d,borderRadius:%d,x:0,y:0,z:0,rotationX:0,rotationY:0,rotation:0,scale:1,opacity:1},%s);",
 			s.Background, t, box.X, box.Y, box.W, box.H, box.Radius, t)
@@ -376,7 +376,7 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			compileSceneLayerBody(b, l)
 			if box.Entry > 0 {
 				fmt.Fprintf(&js, "tl.fromTo('#%s-inner',{x:%d,y:%d,rotation:%d,opacity:0},{x:0,y:0,rotation:0,opacity:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
-					id, l.MoveX, l.MoveY, box.Rotation, hfSeconds(int64(box.Entry)), hfSeconds(start))
+					id, l.MoveX, l.MoveY, box.Rotation, hfSeconds(int64(box.Entry)), gsapFrameTime(start))
 			}
 			compileSceneKeys(&js, id+"-inner", start, l.Keyframes)
 		}

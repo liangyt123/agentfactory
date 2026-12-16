@@ -65,15 +65,22 @@ func scenePose(k SceneKey) string {
 		k.X, k.Y, k.Z, k.RotateX, k.RotateY, k.RotateZ, float64(k.Scale)/100, float64(k.Opacity)/100)
 }
 
+// Floor authored GSAP positions to avoid firing one frame late after
+// rounding. This does not change media durations or advance by a frame.
+func gsapFrameTime(frame int64) string {
+	micros := frame * 1_000_000 / 30
+	return fmt.Sprintf("%d.%06d", micros/1_000_000, micros%1_000_000)
+}
+
 func compileSceneKeys(js *strings.Builder, id string, start int64, keys []SceneKey) {
 	if len(keys) == 0 {
 		return
 	}
-	fmt.Fprintf(js, "tl.set('#%s',{%s},%s);", id, scenePose(keys[0]), hfSeconds(start))
+	fmt.Fprintf(js, "tl.set('#%s',{%s},%s);", id, scenePose(keys[0]), gsapFrameTime(start))
 	for i, k := range keys[1:] {
 		prev := keys[i]
 		fmt.Fprintf(js, "tl.to('#%s',{%s,duration:%s,ease:'%s',overwrite:false},%s);", id, scenePose(k),
-			hfSeconds(int64(k.At-prev.At)), k.Ease, hfSeconds(start+int64(prev.At)))
+			hfSeconds(int64(k.At-prev.At)), k.Ease, gsapFrameTime(start+int64(prev.At)))
 	}
 }
 
@@ -93,7 +100,7 @@ func compileSceneBackdrop(b, js *strings.Builder, p EditingPlan) {
 		if s.BackdropBlur > 0 {
 			opacity = 1
 		}
-		fmt.Fprintf(js, "tl.set('#scene-backdrop',{opacity:%d,scale:1.12,filter:'blur(%dpx) brightness(0.48)'},%s);", opacity, s.BackdropBlur, hfSeconds(s.StartFrame))
+		fmt.Fprintf(js, "tl.set('#scene-backdrop',{opacity:%d,scale:1.12,filter:'blur(%dpx) brightness(0.48)'},%s);", opacity, s.BackdropBlur, gsapFrameTime(s.StartFrame))
 	}
 }
 
@@ -103,7 +110,7 @@ func compileSceneFlash(b, js *strings.Builder, i int, s Scene) {
 	}
 	id := fmt.Sprintf("scene-%03d-flash", i)
 	fmt.Fprintf(b, "<div id=\"%s\" class=\"clip\" style=\"left:0;top:0;width:720px;height:1280px;background:linear-gradient(110deg,transparent,#fff9,transparent);z-index:85\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"31\" data-layout-allow-overlap=\"true\"></div>", id, hfSeconds(s.StartFrame), hfSeconds(int64(s.FlashFrames)))
-	fmt.Fprintf(js, "tl.fromTo('#%s',{x:-720,opacity:0.65},{x:720,opacity:0.1,duration:%s,ease:'none',immediateRender:false},%s);", id, hfSeconds(int64(s.FlashFrames)), hfSeconds(s.StartFrame))
+	fmt.Fprintf(js, "tl.fromTo('#%s',{x:-720,opacity:0.65},{x:720,opacity:0.1,duration:%s,ease:'none',immediateRender:false},%s);", id, hfSeconds(int64(s.FlashFrames)), gsapFrameTime(s.StartFrame))
 }
 
 func compileSceneLayerBody(b *strings.Builder, l SceneLayer) {
