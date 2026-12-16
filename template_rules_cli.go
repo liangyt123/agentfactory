@@ -147,6 +147,9 @@ func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selecti
 			err = styleHandoffOverride(projected.Rule.Style)
 		}
 	}
+	if err == nil && selection.Rule.Narrative != nil {
+		projected.Rule.Narrative, err = buildNarrativeGroup(ctx, store, narrativeArtifact(selection.Rule.Narrative.Evidence), selection.TemplateSHA256)
+	}
 	if err != nil || !sameRecipeJSON(projected, selection.Version) {
 		return out, errors.New("registered rule differs from its verified typed projection")
 	}
@@ -241,6 +244,8 @@ func runTemplateRules(command string, args []string) error {
 	name := fs.String("template-rule", "", "explicit immutable name@version")
 	ease := fs.Bool("ease-presenter-handoff", false, "explicit target editorial override (requires -style-package)")
 	style := fs.Bool("style-package", false, "project executable style only from reviewed evidence; register as a new version")
+	narrative := fs.String("narrative-evidence", "", "checked private opening manifest")
+	narrativeImages := fs.String("narrative-images", "", "optional directory of hash-named JPEG/PNG evidence for offline import")
 	checkpoint := fs.String("analysis", "", "completed template-rule-analyze profile checkpoint")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -292,6 +297,15 @@ func runTemplateRules(command string, args []string) error {
 		if err == nil && *ease {
 			err = styleHandoffOverride(spec.Rule.Style)
 		}
+		if err != nil {
+			return err
+		}
+	}
+	if *narrativeImages != "" && *narrative == "" {
+		return errors.New("opening image import requires -narrative-evidence")
+	}
+	if *narrative != "" {
+		spec.Rule.Narrative, err = registerNarrativeManifest(ctx, store, *narrative, *narrativeImages, profileRef.TemplateSHA)
 		if err != nil {
 			return err
 		}

@@ -73,13 +73,14 @@ type Detail struct {
 }
 
 type Rule struct {
-	Policy           string      `json:"policy"`
-	MedianShotFrames int64       `json:"median_shot_frames"`
-	Mechanisms       []Mechanism `json:"mechanisms"`
-	Cadence          *Cadence    `json:"sustained_cadence,omitempty"`
-	Details          []Detail    `json:"reviewed_structural_details,omitempty"`
-	Unknown          []string    `json:"unknown_details,omitempty"`
-	Style            *Style      `json:"style_package,omitempty"`
+	Narrative        *NarrativeGroup `json:"narrative_group,omitempty"`
+	Policy           string          `json:"policy"`
+	MedianShotFrames int64           `json:"median_shot_frames"`
+	Mechanisms       []Mechanism     `json:"mechanisms"`
+	Cadence          *Cadence        `json:"sustained_cadence,omitempty"`
+	Details          []Detail        `json:"reviewed_structural_details,omitempty"`
+	Unknown          []string        `json:"unknown_details,omitempty"`
+	Style            *Style          `json:"style_package,omitempty"`
 }
 type Version struct {
 	Name           string `json:"name"`
@@ -126,6 +127,9 @@ func (v Version) validate(sel Selection) error {
 		if !oneOf(u, "presenter-placement", "graphic-placement", "text-hierarchy", "continuity", "entry-exit", "transition", "audio-style") {
 			return errors.New("unknown template detail dimension")
 		}
+	}
+	if err := v.Rule.Narrative.validate(); err != nil {
+		return err
 	}
 	if err := v.Rule.Style.validate(); err != nil {
 		return err

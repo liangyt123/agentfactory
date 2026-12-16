@@ -85,6 +85,7 @@ func audienceParagraphs(p videoingest.EditingPlan, slots []sceneSlot) []audience
 func audienceContext(rule ruleEvidence, p videoingest.EditingPlan, slots []sceneSlot) map[string]any {
 	relative := rule.Selection.Rule
 	relative.Style = nil
+	relative.Narrative = nil // plan-only; do not send private reference evidence to a director
 	if rule.Selection.Rule.Style != nil {
 		relative.Details = append([]templaterules.Detail(nil), relative.Details...)
 		for i := range relative.Details {
