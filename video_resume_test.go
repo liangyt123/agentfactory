@@ -143,3 +143,24 @@ func TestVideoResumeMediaRootsAfterCrashWithoutRunReport(t *testing.T) {
 		t.Fatalf("startup checkpoint did not preserve prior media roots: %v, %v", roots, err)
 	}
 }
+
+func TestVideoResumeEditingCheckpointRequiresCompletedInputs(t *testing.T) {
+	root := t.TempDir()
+	out := filepath.Join(t.TempDir(), "new")
+	files := map[string]string{videoResumeIdentityFile: "{}", videoResumeFinePlanFile: "{}", videoResumeRoughFile: "{}"}
+	for n, b := range files {
+		if err := os.WriteFile(filepath.Join(root, n), []byte(b), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := selectVideoResume(root, out); err == nil {
+		t.Fatal("editing checkpoint without complete template was admitted")
+	}
+	if err := os.WriteFile(filepath.Join(root, videoResumeTemplateProfileFile), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := selectVideoResume(root, out)
+	if err != nil || filepath.Base(got.FinePlan) != videoResumeFinePlanFile {
+		t.Fatal(got, err)
+	}
+}

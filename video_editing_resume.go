@@ -1,0 +1,127 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/liangyt123/agentfactory/videoingest"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+// A completed planning checkpoint is reusable only for the exact independently
+// reverified roughcut and its audio-reviewed subtitles. The old scene evidence
+// is replayed under its original policy. Only deterministic, source-timed
+// classification scenes are replaced; no old render or acceptance is reused.
+func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resources productionResources, priorRef artifact.Ref, inputs productionValues, title, layout string) (artifact.Ref, error) {
+	var empty artifact.Ref
+	if resources.TemplateProfile == nil || resources.SkipCaptionAudioReview {
+		return empty, errors.New("editing resume requires a verified template and audio-reviewed captions")
+	}
+	prior, err := artifact.ReadJSON[hfPlanRecord](ctx, store, priorRef, maxArtifact)
+	if err != nil {
+		return empty, fmt.Errorf("read editing checkpoint: %w", err)
+	}
+	if prior.SchemaVersion != "agentfactory.hyperframes-plan/v1" || prior.Media == nil || prior.CaptionEvidence == nil ||
+		prior.CaptionTextEvidence != nil || prior.SceneEvidence == nil || prior.Plan.SceneProgram == nil {
+		return empty, errors.New("editing checkpoint lacks audio-reviewed, rendered-media-bound planning evidence")
+	}
+	m, err := capabilityRef(inputs, "media")
+	if err != nil || m != *prior.Media {
+		return empty, errors.New("editing checkpoint media differs from reverified roughcut")
+	}
+	transcript, err := capabilityRef(inputs, "transcript")
+	if err != nil || transcript != prior.Transcript {
+		return empty, errors.New("editing checkpoint transcript differs from reverified roughcut")
+	}
+	if prior.Plan.Title != title || prior.Plan.Layout != layout {
+		return empty, errors.New("editing checkpoint title or layout differs from requested inputs")
+	}
+	_, source, _, _, err := loadCompositionMediaFromRoots(ctx, store, resources.mediaRoots(), m)
+	if err != nil {
+		return empty, err
+	}
+	base, err := compileHFPlan(ctx, store, source, transcript, &m, title, layout)
+	if err != nil {
+		return empty, err
+	}
+	base, err = replayCaptionDecision(ctx, store, base, *prior.CaptionEvidence)
+	if err != nil || !sameRecipeJSON(base.Plan.Captions, prior.Plan.Captions) {
+		return empty, errors.New("editing checkpoint captions differ from exact audio-reviewed evidence")
+	}
+	if prior.AssetEvidence != nil {
+		base, err = replayFineAssets(ctx, store, base, *prior.AssetEvidence)
+		if err != nil {
+			return empty, err
+		}
+	}
+	e, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *prior.SceneEvidence, maxArtifact)
+	if err != nil || e.Reference != *resources.TemplateProfile || !sameRecipeJSON(e.Program, *prior.Plan.SceneProgram) {
+		return empty, errors.New("editing checkpoint scenes differ from bound program or template")
+	}
+	if _, err := replayTemplateScenes(ctx, store, base, *prior.SceneEvidence); err != nil {
+		return empty, err
+	}
+	// An already refreshed checkpoint can be reused idempotently without a
+	// chain of recursively nested evidence.
+	sceneRef := *prior.SceneEvidence
+	if e.RefreshFrom == nil {
+		profile, err := artifact.ReadJSON[templateReference](ctx, store, e.Reference, maxArtifact)
+		if err != nil {
+			return empty, err
+		}
+		program, _, err := refreshVerifiedBranches(ctx, store, base, profile, e.Program)
+		if err != nil {
+			return empty, err
+		}
+		e = templateSceneEvidence{Reference: e.Reference, Base: e.Base, Program: program, Model: e.Model,
+			DisplayPolicy: videoingest.CaptionDisplayPolicy, StoryboardPolicy: sourceBranchPolicy,
+			TimingPolicy: directorTimingPolicy, Mechanisms: usedSceneMechanisms(program), RefreshFrom: &sceneRef}
+		next, err := saveJSON(ctx, store, e)
+		if err != nil {
+			return empty, err
+		}
+		sceneRef = next
+	}
+	fresh, err := replayTemplateScenes(ctx, store, base, sceneRef)
+	if err != nil {
+		return empty, err
+	}
+	return saveJSON(ctx, store, fresh)
+}
+
+func refreshVerifiedBranches(ctx context.Context, store artifact.Store, base hfPlanRecord, profile templateReference, old videoingest.SceneProgram) (videoingest.SceneProgram, []videoingest.StoryboardCarry, error) {
+	var empty videoingest.SceneProgram
+	clock, err := loadDirectorClock(ctx, store, base)
+	if err != nil {
+		return empty, nil, err
+	}
+	slots := templateSlotsWithCadence(base.Plan, profile.ShotFrames, profile.ShotCadence)
+	if len(slots) != len(old.Scenes) {
+		return empty, nil, errors.New("editing checkpoint slot count differs from current measured timing")
+	}
+	out := videoingest.SceneProgram{Scenes: append([]videoingest.Scene(nil), old.Scenes...)}
+	for i, s := range slots {
+		if old.Scenes[i].StartFrame != s.StartFrame || old.Scenes[i].EndFrame != s.EndFrame {
+			return empty, nil, errors.New("editing checkpoint slot timing differs from measured source")
+		}
+	}
+	var carry []videoingest.StoryboardCarry
+	// Resolve only ordered-pair improvements; numeric/editorial shots outside
+	// those intervals remain exactly as previously validated.
+	overwritten := map[int]bool{}
+	measured := clock.storyboard(measuredStoryboardPolicy, slots)
+	for _, ep := range clock.orderedPairs() {
+		for i, s := range slots {
+			if _, ok := measured[i]; ok || overwritten[i] || s.StartFrame >= ep.B2.Until || s.EndFrame <= ep.Overview.First {
+				continue
+			}
+			if shot, ok := clock.branchProjection(s, ep); ok {
+				out.Scenes[i] = shot.Scene
+				carry = append(carry, shot.Carry...)
+				overwritten[i] = true
+			}
+		}
+	}
+	return out, carry, nil
+}

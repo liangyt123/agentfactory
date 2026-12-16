@@ -19,6 +19,7 @@ const (
 	videoResumeTemplateVisualFile   = "template-visual-ref.json"
 	videoResumeTemplateMotionFile   = "template-motion-ref.json"
 	videoResumeTemplateProfileFile  = "template-profile-ref.json"
+	videoResumeFinePlanFile         = "accepted-editing-plan-ref.json"
 )
 
 type videoResumeIdentity struct {
@@ -29,7 +30,7 @@ type videoResumeIdentity struct {
 }
 
 type videoResumeSelection struct {
-	Root, ASRPlan, Roughcut, TemplateProfile string
+	Root, ASRPlan, Roughcut, TemplateProfile, FinePlan string
 }
 
 type videoTemplateCheckpoint struct {
@@ -95,6 +96,16 @@ func selectVideoResume(prior, output string) (videoResumeSelection, error) {
 			return videoResumeSelection{}, fmt.Errorf("invalid video checkpoint %s: %w", name, err)
 		}
 	}
+	fine := filepath.Join(resolved, videoResumeFinePlanFile)
+	if _, err := readVideoResumeFile(fine); err == nil {
+		if out.Roughcut == "" || filepath.Base(out.TemplateProfile) != videoResumeTemplateProfileFile {
+			return videoResumeSelection{}, errors.New("editing checkpoint requires accepted roughcut and complete template evidence")
+		}
+		out.FinePlan = fine
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return videoResumeSelection{}, fmt.Errorf("invalid editing checkpoint: %w", err)
+	}
+
 	return out, nil
 }
 

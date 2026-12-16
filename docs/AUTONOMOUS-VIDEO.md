@@ -87,3 +87,19 @@ executables and decision route; a hit rechecks the private evidence bytes
 and current reviewed modalities. A missing entry is a normal fresh study;
 a conflicting or corrupt entry is never admitted. Do not reuse an order's
 speech, decisions, compiled storyboard, independent holdout or final video.
+
+
+### Resume a completed edit without repeating transcription
+
+The external file handoff writes immutable ASR, accepted roughcut, reference
+and editing-plan checkpoints, just like automatic orchestration. Use
+`video-produce -resume-from <stopped-run> -output <fresh-run> ...` with the
+same source, template, layout/title and artifact store. File handoff does not
+auto-replay prior responses. If a completed editing checkpoint is available,
+the application revalidates its exact roughcut, ASR, audio-reviewed captions,
+template and prior scene program. It refreshes only independently generated
+classification scenes and leaves other scenes intact. It always renders
+and evaluates the resulting candidate anew; a candidate checkpoint is not
+evidence of final approval. For an archived editing reference from an
+older version, explicitly provide `-reuse-editing-checkpoint <ref.json>`
+with a stopped parent that contains the matching roughcut and template.

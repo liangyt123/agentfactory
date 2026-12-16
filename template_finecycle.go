@@ -259,6 +259,19 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		a := templateFineAttempt{Plan: candidate, Render: rref, Rhythm: rhythm, Visual: visual}
 		sceneCount := len(record.Plan.SceneProgram.Scenes)
 		cases, skipped := a.screenCases(ref, sceneCount)
+		checkpoint := struct {
+			Schema       string       `json:"schema"`
+			Plan         artifact.Ref `json:"plan"`
+			Render       artifact.Ref `json:"render"`
+			VideoSHA     string       `json:"video_sha256"`
+			RhythmPassed bool         `json:"rhythm_passed"`
+			VisualPassed bool         `json:"visual_passed"`
+			Status       string       `json:"status"`
+		}{"agentfactory.template-candidate-checkpoint/v1", candidate, rref, r.Receipt.VideoSHA256, finevisual.RhythmScreen(ref, rhythm), visual.Passed, "candidate_not_editorially_verified"}
+		if err := writeDecision(filepath.Join(resources.OutputRoot, "candidate-"+rref.SHA256+".json"), checkpoint); err != nil {
+			return v, err
+		}
+
 		if skipped {
 			identity, verifyErr := videoingest.RoughCutSource(ctx, path, videoingest.FFmpegToolchain{})
 			if verifyErr != nil || identity.SHA256 != r.Receipt.VideoSHA256 || a.Visual.VideoSHA != identity.SHA256 {

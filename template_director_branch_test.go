@@ -144,3 +144,64 @@ func TestDirectorSplitsExampleAcrossExactlyOneAdjacentCue(t *testing.T) {
 		t.Fatal("cross-cue label bridged an excessive gap")
 	}
 }
+
+func TestEditorialResumeBindsLegacyPlanAndRejectsUnrelatedChanges(t *testing.T) {
+	ctx := context.Background()
+	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha, referenceSHA := strings.Repeat("f", 64), strings.Repeat("a", 64)
+	plan := videoingest.EditingPlan{SchemaVersion: videoingest.EditingPlanSchema, SourceSHA256: sha, SourceDurationMS: 12000, Frames: 360, FPS: 30, Width: 720, Height: 1280, Layout: "full"}
+	speech := videoingest.Speech{SchemaVersion: "agentfactory.asr/v1", SourceSHA256: sha, DurationMS: 12000, Provider: "fixture", Model: "fixture", Language: "zh"}
+	parts := [][2]string{{"常见有", "两类机器"}, {"第一类是", "冷却机器"}, {"第二类是", "加热机器"}, {"接着解释", "成本调整"}}
+	for i, line := range parts {
+		start := float64(i * 3)
+		text := line[0] + line[1]
+		plan.Captions = append(plan.Captions, videoingest.EditingCaption{StartFrame: int64(i * 90), EndFrame: int64((i + 1) * 90), Text: text})
+		speech.Segments = append(speech.Segments, videoingest.SpeechSegment{Start: start, End: start + 3, Text: text, Words: []videoingest.SpeechWord{{Start: start, End: start + 1, Text: line[0]}, {Start: start + 1, End: start + 3, Text: line[1]}}})
+	}
+	tr, err := saveJSON(ctx, store, speech)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := hfPlanRecord{Plan: plan, Transcript: tr}
+	h, err := sceneBaseDigest(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := templateReference{Rhythm: finevisual.Rhythm{SourceSHA: referenceSHA, Samples: 6}, Cuts: videoingest.HyperFramesMeasurement{SourceSHA256: referenceSHA}, ShotFrames: 90}
+	ref, err := saveJSON(ctx, store, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old videoingest.SceneProgram
+	for i := range parts {
+		old.Scenes = append(old.Scenes, videoingest.Scene{StartFrame: int64(i * 90), EndFrame: int64((i + 1) * 90), Presenter: videoingest.SceneBox{W: 720, H: 1280}, Background: "#101722"})
+	}
+	previous, err := saveJSON(ctx, store, templateSceneEvidence{Base: h, Reference: ref, Program: old, Model: "fixture", Mechanisms: usedSceneMechanisms(old)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, carry, err := refreshVerifiedBranches(ctx, store, base, profile, old)
+	if err != nil || len(carry) == 0 || sameRecipeJSON(updated, old) || !sameRecipeJSON(updated.Scenes[3], old.Scenes[3]) {
+		t.Fatal("incorrect scoped changes", err)
+	}
+	e := templateSceneEvidence{Base: h, Reference: ref, Program: updated, Model: "fixture", RefreshFrom: &previous,
+		DisplayPolicy: videoingest.CaptionDisplayPolicy, StoryboardPolicy: sourceBranchPolicy, TimingPolicy: directorTimingPolicy, Mechanisms: usedSceneMechanisms(updated)}
+	newRef, err := saveJSON(ctx, store, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replayTemplateScenes(ctx, store, base, newRef); err != nil {
+		t.Fatal(err)
+	}
+	e.Program.Scenes[3].Background = "#ffffff"
+	tampered, err := saveJSON(ctx, store, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replayTemplateScenes(ctx, store, base, tampered); err == nil {
+		t.Fatal("unrelated scene change was accepted on replay")
+	}
+}

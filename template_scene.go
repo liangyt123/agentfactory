@@ -94,6 +94,7 @@ func smoothShotCadence(in []int64) []int64 {
 }
 
 type templateSceneEvidence struct {
+	RefreshFrom      *artifact.Ref            `json:"editorial_refresh_from,omitempty"`
 	DisplayPolicy    string                   `json:"caption_display_policy,omitempty"`
 	StoryboardPolicy string                   `json:"storyboard_policy,omitempty"`
 	TimingPolicy     string                   `json:"timing_policy,omitempty"`
@@ -194,7 +195,34 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err != nil || profile.Rhythm.Samples < 4 || len(profile.Rhythm.SourceSHA) != 64 || profile.Cuts.SourceSHA256 != profile.Rhythm.SourceSHA || profile.ShotFrames < 12 {
 		return record, errors.New("scene program missing measured reference")
 	}
-	if e.TimingPolicy != "" {
+	if e.RefreshFrom != nil {
+		if e.TimingPolicy != directorTimingPolicy || e.StoryboardPolicy != sourceBranchPolicy || e.DisplayPolicy != videoingest.CaptionDisplayPolicy {
+			return record, errors.New("unsupported editorial refresh policy")
+		}
+		parent, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *e.RefreshFrom, maxArtifact)
+		if err != nil || parent.RefreshFrom != nil || parent.Base != e.Base || parent.Reference != e.Reference || parent.Model != e.Model {
+			return record, errors.New("editorial refresh parent is not exact prior scene evidence")
+		}
+		original, err := replayTemplateScenes(ctx, store, record, *e.RefreshFrom)
+		if err != nil {
+			return record, err
+		}
+		program, carry, err := refreshVerifiedBranches(ctx, store, record, profile, *original.Plan.SceneProgram)
+		if err != nil || !sameRecipeJSON(program, e.Program) {
+			return record, errors.New("editorial refresh changed unowned scenes or source-bound timing")
+		}
+		// Old policy can carry cumulative labels in unchanged scenes. Keep
+		// them where an unchanged scene still starts at that same boundary.
+		for _, prior := range original.Plan.StoryboardCarries {
+			for i, scene := range program.Scenes {
+				if prior.Start >= scene.StartFrame && prior.Start < scene.EndFrame && sameRecipeJSON(scene, original.Plan.SceneProgram.Scenes[i]) {
+					carry = append(carry, prior)
+					break
+				}
+			}
+		}
+		record.Plan.StoryboardCarries = carry
+	} else if e.TimingPolicy != "" {
 		if e.TimingPolicy != directorTimingPolicy {
 			return record, errors.New("unsupported scene timing policy")
 		}
