@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -18,6 +19,10 @@ var directorUncertainty = regexp.MustCompile(`不|没有|并非|尚未|可能|�
 
 var qualifiedAmount = regexp.MustCompile(`(?:超过|不低于|不少于|高于|低于|不足|接近|大约|约|超|近|至少|至多)[0-9]+(?:[.][0-9]+)?[%％]?`)
 var forwardTarget = regexp.MustCompile(`预计|预期|预测|未来|目标|计划|明年|未达到`)
+
+// Avoid treating the introductory enumerator “一” in “一个是…” as
+// a part of an unrelated quantity; keep every explicit measured value.
+var directorQuantities = regexp.MustCompile(`[0-9]+(?:[.][0-9]+)?[%％]?|[零〇一二三四五六七八九十百千万亿两]+(?:元|度|倍|个百分点|毫米|公里|吨|％|%)`)
 
 const directorTimingPolicy = "approved-word-window/v1"
 const directorLabelLag int64 = 6
@@ -116,7 +121,7 @@ func (c directorClock) window(cue int, text string, start, end int64) (directorW
 			return v, false
 		}
 		right := first + len(want)
-		if !videoingest.CaptionNumbersPreserved(q.Text, text) || i == 0 && first > 0 && strings.ContainsAny(words[first-1:first], "0123456789.-") || right < len(words) && strings.ContainsAny(words[right:right+1], "0123456789.%") {
+		if !slices.Equal(directorQuantities.FindAllString(q.Text, -1), directorQuantities.FindAllString(text, -1)) || i == 0 && first > 0 && strings.ContainsAny(words[first-1:first], "0123456789.-") || right < len(words) && strings.ContainsAny(words[right:right+1], "0123456789.%") {
 			return v, false
 		}
 		first += i

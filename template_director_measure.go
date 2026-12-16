@@ -10,7 +10,7 @@ import (
 
 const measuredStoryboardPolicy = "one-sourced-measurement/v1"
 
-var directorScalar = regexp.MustCompile(`(?:预计|目标|计划|未来|实际|已|同比|环比|单日)?[\p{Han}]{0,9}(?:达到|上涨|下跌|增长|下降|涨幅|回落|反弹|增至|降至)[，, ]?(?:超过|高于|低于|不足|约|超|近)?[0-9]+(?:\.[0-9]+)?[%％]`)
+var directorScalar = regexp.MustCompile(`(?:预计|目标|计划|未来|实际|已|同比|环比|单日)?[\p{Han}]{0,9}(?:达到|稳在|暴涨|上涨|下跌|增长|下降|涨幅|回落|反弹|增至|降至)[，, ]?(?:超过|高于|低于|不足|约|超|近)?[0-9]+(?:\.[0-9]+)?[%％]`)
 var directorPercentage = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)?[%％]`)
 
 // Reserve only a single explicitly measured point. Do not extrapolate,
@@ -24,7 +24,22 @@ func (c directorClock) measuredShot(slot sceneSlot) (videoingest.Scene, bool) {
 			continue
 		}
 		segment := strings.TrimSpace(directorScalar.FindString(q.Text))
-		if segment == "" || utf8.RuneCountInString(segment) > 14 {
+		if forwardTarget.MatchString(q.Text) {
+			first := forwardTarget.FindStringIndex(q.Text)
+			if first != nil {
+				suffix := strings.TrimSpace(directorScalar.FindString(q.Text[first[0]:]))
+				if suffix != "" {
+					segment = suffix
+				}
+			}
+		}
+		if rs := []rune(segment); len(rs) > 14 {
+			// Prefer a short clause suffix if the only available match is too
+			// long. The timing validator still requires preserved direction,
+			// all digits, qualifications and any forward-looking disclaimer.
+			segment = string(rs[len(rs)-14:])
+		}
+		if segment == "" || !directorScalar.MatchString(segment) || utf8.RuneCountInString(segment) > 14 {
 			continue
 		}
 		if forwardTarget.MatchString(q.Text) != forwardTarget.MatchString(segment) {
