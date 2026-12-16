@@ -15,6 +15,7 @@ import (
 const asrFocusLowConfidence = 0.65
 const maxASRFocusProbes = 16
 const maxASRFocusTargets = maxASRFocusProbes / 4
+const maxGroupedASRFocusTargets = 16
 
 // Focus probes straddle a suspicious long or low-confidence word with
 // different context. Simply shortening the entire window can still hide a
@@ -87,6 +88,40 @@ func focusASRWindows(base videoingest.Speech, w asrWindow, targetIDs ...int) ([]
 	return out, nil
 }
 
+// Keep the local probe budget fixed per group. Larger selected plans are
+// explicitly partitioned without dropping any of their requested words.
+func groupedFocusASRWindows(base videoingest.Speech, w asrWindow, ids []int) ([]asrWindow, error) {
+	if len(ids) > maxGroupedASRFocusTargets {
+		return nil, errors.New("focus plan exceeds grouped ASR budget; inspect smaller windows")
+	}
+	if len(ids) <= maxASRFocusTargets {
+		return focusASRWindows(base, w, ids...)
+	}
+	var all []asrWindow
+	seenIDs := map[int]bool{}
+	seenWindows := map[asrWindow]bool{}
+	for i := 0; i < len(ids); i += maxASRFocusTargets {
+		group := ids[i:min(i+maxASRFocusTargets, len(ids))]
+		for _, id := range group {
+			if seenIDs[id] {
+				return nil, errors.New("duplicate word in grouped ASR focus plan")
+			}
+			seenIDs[id] = true
+		}
+		probes, err := focusASRWindows(base, w, group...)
+		if err != nil {
+			return nil, err
+		}
+		for _, probe := range probes {
+			if !seenWindows[probe] {
+				seenWindows[probe] = true
+				all = append(all, probe)
+			}
+		}
+	}
+	return all, nil
+}
+
 type asrFocusSpan struct {
 	Probe int `json:"probe"`
 	First int `json:"first"`
@@ -129,7 +164,7 @@ func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindo
 	}
 	original := base.Segments[w.First:w.End]
 	words := speechWords(original)
-	expected, err := focusASRWindows(base, w, targetIDs...)
+	expected, err := groupedFocusASRWindows(base, w, targetIDs)
 	if err != nil || len(expected) != len(probes) {
 		return nil, errors.New("focus probe coverage differs")
 	}

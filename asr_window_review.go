@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/liangyt123/agentfactory/videoingest"
@@ -37,6 +38,96 @@ type asrWindowVerdict struct {
 	Reason     string `json:"reason"`
 	FocusWords []int  `json:"focus_words,omitempty"`
 }
+
+// The reviewer selects one program-issued plan, not an unbounded word list.
+// Decisions on disk retain the resolved word IDs for existing replay logic.
+type asrWindowChoice struct {
+	Window int    `json:"window"`
+	Choice string `json:"choice"`
+	Reason string `json:"reason"`
+	Focus  string `json:"focus_plan"`
+}
+
+type asrWindowFocusPlan struct {
+	ID      string `json:"id"`
+	Targets []int  `json:"word_ids"`
+	Batches int    `json:"batches"`
+}
+
+func rankedASRFocusPlans(segs []videoingest.SpeechSegment) []asrWindowFocusPlan {
+	type rank struct {
+		id        int
+		mandatory bool
+		prob      float64
+	}
+	var candidates []rank
+	for i, word := range speechWords(segs) {
+		if word.End <= word.Start {
+			continue
+		}
+		long := math.Round((word.End-word.Start)*1000) >= 1000
+		candidates = append(candidates, rank{i, long, word.Probability})
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].mandatory != candidates[j].mandatory {
+			return candidates[i].mandatory
+		}
+		return candidates[i].prob < candidates[j].prob
+	})
+	var required, flagged []int
+	for _, w := range candidates {
+		if w.mandatory {
+			required = append(required, w.id)
+		}
+		if w.mandatory || w.prob > 0 && w.prob <= asrFocusLowConfidence {
+			flagged = append(flagged, w.id)
+		}
+	}
+	// Too many compulsory long tokens cannot be dropped just to satisfy the
+	// budget. No offered plan means unresolved review, not implicit retain.
+	if len(required) > maxGroupedASRFocusTargets {
+		return nil
+	}
+	plans := []asrWindowFocusPlan{}
+	add := func(id string, ids []int) {
+		if len(ids) == 0 || len(ids) > maxGroupedASRFocusTargets {
+			return
+		}
+		plans = append(plans, asrWindowFocusPlan{id, ids, (len(ids) + maxASRFocusTargets - 1) / maxASRFocusTargets})
+	}
+	top := append([]int(nil), required...)
+	for _, w := range candidates {
+		if len(top) >= maxASRFocusTargets {
+			break
+		}
+		if !w.mandatory {
+			top = append(top, w.id)
+		}
+	}
+	add("priority", top)
+	if len(flagged) > len(top) {
+		add("all_flagged", flagged)
+	}
+	return plans
+}
+
+func asrChoiceWithFocus(c asrWindowChoice, plans []asrWindowFocusPlan) (asrWindowVerdict, error) {
+	out := asrWindowVerdict{Window: c.Window, Choice: c.Choice, Reason: c.Reason}
+	if c.Choice != "uncertain" {
+		if c.Focus != "" {
+			return out, errors.New("only uncertain ASR windows may select a focus plan")
+		}
+		return out, nil
+	}
+	for _, selected := range plans {
+		if c.Focus == selected.ID && len(selected.Targets) > 0 {
+			out.FocusWords = append([]int(nil), selected.Targets...)
+			return out, nil
+		}
+	}
+	return out, errors.New("uncertain window requires one offered focus plan")
+}
+
 type asrWindowEvidence struct {
 	Base       artifact.Ref       `json:"base"`
 	Hypotheses artifact.Ref       `json:"hypotheses"`
@@ -107,7 +198,7 @@ func applyASRWindowReview(base videoingest.Speech, source videoingest.Source, wi
 		}
 		if d.Choice == "uncertain" {
 			count := len(speechWords(base.Segments[w.First:w.End]))
-			if len(d.FocusWords) == 0 || len(d.FocusWords) > 8 {
+			if len(d.FocusWords) == 0 || len(d.FocusWords) > maxGroupedASRFocusTargets {
 				return base, errors.New("uncertain ASR window has no bounded focus word IDs")
 			}
 			seen := map[int]bool{}
@@ -180,22 +271,24 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		i := batch * 4
 		end := min(i+4, len(windows))
 		input := []map[string]any{}
+		focusPlans := make([][]asrWindowFocusPlan, end-i)
 		for j := i; j < end; j++ {
 			w := windows[j]
 			if alternatives[j].Window != w {
 				return nil, errors.New("ASR window identity mismatch")
 			}
-			input = append(input, map[string]any{"window": j, "range": w, "original": base.Segments[w.First:w.End], "original_word_ids": focusWordInput(base.Segments[w.First:w.End]), "independent": alternatives[j].Alternative})
+			focusPlans[j-i] = rankedASRFocusPlans(base.Segments[w.First:w.End])
+			input = append(input, map[string]any{"window": j, "range": w, "original": base.Segments[w.First:w.End], "original_word_ids": focusWordInput(base.Segments[w.First:w.End]), "independent": alternatives[j].Alternative, "offered_focus_plans": focusPlans[j-i]})
 		}
-		contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_window_verdicts", Constraints: map[string]any{"window_ids_in_order": cueNumbers(i, end), "choice_values": []string{"retain", "replace", "uncertain"}, "uncertain_focus_word_ids_max": maxASRFocusTargets, "focus_word_ids_are_relative_to_original_word_order": true, "reason_max_bytes": asrReviewReasonMaxBytes}}
+		contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "asr_window_verdicts", Constraints: map[string]any{"window_ids_in_order": cueNumbers(i, end), "choice_values": []string{"retain", "replace", "uncertain"}, "uncertain_requires_one_offered_focus_plan_id": true, "focus_targets_per_local_batch": maxASRFocusTargets, "reason_max_bytes": asrReviewReasonMaxBytes}}
 		raw, err := decisionInput(map[string]any{"windows": input}, contract)
 		if err != nil || len(raw) > 180<<10 {
 			return nil, errors.New("ASR review prompt exceeds budget")
 		}
 		type result struct {
-			Items []asrWindowVerdict `json:"items"`
+			Items []asrWindowChoice `json:"items"`
 		}
-		prompt := "Compare the whole-file ASR and independent short-window ASR hypotheses. Prefer the hypothesis that preserves all utterances, including false starts and repeated takes (do NOT edit speech yet). Check missing unique facts, numbers, negation and clipped window-edge words. A longer hypothesis is not automatically better. Select retain or replace the ENTIRE window only if supported by the two measured hypotheses; uncertain if neither is reliable. For every uncertain item, return 1–4 exact focus_words IDs from original_word_ids so the application can run local context probes around those words. If no independent hypothesis is supplied, choose the smallest original span that needs another measured probe; do not guess a replacement. Non-uncertain items must return an empty focus_words list. Do not invent text or claim to hear audio. Return JSON {items:[{window: exact ID,choice: retain|replace|uncertain,reason,focus_words:[original word IDs]}]} in order. INPUT:\n" + string(raw)
+		prompt := "Compare the whole-file ASR and independent short-window ASR hypotheses. Prefer the hypothesis that preserves all utterances, including false starts and repeated takes (do NOT edit speech yet). Check missing unique facts, numbers, negation and clipped window-edge words. A longer hypothesis is not automatically better. Select retain or replace the ENTIRE window only if supported by the two measured hypotheses; uncertain if neither is reliable. For an uncertain window pick exactly one offered_focus_plans ID in focus_plan; select all_flagged only when the broader listed evidence is necessary. The host partitions probe work; never write a list of word IDs. If no independent hypothesis is supplied, do not guess a replacement. Non-uncertain items must use an empty focus_plan. Do not invent text or claim to hear audio. Return JSON {items:[{window: exact ID,choice: retain|replace|uncertain,reason,focus_plan: offered plan ID or empty}]} in order. INPUT:\n" + string(raw)
 		r, err := decideJSON[result](ctx, p, "asr-window-review", prompt, func(r result) error {
 			if len(r.Items) != end-i {
 				return errors.New("missing window verdict")
@@ -204,15 +297,14 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 				if d.Window != i+k || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > asrReviewReasonMaxBytes || (d.Choice != "retain" && d.Choice != "replace" && d.Choice != "uncertain") {
 					return errors.New("invalid window verdict")
 				}
+				resolved, err := asrChoiceWithFocus(d, focusPlans[k])
+				if err != nil {
+					return err
+				}
 				if d.Choice == "uncertain" {
-					if len(d.FocusWords) == 0 || len(d.FocusWords) > maxASRFocusTargets {
-						return fmt.Errorf("uncertain window requires 1..%d focus word IDs", maxASRFocusTargets)
-					}
-					if _, err := focusASRWindows(base, windows[i+k], d.FocusWords...); err != nil {
+					if _, err := groupedFocusASRWindows(base, windows[i+k], resolved.FocusWords); err != nil {
 						return err
 					}
-				} else if len(d.FocusWords) != 0 {
-					return errors.New("non-uncertain window must have empty focus word IDs")
 				}
 			}
 			return nil
@@ -220,7 +312,15 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		if err != nil {
 			return nil, err
 		}
-		return r.Items, nil
+		out := make([]asrWindowVerdict, 0, len(r.Items))
+		for k, choice := range r.Items {
+			d, err := asrChoiceWithFocus(choice, focusPlans[k])
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, d)
+		}
+		return out, nil
 	})
 	if err != nil {
 		return empty, empty, err
@@ -246,7 +346,7 @@ func reviewOriginalASR(ctx context.Context, store artifact.Store, p *decisionPro
 		if d.Choice != "uncertain" {
 			continue
 		}
-		focused, err := focusASRWindows(base, windows[i], d.FocusWords...)
+		focused, err := groupedFocusASRWindows(base, windows[i], d.FocusWords)
 		if err != nil {
 			return empty, empty, err
 		}
