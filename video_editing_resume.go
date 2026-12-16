@@ -64,6 +64,9 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 			if err = verifyHFPlanForRender(ctx, store, prior, source); err != nil {
 				return empty, err
 			}
+			if ev.StoryboardPolicy == audienceStoryboardPolicyV1 {
+				return refreshFixedAudienceLayout(ctx, store, base, prior, ev, *resources.TemplateRule)
+			}
 			return priorRef, nil
 		}
 		// Only approved source-side inputs are replayed. The selected rule may
@@ -147,4 +150,54 @@ func refreshVerifiedBranches(ctx context.Context, store artifact.Store, base hfP
 		}
 	}
 	return out, carry, nil
+}
+
+// Upgrade only deterministic layout slots after the caller has verified the
+// complete old plan on the real source. Neither the model slots nor the rule
+// version, source clock, captions, or acceptance results are substituted.
+func refreshFixedAudienceLayout(ctx context.Context, store artifact.Store, base, prior hfPlanRecord, e templateSceneEvidence, ruleRef artifact.Ref) (artifact.Ref, error) {
+	var empty artifact.Ref
+	if e.StoryboardPolicy != audienceStoryboardPolicyV1 || prior.TemplateRule == nil || *prior.TemplateRule != ruleRef || prior.Plan.SceneProgram == nil {
+		return empty, errors.New("layout refresh requires an exact audience v1 checkpoint")
+	}
+	rule, err := readRuleResolution(ctx, store, ruleRef)
+	if err != nil || rule.Profile != e.Reference {
+		return empty, errors.New("layout refresh rule differs from prior analysis")
+	}
+	clock, err := loadDirectorClock(ctx, store, base)
+	if err != nil {
+		return empty, err
+	}
+	slots := templateSlotsWithCadence(base.Plan, rule.Selection.Rule.MedianShotFrames, nil)
+	if len(slots) != len(prior.Plan.SceneProgram.Scenes) {
+		return empty, errors.New("layout refresh would change scene coverage")
+	}
+	past := clock.audienceStoryboardForPolicy(slots, rule.Selection.Rule, audienceStoryboardPolicyV1)
+	new := clock.audienceStoryboardForPolicy(slots, rule.Selection.Rule, audienceStoryboardPolicy)
+	program := videoingest.SceneProgram{Scenes: append([]videoingest.Scene(nil), prior.Plan.SceneProgram.Scenes...)}
+	for i, old := range past {
+		replacement, ok := new[i]
+		if !ok || !sameRecipeJSON(old.Scene, program.Scenes[i]) {
+			return empty, errors.New("layout refresh cannot replace an unverified scene")
+		}
+		program.Scenes[i] = replacement.Scene
+	}
+	for i := range new {
+		if _, ok := past[i]; !ok {
+			return empty, errors.New("layout refresh cannot claim a model-owned scene")
+		}
+	}
+	base.TemplateRule = &ruleRef
+	e.Program = program
+	e.StoryboardPolicy = audienceStoryboardPolicy
+	e.Mechanisms = usedSceneMechanisms(program)
+	evidence, err := saveJSON(ctx, store, e)
+	if err != nil {
+		return empty, err
+	}
+	out, err := replayTemplateScenes(ctx, store, base, evidence)
+	if err != nil {
+		return empty, err
+	}
+	return saveJSON(ctx, store, out)
 }
