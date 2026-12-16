@@ -23,6 +23,7 @@ type fineAssetConfig struct {
 	CommonsUserAgent string       `json:"commons_user_agent,omitempty"`
 	Generate         bool         `json:"generate,omitempty"`
 	Motion           bool         `json:"motion,omitempty"`
+	SceneOnly        bool         `json:"scene_only,omitempty"`
 
 	ImageProvider      string `json:"image_provider,omitempty"`
 	ImageEndpoint      string `json:"image_endpoint,omitempty"`
@@ -36,6 +37,7 @@ type fineAssetEvidence struct {
 	Base        artifact.Ref             `json:"base"`
 	Ledger      fineassets.Ledger        `json:"ledger"`
 	Acquisition []fineassets.Acquisition `json:"acquisition,omitempty"`
+	SceneOnly   bool                     `json:"scene_only,omitempty"`
 }
 
 func configuredImageGenerator(c fineAssetConfig) (fineassets.ImageGenerator, error) {
@@ -46,7 +48,16 @@ func configuredImageGenerator(c fineAssetConfig) (fineassets.ImageGenerator, err
 	return fineassets.NewImageGenerator(fineassets.ImageConfig{Provider: c.ImageProvider, Endpoint: c.ImageEndpoint, Model: c.ImageModel, Key: key})
 }
 
+func privateEditingImageOnly(c fineAssetConfig) bool {
+	return c.Library != (artifact.Ref{}) && c.Library.Validate() == nil && c.Model == "" && c.MaxCalls == 0 &&
+		c.CommonsUserAgent == "" && !c.Generate && !c.Motion && c.ImageProvider == "" && c.ImageEndpoint == "" &&
+		c.ImageModel == "" && c.ImageMaxCalls == 0 && !c.ImageLocalCaptions
+}
+
 func validateFineAssetConfig(c fineAssetConfig) error {
+	if c.SceneOnly && !privateEditingImageOnly(c) {
+		return errors.New("scene-bound image replacement accepts only an explicit private image library")
+	}
 	if c.ImageProvider == "" {
 		if c.ImageEndpoint != "" || c.ImageModel != "" || c.ImageMaxCalls != 0 || c.ImageLocalCaptions {
 			return errors.New("image options require an explicit image provider")
@@ -175,12 +186,13 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 	if err != nil {
 		return base, err
 	}
-	e, err := saveJSON(ctx, store, fineAssetEvidence{Schema: fineassets.Schema, Library: libraryRef, Base: baseRef, Ledger: ledger, Acquisition: acquisition})
+	e, err := saveJSON(ctx, store, fineAssetEvidence{Schema: fineassets.Schema, Library: libraryRef, Base: baseRef, Ledger: ledger, Acquisition: acquisition, SceneOnly: c.SceneOnly})
 	if err != nil {
 		return base, err
 	}
 	base.AssetEvidence = &e
 	base.Plan.Assets = placements
+	base.Plan.SceneImagesOnly = c.SceneOnly
 	return base, base.Plan.Validate()
 }
 
@@ -211,6 +223,7 @@ func replayFineAssets(ctx context.Context, store artifact.Store, base hfPlanReco
 		return base, err
 	}
 	base.AssetEvidence = &ref
+	base.Plan.SceneImagesOnly = e.SceneOnly
 	return base, base.Plan.Validate()
 }
 

@@ -37,6 +37,9 @@ func validateEditingAssets(p EditingPlan) error {
 }
 func editingAssetFilename(i int) string { return fmt.Sprintf("illustration-%03d.jpg", i+1) }
 func compileEditingAssets(b *strings.Builder, p EditingPlan) {
+	if p.SceneImagesOnly {
+		return
+	}
 	for i, a := range p.Assets {
 		if a.Motion {
 			for j, stage := range fineassets.MotionStages(a) {
@@ -66,7 +69,28 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 			return nil, errors.New("staged illustration changed")
 		}
 	}
-	obs, err := fineassets.Measure(ctx, ffmpeg, video, p.Assets)
+	placements := p.Assets
+	if p.SceneImagesOnly {
+		if p.SceneProgram == nil {
+			return nil, errors.New("scene-bound images require a validated scene program")
+		}
+		placements = nil
+		for _, s := range p.SceneProgram.Scenes {
+			for _, l := range s.Layers {
+				if l.Kind != "image" {
+					continue
+				}
+				a := p.Assets[l.Asset-1]
+				a.Start, a.End = s.StartFrame+int64(l.Delay), s.StartFrame+sceneLayerEnd(l, s.EndFrame-s.StartFrame)
+				placements = append(placements, a)
+			}
+		}
+	}
+	x, y := 72, 300
+	if p.SceneImagesOnly {
+		x, y = privatePhotoBox.X, privatePhotoBox.Y
+	}
+	obs, err := fineassets.MeasureAt(ctx, ffmpeg, video, placements, x, y)
 	if err != nil {
 		return nil, err
 	}

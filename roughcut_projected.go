@@ -139,7 +139,7 @@ func preflightRoughcut(ctx context.Context, store artifact.Store, p *decisionPro
 		if audit.Status == "clean" {
 			return plan, planRef, approval, nil
 		}
-		if audit.Status != "repair" || round == 2 || plan.SourceReview == nil {
+		if audit.Status != "repair" || round == 2 || plan.SourceReview == nil || plan.SeamReview != nil {
 			return plan, planRef, approval, fmt.Errorf("projected speech audit blocked render: %s", audit.Status)
 		}
 		feedback, err := projectedFeedback(plan, approval, tokens, original, audit, segments)

@@ -134,7 +134,11 @@ func rebuildRoughCutPlan(ctx context.Context, store artifact.Store, source strin
 				return base, errors.New("reused source review differs from prior decisions")
 			}
 		}
-		return videoingest.ApplySourceReview(ctx, source, tools, rebuilt, e.Proposals, *plan.SourceReview)
+		reviewed, err := videoingest.ApplySourceReview(ctx, source, tools, rebuilt, e.Proposals, *plan.SourceReview)
+		if err != nil || plan.SeamReview == nil {
+			return reviewed, err
+		}
+		return replayRoughcutSeams(ctx, store, reviewed, speech, *plan.SeamReview)
 	}
 	if plan.Semantic == nil {
 		return base, nil

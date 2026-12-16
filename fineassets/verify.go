@@ -64,6 +64,14 @@ func inspectAt(p Placement, rgb []byte, stage MotionStage) (Observation, error) 
 	return o, nil
 }
 func Measure(ctx context.Context, ffmpeg, video string, placements []Placement) ([]Observation, error) {
+	return MeasureAt(ctx, ffmpeg, video, placements, 72, 300)
+}
+
+// MeasureAt compares the same 576x300 resolved JPEG in an isolated scene crop.
+func MeasureAt(ctx context.Context, ffmpeg, video string, placements []Placement, x, y int) ([]Observation, error) {
+	if x < 0 || x+576 > 720 || y < 0 || y+300 > 1280 {
+		return nil, errors.New("invalid asset measurement geometry")
+	}
 	if len(placements) > MaxPlacements {
 		return nil, errors.New("asset measurement budget exceeded")
 	}
@@ -71,7 +79,7 @@ func Measure(ctx context.Context, ffmpeg, video string, placements []Placement) 
 	for _, p := range placements {
 		for _, stage := range motionSamples(p) {
 			frame := (stage.Start + stage.End) / 2
-			cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-threads", "1", "-ss", fmt.Sprintf("%.9f", float64(frame)/30), "-i", video, "-map", "0:v:0", "-vf", "crop=576:300:72:300,scale=48:25:flags=area", "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
+			cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-threads", "1", "-ss", fmt.Sprintf("%.9f", float64(frame)/30), "-i", video, "-map", "0:v:0", "-vf", fmt.Sprintf("crop=576:300:%d:%d,scale=48:25:flags=area", x, y), "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
 			rgb, err := cmd.Output()
 			if err != nil {
 				return nil, fmt.Errorf("asset frame decode: %w", err)

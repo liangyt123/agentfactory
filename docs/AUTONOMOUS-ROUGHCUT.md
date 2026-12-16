@@ -40,3 +40,40 @@ separate work. No private media is uploaded to CI.
 Autonomous mode now reviews the original ASR ledger in overlapping context windows before choosing cuts. The host may propose previously unrecognized original-word spans, including a contiguous series of abandoned takes with a surviving later take. The host must quote exact token text and cover every core window. The producer reconstructs candidates from the original ledger, remeasures permitted quiet-edge repairs and checks the existing EDL constraints. Prefer complete restart spans over conflicting fragments; record every rejected proposal in source-cut-blocked.json. Only accepted IDs reach rendering. The actual rendered output still undergoes independent re-ASR and semantic review. A rejected proposal is not proof of a clean result. No duration target overrides retained-word protection.
 
 Use -reuse-asr-plan with an existing original source-bound plan reference to rebuild current candidates without rerunning original ASR. This is not a complete process resume. The original media identity and stored transcript are checked; previous EDL and approvals are not reused.
+
+### Original-source seams before rendering
+
+A successful projected transcript does not prove that the leftover fraction
+of a syllable is silent. Autonomous production now screens the right side of
+approved retake seams on the original PCM before rendering. The energy test is
+only a recall hint. The decision `source-retake-seam-screen` attaches the real
+source WAV for each flag: an actual-audio reviewer can clear an intact next take,
+confirm an old tail, or mark the evidence uncertain. The last two stop before
+rendering; none edit from the energy test. Read `source-retake-seam-screen.json`.
+If nothing is flagged, the normal independent output review still runs.
+
+To repair a confirmed old tail, start a **new** autonomous output using the
+same original source, `-reuse-asr-plan` and `-reuse-asr-review` for the exact
+completed original-ASR review, and `-source-asr-seam-review <private.json>`.
+Do not use `-resume-from` or reuse old editing evidence with the modified cut.
+The manifest schema is `agentfactory.source-retake-seams/v1`, with:
+
+- `source_sha256` and `reviewed_transcript_sha256`, from the screen or prior actual run.
+- Exactly one immutable artifact reference: `projected_cut_decision` from
+  the screen, or `prior_roughcut_attempt` from an accepted actual roughcut.
+- `seams`: 1–16 entries in source-clock order. Each has `candidate_id`,
+  `original_start_ms`, `original_end_ms`, and `proposed_end_ms`.
+  Use the exact previous lexical retake's bounds and the listened, proposed
+  right endpoint, never final-video timestamps.
+
+An entry requests review, not a cut. Only the right edge of the already
+approved retake may extend (up to 500 ms). It must leave at least 60 ms
+before the next word in the locked source ledger. Fresh independent ASR
+must support the protected next word. The `source-asr-seam-review` audio
+decision receives the original WAV and distinct nearest source word and
+next retained word, with audio for at least 450 ms past the retained word.
+It can't approve uncertain acoustics, extend an edge into a protected word,
+or change words, pauses, the left boundary or another cut. A fresh verified
+roughcut and final output must still pass the ordinary audio, retake and
+publication gates. A longer deletion normally shifts subsequent output
+timestamps; it isn't a fixed-duration mute or a patch to a published file.

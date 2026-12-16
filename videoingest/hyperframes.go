@@ -69,8 +69,9 @@ type EditingPlan struct {
 	Captions          []EditingCaption  `json:"captions"`
 	Cards             []EditingCard     `json:"cards,omitempty"`
 
-	Assets       []fineassets.Placement `json:"assets,omitempty"`
-	SceneProgram *SceneProgram          `json:"scene_program,omitempty"`
+	Assets          []fineassets.Placement `json:"assets,omitempty"`
+	SceneImagesOnly bool                   `json:"scene_images_only,omitempty"`
+	SceneProgram    *SceneProgram          `json:"scene_program,omitempty"`
 }
 
 func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout string) (EditingPlan, error) {

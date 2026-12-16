@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/liangyt123/agentfactory/fineassets"
 )
 
 // SceneProgram is a task-local declarative composition, not an admitted skill.
@@ -244,12 +246,90 @@ func sceneOverlappingCaptions(plan EditingPlan, startFrame, endFrame int64, limi
 	return captions, total - len(captions)
 }
 
+var privatePhotoBox = SceneBox{X: 72, Y: 650, W: 576, H: 300}
+var privatePhotoPresenter = SceneBox{X: 207, Y: 72, W: 306, H: 544}
+
+// PrivateScenePhotoBoxes keeps the planner input and renderer on identical coordinates.
+func PrivateScenePhotoBoxes() (image, presenter SceneBox) {
+	return privatePhotoBox, privatePhotoPresenter
+}
+
+// CompilePrivateSceneLayout owns placement in new private-library mode.
+// It never changes captions, layer timing, image identity or graphic content.
+func CompilePrivateSceneLayout(s Scene) (Scene, error) {
+	if len(s.Layers) > 1 {
+		return s, errors.New("private-library scene permits at most one independent graphic layer")
+	}
+	s.PresenterMotion, s.PresenterContinuity = nil, nil
+	s.FlashFrames, s.BackdropBlur, s.StylePresenterFit = 0, 0, false
+	if len(s.Layers) == 0 {
+		s.Presenter = FullScenePresenter()
+		return s, nil
+	}
+	s.Presenter = privatePhotoPresenter
+	s.Layers = append([]SceneLayer(nil), s.Layers...)
+	l := &s.Layers[0]
+	l.Box = privatePhotoBox
+	l.MoveX, l.MoveY, l.Depth, l.Shadow, l.Keyframes = 0, 0, 0, false, nil
+	if !PrivateScenePresenterClear(s) {
+		return s, errors.New("unsupported graphic kind or unproved relation in private-library scene")
+	}
+	return s, nil
+}
+
+// PrivateScenePresenterClear is only for unreserved, model-authored shots.
+// Clean speaker-only scenes need no separate graphics area.
+func PrivateScenePresenterClear(s Scene) bool {
+	if len(s.Layers) == 0 {
+		return s.Presenter == FullScenePresenter() && len(s.PresenterMotion) == 0 && s.PresenterContinuity == nil && !s.StylePresenterFit && s.FlashFrames == 0 && s.BackdropBlur == 0
+	}
+	if len(s.Layers) != 1 || s.Presenter != privatePhotoPresenter || len(s.PresenterMotion) != 0 || s.PresenterContinuity != nil || s.StylePresenterFit || s.FlashFrames != 0 || s.BackdropBlur != 0 {
+		return false
+	}
+	for _, l := range s.Layers {
+		if l.Box != privatePhotoBox || l.MoveX != 0 || l.MoveY != 0 || l.Depth != 0 || l.Shadow || len(l.Keyframes) > 0 {
+			return false
+		}
+		switch l.Kind {
+		case "image", "text", "document", "infographic":
+		default:
+			return false
+		}
+		if l.Graphic != nil {
+			for _, e := range l.Graphic.Elements {
+				if e.Kind == "line" || e.Kind == "arrow" {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+func scenePrivateImageFits(s Scene, l SceneLayer) bool {
+	return l.Box == privatePhotoBox && l.MoveX == 0 && l.MoveY == 0 &&
+		len(l.Keyframes) == 0 && !l.Shadow && len(s.Layers) == 1 && len(s.PresenterMotion) == 0 &&
+		s.Presenter == privatePhotoPresenter && s.PresenterContinuity == nil &&
+		s.FlashFrames == 0 && !s.StylePresenterFit
+}
+
+// PrivateScenePhotoEnd binds display to the source caption that justified the placement.
+func PrivateScenePhotoEnd(plan EditingPlan, a fineassets.Placement) int64 {
+	for _, c := range plan.Captions {
+		if c.StartFrame == a.Start && c.Text == a.Text {
+			return min(c.EndFrame, a.End)
+		}
+	}
+	return a.Start
+}
+
 func (p SceneProgram) Validate(plan EditingPlan) error {
 	if len(p.Scenes) == 0 || len(p.Scenes) > 300 {
 		return errors.New("invalid scene coverage")
 	}
 	var end int64
 	limits := SceneGeometryContract()
+	privatePhotographs := 0
 	for sceneIndex, s := range p.Scenes {
 		n := s.EndFrame - s.StartFrame
 		if s.StartFrame != end || n <= 0 || n > 900 || s.EndFrame > plan.Frames {
@@ -330,6 +410,16 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 					return errors.New("image must reference a staged source-bound asset")
 				}
 				a := plan.Assets[l.Asset-1]
+				if plan.SceneImagesOnly {
+					privatePhotographs++
+					if privatePhotographs > fineassets.MaxPlacements {
+						return errors.New("private photo usage exceeds the objective verification budget")
+					}
+				}
+
+				if plan.SceneImagesOnly && (!scenePrivateImageFits(s, l) || layerEnd > PrivateScenePhotoEnd(plan, a)) {
+					return errors.New("private image requires the fixed photo area, separate presenter and no competing layers or motion")
+				}
 				if s.StartFrame+int64(l.Delay) < a.Start || s.StartFrame+endOffset > a.End {
 					return errors.New("image layer outside its approved placement interval")
 				}

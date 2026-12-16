@@ -284,6 +284,8 @@ func runVideoProduce(args []string) (retErr error) {
 	reuseRough := fs.String("reuse-roughcut-attempt", "", "reverify and reuse an actual clean roughcut attempt")
 	reuseRoot := fs.String("reuse-roughcut-root", "", "private prior roughcut run directory")
 	reuseASR := fs.String("reuse-asr-plan", "", "reuse original source-bound ASR from an older plan, remeasure current candidates")
+	screenSeams := fs.Bool("screen-source-seams", true, "listen to flagged original retake edges before the first autonomous roughcut render")
+	seamReview := fs.String("source-asr-seam-review", "", "locally reviewed original-source retake edge manifest; remeasure audio and render a new candidate")
 	reuseASRReview := fs.String("reuse-asr-review", "", "replay completed original ASR review evidence against the exact base transcript")
 	reuseReview := fs.Bool("reuse-source-review", false, "reuse the exact source review from -reuse-asr-plan, remeasure candidate boundaries")
 	approvalPath := fs.String("approval", "", "explicit reviewed approval JSON")
@@ -365,6 +367,10 @@ func runVideoProduce(args []string) (retErr error) {
 	if *reuseASR != "" && (!*execute || (*mode != "autonomous" && !(*mode == "keep" && *allowUnverifiedASRCandidate)) || *from != "") {
 		return errors.New("reuse-asr-plan requires autonomous execution without -plan")
 	}
+	if *seamReview != "" && (!*execute || *mode != "autonomous" || *decisionKind != "external" || *reuseASR == "" || *reuseASRReview == "" ||
+		*resumeFrom != "" || *reuseRough != "" || *from != "" || *allowUnverifiedASRCandidate || *skipCaptionAudioReview) {
+		return errors.New("source-asr-seam-review requires a fresh autonomous external run and the exact prior source ASR plan/review; verification cannot be skipped")
+	}
 	if *reuseASRReview != "" && (*reuseASR == "" || *reuseReview) {
 		return errors.New("reuse-asr-review requires reuse-asr-plan without reuse-source-review")
 	}
@@ -411,10 +417,21 @@ func runVideoProduce(args []string) (retErr error) {
 		if err := validateFineAssetConfig(cfg); err != nil {
 			return err
 		}
+		if *templateRule != "" && privateEditingImageOnly(cfg) {
+			cfg.SceneOnly = true
+		}
 		assetConfig = &cfg
 	}
-	if reuseEditing != "" && (assetConfig != nil || *templateReviewRevision != "") {
-		return errors.New("editing checkpoint fixes prior assets and template revision; cannot combine with new asset or reference inputs")
+	if reuseEditing != "" {
+		if *templateReviewRevision != "" {
+			return errors.New("editing checkpoint fixes the approved reference revision")
+		}
+		if assetConfig != nil {
+			if *templateRule == "" || !privateEditingImageOnly(*assetConfig) {
+				return errors.New("editing asset replacement requires a fixed template rule and an explicit private image library only")
+			}
+			assetConfig.SceneOnly = true
+		}
 	}
 
 	absSource, err := filepath.Abs(*source)
@@ -550,6 +567,7 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	var plan videoingest.RoughCutPlan
 	var planRef, approvalRef artifact.Ref
+	var seamApproval videoingest.CutApproval
 	var acceptedRough map[string]productionValues
 	var acceptedRetakeAttempt *artifact.Ref
 	if *reuseRough != "" {
@@ -680,7 +698,10 @@ func runVideoProduce(args []string) (retErr error) {
 			if err := writeLocalVideoJSON(filepath.Join(root, "base-plan-ref.json"), planRef); err != nil {
 				return err
 			}
-			if *reuseReview {
+			if *seamReview != "" {
+				setLocalVideoStage(&report, "source_asr_seam_review")
+				plan, planRef, seamApproval, err = reviewRoughcutSeams(ctx, store, retakeModel, py, absModel, absSource, root, *seamReview, identity, plan.Transcript)
+			} else if *reuseReview {
 				prior, err := parseRecipeArtifactRef(*reuseASR)
 				if err != nil || prior == nil {
 					return errors.New("invalid prior source review plan reference")
@@ -717,6 +738,13 @@ func runVideoProduce(args []string) (retErr error) {
 				return err
 			}
 		case "autonomous":
+			if plan.SeamReview != nil {
+				if seamApproval.Plan != planRef {
+					return errors.New("seam approval does not match revised source cut")
+				}
+				approved = seamApproval
+				break
+			}
 			if plan.SourceReview == nil {
 				return errors.New("missing original speech review")
 			}
@@ -775,6 +803,12 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		report.Approval = &approvalRef
+		if *screenSeams && *execute && *mode == "autonomous" && plan.SeamReview == nil {
+			setLocalVideoStage(&report, "source_retake_seam_screen")
+			if err := screenOriginalRetakeSeams(ctx, store, retakeModel, absSource, root, plan, planRef, approved, approvalRef); err != nil {
+				return err
+			}
+		}
 		if err := writeLocalVideoJSON(filepath.Join(root, "approval.json"), approved); err != nil {
 			return err
 		}

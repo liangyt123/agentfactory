@@ -53,6 +53,7 @@ type RoughCutPolicy struct {
 }
 
 type RoughCutPlan struct {
+	SeamReview    *artifact.Ref  `json:"seam_review,omitempty"`
 	SourceReview  *artifact.Ref  `json:"source_review,omitempty"`
 	Semantic      *artifact.Ref  `json:"semantic,omitempty"`
 	SchemaVersion string         `json:"schema_version"`

@@ -1,0 +1,132 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/liangyt123/agentfactory/videoingest"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+func fixtureSeamRef(c, media string) artifact.Ref {
+	return artifact.Ref{SHA256: strings.Repeat(c, 64), Size: 100, MediaType: media}
+}
+func fixtureRoughcutSeam(t *testing.T) (videoingest.RoughCutPlan, videoingest.CutApproval, videoingest.Speech, roughcutSeamEvidence, []asrHypothesis) {
+	t.Helper()
+	src := videoingest.Source{SHA256: strings.Repeat("a", 64), DurationMS: 12000}
+	speech := videoingest.Speech{SchemaVersion: "agentfactory.asr/v1", SourceSHA256: src.SHA256, Provider: "fixture", Model: "fixture", Language: "zh", DurationMS: src.DurationMS, Segments: []videoingest.SpeechSegment{
+		{Start: 2, End: 2.4, Text: "旧值", Words: []videoingest.SpeechWord{{Start: 2, End: 2.4, Text: "旧值", Probability: .9}}},
+		{Start: 3, End: 3.4, Text: "新一轮", Words: []videoingest.SpeechWord{{Start: 3, End: 3.4, Text: "新一轮", Probability: .9}}},
+		{Start: 5, End: 5.4, Text: "前一句", Words: []videoingest.SpeechWord{{Start: 5, End: 5.4, Text: "前一句", Probability: .9}}},
+		{Start: 6, End: 6.4, Text: "后一句", Words: []videoingest.SpeechWord{{Start: 6, End: 6.4, Text: "后一句", Probability: .9}}},
+	}}
+	tokens, err := videoingest.CutTokens(speech, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceReview := fixtureSeamRef("b", "application/json")
+	plan := videoingest.RoughCutPlan{SchemaVersion: "agentfactory.roughcut-plan/v1", Source: src, SourceReview: &sourceReview,
+		Transcript: fixtureSeamRef("c", "application/json"), Policy: videoingest.DefaultRoughCutPolicy(), Tokens: tokens, Candidates: []videoingest.CutCandidate{
+			{ID: "cut-old", Kind: "retake", Range: videoingest.CutRange{StartMS: 2000, EndMS: 2400}, Tokens: []int{0}, Compare: []int{1}},
+			{ID: "cut-keep", Kind: "retake", Range: videoingest.CutRange{StartMS: 5000, EndMS: 5400}, Tokens: []int{2}, Compare: []int{3}},
+		}}
+	approval := videoingest.CutApproval{Plan: fixtureSeamRef("d", "application/json"), IDs: []string{"cut-old", "cut-keep"}}
+	prior := fixtureSeamRef("e", "application/json")
+	manifest := roughcutSeamManifest{Schema: roughcutSeamSchema, SourceSHA: src.SHA256, TranscriptSHA: plan.Transcript.SHA256,
+		PriorAttempt: &prior, Seams: []roughcutSeam{{CandidateID: "cut-old", StartMS: 2000, OldEndMS: 2400, NewEndMS: 2600}}}
+	w, err := bindRoughcutSeams(plan, approval, speech, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alt := []asrHypothesis{{Window: w[0], Alternative: []videoingest.SpeechSegment{
+		// Independent ASR may omit the short edge remnant. The actual-audio
+		// review attests to the old tail; ASR protects the following words.
+		{Start: 3, End: 3.4, Text: "新一轮", Words: []videoingest.SpeechWord{{Start: 3, End: 3.4, Text: "新一轮", Probability: .94}}},
+	}}}
+	e := roughcutSeamEvidence{Manifest: manifest, Proofs: []roughcutSeamProof{{Window: w[0], Audio: fixtureSeamRef("f", "audio/wav"),
+		Verdict: roughcutSeamVerdict{CandidateID: "cut-old", Status: "verified_old_tail", Reason: "fixture review"},
+		Receipt: externalDecisionReceipt{ID: "fixture", Reviewer: "fixture", RequestSHA256: strings.Repeat("1", 64), ResponseSHA256: strings.Repeat("2", 64)},
+	}}}
+	return plan, approval, speech, e, alt
+}
+func TestRoughcutSeamSupersedesOnlyNamedRightEdge(t *testing.T) {
+	p, a, s, e, h := fixtureRoughcutSeam(t)
+	newPlan, err := applyRoughcutSeams(p, a, s, e, h, fixtureSeamRef("f", "application/json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, nextErr := videoingest.BuildRoughCutEDL(p, a.IDs)
+	next, err := videoingest.BuildRoughCutEDL(newPlan, a.IDs)
+	if nextErr != nil || err != nil || next.Delete[0].End-old.Delete[0].End != 6 || next.Delete[1] != old.Delete[1] ||
+		!slices.Equal(next.DeletedWords, old.DeletedWords) || !sameRecipeJSON(p.Tokens, newPlan.Tokens) {
+		t.Fatalf("unrelated audio changed: previous=%+v next=%+v, errors=%v, %v", old, next, nextErr, err)
+	}
+}
+func TestRoughcutSeamRejectsUnboundSpeechAndFollowingWord(t *testing.T) {
+	for _, change := range []string{"different source", "different ledger", "shift left", "uncertain hearing", "independent next word overlaps", "wrong following word", "timing on old next word", "wrong original id", "over budget", "overlap"} {
+		t.Run(change, func(t *testing.T) {
+			p, a, s, e, h := fixtureRoughcutSeam(t)
+			switch change {
+			case "different source":
+				e.Manifest.SourceSHA = strings.Repeat("9", 64)
+			case "different ledger":
+				e.Manifest.TranscriptSHA = strings.Repeat("9", 64)
+			case "shift left":
+				e.Manifest.Seams[0].StartMS -= 20
+			case "uncertain hearing":
+				e.Proofs[0].Verdict.Status = "uncertain"
+			case "independent next word overlaps":
+				h[0].Alternative[0].Words[0].Start = 2.575
+			case "wrong following word":
+				h[0].Alternative[0].Words[0].Text = "其他"
+			case "timing on old next word":
+				e.Manifest.Seams[0].NewEndMS = 2970
+			case "wrong original id":
+				e.Manifest.Seams[0].CandidateID = "cut-missing"
+			case "over budget":
+				e.Manifest.Seams = make([]roughcutSeam, 17)
+			case "overlap":
+				e.Manifest.Seams = append(e.Manifest.Seams, e.Manifest.Seams[0])
+			}
+			if _, err := applyRoughcutSeams(p, a, s, e, h, fixtureSeamRef("f", "application/json")); err == nil {
+				t.Fatal("unverified modification accepted")
+			}
+		})
+	}
+}
+
+func TestRoughcutSeamRejectsClockSwitchEvenWithSameDeletedWords(t *testing.T) {
+	p, a, _, e, _ := fixtureRoughcutSeam(t)
+	prev, err := videoingest.BuildRoughCutEDL(p, a.IDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := prev
+	next.DeleteAudio = []videoingest.SampleRange{{Start: 96000, End: 124800}, {Start: 240000, End: 259200}}
+	if err := ensureSeamsOnly(prev, next, e.Manifest.Seams); err == nil {
+		t.Fatal("clock switch accepted")
+	}
+}
+
+func TestRoughcutSeamWAVIncludesLaterRetainedWordAndGuard(t *testing.T) {
+	tokens := []videoingest.CutToken{
+		{Index: 0, Text: "earlier tail", EndMS: 242420},
+		{Index: 1, Text: "another rehearsal", StartMS: 244100, EndMS: 244500},
+		{Index: 2, Text: "next intact", StartMS: 248140, EndMS: 248540},
+	}
+	kept, err := seamNextRetainedWord(tokens, []int{0, 1}, 0)
+	if err != nil || kept.Index != 2 {
+		t.Fatalf("later removed word mistaken for retained: %+v / %v", kept, err)
+	}
+	a, b, err := seamWAVBounds(235000, 242420, 242540, kept.EndMS, 270000)
+	if err != nil || a*1000/30 >= 242420 || b*1000/30 < 248990 {
+		t.Fatalf("clip truncates later context: %d %d %v", a, b, err)
+	}
+	if _, _, err := seamWAVBounds(235000, 242420, 242540, 266000, 270000); err == nil {
+		t.Fatal("overlong clip approved without complete evidence")
+	}
+	if _, _, err := seamWAVBounds(235000, 242420, 242540, 248540, 248800); err == nil {
+		t.Fatal("clip ended before context protection window")
+	}
+}

@@ -49,7 +49,18 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 	if err != nil || !sameRecipeJSON(base.Plan.Captions, prior.Plan.Captions) {
 		return empty, errors.New("editing checkpoint captions differ from exact audio-reviewed evidence")
 	}
-	if prior.AssetEvidence != nil {
+	if resources.FineAssets != nil {
+		cfg := *resources.FineAssets
+		if !privateEditingImageOnly(cfg) || resources.TemplateRule == nil ||
+			(prior.TemplateRule != nil && *resources.TemplateRule == *prior.TemplateRule) {
+			return empty, errors.New("editing asset replacement requires a different fixed template rule and an explicit private image library only")
+		}
+		cfg.SceneOnly = true
+		base, err = buildFineAssetPlan(ctx, store, base, cfg)
+		if err != nil {
+			return empty, err
+		}
+	} else if prior.AssetEvidence != nil {
 		base, err = replayFineAssets(ctx, store, base, *prior.AssetEvidence)
 		if err != nil {
 			return empty, err

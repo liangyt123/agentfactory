@@ -498,6 +498,9 @@ func runAutoRoughcut(ctx context.Context, store artifact.Store, resources produc
 		return v, nil
 	}
 	opt.Repair = func(ctx context.Context, ref, suite artifact.Ref, last productioncycle.Verification) (artifact.Ref, error) {
+		if plan.SeamReview != nil {
+			return artifact.Ref{}, errors.New("seam-scoped candidate failed output audit; other cuts must not be changed implicitly")
+		}
 		approval, err := load(ctx, ref)
 		if err != nil {
 			return artifact.Ref{}, err
