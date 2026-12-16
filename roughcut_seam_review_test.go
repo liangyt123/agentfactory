@@ -130,3 +130,100 @@ func TestRoughcutSeamWAVIncludesLaterRetainedWordAndGuard(t *testing.T) {
 		t.Fatal("clip ended before context protection window")
 	}
 }
+
+func TestRoughcutSeamScopedProtectedOnsetSupersedesOnlyThatClock(t *testing.T) {
+	p, a, original, e, h := fixtureRoughcutSeam(t)
+	// The old protected token began at 2.4, but actual evidence locates it
+	// at 2.93 (outside the unrelated automatic focus-fusion threshold).
+	original.Segments[1].Start = 2.4
+	original.Segments[1].End = 3.6
+	original.Segments[1].Words[0].Start = 2.4
+	original.Segments[1].Words[0].End = 3.6
+	var err error
+	p.Tokens, err = videoingest.CutTokens(original, p.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Manifest.Seams[0].NewEndMS = 2850
+	e.Manifest.Seams[0].Onset = &seamProtectedOnset{WordIndex: 1, Word: "新一轮", OldMS: 2400, NewMS: 2930}
+	w, err := bindRoughcutSeams(p, a, original, e.Manifest)
+	if err != nil || w[0].StartMS != 2930 {
+		t.Fatalf("exact onset probe wasn't routed: %v %v", w, err)
+	}
+	h[0].Window = w[0]
+	h[0].Alternative[0].Start = 2.93
+	h[0].Alternative[0].End = 3.6
+	h[0].Alternative[0].Words[0].Start = 2.93
+	h[0].Alternative[0].Words[0].End = 3.6
+	e.Proofs[0].Window = w[0]
+	ref := fixtureSeamRef("8", "application/json")
+	e.ResultTranscript = &ref
+	if _, err := applyRoughcutSeams(p, a, original, e, h, fixtureSeamRef("9", "application/json")); err == nil {
+		t.Fatal("missing real-audio onset confirmation accepted")
+	}
+	e.Proofs[0].Verdict.OnsetConfirmed = true
+	after, err := applyRoughcutSeams(p, a, original, e, h, fixtureSeamRef("9", "application/json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Clone(p.Tokens)
+	want[1].StartMS = 2930
+	if !slices.Equal(after.Tokens, want) || after.Transcript != ref || original.Segments[1].Words[0].Start != 2.4 {
+		t.Fatal("protected onset changed other words or old ledger")
+	}
+	if p.Candidates[1].Range != after.Candidates[1].Range {
+		t.Fatal("protected clock changed unrelated approval")
+	}
+	e.Manifest.Seams[0].Onset.Word = "改字"
+	if _, err := applyRoughcutSeams(p, a, original, e, h, fixtureSeamRef("9", "application/json")); err == nil {
+		t.Fatal("text substitution was authorized")
+	}
+	e.Manifest.Seams[0].Onset.Word = "新一轮"
+	e.Manifest.Seams[0].Onset.NewMS = 3580
+	if _, err := applyRoughcutSeams(p, a, original, e, h, fixtureSeamRef("9", "application/json")); err == nil {
+		t.Fatal("protected word would be truncated")
+	}
+}
+
+func TestRoughcutSeamRecognizedWordSegmentationAndScript(t *testing.T) {
+	next := seamSpeechText("储存")
+	if !seamASRStartsWord([]videoingest.SpeechWord{{Text: "儲存晶片"}}, 0, next) {
+		t.Fatal("merged token wasn't recognized")
+	}
+	if !seamASRStartsWord([]videoingest.SpeechWord{{Text: "儲", Start: 1, End: 1.15}, {Text: "存", Start: 1.17, End: 1.35}}, 0, next) {
+		t.Fatal("adjacent split was rejected")
+	}
+	if seamASRStartsWord([]videoingest.SpeechWord{{Text: "儲", Start: 1, End: 1.15}, {Text: "存", Start: 1.9, End: 2}}, 0, next) {
+		t.Fatal("unrelated distant terms were concatenated")
+	}
+	if seamASRStartsWord([]videoingest.SpeechWord{{Text: "楚存"}}, 0, next) {
+		t.Fatal("misrecognition was treated as exact")
+	}
+}
+
+func TestRoughcutSeamShortReadbackNeedsExplicitAudibleResolution(t *testing.T) {
+	p, a, s, e, h := fixtureRoughcutSeam(t)
+	// Wide ASR stretches the later word across the proposed splice.
+	h[0].Alternative[0].Words[0].Start = 2.39
+	edl, err := videoingest.BuildRoughCutEDL(p, a.IDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _, err := seamGuardWindow(p, edl, e.Manifest.Seams[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := asrHypothesis{Window: w, Alternative: []videoingest.SpeechSegment{{Start: 3, End: 3.4, Text: "新一轮", Words: []videoingest.SpeechWord{{Start: 3, End: 3.4, Text: "新一轮", Probability: .97}}}}}
+	ref := fixtureSeamRef("f", "application/json")
+	if _, err := applyRoughcutSeams(p, a, s, e, h, ref, guard); err == nil {
+		t.Fatal("fresh ASR was substituted for resolving unaccounted speech by actual listening")
+	}
+	e.Proofs[0].Verdict.BoundaryDisagreementResolved = true
+	if _, err := applyRoughcutSeams(p, a, s, e, h, ref, guard); err != nil {
+		t.Fatal(err)
+	}
+	guard.Alternative[0].Words[0].Text = "其他"
+	if _, err := applyRoughcutSeams(p, a, s, e, h, ref, guard); err == nil {
+		t.Fatal("proposed protected word not present in the independent short probe")
+	}
+}

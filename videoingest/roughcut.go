@@ -53,18 +53,19 @@ type RoughCutPolicy struct {
 }
 
 type RoughCutPlan struct {
-	SeamReview    *artifact.Ref  `json:"seam_review,omitempty"`
-	SourceReview  *artifact.Ref  `json:"source_review,omitempty"`
-	Semantic      *artifact.Ref  `json:"semantic,omitempty"`
-	SchemaVersion string         `json:"schema_version"`
-	Source        Source         `json:"source"`
-	Transcript    artifact.Ref   `json:"transcript"`
-	ToolVersions  ToolVersions   `json:"tool_versions"`
-	Policy        RoughCutPolicy `json:"policy"`
-	Tokens        []CutToken     `json:"tokens"`
-	Silences      []CutRange     `json:"measured_silences"`
-	Candidates    []CutCandidate `json:"candidates"`
-	Limitations   []string       `json:"limitations"`
+	Tail          *SourceTailApproval `json:"source_tail_approval,omitempty"`
+	SeamReview    *artifact.Ref       `json:"seam_review,omitempty"`
+	SourceReview  *artifact.Ref       `json:"source_review,omitempty"`
+	Semantic      *artifact.Ref       `json:"semantic,omitempty"`
+	SchemaVersion string              `json:"schema_version"`
+	Source        Source              `json:"source"`
+	Transcript    artifact.Ref        `json:"transcript"`
+	ToolVersions  ToolVersions        `json:"tool_versions"`
+	Policy        RoughCutPolicy      `json:"policy"`
+	Tokens        []CutToken          `json:"tokens"`
+	Silences      []CutRange          `json:"measured_silences"`
+	Candidates    []CutCandidate      `json:"candidates"`
+	Limitations   []string            `json:"limitations"`
 }
 
 func DefaultRoughCutPolicy() RoughCutPolicy {
@@ -409,7 +410,10 @@ var errFrameClipsRetained = errors.New("frame quantization would clip a retained
 func BuildRoughCutEDL(plan RoughCutPlan, ids []string) (RoughCutEDL, error) {
 	out, err := buildFrameRoughCutEDL(plan, ids)
 	if errors.Is(err, errFrameClipsRetained) && plan.SourceReview != nil && plan.Policy.RepairRetakeBoundaries {
-		return buildSampleRoughCutEDL(plan, ids)
+		out, err = buildSampleRoughCutEDL(plan, ids)
+	}
+	if err == nil && plan.Tail != nil {
+		return applySourceTail(plan, out)
 	}
 	return out, err
 }

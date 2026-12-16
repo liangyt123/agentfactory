@@ -283,6 +283,7 @@ func runVideoProduce(args []string) (retErr error) {
 	resumeFrom := fs.String("resume-from", "", "recover verified checkpoints from a stopped prior run")
 	reuseRough := fs.String("reuse-roughcut-attempt", "", "reverify and reuse an actual clean roughcut attempt")
 	reuseRoot := fs.String("reuse-roughcut-root", "", "private prior roughcut run directory")
+	tailApprovalPath := fs.String("source-tail-approval", "", "local reviewed original source tail approval JSON for a fresh autonomous run")
 	reuseASR := fs.String("reuse-asr-plan", "", "reuse original source-bound ASR from an older plan, remeasure current candidates")
 	screenSeams := fs.Bool("screen-source-seams", true, "listen to flagged original retake edges before the first autonomous roughcut render")
 	seamReview := fs.String("source-asr-seam-review", "", "locally reviewed original-source retake edge manifest; remeasure audio and render a new candidate")
@@ -376,6 +377,9 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if *reuseReview && *reuseASR == "" {
 		return errors.New("reuse-source-review requires -reuse-asr-plan")
+	}
+	if *tailApprovalPath != "" && (!*execute || *mode != "autonomous" || *resumeFrom != "" || *reuseRough != "" || *from != "" || *skipCaptionAudioReview || *allowUnverifiedASRCandidate) {
+		return errors.New("source-tail-approval requires fresh autonomous production and full acceptance")
 	}
 	if !*retakeGate && *execute {
 		return errors.New("production cannot disable the residual retake gate")
@@ -806,6 +810,39 @@ func runVideoProduce(args []string) (retErr error) {
 		if *screenSeams && *execute && *mode == "autonomous" && plan.SeamReview == nil {
 			setLocalVideoStage(&report, "source_retake_seam_screen")
 			if err := screenOriginalRetakeSeams(ctx, store, retakeModel, absSource, root, plan, planRef, approved, approvalRef); err != nil {
+				return err
+			}
+		}
+		if *tailApprovalPath != "" {
+			var tail videoingest.SourceTailApproval
+			if err := decodeCutFile(*tailApprovalPath, &tail); err != nil {
+				return err
+			}
+			if tail.Audio != (artifact.Ref{}) || tail.Frame != (artifact.Ref{}) {
+				return errors.New("source-tail input must not supply derived evidence references")
+			}
+			tail, err = bindSourceTailApproval(ctx, store, plan, absSource, tools, tail)
+			if err != nil {
+				return err
+			}
+			plan.Tail = &tail
+			if _, err = videoingest.BuildRoughCutEDL(plan, approved.IDs); err != nil {
+				return err
+			}
+			planRef, err = saveJSON(ctx, store, plan)
+			if err != nil {
+				return err
+			}
+			approved.Plan = planRef
+			approvalRef, err = saveJSON(ctx, store, approved)
+			if err != nil {
+				return err
+			}
+			report.Plan, report.Approval = &planRef, &approvalRef
+			if err = writeLocalVideoJSON(filepath.Join(root, "plan-ref.json"), planRef); err != nil {
+				return err
+			}
+			if err = writeLocalVideoJSON(filepath.Join(root, "plan.json"), plan); err != nil {
 				return err
 			}
 		}

@@ -77,3 +77,20 @@ or change words, pauses, the left boundary or another cut. A fresh verified
 roughcut and final output must still pass the ordinary audio, retake and
 publication gates. A longer deletion normally shifts subsequent output
 timestamps; it isn't a fixed-duration mute or a patch to a published file.
+
+If there is source evidence that the existing ledger assigned onset to an
+earlier discarded sound, one seam per batch can request a narrowly scoped
+`protected_word_onset` with `word_index`, `exact_word`, `previous_start_ms`,
+and `protected_start_ms`. This applies only to the immediately following
+**retained** word. Its exact text, end, position, and all other words must
+remain identical. A separate source ASR probe from the proposed onset and
+an explicit `protected_onset_confirmed` listening verdict are required.
+The revised ledger is a new private artifact, with the original retained.
+
+The complete recognition window can sometimes merge words across a retake
+or omit the start of a new take. If it disagrees, a separate short source
+probe must identify the exact next retained word. Script variants and
+adjacent token splits can be recognized for this comparison only, not written
+in the ledger. The actual-audio reviewer then must explicitly confirm
+`boundary_disagreement_resolved` and explain what was heard. If any words
+remain unaccounted for, fail the seam review rather than clipping them.

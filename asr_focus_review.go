@@ -16,11 +16,19 @@ const asrFocusLowConfidence = 0.65
 const maxASRFocusProbes = 16
 const maxASRFocusTargets = maxASRFocusProbes / 4
 const maxGroupedASRFocusTargets = 16
+const historicalTightASRContext = "tight-context/v1"
 
 // Focus probes straddle a suspicious long or low-confidence word with
 // different context. Simply shortening the entire window can still hide a
 // restarted phrase.
 func focusASRWindows(base videoingest.Speech, w asrWindow, targetIDs ...int) ([]asrWindow, error) {
+	return focusASRWindowsForReplay(base, w, "", targetIDs...)
+}
+
+func focusASRWindowsForReplay(base videoingest.Speech, w asrWindow, version string, targetIDs ...int) ([]asrWindow, error) {
+	if version != "" && version != historicalTightASRContext {
+		return nil, errors.New("unknown historical ASR focus context version")
+	}
 	if w.First < 0 || w.End <= w.First || w.End > len(base.Segments) || w.StartMS < 0 || w.EndMS <= w.StartMS {
 		return nil, errors.New("invalid focus parent")
 	}
@@ -73,7 +81,11 @@ func focusASRWindows(base videoingest.Speech, w asrWindow, targetIDs ...int) ([]
 			continue
 		}
 		mid := (a + b) / 2
-		for _, bounds := range [][2]int64{{a - 1800, mid + 150}, {mid - 150, b + 2200}, {a - 1800, b - 200}, {a + 200, b + 2200}} {
+		contexts := [4][2]int64{{a - 1800, mid + 150}, {mid - 150, b + 2200}, {a - 1800, b - 200}, {a + 200, b + 2200}}
+		if version == historicalTightASRContext {
+			contexts[2] = [2]int64{a - 800, b + 1500}
+		}
+		for _, bounds := range contexts {
 			f := asrWindow{First: w.First, End: w.End, StartMS: max(w.StartMS, bounds[0]), EndMS: min(w.EndMS, bounds[1])}
 			if f.EndMS-f.StartMS < 500 || f.EndMS-f.StartMS > 12000 || seen[f] {
 				continue
@@ -138,10 +150,11 @@ type asrFocusDecision struct {
 	Patches []asrFocusPatch `json:"patches"`
 }
 type asrFocusReceipt struct {
-	Window   int              `json:"window"`
-	Targets  []int            `json:"target_word_ids,omitempty"`
-	Probes   artifact.Ref     `json:"probes"`
-	Decision asrFocusDecision `json:"decision"`
+	Window         int              `json:"window"`
+	ContextVersion string           `json:"focus_context_version,omitempty"`
+	Targets        []int            `json:"target_word_ids,omitempty"`
+	Probes         artifact.Ref     `json:"probes"`
+	Decision       asrFocusDecision `json:"decision"`
 }
 
 func speechWords(segs []videoingest.SpeechSegment) []videoingest.SpeechWord {
@@ -156,6 +169,13 @@ func speechWords(segs []videoingest.SpeechSegment) []videoingest.SpeechWord {
 // timestamp or silently replace unaffected speech. The reviewer owns the
 // semantic choice; these checks are necessary but not acoustic proof.
 func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindow, probes []asrHypothesis, d asrFocusDecision, targetIDs ...int) ([]videoingest.SpeechSegment, error) {
+	return fuseASRFocusForReplay(base, source, w, probes, d, "", targetIDs...)
+}
+
+func fuseASRFocusForReplay(base videoingest.Speech, source videoingest.Source, w asrWindow, probes []asrHypothesis, d asrFocusDecision, version string, targetIDs ...int) ([]videoingest.SpeechSegment, error) {
+	if version != "" && version != historicalTightASRContext {
+		return nil, errors.New("unknown historical ASR focus context version")
+	}
 	if d.Status != "resolved" || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > 1200 || len(d.Patches) == 0 || len(d.Patches) > 16 {
 		return nil, errors.New("ASR focus unresolved")
 	}
@@ -164,7 +184,13 @@ func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindo
 	}
 	original := base.Segments[w.First:w.End]
 	words := speechWords(original)
-	expected, err := groupedFocusASRWindows(base, w, targetIDs)
+	var expected []asrWindow
+	var err error
+	if version == historicalTightASRContext {
+		expected, err = focusASRWindowsForReplay(base, w, version, targetIDs...)
+	} else {
+		expected, err = groupedFocusASRWindows(base, w, targetIDs)
+	}
 	if err != nil || len(expected) != len(probes) {
 		return nil, errors.New("focus probe coverage differs")
 	}
@@ -224,11 +250,26 @@ func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindo
 		}
 		copyOriginal(cursor, p.First)
 		var selected []videoingest.SpeechWord
+		measuredPart := false
 		for _, part := range p.Parts {
-			if part.Probe < 0 || part.Probe >= len(probes) {
-				return nil, errors.New("unknown focus probe")
+			var ws []videoingest.SpeechWord
+			if part.Probe == -1 && version == historicalTightASRContext {
+				if part.First < p.First || part.End > p.End {
+					return nil, errors.New("focus anchor outside patched original words")
+				}
+				for _, id := range targetIDs {
+					if part.First <= id && id < part.End {
+						return nil, errors.New("focus anchor cannot copy a disputed target")
+					}
+				}
+				ws = words
+			} else {
+				if part.Probe < 0 || part.Probe >= len(probes) {
+					return nil, errors.New("unknown focus probe")
+				}
+				measuredPart = true
+				ws = speechWords(probes[part.Probe].Alternative)
 			}
-			ws := speechWords(probes[part.Probe].Alternative)
 			if part.First < 0 || part.End <= part.First || part.End > len(ws) {
 				return nil, errors.New("invalid focus span")
 			}
@@ -240,6 +281,9 @@ func fuseASRFocus(base videoingest.Speech, source videoingest.Source, w asrWindo
 				selected = append(selected, v)
 			}
 			add(chunk)
+		}
+		if !measuredPart {
+			return nil, errors.New("focus patch requires independently measured speech")
 		}
 		if math.Abs(selected[0].Start-words[p.First].Start) > .300 || math.Abs(selected[len(selected)-1].End-words[p.End-1].End) > .300 {
 			return nil, errors.New("focus replacement shifts word boundary too far")

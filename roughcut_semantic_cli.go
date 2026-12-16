@@ -108,6 +108,23 @@ func (e *localCutEmbedder) embed(ctx context.Context, model string, texts []stri
 // Rebuild the acoustic base from the original source and the semantic
 // extension from the immutable vector ledger. No model call during render.
 func rebuildRoughCutPlan(ctx context.Context, store artifact.Store, source string, tools videoingest.FFmpegToolchain, speech videoingest.Speech, plan videoingest.RoughCutPlan) (videoingest.RoughCutPlan, error) {
+	if plan.Tail != nil {
+		basePlan := plan
+		basePlan.Tail = nil
+		rebuilt, err := rebuildRoughCutPlan(ctx, store, source, tools, speech, basePlan)
+		if err != nil {
+			return rebuilt, err
+		}
+		approval, err := bindSourceTailApproval(ctx, store, rebuilt, source, tools, *plan.Tail)
+		if err != nil {
+			return rebuilt, err
+		}
+		rebuilt.Tail = &approval
+		return rebuilt, nil
+	}
+	if plan.SeamReview != nil {
+		return replayRoughcutSeams(ctx, store, source, tools, plan, speech, *plan.SeamReview)
+	}
 	base, err := videoingest.PlanRoughCut(ctx, source, tools, speech, plan.Transcript, plan.Policy)
 	if err != nil {
 		return base, err
@@ -134,11 +151,7 @@ func rebuildRoughCutPlan(ctx context.Context, store artifact.Store, source strin
 				return base, errors.New("reused source review differs from prior decisions")
 			}
 		}
-		reviewed, err := videoingest.ApplySourceReview(ctx, source, tools, rebuilt, e.Proposals, *plan.SourceReview)
-		if err != nil || plan.SeamReview == nil {
-			return reviewed, err
-		}
-		return replayRoughcutSeams(ctx, store, reviewed, speech, *plan.SeamReview)
+		return videoingest.ApplySourceReview(ctx, source, tools, rebuilt, e.Proposals, *plan.SourceReview)
 	}
 	if plan.Semantic == nil {
 		return base, nil

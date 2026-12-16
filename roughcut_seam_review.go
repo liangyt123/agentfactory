@@ -28,15 +28,18 @@ type roughcutSeamManifest struct {
 	Seams             []roughcutSeam `json:"seams"`
 }
 type roughcutSeam struct {
-	CandidateID string `json:"candidate_id"`
-	StartMS     int64  `json:"original_start_ms"`
-	OldEndMS    int64  `json:"original_end_ms"`
-	NewEndMS    int64  `json:"proposed_end_ms"`
+	CandidateID string              `json:"candidate_id"`
+	StartMS     int64               `json:"original_start_ms"`
+	OldEndMS    int64               `json:"original_end_ms"`
+	NewEndMS    int64               `json:"proposed_end_ms"`
+	Onset       *seamProtectedOnset `json:"protected_word_onset,omitempty"`
 }
 type roughcutSeamVerdict struct {
-	CandidateID string `json:"candidate_id"`
-	Status      string `json:"status"`
-	Reason      string `json:"reason"`
+	CandidateID                  string `json:"candidate_id"`
+	Status                       string `json:"status"`
+	Reason                       string `json:"reason"`
+	OnsetConfirmed               bool   `json:"protected_onset_confirmed,omitempty"`
+	BoundaryDisagreementResolved bool   `json:"boundary_disagreement_resolved,omitempty"`
 }
 type roughcutSeamProof struct {
 	Window  asrWindow               `json:"window"`
@@ -45,10 +48,12 @@ type roughcutSeamProof struct {
 	Receipt externalDecisionReceipt `json:"receipt"`
 }
 type roughcutSeamEvidence struct {
-	Manifest   roughcutSeamManifest `json:"manifest"`
-	Approval   artifact.Ref         `json:"original_approval"`
-	Hypotheses artifact.Ref         `json:"independent_hypotheses"`
-	Proofs     []roughcutSeamProof  `json:"proofs"`
+	Manifest         roughcutSeamManifest `json:"manifest"`
+	Approval         artifact.Ref         `json:"original_approval"`
+	Hypotheses       artifact.Ref         `json:"independent_hypotheses"`
+	Proofs           []roughcutSeamProof  `json:"proofs"`
+	ResultTranscript *artifact.Ref        `json:"onset_revised_transcript,omitempty"`
+	GuardHypotheses  *artifact.Ref        `json:"retained_word_hypotheses,omitempty"`
 }
 
 // Choose complete segments, including context to the right of the proposed
@@ -66,6 +71,10 @@ func bindRoughcutSeams(plan videoingest.RoughCutPlan, approval videoingest.CutAp
 	if err != nil {
 		return nil, err
 	}
+	reviewed, _, _, err := prepareSeamOnset(plan, speech, m, oldEDL)
+	if err != nil {
+		return nil, err
+	}
 	var windows []asrWindow
 	var lastEnd int64
 	for _, s := range m.Seams {
@@ -80,7 +89,7 @@ func bindRoughcutSeams(plan videoingest.RoughCutPlan, approval videoingest.CutAp
 			return nil, fmt.Errorf("%s: seam must match the exact old lexical retake", s.CandidateID)
 		}
 		last := c.Tokens[len(c.Tokens)-1]
-		if last < 0 || last >= len(tokens)-1 || s.NewEndMS+60 > tokens[last+1].StartMS {
+		if last < 0 || last >= len(tokens)-1 || s.NewEndMS+60 > reviewed.Tokens[last+1].StartMS {
 			return nil, fmt.Errorf("%s: tail extension is not clear of the next source word", s.CandidateID)
 		}
 		next, err := seamNextRetainedWord(tokens, oldEDL.DeletedWords, last)
@@ -92,6 +101,10 @@ func bindRoughcutSeams(plan videoingest.RoughCutPlan, approval videoingest.CutAp
 		b := int64(math.Round(speech.Segments[endSeg-1].End * 1000))
 		if a >= s.OldEndMS || b <= s.NewEndMS || b-a > 30000 {
 			return nil, fmt.Errorf("%s: no bounded complete source recognition window", s.CandidateID)
+		}
+		if s.Onset != nil {
+			a = s.Onset.NewMS
+			b = min(plan.Source.DurationMS, max(b, a+1800))
 		}
 		windows = append(windows, asrWindow{First: firstSeg, End: endSeg, StartMS: a, EndMS: b})
 		lastEnd = s.NewEndMS
@@ -117,13 +130,100 @@ func seamWAVBounds(firstMS, oldEndMS, newEndMS, nextWordEndMS, sourceEndMS int64
 	return first * 30 / 1000, (end*30 + 999) / 1000, nil
 }
 
+// Compare only common, unambiguous script variants in independent ASR.
+// This fold does not change source transcript bytes, normalize names broadly,
+// or authorize homophone substitutions.
+var seamRecognitionScript = strings.NewReplacer(
+	"儲", "储", "圓", "圆", "國", "国", "際", "际", "體", "体", "電", "电", "臺", "台",
+	"產", "产", "業", "业", "關", "关", "機", "机", "這", "这", "個", "个", "說", "说",
+	"為", "为", "覺", "觉", "華", "华", "點", "点", "線", "线",
+	"訂", "订", "單", "单", "擴", "扩", "額", "额", "會", "会", "買", "买", "錢", "钱",
+	"強", "强", "讓", "让", "對", "对", "開", "开", "過", "过", "見", "见", "長", "长",
+	"題", "题", "時", "时", "級", "级", "觀", "观", "來", "来", "計", "计",
+)
+
 func seamSpeechText(s string) string {
-	return strings.Map(func(r rune) rune {
+	return seamRecognitionScript.Replace(strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.IsPunct(r) {
 			return -1
 		}
 		return unicode.ToLower(r)
-	}, s)
+	}, s))
+}
+
+// Match an exact normalized prefix across nearby ASR word parts. A single
+// combined token and an ordered series of short adjacent pieces both work.
+// No time interpolation or phonetic substitution is permitted.
+func seamASRStartsWord(words []videoingest.SpeechWord, i int, expected string) bool {
+	var got strings.Builder
+	for j := i; j < len(words) && j < i+4; j++ {
+		if j > i && words[j].Start-words[j-1].End > .120 {
+			return false
+		}
+		got.WriteString(seamSpeechText(words[j].Text))
+		if strings.HasPrefix(seamOrdinal(got.String()), seamOrdinal(expected)) {
+			return true
+		}
+		if !strings.HasPrefix(seamOrdinal(expected), seamOrdinal(got.String())) {
+			return false
+		}
+	}
+	return false
+}
+
+// Only a literal ordinal immediately after 第 may use digit notation in
+// the comparison. This is not digit substitution in reviewed speech.
+func seamOrdinal(s string) string {
+	for i, c := range []string{"一", "二", "三", "四", "五", "六", "七", "八", "九"} {
+		d := fmt.Sprintf("第%d", i+1)
+		if strings.HasPrefix(s, d) {
+			return "第" + c + s[len(d):]
+		}
+	}
+	return s
+}
+
+func seamGuardWindow(plan videoingest.RoughCutPlan, e videoingest.RoughCutEDL, s roughcutSeam) (asrWindow, videoingest.CutToken, error) {
+	i := slices.IndexFunc(plan.Candidates, func(c videoingest.CutCandidate) bool { return c.ID == s.CandidateID })
+	last := plan.Candidates[i].Tokens[len(plan.Candidates[i].Tokens)-1]
+	word, err := seamNextRetainedWord(plan.Tokens, e.DeletedWords, last)
+	if err != nil {
+		return asrWindow{}, word, err
+	}
+	a := max(s.NewEndMS, word.StartMS-180)
+	if s.Onset != nil {
+		a = s.Onset.NewMS
+	}
+	b := min(plan.Source.DurationMS, word.EndMS+1650)
+	return asrWindow{First: word.Segment, End: word.Segment + 1, StartMS: a, EndMS: b}, word, nil
+}
+
+// A separate short window can locate the intact next retained phrase when
+// wide-window token timing spans a restart or omits a word. This does NOT
+// resolve the earlier tail: a listener must explicitly resolve the conflict.
+func validateSeamReadback(plan videoingest.RoughCutPlan, e videoingest.RoughCutEDL, s roughcutSeam, w asrWindow, full asrHypothesis, guard *asrHypothesis) (bool, error) {
+	fullErr := validateSeamHypothesis(plan, s, w, full)
+	if fullErr == nil {
+		return false, nil
+	}
+	if guard == nil {
+		return false, fullErr
+	}
+	expected, word, err := seamGuardWindow(plan, e, s)
+	if err != nil || expected != guard.Window {
+		return false, errors.New("missing current retained-word guard window")
+	}
+	words := speechWords(guard.Alternative)
+	for i, v := range words {
+		a, b := int64(math.Round(v.Start*1000)), int64(math.Round(v.End*1000))
+		if a < expected.StartMS || b > expected.EndMS || b <= a {
+			return false, errors.New("retained-word probe timing outside its source window")
+		}
+		if a >= s.NewEndMS+40 && a <= word.StartMS+300 && seamASRStartsWord(words, i, seamSpeechText(word.Text)) {
+			return true, nil
+		}
+	}
+	return false, fullErr
 }
 
 // Independent ASR protects the nearest original word and can veto additional
@@ -138,24 +238,24 @@ func validateSeamHypothesis(plan videoingest.RoughCutPlan, s roughcutSeam, w asr
 	oldTail := seamSpeechText(plan.Tokens[last].Text)
 	next := seamSpeechText(plan.Tokens[last+1].Text)
 	following := false
-	for _, seg := range h.Alternative {
-		for _, word := range seg.Words {
-			t := seamSpeechText(word.Text)
-			a, b := int64(math.Round(word.Start*1000)), int64(math.Round(word.End*1000))
-			if b <= a || a < w.StartMS || b > w.EndMS {
-				return errors.New("independent seam word clock outside request")
+	words := speechWords(h.Alternative)
+	for i, word := range words {
+		t := seamSpeechText(word.Text)
+		a, b := int64(math.Round(word.Start*1000)), int64(math.Round(word.End*1000))
+		if b <= a || a < w.StartMS || b > w.EndMS {
+			return errors.New("independent seam word clock outside request")
+		}
+		if t == "" {
+			continue
+		}
+		isNext := next != "" && seamASRStartsWord(words, i, next)
+		if a < s.NewEndMS+40 && b > s.OldEndMS {
+			if b > s.NewEndMS || (a >= s.OldEndMS && (isNext || b-a > 180 && !strings.HasSuffix(t, oldTail))) {
+				return errors.New("independent ASR found unaccounted speech at the proposed splice")
 			}
-			if t == "" {
-				continue
-			}
-			if a < s.NewEndMS+40 && b > s.OldEndMS {
-				if b > s.NewEndMS || (a >= s.OldEndMS && (t == next || b-a > 180 && !strings.HasSuffix(t, oldTail))) {
-					return errors.New("independent ASR found unaccounted speech at the proposed splice")
-				}
-			}
-			if a >= s.NewEndMS+40 && a <= plan.Tokens[last+1].StartMS+300 && next != "" && strings.HasPrefix(t, next) {
-				following = true
-			}
+		}
+		if a >= s.NewEndMS+40 && a <= plan.Tokens[last+1].StartMS+300 && isNext {
+			following = true
 		}
 	}
 	if !following || oldTail == "" {
@@ -164,7 +264,7 @@ func validateSeamHypothesis(plan videoingest.RoughCutPlan, s roughcutSeam, w asr
 	return nil
 }
 
-func applyRoughcutSeams(plan videoingest.RoughCutPlan, approval videoingest.CutApproval, speech videoingest.Speech, e roughcutSeamEvidence, h []asrHypothesis, ref artifact.Ref) (videoingest.RoughCutPlan, error) {
+func applyRoughcutSeams(plan videoingest.RoughCutPlan, approval videoingest.CutApproval, speech videoingest.Speech, e roughcutSeamEvidence, h []asrHypothesis, ref artifact.Ref, guard ...asrHypothesis) (videoingest.RoughCutPlan, error) {
 	windows, err := bindRoughcutSeams(plan, approval, speech, e.Manifest)
 	if err != nil {
 		return plan, err
@@ -176,18 +276,38 @@ func applyRoughcutSeams(plan videoingest.RoughCutPlan, approval videoingest.CutA
 	if err != nil {
 		return plan, err
 	}
-	out := plan
+	out, _, changed, err := prepareSeamOnset(plan, speech, e.Manifest, old)
+	if err != nil {
+		return plan, err
+	}
+	if changed != (e.ResultTranscript != nil) {
+		return plan, errors.New("no revised immutable transcript for a confirmed protected onset")
+	}
+	if changed {
+		if e.ResultTranscript.Validate() != nil || *e.ResultTranscript == plan.Transcript {
+			return plan, errors.New("invalid revised onset transcript")
+		}
+		out.Transcript = *e.ResultTranscript
+	}
 	out.Candidates = slices.Clone(plan.Candidates)
 	for i, s := range e.Manifest.Seams {
 		p := e.Proofs[i]
 		if p.Window != windows[i] || p.Audio.Validate() != nil || p.Audio.MediaType != "audio/wav" ||
-			p.Verdict.CandidateID != s.CandidateID || p.Verdict.Status != "verified_old_tail" ||
+			p.Verdict.CandidateID != s.CandidateID || p.Verdict.Status != "verified_old_tail" || p.Verdict.OnsetConfirmed != (s.Onset != nil) ||
 			strings.TrimSpace(p.Verdict.Reason) == "" || len(p.Verdict.Reason) > asrReviewReasonMaxBytes ||
 			p.Receipt.ID == "" || len(p.Receipt.RequestSHA256) != 64 || len(p.Receipt.ResponseSHA256) != 64 || p.Receipt.Reviewer == "" {
 			return plan, fmt.Errorf("%s: no exact bound actual-audio seam verdict", s.CandidateID)
 		}
-		if err := validateSeamHypothesis(plan, s, windows[i], h[i]); err != nil {
+		var g *asrHypothesis
+		if len(guard) == len(windows) {
+			g = &guard[i]
+		}
+		conflict, err := validateSeamReadback(out, old, s, windows[i], h[i], g)
+		if err != nil {
 			return plan, fmt.Errorf("%s: %w", s.CandidateID, err)
+		}
+		if p.Verdict.BoundaryDisagreementResolved != conflict {
+			return plan, fmt.Errorf("%s: independent timing conflict still needs an explicit actual-audio verdict", s.CandidateID)
 		}
 		k := slices.IndexFunc(out.Candidates, func(c videoingest.CutCandidate) bool { return c.ID == s.CandidateID })
 		out.Candidates[k].Range.EndMS = s.NewEndMS
@@ -277,6 +397,10 @@ func reviewRoughcutSeams(ctx context.Context, store artifact.Store, p *decisionP
 	if err != nil {
 		return plan, empty, approval, err
 	}
+	reviewedPlan, revisedSpeech, changedOnset, err := prepareSeamOnset(plan, speech, m, old.EDL)
+	if err != nil {
+		return plan, empty, approval, err
+	}
 	h, err := recognizeASRWindows(ctx, python, model, sourcePath, filepath.Join(root, "source-seam-asr"), speech, windows, asrWindowBatchLimit)
 	if err != nil {
 		return plan, empty, approval, err
@@ -288,10 +412,43 @@ func reviewRoughcutSeams(ctx context.Context, store artifact.Store, p *decisionP
 	if err != nil {
 		return plan, empty, approval, err
 	}
+	var guard []asrHypothesis
+	var guardRef *artifact.Ref
+	var needGuard bool
+	for i, seam := range m.Seams {
+		needGuard = needGuard || validateSeamHypothesis(reviewedPlan, seam, windows[i], h[i]) != nil
+	}
+	if needGuard {
+		var ws []asrWindow
+		for _, seam := range m.Seams {
+			w, _, err := seamGuardWindow(reviewedPlan, old.EDL, seam)
+			if err != nil {
+				return plan, empty, approval, err
+			}
+			ws = append(ws, w)
+		}
+		guard, err = recognizeASRWindows(ctx, python, model, sourcePath, filepath.Join(root, "source-seam-guard-asr"), speech, ws, asrWindowBatchLimit)
+		if err != nil {
+			return plan, empty, approval, err
+		}
+		if len(guard) != len(ws) {
+			return plan, empty, approval, errors.New("incomplete independent retained-phrase probe")
+		}
+		r, err := saveJSON(ctx, store, guard)
+		if err != nil {
+			return plan, empty, approval, err
+		}
+		guardRef = &r
+	}
 	proofs, err := parallelDecisions(ctx, p, len(windows), func(ctx context.Context, i int) (roughcutSeamProof, error) {
 		w, patch := windows[i], m.Seams[i]
 		var proof roughcutSeamProof
-		if err := validateSeamHypothesis(plan, patch, w, h[i]); err != nil {
+		var g *asrHypothesis
+		if len(guard) == len(windows) {
+			g = &guard[i]
+		}
+		conflict, err := validateSeamReadback(reviewedPlan, old.EDL, patch, w, h[i], g)
+		if err != nil {
 			return proof, fmt.Errorf("%s: %w", patch.CandidateID, err)
 		}
 		k := slices.IndexFunc(plan.Candidates, func(c videoingest.CutCandidate) bool { return c.ID == patch.CandidateID })
@@ -300,7 +457,11 @@ func reviewRoughcutSeams(ctx context.Context, store artifact.Store, p *decisionP
 		if err != nil {
 			return proof, err
 		}
-		a, b, err := seamWAVBounds(w.StartMS, patch.OldEndMS, patch.NewEndMS, next.EndMS, plan.Source.DurationMS)
+		clipStart := w.StartMS
+		if patch.Onset != nil {
+			clipStart = max(0, patch.OldEndMS-1600)
+		}
+		a, b, err := seamWAVBounds(clipStart, patch.OldEndMS, patch.NewEndMS, next.EndMS, plan.Source.DurationMS)
 		if err != nil {
 			return proof, fmt.Errorf("%s: %w", patch.CandidateID, err)
 		}
@@ -315,17 +476,20 @@ func reviewRoughcutSeams(ctx context.Context, store artifact.Store, p *decisionP
 		proof.Window, proof.Audio = w, clip
 		spec := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "source_retake_seam", Constraints: map[string]any{
 			"candidate_id": patch.CandidateID, "status_values": []string{"verified_old_tail", "uncertain", "reject"}, "reason_max_bytes": asrReviewReasonMaxBytes,
+			"requires_explicit_protected_onset_confirmation":             patch.Onset != nil,
+			"requires_expected_independent_boundary_conflict_resolution": conflict,
 		}}
 		input, err := decisionInput(map[string]any{"source_sha256": m.SourceSHA, "reviewed_transcript_sha256": m.TranscriptSHA,
 			"seam": patch, "actual_wav": clip, "wav_source_start_frame": a, "wav_source_end_frame": b, "nearest_original_word": plan.Tokens[last+1], "following_retained_word": next,
-			"reviewed_segments": speech.Segments[w.First:w.End], "independent_recognition": h[i]}, spec)
+			"reviewed_segments": speech.Segments[w.First:w.End], "independent_recognition": h[i], "short_retained_phrase_recognition": g, "independent_boundary_disagreement": conflict}, spec)
 		if err != nil {
 			return proof, err
 		}
-		prompt := "Listen to the actual ORIGINAL source WAV before judging this narrowly proposed right-edge change to an already-reviewed retake. Coordinates are source milliseconds, not output time. Verify that the added interval removes only the audible tail of the earlier discarded take and adjacent gap, without removing any later spoken syllable or needed context; the next take must begin intact. The `nearest_original_word` may itself be dropped by a separate approved cut; the `following_retained_word` is separately identified, and the WAV includes it. Listen through that retained word. Text ASR can support where the following words begin, not replace listening. Do not approve an unrelated filler, a pause-only speed edit, a clipped next word, or an ambiguous interval. If you cannot hear the WAV, return uncertain. Return {candidate_id,status,reason}; status verified_old_tail only when heard and safe, reject when unsafe, otherwise uncertain. No timestamps, text substitutions, or altered candidate ID. INPUT:\n" + string(input)
+		prompt := "Listen to the actual ORIGINAL source WAV before judging this narrowly proposed right-edge change to an already-reviewed retake. Coordinates are source milliseconds, not output time. Verify that the added interval removes only the audible tail of the earlier discarded take and adjacent gap, without removing any later spoken syllable or needed context; the next take must begin intact. The `nearest_original_word` may itself be dropped by a separate approved cut; the `following_retained_word` is separately identified, and the WAV includes it. Listen through that retained word. Text ASR can support where the following words begin, not replace listening. Do not approve an unrelated filler, a pause-only speed edit, a clipped next word, or an ambiguous interval. If you cannot hear the WAV, return uncertain. Return {candidate_id,status,reason}; status verified_old_tail only when heard and safe, reject when unsafe, otherwise uncertain. If protected_word_onset is supplied, additionally return protected_onset_confirmed:true only if the actual WAV has no part of that exact word before the proposed protected start and the whole word is audible from that start onward. For other cases omit that field. If independent_boundary_disagreement is true, return boundary_disagreement_resolved:true only if listening to the original unequivocally distinguishes the old tail, the proposed splice, and the full next retained word; in reason explain what you heard that resolves the recognition disagreement. Any unaccounted word or ambiguity requires uncertain or reject. Otherwise omit the field. No timestamps, text substitutions, or altered candidate ID. INPUT:\n" + string(input)
 		result, err := externalMediaDecisionWithReceipt(ctx, p, "source-asr-seam-review", prompt, []decisionMedia{{Bytes: raw, Type: "audio/wav", Role: "original source retake seam and later protected speech"}},
 			func(v roughcutSeamVerdict) error {
-				if v.CandidateID != patch.CandidateID || (v.Status != "verified_old_tail" && v.Status != "uncertain" && v.Status != "reject") ||
+				if v.CandidateID != patch.CandidateID || v.OnsetConfirmed != (patch.Onset != nil && v.Status == "verified_old_tail") ||
+					v.BoundaryDisagreementResolved != (conflict && v.Status == "verified_old_tail") || (v.Status != "verified_old_tail" && v.Status != "uncertain" && v.Status != "reject") ||
 					strings.TrimSpace(v.Reason) == "" || len(v.Reason) > asrReviewReasonMaxBytes {
 					return errors.New("invalid source seam verdict")
 				}
@@ -341,12 +505,24 @@ func reviewRoughcutSeams(ctx context.Context, store artifact.Store, p *decisionP
 	if err != nil || after != source {
 		return plan, empty, approval, errors.New("source changed during seam review")
 	}
-	e := roughcutSeamEvidence{Manifest: m, Approval: old.Approval, Hypotheses: measured, Proofs: proofs}
+	e := roughcutSeamEvidence{Manifest: m, Approval: old.Approval, Hypotheses: measured, Proofs: proofs, GuardHypotheses: guardRef}
+	if changedOnset {
+		for _, proof := range proofs {
+			if proof.Verdict.Status != "verified_old_tail" {
+				return plan, empty, approval, errors.New("no complete audible seam approval; original onset remains in force")
+			}
+		}
+		saved, err := saveJSON(ctx, store, revisedSpeech)
+		if err != nil {
+			return plan, empty, approval, err
+		}
+		e.ResultTranscript = &saved
+	}
 	ref, err := saveJSON(ctx, store, e)
 	if err != nil {
 		return plan, empty, approval, err
 	}
-	out, err := applyRoughcutSeams(plan, approval, speech, e, h, ref)
+	out, err := applyRoughcutSeams(plan, approval, speech, e, h, ref, guard...)
 	if err != nil {
 		return plan, empty, approval, err
 	}
@@ -358,15 +534,33 @@ func reviewRoughcutSeams(ctx context.Context, store artifact.Store, p *decisionP
 	return out, next, approval, writeLocalVideoJSON(filepath.Join(root, "roughcut-seam-review-ref.json"), ref)
 }
 
-func replayRoughcutSeams(ctx context.Context, store artifact.Store, plan videoingest.RoughCutPlan, speech videoingest.Speech,
-	ref artifact.Ref) (videoingest.RoughCutPlan, error) {
+func replayRoughcutSeams(ctx context.Context, store artifact.Store, source string, tools videoingest.FFmpegToolchain,
+	plan videoingest.RoughCutPlan, supplied videoingest.Speech, ref artifact.Ref) (videoingest.RoughCutPlan, error) {
 	e, err := artifact.ReadJSON[roughcutSeamEvidence](ctx, store, ref, maxArtifact)
 	if err != nil {
 		return plan, err
 	}
 	d, original, a, err := loadRoughcutSeamPrior(ctx, store, e.Manifest)
-	if err != nil || d.Approval != e.Approval || !sameRoughcutPlanExceptToolVersions(plan, original) {
+	if err != nil || d.Approval != e.Approval || original.SeamReview != nil || original.Source != plan.Source {
 		return plan, errors.New("seam replay original source plan differs")
+	}
+	speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, original.Transcript, maxArtifact)
+	if err != nil {
+		return plan, err
+	}
+	base, err := rebuildRoughCutPlan(ctx, store, source, tools, speech, original)
+	if err != nil || !sameRoughcutPlanExceptToolVersions(base, original) {
+		return plan, fmt.Errorf("original seam plan no longer matches measured source: %v", err)
+	}
+	_, expected, changed, err := prepareSeamOnset(base, speech, e.Manifest, d.EDL)
+	if err != nil || changed != (e.ResultTranscript != nil) || !sameRecipeJSON(supplied, expected) {
+		return plan, errors.New("seam transcript differs from exactly reviewed source words")
+	}
+	if changed {
+		stored, err := artifact.ReadJSON[videoingest.Speech](ctx, store, *e.ResultTranscript, maxArtifact)
+		if err != nil || !sameRecipeJSON(stored, expected) || plan.Transcript != *e.ResultTranscript {
+			return plan, errors.New("immutable revised protected onset differs from replay")
+		}
 	}
 	h, err := artifact.ReadJSON[[]asrHypothesis](ctx, store, e.Hypotheses, maxArtifact)
 	if err != nil {
@@ -381,7 +575,14 @@ func replayRoughcutSeams(ctx context.Context, store artifact.Store, plan videoin
 			return plan, err
 		}
 	}
-	return applyRoughcutSeams(plan, a, speech, e, h, ref)
+	var guard []asrHypothesis
+	if e.GuardHypotheses != nil {
+		guard, err = artifact.ReadJSON[[]asrHypothesis](ctx, store, *e.GuardHypotheses, maxArtifact)
+		if err != nil {
+			return plan, err
+		}
+	}
+	return applyRoughcutSeams(base, a, speech, e, h, ref, guard...)
 }
 
 // The first-run scan can stop before producing a flawed render. That case

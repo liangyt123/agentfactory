@@ -40,7 +40,7 @@ func replayASRWindowReview(ctx context.Context, store artifact.Store, source vid
 		if err != nil {
 			return empty, err
 		}
-		fused, err := fuseASRFocus(base, source, windows[i], probes, f.Decision, f.Targets...)
+		fused, err := fuseASRFocusForReplay(base, source, windows[i], probes, f.Decision, f.ContextVersion, f.Targets...)
 		if err != nil {
 			return empty, err
 		}
