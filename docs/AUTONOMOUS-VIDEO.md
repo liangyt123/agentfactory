@@ -75,3 +75,15 @@ selective rendering, and automatic cross-source admission remain unresolved.
 Review sends bounded reference and per-scene evidence through the external host. When the configured bridge supports video, it may inspect continuous A/V clips. Otherwise, template motion and scene review use source-bound ordered JPEG contact sheets plus synchronized WAV clips, never MP4 attachments. This fallback does not establish behavior between sampled frames; the reviewer must mark unsupported motion or continuity claims uncertain. Motion, sound and continuity must pass along with composition, relevance, legibility and style. Missing audio review or insufficient visual evidence blocks acceptance. The publication gate consumes both independent review receipts and the matching actual render; it never accepts merely because a renderer completed. This is not a held-out-source skill test. The scene program cannot yet repair sound defects, so they block the cycle explicitly. No native provider segment-resume claim is made for changed scene plans.
 
 Development-cycle failures are now indexed by exact reference video hash in the same private artifact root, automatically recalled by subsequent template production runs. Only bounded failure-case IDs, actual plan mechanism categories and failed editorial dimensions enter prompts; no prior speech, stills or held-out labels are reused for optimization. This is a negative-experience hint, not a claim of causality or skill admission. Reusing the same artifact store enables recall.
+
+
+## Reuse a reviewed reference study
+
+Use `-template-reviewer-revision` only when the authorized reviewer/model
+revision is stable and known. Reusing the same reference content and private
+artifact store can skip reference measurement and visual/motion review for a
+subsequent order. The key also binds the application, renderer, media tool
+executables and decision route; a hit rechecks the private evidence bytes
+and current reviewed modalities. A missing entry is a normal fresh study;
+a conflicting or corrupt entry is never admitted. Do not reuse an order's
+speech, decisions, compiled storyboard, independent holdout or final video.

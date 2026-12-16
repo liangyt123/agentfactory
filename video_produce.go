@@ -223,6 +223,7 @@ func runVideoProduce(args []string) (retErr error) {
 	wikiRoot := fs.String("resource2skill-wiki", os.Getenv("AF_RESOURCE2SKILL_WIKI"), "private Resource2Skill video wiki")
 	output := fs.String("output", "", "new private run directory")
 	artifacts := fs.String("artifacts", "data/artifacts", "local artifact store")
+	templateReviewRevision := fs.String("template-reviewer-revision", "", "pinned external reviewer revision enabling exact reference reuse")
 	model := fs.String("model-dir", "", "already downloaded faster-whisper model directory")
 	python := fs.String("python", "python3", "local Python with faster-whisper")
 	language := fs.String("language", "zh", "ASR language")
@@ -859,6 +860,32 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		var profile templateReference
 		checkpointStage := ""
+		var reuse templateReuseContext
+		reuseRoot := filepath.Join(*artifacts, "template-reuse-v1")
+		if *templateReviewRevision != "" && resume.TemplateProfile == "" {
+			reuse, err = newTemplateReuseContext(templateSource.SHA256, *templateReviewRevision, *executable, *entry, retakeModel)
+			if err != nil {
+				return err
+			}
+			prior, ok, err := loadReusableTemplate(ctx, store, reuseRoot, reuse)
+			if err != nil {
+				return fmt.Errorf("validate exact template reuse: %w", err)
+			}
+			if ok {
+				if prior.Rhythm.SourceSHA == identity.SHA256 {
+					return errors.New("template is not independent of raw input")
+				}
+				profile, checkpointStage = prior, "motion"
+				ref, err := saveJSON(ctx, store, profile)
+				if err != nil {
+					return err
+				}
+				if err := writeVideoTemplateCheckpoint(root, "motion", templateSource.SHA256, ref); err != nil {
+					return err
+				}
+				fmt.Fprintln(os.Stderr, "Reused exact reference study; independent acceptance remains fresh")
+			}
+		}
 		if resume.TemplateProfile != "" {
 			checkpoint, err := readVideoTemplateCheckpoint(resume.TemplateProfile)
 			if err != nil {
@@ -882,7 +909,7 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			checkpointStage = checkpoint.Stage
 			fmt.Fprintf(os.Stderr, "Resuming template production checkpoint: stage=%s sha256=%s\n", checkpointStage, templateSource.SHA256)
-		} else {
+		} else if checkpointStage == "" {
 			setLocalVideoStage(&report, "template_measurement")
 			profile, err = measureTemplateReference(ctx, videoingest.HyperFrames{Executable: *executable, Entry: *entry}, *template)
 			if err != nil {
@@ -933,6 +960,11 @@ func runVideoProduce(args []string) (retErr error) {
 				return err
 			}
 			checkpointStage = "motion"
+		}
+		if reuse.Revision != "" && checkpointStage == "motion" {
+			if err := saveReusableTemplate(ctx, store, reuseRoot, reuse, profile); err != nil {
+				return fmt.Errorf("save exact template reuse: %w", err)
+			}
 		}
 		if checkpointStage != "profile" {
 			setLocalVideoStage(&report, "template_skill_discovery")
