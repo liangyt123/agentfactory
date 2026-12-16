@@ -361,6 +361,9 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == "director-cycle" {
 		return runDirectorCycle(args[1:])
 	}
+	if len(args) > 0 && args[0] == "template-opening-evidence" {
+		return runOpeningEvidence(args[1:], os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "template-narrative-plan" {
 		return runNarrativePlan(args[1:], os.Stdout)
 	}

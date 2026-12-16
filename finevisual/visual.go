@@ -136,6 +136,9 @@ func Inspect(s Sample, source, rendered []byte) (Observation, error) {
 	return o, nil
 }
 
+// OpeningMediaHash snapshots the local visual evidence source without requiring audio.
+func OpeningMediaHash(path string) (string, error) { return fileHash(path) }
+
 func fileHash(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
