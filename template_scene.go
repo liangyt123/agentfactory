@@ -94,6 +94,7 @@ func smoothShotCadence(in []int64) []int64 {
 }
 
 type templateSceneEvidence struct {
+	DisplayPolicy    string                   `json:"caption_display_policy,omitempty"`
 	StoryboardPolicy string                   `json:"storyboard_policy,omitempty"`
 	TimingPolicy     string                   `json:"timing_policy,omitempty"`
 	Reference        artifact.Ref             `json:"reference"`
@@ -170,6 +171,7 @@ func templateSlotsWithCadence(p videoingest.EditingPlan, shotFrames int64, caden
 
 func sceneBaseDigest(record hfPlanRecord) (string, error) {
 	record.SceneEvidence = nil
+	record.Plan.CaptionTailJoins = nil
 	record.Plan.SceneProgram = nil
 	raw, err := json.Marshal(record)
 	if err != nil {
@@ -225,6 +227,19 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	}
 	if validateTemplateSceneProgram(e.Program, record.Plan) != nil || !sameRecipeJSON(e.Mechanisms, usedSceneMechanisms(e.Program)) {
 		return record, errors.New("scene mechanism usage evidence differs from program")
+	}
+	if e.DisplayPolicy != "" {
+		if e.DisplayPolicy != videoingest.CaptionDisplayPolicy {
+			return record, errors.New("unsupported caption display policy")
+		}
+		speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, record.Transcript, maxArtifact)
+		if err != nil {
+			return record, err
+		}
+		record.Plan.CaptionTailJoins = nil
+		if err := record.Plan.BindCaptionDisplay(speech); err != nil {
+			return record, err
+		}
 	}
 	record.Plan.SceneProgram = &e.Program
 	record.SceneEvidence = &ref
@@ -537,7 +552,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err := validateTemplateSceneProgram(program, record.Plan); err != nil {
 		return record, err
 	}
-	ref, err := saveJSON(ctx, store, templateSceneEvidence{StoryboardPolicy: storyboardPolicy, TimingPolicy: directorTimingPolicy, Reference: reference, Base: base, Program: program, Model: cfg.identity(), Mechanisms: usedSceneMechanisms(program)})
+	ref, err := saveJSON(ctx, store, templateSceneEvidence{DisplayPolicy: videoingest.CaptionDisplayPolicy, StoryboardPolicy: storyboardPolicy, TimingPolicy: directorTimingPolicy, Reference: reference, Base: base, Program: program, Model: cfg.identity(), Mechanisms: usedSceneMechanisms(program)})
 	if err != nil {
 		return record, err
 	}

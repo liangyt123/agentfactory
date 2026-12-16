@@ -55,17 +55,18 @@ type EditingCard struct {
 }
 
 type EditingPlan struct {
-	SchemaVersion    string           `json:"schema_version"`
-	SourceSHA256     string           `json:"source_sha256"`
-	SourceDurationMS int64            `json:"source_duration_ms"`
-	Frames           int64            `json:"frames"`
-	FPS              int              `json:"fps"`
-	Width            int              `json:"width"`
-	Height           int              `json:"height"`
-	Layout           string           `json:"layout"`
-	Title            string           `json:"title"`
-	Captions         []EditingCaption `json:"captions"`
-	Cards            []EditingCard    `json:"cards,omitempty"`
+	SchemaVersion    string            `json:"schema_version"`
+	SourceSHA256     string            `json:"source_sha256"`
+	SourceDurationMS int64             `json:"source_duration_ms"`
+	Frames           int64             `json:"frames"`
+	FPS              int               `json:"fps"`
+	Width            int               `json:"width"`
+	Height           int               `json:"height"`
+	Layout           string            `json:"layout"`
+	Title            string            `json:"title"`
+	CaptionTailJoins []CaptionTailJoin `json:"caption_tail_joins,omitempty"`
+	Captions         []EditingCaption  `json:"captions"`
+	Cards            []EditingCard     `json:"cards,omitempty"`
 
 	Assets       []fineassets.Placement `json:"assets,omitempty"`
 	SceneProgram *SceneProgram          `json:"scene_program,omitempty"`
@@ -187,6 +188,9 @@ func (p EditingPlan) Validate() error {
 		}
 		last = c.EndFrame
 	}
+	if _, err := p.DisplayCaptions(); err != nil {
+		return err
+	}
 	if len(p.Cards) > 300 || (editingBaseLayout(p.Layout) != "explain" && len(p.Cards) != 0) {
 		return errors.New("invalid editing card count or layout")
 	}
@@ -233,6 +237,9 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	if p.SceneProgram != nil {
 		b.WriteString("#presenter-wrap{position:absolute;left:0;top:0;width:720px;height:1280px;overflow:hidden;z-index:10}#presenter-wrap #presenter{left:0;top:0;width:100%;height:100%;border:0;border-radius:0;object-fit:cover}#root>.caption{z-index:100}#root>#title{z-index:90}#root>.quote{z-index:65}#root>img[id^=illustration-]{z-index:64!important}#root>div[id^=illustration-label-]{z-index:66!important}")
 	}
+	if len(p.CaptionTailJoins) > 0 {
+		b.WriteString(".caption-tail-joined{font-size:31px;white-space:nowrap}.caption-tail-large{font-size:40px;white-space:nowrap}")
+	}
 	b.WriteString("</style></head><body>")
 	duration := hfSeconds(p.Frames)
 	fmt.Fprintf(&b, "<div id=\"root\" data-composition-id=\"root\" data-start=\"0\" data-duration=\"%s\" data-width=\"720\" data-height=\"1280\" data-fps=\"30\" data-no-timeline=\"true\">", duration)
@@ -251,9 +258,21 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
 	}
 	compileEditingAssets(&b, p)
-	for i, c := range p.Captions {
-		fmt.Fprintf(&b, "<div id=\"caption-%04d\" class=\"clip caption\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"2\" data-layout-allow-overlap=\"true\">%s</div>",
-			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
+	display, err := p.DisplayCaptions()
+	if err != nil {
+		return "", err
+	}
+	for i, c := range display {
+		class, rendered := "clip caption", html.EscapeString(c.Text)
+		if c.BreakAfter > 0 {
+			r := []rune(c.Text)
+			rendered = html.EscapeString(string(r[:c.BreakAfter])) + "<br>" + html.EscapeString(string(r[c.BreakAfter:]))
+			class += " caption-tail-joined"
+			if strings.HasSuffix(p.Layout, "-large-caption") {
+				class += " caption-tail-large"
+			}
+		}
+		fmt.Fprintf(&b, "<div id=\"caption-%04d\" class=\"%s\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"2\" data-layout-allow-overlap=\"true\">%s</div>", i+1, class, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), rendered)
 	}
 	if p.SceneProgram != nil {
 		compileSceneProgram(&b, p)

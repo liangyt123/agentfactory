@@ -284,6 +284,10 @@ func reviewTemplateScenes(ctx context.Context, store artifact.Store, p *decision
 	if err != nil || before.SHA256 != sha {
 		return nil, errors.New("review candidate changed")
 	}
+	display, err := plan.DisplayCaptions()
+	if err != nil {
+		return nil, err
+	}
 	var all []sceneVisualVerdict
 	scenes := plan.SceneProgram.Scenes
 	batchSize := 4
@@ -308,9 +312,9 @@ func reviewTemplateScenes(ctx context.Context, store artifact.Store, p *decision
 		for j := i; j < min(i+batchSize, len(scenes)); j++ {
 			s := scenes[j]
 			var captions []videoingest.EditingCaption
-			for _, c := range plan.Captions {
+			for _, c := range display {
 				if c.StartFrame < s.EndFrame && c.EndFrame > s.StartFrame {
-					captions = append(captions, c)
+					captions = append(captions, c.EditingCaption)
 				}
 			}
 			offsets := []int64{1, 3}

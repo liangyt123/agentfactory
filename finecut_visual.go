@@ -18,8 +18,12 @@ func measureFinePlan(ctx context.Context, plan videoingest.EditingPlan, source, 
 	if err := plan.Validate(); err != nil {
 		return finevisual.Report{}, err
 	}
-	intervals := make([]finevisual.Interval, 0, len(plan.Captions))
-	for _, c := range plan.Captions {
+	display, err := plan.DisplayCaptions()
+	if err != nil {
+		return finevisual.Report{}, err
+	}
+	intervals := make([]finevisual.Interval, 0, len(display))
+	for _, c := range display {
 		intervals = append(intervals, finevisual.Interval{Start: c.StartFrame, End: c.EndFrame})
 	}
 	rendered := plan.RenderedQuoteCards()
