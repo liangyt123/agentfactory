@@ -56,6 +56,14 @@ func TestBuildEditingPlanUsesMeasuredSegmentWhenWordTimingFallbackIsExplicit(t *
 	}
 }
 
+func TestCompiledCaptionBalancesWrappingWithoutChangingText(t *testing.T) {
+	p := EditingPlan{SchemaVersion: EditingPlanSchema, SourceSHA256: strings.Repeat("a", 64), SourceDurationMS: 3000, Frames: 90, FPS: 30, Width: 720, Height: 1280, Layout: "full", Captions: []EditingCaption{{StartFrame: 0, EndFrame: 90, Text: "测试字幕需要保留原来的换行内容"}}}
+	page, err := CompileHyperFrames(p)
+	if err != nil || !strings.Contains(page, "text-wrap:balance;overflow-wrap:anywhere") || !strings.Contains(page, p.Captions[0].Text) {
+		t.Fatal("timed caption lost its display policy or original text", err)
+	}
+}
+
 func TestHyperFramesChecksRequireActualBrowserPass(t *testing.T) {
 	lint := []byte(`{"errorCount":0}`)
 	if err := validHyperFramesChecks(lint, []byte(`{"ok":true,"browserSkipped":false}`)); err != nil {
