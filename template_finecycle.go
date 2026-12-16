@@ -17,13 +17,26 @@ import (
 )
 
 type templateFineAttempt struct {
-	Plan         artifact.Ref         `json:"plan"`
-	Render       artifact.Ref         `json:"render"`
-	Rhythm       finevisual.Rhythm    `json:"rhythm"`
-	Visual       finevisual.Report    `json:"visual"`
-	Editorial    []sceneVisualVerdict `json:"editorial"`
-	Screen       *artifact.Ref        `json:"screen,omitempty"`
-	ScreenReview *artifact.Ref        `json:"screen_review,omitempty"`
+	Plan            artifact.Ref         `json:"plan"`
+	Render          artifact.Ref         `json:"render"`
+	Rhythm          finevisual.Rhythm    `json:"rhythm"`
+	Visual          finevisual.Report    `json:"visual"`
+	Editorial       []sceneVisualVerdict `json:"editorial"`
+	EditorialStatus string               `json:"editorial_status,omitempty"`
+	Screen          *artifact.Ref        `json:"screen,omitempty"`
+	ScreenReview    *artifact.Ref        `json:"screen_review,omitempty"`
+}
+
+const editorialNotRunObjectiveFailure = "not_run_objective_failure"
+
+func (a templateFineAttempt) screenCases(ref finevisual.Rhythm, sceneCount int) ([]productioncycle.CaseResult, bool) {
+	rhythmOK, pixelsOK := finevisual.RhythmScreen(ref, a.Rhythm), a.Visual.Passed
+	skipped := !rhythmOK || !pixelsOK
+	return []productioncycle.CaseResult{
+		{ID: "rhythm_screen", Passed: rhythmOK},
+		{ID: "sampled_visual", Passed: pixelsOK},
+		{ID: "editorial_av", Passed: !skipped && visualVerdictsPassed(a.Editorial, sceneCount)},
+	}, skipped
 }
 
 // Select scene batches using actual measured failed windows or pixel
@@ -241,6 +254,29 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 				}
 			}
 		}
+		// Keep the measured failed attempt and its repair evidence before any
+		// external review. A skipped review cannot approve the candidate.
+		a := templateFineAttempt{Plan: candidate, Render: rref, Rhythm: rhythm, Visual: visual}
+		sceneCount := len(record.Plan.SceneProgram.Scenes)
+		cases, skipped := a.screenCases(ref, sceneCount)
+		if skipped {
+			identity, verifyErr := videoingest.RoughCutSource(ctx, path, videoingest.FFmpegToolchain{})
+			if verifyErr != nil || identity.SHA256 != r.Receipt.VideoSHA256 || a.Visual.VideoSHA != identity.SHA256 {
+				return v, errors.New("candidate changed during objective screening")
+			}
+			screenRef, saveErr := saveJSON(ctx, store, screen)
+			if saveErr != nil {
+				return v, saveErr
+			}
+			a.Screen, a.EditorialStatus = &screenRef, editorialNotRunObjectiveFailure
+			v.Receipt, err = saveJSON(ctx, store, a)
+			if err != nil {
+				return v, err
+			}
+			attempts[candidate] = v.Receipt
+			v.Cases = cases
+			return v, nil
+		}
 		if err := sampleScreenRisks(ctx, store, path, record.Plan, &screen); err != nil {
 			return v, err
 		}
@@ -272,13 +308,13 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		if err != nil {
 			return v, err
 		}
-		a := templateFineAttempt{Plan: candidate, Render: rref, Rhythm: rhythm, Visual: visual, Editorial: items, Screen: &screenRef, ScreenReview: screenReview}
+		a.Editorial, a.Screen, a.ScreenReview = items, &screenRef, screenReview
 		v.Receipt, err = saveJSON(ctx, store, a)
 		if err != nil {
 			return v, err
 		}
 		attempts[candidate] = v.Receipt
-		v.Cases = []productioncycle.CaseResult{{ID: "rhythm_screen", Passed: finevisual.RhythmScreen(ref, rhythm)}, {ID: "sampled_visual", Passed: visual.Passed}, {ID: "editorial_av", Passed: visualVerdictsPassed(items, len(record.Plan.SceneProgram.Scenes))}}
+		v.Cases, _ = a.screenCases(ref, sceneCount)
 		return v, nil
 	}
 	opt.Repair = func(ctx context.Context, candidate, suite artifact.Ref, last productioncycle.Verification) (artifact.Ref, error) {

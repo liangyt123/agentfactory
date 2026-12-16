@@ -105,6 +105,9 @@ func loadSceneExperience(ctx context.Context, store artifact.Store, root, refere
 		if err != nil {
 			return nil, err
 		}
+		if f.Case == "editorial_av" && a.EditorialStatus == editorialNotRunObjectiveFailure {
+			continue
+		}
 		p, err := artifact.ReadJSON[hfPlanRecord](ctx, store, a.Plan, maxArtifact)
 		if err != nil || p.SceneEvidence == nil || p.Plan.SceneProgram == nil || p.Plan.Validate() != nil {
 			return nil, errors.New("prior experience is not an executable scene plan")
