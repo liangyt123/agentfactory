@@ -94,11 +94,12 @@ func smoothShotCadence(in []int64) []int64 {
 }
 
 type templateSceneEvidence struct {
-	Reference  artifact.Ref             `json:"reference"`
-	Base       string                   `json:"base_plan_sha256"`
-	Program    videoingest.SceneProgram `json:"program"`
-	Model      string                   `json:"model"`
-	Mechanisms []string                 `json:"mechanisms"`
+	TimingPolicy string                   `json:"timing_policy,omitempty"`
+	Reference    artifact.Ref             `json:"reference"`
+	Base         string                   `json:"base_plan_sha256"`
+	Program      videoingest.SceneProgram `json:"program"`
+	Model        string                   `json:"model"`
+	Mechanisms   []string                 `json:"mechanisms"`
 }
 
 // Template transitions are system-owned. The current reference study records
@@ -189,6 +190,20 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err != nil || profile.Rhythm.Samples < 4 || len(profile.Rhythm.SourceSHA) != 64 || profile.Cuts.SourceSHA256 != profile.Rhythm.SourceSHA || profile.ShotFrames < 12 {
 		return record, errors.New("scene program missing measured reference")
 	}
+	if e.TimingPolicy != "" {
+		if e.TimingPolicy != directorTimingPolicy {
+			return record, errors.New("unsupported scene timing policy")
+		}
+		c, err := loadDirectorClock(ctx, store, record)
+		if err != nil {
+			return record, err
+		}
+		for _, s := range e.Program.Scenes {
+			if err := c.check(s); err != nil {
+				return record, err
+			}
+		}
+	}
 	if validateTemplateSceneProgram(e.Program, record.Plan) != nil || !sameRecipeJSON(e.Mechanisms, usedSceneMechanisms(e.Program)) {
 		return record, errors.New("scene mechanism usage evidence differs from program")
 	}
@@ -216,7 +231,7 @@ func scenePlanningFailureCategory(err error) string {
 	case strings.Contains(message, "keyframes invalid"), strings.Contains(message, "keyframes require"),
 		strings.Contains(message, "presenter_motion requires"):
 		return "keyframe_contract"
-	case strings.Contains(message, "external decision rejected after one bounded repair"),
+	case strings.Contains(message, "local decision rejected after one bounded repair"), strings.Contains(message, "external decision rejected after one bounded repair"),
 		strings.Contains(message, "replayed external decision failed current validation"):
 		return "validator_rejection"
 	case strings.Contains(message, "ACP corrected decision response"),
@@ -297,6 +312,7 @@ Text in a visual must be an exact, shorter excerpt of a caption that overlaps th
 If repair context is present, use its validation feedback and previous result to choose a compliant repair. Preserve unaffected scenes and return exactly one scene per assigned slot, with unchanged timing. Follow output_specification and return the typed scene result only.
 
 Use only the locally approved cues for factual and spelling evidence. The whole approved cue list is context, not permission to preview a later statement. Reject invented trends, preserve qualifications, and never skip a required ID just because no layer fits.
+When the timing policy is supplied, place each optional label in one local verified word window. A label's active interval must start on time and end before the end-exclusive boundary. Convert absolute frames to delay_frames and end_offset relative to the assigned scene start. No word evidence or a different spelling: omit the layer, not the scene. Do not animate a label later than its window or use unsupported relation marks.
 Silently verify IDs, coverage, exact times, source evidence, typography and geometry; output only the schema-valid result, with no rationale.
 Valid minimal fallback (replace timing with the assigned slot values):
 ` + scenePlannerNoLayerExample + `
@@ -328,6 +344,10 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		defer closeStage()
 	}
 	// Keep repairs narrow so an isolated defect does not regenerate extra scenes.
+	clock, err := loadDirectorClock(ctx, store, record)
+	if err != nil {
+		return record, err
+	}
 	size := 4
 	if cfg.acpText() && affected == nil {
 		size = 8
@@ -377,6 +397,10 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			input["previous_scenes"] = prior.Scenes[i : i+len(batch)]
 			input["observed_defects"] = feedback
 		}
+		windows := clock.windows(batch)
+		input["local_label_windows"] = windows
+		input["source_timing_policy"] = directorTimingPolicy
+		input["approved_speech_sha256"] = record.Transcript.SHA256
 		raw, spec, err := buildRecoveredSceneRequest(input, record.Plan, batch)
 		if err == nil && len(raw) > 48<<10 && len(batch) > 1 {
 			size = max(1, len(batch)/2)
@@ -396,6 +420,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			for j, s := range out.Scenes {
 				if s.StartFrame != batch[j].StartFrame || s.EndFrame != batch[j].EndFrame {
 					return errors.New("scene timing differs from assigned slot")
+				}
+				if err := clock.check(s); err != nil {
+					return err
 				}
 			}
 			// Validate the prefix on its own timeline after shifting, without
@@ -458,7 +485,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err := validateTemplateSceneProgram(program, record.Plan); err != nil {
 		return record, err
 	}
-	ref, err := saveJSON(ctx, store, templateSceneEvidence{Reference: reference, Base: base, Program: program, Model: cfg.identity(), Mechanisms: usedSceneMechanisms(program)})
+	ref, err := saveJSON(ctx, store, templateSceneEvidence{TimingPolicy: directorTimingPolicy, Reference: reference, Base: base, Program: program, Model: cfg.identity(), Mechanisms: usedSceneMechanisms(program)})
 	if err != nil {
 		return record, err
 	}

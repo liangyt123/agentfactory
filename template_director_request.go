@@ -14,6 +14,14 @@ func buildRecoveredSceneRequest(input map[string]any, p videoingest.EditingPlan,
 	if len(batch) == 0 {
 		return nil, spec, errors.New("missing scene assignment")
 	}
+	if input["source_timing_policy"] != nil {
+		spec.RequiredInputFields = append(spec.RequiredInputFields, "source_timing_policy", "approved_speech_sha256", "local_label_windows")
+		spec.Constraints = struct {
+			videoingest.SceneGeometryLimits
+			MinimumHold int64 `json:"min_label_hold_frames"`
+			MaximumLag  int64 `json:"max_label_lag_frames"`
+		}{videoingest.SceneGeometryContract(), directorLabelHold, directorLabelLag}
+	}
 	ids := make([]int64, 0, len(batch))
 	for i, s := range batch {
 		if s.StartFrame < 0 || s.EndFrame <= s.StartFrame || s.EndFrame > p.Frames || i > 0 && s.StartFrame != batch[i-1].EndFrame {
