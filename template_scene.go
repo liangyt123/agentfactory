@@ -94,12 +94,13 @@ func smoothShotCadence(in []int64) []int64 {
 }
 
 type templateSceneEvidence struct {
-	TimingPolicy string                   `json:"timing_policy,omitempty"`
-	Reference    artifact.Ref             `json:"reference"`
-	Base         string                   `json:"base_plan_sha256"`
-	Program      videoingest.SceneProgram `json:"program"`
-	Model        string                   `json:"model"`
-	Mechanisms   []string                 `json:"mechanisms"`
+	StoryboardPolicy string                   `json:"storyboard_policy,omitempty"`
+	TimingPolicy     string                   `json:"timing_policy,omitempty"`
+	Reference        artifact.Ref             `json:"reference"`
+	Base             string                   `json:"base_plan_sha256"`
+	Program          videoingest.SceneProgram `json:"program"`
+	Model            string                   `json:"model"`
+	Mechanisms       []string                 `json:"mechanisms"`
 }
 
 // Template transitions are system-owned. The current reference study records
@@ -197,6 +198,24 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		c, err := loadDirectorClock(ctx, store, record)
 		if err != nil {
 			return record, err
+		}
+		if e.StoryboardPolicy != "" {
+			if e.StoryboardPolicy != measuredStoryboardPolicy {
+				return record, errors.New("unsupported storyboard policy")
+			}
+			from := templateSlotsWithCadence(record.Plan, profile.ShotFrames, profile.ShotCadence)
+			if len(from) != len(e.Program.Scenes) {
+				return record, errors.New("storyboard lost exact slot coverage")
+			}
+			for i, slot := range from {
+				got := e.Program.Scenes[i]
+				if got.StartFrame != slot.StartFrame || got.EndFrame != slot.EndFrame {
+					return record, errors.New("storyboard slot boundary differs from source")
+				}
+				if fixed, ok := c.measuredShot(slot); ok && !sameRecipeJSON(fixed, got) {
+					return record, errors.New("host-owned measurement differs from bound storyboard")
+				}
+			}
 		}
 		for _, s := range e.Program.Scenes {
 			if err := c.check(s); err != nil {
@@ -352,9 +371,42 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if cfg.acpText() && affected == nil {
 		size = 8
 	}
+	var storyboardPolicy string
+	reserved := map[int]videoingest.Scene{}
+	if prior == nil {
+		storyboardPolicy = measuredStoryboardPolicy
+	} else if record.SceneEvidence != nil {
+		prev, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *record.SceneEvidence, maxArtifact)
+		if err != nil {
+			return record, err
+		}
+		storyboardPolicy = prev.StoryboardPolicy
+	}
+	if storyboardPolicy == measuredStoryboardPolicy {
+		for i, slot := range slots {
+			if shot, ok := clock.measuredShot(slot); ok {
+				reserved[i] = shot
+			}
+		}
+	}
 	compactFallbackStart := int64(-1)
 	for i := 0; i < len(slots); {
-		batch := slots[i:min(i+size, len(slots))]
+		if shot, ok := reserved[i]; ok {
+			if affected[i] {
+				return record, recovery.Permanent(errors.New("independent review rejected a source-bound measurement; repair source evidence instead of regenerating unchanged artwork"))
+			}
+			program.Scenes = append(program.Scenes, shot)
+			i++
+			continue
+		}
+		end := min(i+size, len(slots))
+		for j := i + 1; j < end; j++ {
+			if _, ok := reserved[j]; ok {
+				end = j
+				break
+			}
+		}
+		batch := slots[i:end]
 		compactFallback := len(batch) == 1 && compactFallbackStart == batch[0].StartFrame
 		input, err := templateScenePlanningContext(ctx, store, profile, rhythm, batch)
 		if err != nil {
@@ -485,7 +537,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err := validateTemplateSceneProgram(program, record.Plan); err != nil {
 		return record, err
 	}
-	ref, err := saveJSON(ctx, store, templateSceneEvidence{TimingPolicy: directorTimingPolicy, Reference: reference, Base: base, Program: program, Model: cfg.identity(), Mechanisms: usedSceneMechanisms(program)})
+	ref, err := saveJSON(ctx, store, templateSceneEvidence{StoryboardPolicy: storyboardPolicy, TimingPolicy: directorTimingPolicy, Reference: reference, Base: base, Program: program, Model: cfg.identity(), Mechanisms: usedSceneMechanisms(program)})
 	if err != nil {
 		return record, err
 	}
