@@ -33,10 +33,15 @@ type narrativeTarget struct {
 	Assets     []narrativeTargetAsset       `json:"approved_assets"`
 }
 type narrativeTargetAsset struct {
-	ID       string            `json:"id"`
-	Usage    string            `json:"usage"`
-	Cue      int               `json:"subject_cue_id"`
-	Evidence templaterules.Ref `json:"approved_asset"`
+	Active   *narrativeAssetLifetime `json:"authorized_lifetime,omitempty"`
+	ID       string                  `json:"id"`
+	Usage    string                  `json:"usage"`
+	Cue      int                     `json:"subject_cue_id"`
+	Evidence templaterules.Ref       `json:"approved_asset"`
+}
+type narrativeAssetLifetime struct {
+	From  int64 `json:"start_frame"`
+	Until int64 `json:"end_exclusive"`
 }
 type narrativeAnnotation struct {
 	Role       string `json:"role"`
@@ -74,16 +79,19 @@ type narrativeSkip struct {
 	Reason string `json:"reason"`
 }
 type narrativePlan struct {
-	Mode           string          `json:"mode"`
-	Classification string          `json:"classification"`
-	Rule           string          `json:"rule"`
-	RuleSHA256     string          `json:"rule_sha256"`
-	TargetSHA256   string          `json:"target_sha256"`
-	ClockBasis     string          `json:"clock_basis"`
-	Shots          []narrativeShot `json:"shots"`
-	Skipped        []narrativeSkip `json:"skipped"`
-	Unrecorded     []string        `json:"unrecorded"`
-	Palette        map[string]any  `json:"style,omitempty"`
+	AutoRequestSHA256 string               `json:"auto_request_sha256,omitempty"`
+	BoundRoles        []narrativeAutoBound `json:"bound_roles,omitempty"`
+	AutoStatus        string               `json:"auto_status,omitempty"`
+	Mode              string               `json:"mode"`
+	Classification    string               `json:"classification"`
+	Rule              string               `json:"rule"`
+	RuleSHA256        string               `json:"rule_sha256"`
+	TargetSHA256      string               `json:"target_sha256"`
+	ClockBasis        string               `json:"clock_basis"`
+	Shots             []narrativeShot      `json:"shots"`
+	Skipped           []narrativeSkip      `json:"skipped"`
+	Unrecorded        []string             `json:"unrecorded"`
+	Palette           map[string]any       `json:"style,omitempty"`
 }
 
 var narrativeAssetID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
@@ -111,6 +119,9 @@ func verifyNarrativeTarget(t narrativeTarget) error {
 		if !narrativeAssetID.MatchString(a.ID) || known[a.ID] || (a.Usage != "approved-target-asset" && a.Usage != "reference-evidence-proxy") || a.Cue < 0 || a.Cue >= len(t.Cues) || narrativeArtifact(a.Evidence).Validate() != nil ||
 			a.Evidence.Size < 1 || a.Evidence.Size > 24<<20 || a.Evidence.MediaType != "image/jpeg" && a.Evidence.MediaType != "image/png" && a.Evidence.MediaType != "video/mp4" {
 			return errors.New("invalid or duplicated approved target asset identity")
+		}
+		if l := a.Active; l != nil && (l.From < 0 || l.Until <= l.From || l.Until > t.Frames) {
+			return errors.New("invalid approved target asset lifetime")
 		}
 		known[a.ID] = true
 	}
@@ -269,6 +280,9 @@ func compileNarrativePlan(t narrativeTarget, roles narrativeAnnotations, selecte
 	if lastEnd < t.Frames {
 		out.Shots = append(out.Shots, narrativeShot{Start: lastEnd, End: t.Frames, Role: "fallback", Composition: "speaker", Cue: -1, First: -1, Last: -1})
 	}
+	if err := normalizeNarrativeCoverage(&out, t.Frames); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -279,6 +293,8 @@ func runNarrativePlan(args []string, w io.Writer) error {
 	cas := fs.String("artifacts", "", "private filesystem CAS")
 	targetPath := fs.String("target", "", "approved target cue/word/asset JSON")
 	rolePath := fs.String("cue-roles", "", "approved typed cue-role JSON")
+	auto := fs.Bool("auto-roles", false, "offline classifier request/receipt; never calls a network model")
+	autoResponse := fs.String("auto-response", "", "strict local classifier receipt; omit to write request only")
 	digestOnly := fs.Bool("target-digest", false, "output normalized target digest to bind cue roles")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -303,7 +319,22 @@ func runNarrativePlan(args []string, w io.Writer) error {
 		}
 		return json.NewEncoder(w).Encode(map[string]string{"target_sha256": id})
 	}
-	if *db == "" || *selector == "" || *cas == "" || *rolePath == "" {
+	if (*auto && *rolePath != "") || (!*auto && *autoResponse != "") {
+		return errors.New("use either -auto-roles or -cue-roles, not both")
+	}
+	var request narrativeClassifierRequest
+	var aliases map[string]narrativeAliasIndex
+	if *auto {
+		var err error
+		request, aliases, err = classifyNarrative(t)
+		if err != nil {
+			return err
+		}
+		if *autoResponse == "" {
+			return json.NewEncoder(w).Encode(request)
+		}
+	}
+	if *db == "" || *selector == "" || *cas == "" || (!*auto && *rolePath == "") {
 		return errors.New("plan-only requires exact rule, CAS and approved cue role JSON")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -317,7 +348,29 @@ func runNarrativePlan(args []string, w io.Writer) error {
 		return err
 	}
 	var roles narrativeAnnotations
-	if err = readNarrativeFile(*rolePath, 64<<10, &roles); err != nil {
+	var classified narrativeClassifierResult
+	if *auto {
+		if rule.Selection.Rule.Narrative == nil {
+			return errors.New("registered rule does not support narrative planning")
+		}
+		answer, e := readNarrativeClassifierReceipt(*autoResponse, request)
+		if e != nil {
+			return e
+		}
+		classified = answer
+		roles, e = bindNarrativeRoles(t, aliases, answer)
+		if e != nil {
+			return e
+		}
+		if answer.Status == "no_match" {
+			plan, e := narratorOnly(t, rule.Selection)
+			plan.AutoRequestSHA256 = request.RequestSHA256
+			if e != nil {
+				return e
+			}
+			return json.NewEncoder(w).Encode(plan)
+		}
+	} else if err = readNarrativeFile(*rolePath, 64<<10, &roles); err != nil {
 		return err
 	}
 	assetPresent := func(a narrativeTargetAsset) bool {
@@ -328,6 +381,12 @@ func runNarrativePlan(args []string, w io.Writer) error {
 	plan, err := compileNarrativePlan(t, roles, rule.Selection, assetPresent)
 	if err != nil {
 		return err
+	}
+	if *auto {
+		plan.Classification = narrativeFirstPassMethod
+		plan.AutoStatus = "identified"
+		plan.AutoRequestSHA256 = request.RequestSHA256
+		plan.BoundRoles = boundRoleAudit(t, roles, classified, aliases)
 	}
 	return json.NewEncoder(w).Encode(plan)
 }
