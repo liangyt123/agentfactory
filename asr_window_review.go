@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
@@ -136,7 +137,35 @@ type asrWindowEvidence struct {
 	Focus      []asrFocusReceipt  `json:"focus,omitempty"`
 }
 
-// Detect suspicious timing on the whole-file ledger. Expand to neighboring
+// A provider may collapse an accidental transcript repetition into one
+// indivisible, low-confidence token. Recall the surrounding audio for
+// independent recognition; never synthesize a character boundary or a cut.
+func suspiciousRepeatedASRToken(t videoingest.CutToken) bool {
+	if t.Score <= 0 || t.Score > asrFocusLowConfidence {
+		return false
+	}
+	text := []rune(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, t.Text))
+	// Very long uncertain tokens also warrant independent review. Bound
+	// the substring comparison on untrusted provider text.
+	if len(text) > 128 {
+		return true
+	}
+	for i := 0; i+4 <= len(text); i++ {
+		for n := 2; i+2*n <= len(text); n++ {
+			if string(text[i:i+n]) == string(text[i+n:i+2*n]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Detect suspicious timing or indivisible repeated text on the whole-file ledger. Expand to neighboring
 // segment boundaries so the independent recognition sees the restart context.
 // This is targeted recall, not proof that all other words were recognized.
 func suspiciousASRWindows(s videoingest.Speech, source videoingest.Source) ([]asrWindow, error) {
@@ -146,7 +175,7 @@ func suspiciousASRWindows(s videoingest.Speech, source videoingest.Source) ([]as
 	}
 	marked := make([]bool, len(s.Segments))
 	for i, t := range tokens {
-		if t.EndMS-t.StartMS >= 1000 {
+		if t.EndMS-t.StartMS >= 1000 || suspiciousRepeatedASRToken(t) {
 			marked[t.Segment] = true
 		}
 		if i > 0 && t.StartMS-tokens[i-1].EndMS >= 750 {

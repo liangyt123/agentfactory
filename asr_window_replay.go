@@ -27,7 +27,7 @@ func replayASRWindowReview(ctx context.Context, store artifact.Store, source vid
 	}
 	measured, err := artifact.ReadJSON[[]asrHypothesis](ctx, store, e.Hypotheses, maxArtifact)
 	if err != nil || len(measured) != len(windows) || len(e.Decisions) != len(windows) {
-		return empty, errors.New("ASR checkpoint coverage mismatch")
+		return empty, errors.New("ASR checkpoint coverage mismatch; remeasure the original ASR review with the current window policy")
 	}
 	choices := append([]asrWindowVerdict{}, e.Decisions...)
 	seen := map[int]bool{}
