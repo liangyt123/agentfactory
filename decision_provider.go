@@ -259,6 +259,9 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 			return out, err
 		}
 	}
+	if replayed {
+		observeDirectorReplay(ctx)
+	}
 	if !replayed && p.bridge != nil {
 		if err := p.bridge.dispatch(ctx, request, hash, attachments); err != nil {
 			return out, err
@@ -292,6 +295,7 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 				return out, err
 			}
 			if validationErr := validate(out); validationErr != nil {
+				observeDirectorRejection(ctx)
 				fmt.Fprintf(os.Stderr, "External decision rejected: id=%s purpose=%s elapsed=%s; see private rejected.json\n", id, purpose, time.Since(waitStarted).Round(time.Second))
 				feedback := truncateDecisionFeedback(validationErr.Error(), 2048)
 				if err := writeDecision(filepath.Join(dir, "rejected.json"), map[string]any{
@@ -439,6 +443,7 @@ func decideJSON[T any](ctx context.Context, p *decisionProvider, purpose, prompt
 		return out, err
 	}
 	if validationErr := validate(out); validationErr != nil {
+		observeDirectorRejection(ctx)
 		previous, marshalErr := json.Marshal(out)
 		if marshalErr != nil {
 			return out, validationErr

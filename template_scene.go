@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/liangyt123/agentfactory/finevisual"
 	"github.com/liangyt123/agentfactory/knowledge"
@@ -472,6 +473,13 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	}
 
 	compactFallbackStart := int64(-1)
+	observation := &directorRunObservation{kind: "initial", start: time.Now()}
+	if affected != nil {
+		observation.kind = "editorial_repair"
+	}
+	defer observation.report()
+	observation.slots = len(slots)
+	observation.host = len(reserved)
 	for i := 0; i < len(slots); {
 		if shot, ok := reserved[i]; ok {
 			if affected[i] {
@@ -556,7 +564,11 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			prompt = compactSceneFallbackInstruction + prompt
 		}
 		var chosen videoingest.SceneProgram
-		_, err = decideJSON[[]sceneSlotDesign](ctx, cfg, "scene-planning", prompt, func(designs []sceneSlotDesign) error {
+		decisionCtx := context.WithValue(ctx, directorObserverKey{}, observation)
+		batchStarted := time.Now()
+		checks := observation.rejected
+		replayCount := observation.replayed
+		_, err = decideJSON[[]sceneSlotDesign](decisionCtx, cfg, "scene-planning", prompt, func(designs []sceneSlotDesign) error {
 			out, err := assembleSceneSlots(batch, designs)
 			if err != nil {
 				return err
@@ -602,13 +614,18 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			category := scenePlanningFailureCategory(err)
 			validationRejected := category == "validator_rejection" || category == "scene_geometry" ||
 				category == "keyframe_contract" || category == "slot_cardinality" || category == "slot_timing"
+			observation.failedBatches++
+			observation.retryUntil = max(observation.retryUntil, i+len(batch))
+			fmt.Fprintf(os.Stderr, "Director batch: phase=%s slot=%d count=%d outcome=%s elapsed_ms=%d\n", observation.kind, i, len(batch), category, time.Since(batchStarted).Milliseconds())
 			responseMalformed := category == "provider_response_format"
 			if size > 1 && (validationRejected || responseMalformed) {
+				observation.splitRetries++
 				size /= 2
 				fmt.Fprintf(os.Stderr, "Scene planning batch adapted: start_slot=%d next_batch_size=%d failure_category=%s; details in private rejected.json\n", i, size, category)
 				continue
 			}
 			if size == 1 && !compactFallback && (validationRejected || responseMalformed) {
+				observation.compactRetries++
 				compactFallbackStart = batch[0].StartFrame
 				fmt.Fprintf(os.Stderr, "Scene planning compact retry: start_slot=%d failure_category=%s max_layers=2 keyframes=disabled\n", i, category)
 				continue
@@ -621,6 +638,16 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 				if !affected[i+j] {
 					chosen.Scenes[j] = prior.Scenes[i+j]
 				}
+			}
+		}
+		observation.acceptedBatches++
+		if observation.rejected == checks && observation.replayed == replayCount && compactFallbackStart < 0 && observation.retryUntil <= i {
+			observation.firstAccepted++
+		}
+		fmt.Fprintf(os.Stderr, "Director batch: phase=%s slot=%d count=%d outcome=accepted elapsed_ms=%d\n", observation.kind, i, len(batch), time.Since(batchStarted).Milliseconds())
+		for _, s := range chosen.Scenes {
+			if len(s.Layers) == 0 && s.Presenter.W == 720 && s.Presenter.H == 1280 {
+				observation.cleanPresenter++
 			}
 		}
 		program.Scenes = append(program.Scenes, chosen.Scenes...)

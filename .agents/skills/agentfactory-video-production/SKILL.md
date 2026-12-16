@@ -27,3 +27,24 @@ If an image would merely repeat a single noun or requires invented evidence,
 keep the presenter. Do not transfer the reference's narration, entities,
 numbers, duration, or source scene list. A fresh render and independent
 acceptance are mandatory even with reverified source-side inputs.
+
+### Before the first director response
+
+For each paragraph, confirm these inputs in order:
+
+1. Pinned rule version and hash, with observed structural hints and explicit
+   unknowns. Template topic, people, statistics and footage are not target facts.
+2. Approved cues with before/after context and exact allowed word windows.
+   Keep negation and whether a quantity is observed, hypothetical or a target.
+3. One question the audience can answer after this beat; use an existing
+   anchor for the same topic across adjacent cues. Check presenter, captions,
+   layout bounds and any authorized assets before proposing a visual.
+4. Submit only the existing typed slot designs; never construct the transport
+   wrapper, change source clocks or invent facts. If the visual only repeats a
+   noun or lacks evidence, return a clean presenter slot without decorations.
+
+Positive: when speech contrasts two named packaging arrangements, keep one
+base visual, reveal each configuration at its own spoken term, and retire the
+diagram on the topic change. Negative: drawing a growth trend because the
+reference used a chart, or revealing a second named category before the cue.
+Those are not template transfers; use the presenter when evidence is absent.

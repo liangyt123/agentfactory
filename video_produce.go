@@ -24,6 +24,8 @@ import (
 )
 
 type localVideoRun struct {
+	StageRuntime              []videoStageRuntime     `json:"stage_runtime,omitempty"`
+	RenderNodeInvocations     int                     `json:"render_node_invocations"`
 	TemplateRule              *artifact.Ref           `json:"resolved_template_rule,omitempty"`
 	SchemaVersion             string                  `json:"schema_version"`
 	Status                    string                  `json:"status"`
@@ -64,11 +66,24 @@ func writeLocalVideoJSON(path string, value any) error {
 	return os.WriteFile(path, append(raw, '\n'), 0600)
 }
 
+type videoStageRuntime struct {
+	Stage        string `json:"stage"`
+	Milliseconds int64  `json:"elapsed_ms"`
+	Completed    bool   `json:"completed"`
+}
+
+func (r *localVideoRun) endStage(now time.Time, completed bool) {
+	if r.Stage != "" && !r.stageStartedAt.IsZero() {
+		r.StageRuntime = append(r.StageRuntime, videoStageRuntime{r.Stage, now.Sub(r.stageStartedAt).Milliseconds(), completed})
+	}
+}
+
 func setLocalVideoStage(report *localVideoRun, stage string) {
 	if report == nil || stage == "" || report.Stage == stage {
 		return
 	}
 	now := time.Now()
+	report.endStage(now, true)
 	if report.Stage != "" && !report.stageStartedAt.IsZero() {
 		fmt.Fprintf(os.Stderr, "Video stage completed: stage=%s elapsed=%s\n", report.Stage, now.Sub(report.stageStartedAt).Round(time.Second))
 	}
@@ -497,6 +512,7 @@ func runVideoProduce(args []string) (retErr error) {
 				report.Status = "external_decision_incomplete"
 			}
 		}
+		report.endStage(time.Now(), retErr == nil)
 		fmt.Fprintf(os.Stderr, "Video run ended: status=%s stage=%s elapsed=%s error=%t\n", report.Status, report.Stage, time.Since(runStartedAt).Round(time.Second), retErr != nil)
 		retErr = errors.Join(retErr, writeLocalVideoJSON(filepath.Join(root, "run.json"), report))
 		fmt.Fprintln(os.Stderr, "Local run report:", filepath.Join(root, "run.json"))
@@ -1120,6 +1136,9 @@ func runVideoProduce(args []string) (retErr error) {
 		h := handlers[i]
 		handlers[i].Execute = func(ctx context.Context, input productionValues) (productionValues, error) {
 			started := time.Now()
+			if h.Descriptor.ID == "hyperframes_render" {
+				report.RenderNodeInvocations++
+			}
 			fmt.Fprintln(os.Stderr, "Production node started:", h.Descriptor.ID)
 			output, err := h.Execute(ctx, input)
 			if err != nil {
