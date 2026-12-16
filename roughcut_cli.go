@@ -15,8 +15,20 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
+func roughCutPlanPolicy(fs *flag.FlagSet) *videoingest.RoughCutPolicy {
+	p := videoingest.DefaultRoughCutPolicy()
+	fs.BoolVar(&p.RecallRetakeSequences, "recall-retakes", true, "include adjacent restart and word-order candidates for explicit review; disable for legacy runtime selection")
+	return &p
+}
+
 func runRoughCut(command string, args []string) error {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	var policy *videoingest.RoughCutPolicy
+	var reviewPath string
+	if command == "roughcut-plan" {
+		policy = roughCutPlanPolicy(fs)
+		fs.StringVar(&reviewPath, "source-review", "", "explicit original word ledger review bound to the base plan")
+	}
 	source := fs.String("source", "", "private original oral presentation video")
 	asr := fs.String("asr", "", "source-bound raw ASR JSON")
 	from := fs.String("from", "", "immutable roughcut plan reference")
@@ -63,13 +75,35 @@ func runRoughCut(command string, args []string) error {
 		if err != nil {
 			return err
 		}
-		plan, err := videoingest.PlanRoughCut(ctx, *source, tools, speech, ref, videoingest.DefaultRoughCutPolicy())
+		plan, err := videoingest.PlanRoughCut(ctx, *source, tools, speech, ref, *policy)
 		if err != nil {
 			return err
 		}
 		result, err := saveJSON(ctx, store, plan)
 		if err != nil {
 			return err
+		}
+		if reviewPath != "" {
+			raw, err := readSource(reviewPath)
+			if err != nil {
+				return err
+			}
+			e, err := decodePlanSourceReview(raw, result, plan)
+			if err != nil {
+				return err
+			}
+			evidence, err := saveJSON(ctx, store, e)
+			if err != nil {
+				return err
+			}
+			plan, err = videoingest.ApplySourceReview(ctx, *source, tools, plan, e.Proposals, evidence)
+			if err != nil {
+				return err
+			}
+			result, err = saveJSON(ctx, store, plan)
+			if err != nil {
+				return err
+			}
 		}
 		return json.NewEncoder(os.Stdout).Encode(struct {
 			Ref  artifact.Ref             `json:"ref"`
@@ -131,4 +165,18 @@ func runRoughCut(command string, args []string) error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(result)
+}
+
+func decodePlanSourceReview(raw []byte, base artifact.Ref, plan videoingest.RoughCutPlan) (sourceReviewEvidence, error) {
+	var e sourceReviewEvidence
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&e); err != nil {
+		return e, err
+	}
+	if dec.Decode(new(any)) != io.EOF || e.ReusedFrom != nil || e.Base != base || e.ReviewedTokens != len(plan.Tokens) || len(e.Proposals) == 0 || !plan.Policy.RecallRetakeSequences {
+		return e, errors.New("require a fresh full source review with proposals bound to the default plan")
+	}
+	_, err := videoingest.SourceReviewCandidates(plan, e.Proposals)
+	return e, err
 }

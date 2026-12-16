@@ -296,6 +296,9 @@ func runRoughCutRuntime(argsCommand string, args []string) error {
 		if err != nil {
 			return err
 		}
+		if plan.Policy.RecallRetakeSequences {
+			return errors.New("retake sequence candidates require explicit review; for legacy runtime selection regenerate with roughcut-plan -recall-retakes=false")
+		}
 		ids := selectRuntimeCuts(plan, active)
 		if _, err := videoingest.BuildRoughCutEDL(plan, ids); err != nil {
 			return err

@@ -174,6 +174,12 @@ head prevents stale evaluation commits. The reconciliation flag authorizes
 catalog mutation; without it the command records evaluation only, and the
 caller must not reuse that now-seen suite as an independent holdout.
 
+By default, `roughcut-plan` includes adjacent restarts and word-order
+corrections for explicit review. A candidate never authorizes deletion.
+For legacy runtime selection, generate the plan with
+`roughcut-plan -recall-retakes=false` and use that plan's ref below.
+Existing plans retain the policy recorded when they were created.
+
 ```sh
 go run . roughcut-runtime-select -from data/roughcut-ref.json -authorize > data/approval.json
 go run . roughcut-render -source raw.mp4 -from data/roughcut-ref.json -approval data/approval.json -output data/roughcut
@@ -217,3 +223,18 @@ runtime evaluator remeasure the original acoustic plan and reconstruct
 semantic candidates from the stored vectors, without calling Ollama again.
 The vector ledger is private and binds source plan, text, model digest and
 threshold. It records provider output, not independent semantic truth.
+
+### Reviewed retakes on a shared video frame
+
+If frame rounding would clip a retained word, review the entire original
+word ledger before requesting sample-accurate audio cuts. Run the same
+`roughcut-plan` command with `-source-review review.json`. Set `base` to
+the first result's complete `ref`, `reviewed_tokens` to the number of
+tokens reviewed, and `proposals` to a nonempty list. Each proposal needs
+inclusive original token indices `first`, `last`, `compare_first` and
+`compare_last`, the exact concatenated token strings `earlier` and `later`,
+and a nonempty `reason`. The later take must follow the abandoned take.
+
+Review the resulting plan and explicitly approve only the intended
+nonoverlapping cuts against its **new** reference. The review does not
+authorize rendering. Check the rendered speech independently.
