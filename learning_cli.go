@@ -7,9 +7,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
+	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"github.com/liangyt123/stepharbor/plugins/llm"
 )
@@ -18,6 +20,7 @@ type learningOptions struct {
 	learn, plan bool
 	artifactDir string
 	maxCalls    int
+	videoReport string
 }
 
 func learningFlags() *learningOptions {
@@ -26,10 +29,31 @@ func learningFlags() *learningOptions {
 	flag.BoolVar(&o.plan, "learn-plan", false, "report required model calls without contacting provider")
 	flag.StringVar(&o.artifactDir, "artifacts", "data/artifacts", "private local artifact directory")
 	flag.IntVar(&o.maxCalls, "max-calls", 0, "hard limit on model invocations for this process")
+	flag.StringVar(&o.videoReport, "video-report", "", "video ingestion artifact reference JSON produced by -ingest-video")
 	return o
 }
 
 func (o *learningOptions) run(inv Inventory, data [3][]byte) error {
+	var videoReportRef *artifact.Ref
+	if o.videoReport != "" {
+		raw, err := readSource(o.videoReport)
+		if err != nil {
+			return err
+		}
+		var ref artifact.Ref
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&ref); err != nil {
+			return err
+		}
+		if err := decoder.Decode(new(any)); err != io.EOF {
+			return errors.New("trailing video report reference data")
+		}
+		if ref.Validate() != nil {
+			return errors.New("invalid video report artifact reference")
+		}
+		videoReportRef = &ref
+	}
 	baseline, err := splitInventory(inv)
 	if err != nil {
 		return err
@@ -43,6 +67,9 @@ func (o *learningOptions) run(inv Inventory, data [3][]byte) error {
 	if o.plan {
 		if o.learn {
 			return errors.New("choose learning or planning, not both")
+		}
+		if videoReportRef != nil {
+			return errors.New("-video-report can only be attached during -learn execution; planning does not inspect video evidence")
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]int{"baseline_chunks": len(baseline), "semantic_windows": len(windows), "planning_calls": planningCalls, "minimum_model_calls": minimumCalls, "maximum_model_calls_without_replay": 2000})
 	}
@@ -64,6 +91,16 @@ func (o *learningOptions) run(inv Inventory, data [3][]byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	defer cancel()
 	sources := map[string]artifact.Ref{}
+	if videoReportRef != nil {
+		videoReport, e := artifact.ReadJSON[videoingest.Report](ctx, store, *videoReportRef, maxArtifact)
+		if e != nil {
+			return e
+		}
+		if e := videoReport.Validate(); e != nil {
+			return fmt.Errorf("invalid video report: %w", e)
+		}
+		sources["video_report"] = *videoReportRef
+	}
 	for i, name := range []string{"srt", "json", "document"} {
 		if len(data[i]) == 0 {
 			continue
@@ -127,14 +164,22 @@ func (o *learningOptions) run(inv Inventory, data [3][]byte) error {
 		}
 		return llm.ChatJSON[reconciliationOutput](ctx, cfg, prompt, func(out reconciliationOutput) error { return validateReconciliation(input, out) })
 	}
-	report, err := learn(ctx, inv, chunks, groups, store, cfg.Model, model, reconcile, o.maxCalls-plannedCalls)
+	var attachedVideoReports []artifact.Ref
+	if videoReportRef != nil {
+		attachedVideoReports = append(attachedVideoReports, *videoReportRef)
+	}
+	report, err := learn(ctx, inv, chunks, groups, store, cfg.Model, model, reconcile, o.maxCalls-plannedCalls, attachedVideoReports...)
 	if err != nil {
 		return fmt.Errorf("learning failed after %d model invocations: %w", report.Calls+int64(plannedCalls), err)
 	}
 	report.SourceArtifacts = sources
-	if _, transcriptOnly := sources["srt"]; transcriptOnly {
+	if _, transcriptOnly := sources["srt"]; transcriptOnly && videoReportRef == nil {
 		report.EvidenceLimitations = append(report.EvidenceLimitations,
 			"Transcript-only source: no original video frames or screen captures were ingested. Visual-only settings, asset appearance, map geometry, collision overlays, and before/after screen results remain unverified and must stay as knowledge gaps until frame evidence is added.")
+	}
+	if videoReportRef != nil {
+		report.EvidenceLimitations = append(report.EvidenceLimitations,
+			"Video metadata and timestamped frame Evidence are attached to the domain snapshot, but the learning model receives text sources only; no visual semantic analysis or motion verification was performed.")
 	}
 	report.SemanticPlan = &planRef
 	report.PlanningCalls = plannedCalls

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync/atomic"
 
+	"github.com/liangyt123/agentfactory/internal/dagwait"
 	"github.com/liangyt123/stepharbor"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"github.com/liangyt123/stepharbor/plugins/codec/record"
@@ -55,6 +56,7 @@ type learningReport struct {
 	SemanticPlan        *artifact.Ref           `json:"semantic_plan,omitempty"`
 	PlanningCalls       int                     `json:"planning_calls"`
 	Reconciliations     []artifact.Ref          `json:"reconciliations"`
+	Domain              *artifact.Ref           `json:"domain_snapshot,omitempty"`
 }
 
 // Split without dropping or rewriting an original object. Oversized input is
@@ -177,7 +179,7 @@ func compareCandidates(inv Inventory, a, b Candidate) []string {
 	return differences
 }
 
-func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reconciliationGroup, store artifact.Store, modelName string, model learningModel, reconcile reconciliationModel, maxCalls int) (report learningReport, err error) {
+func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reconciliationGroup, store artifact.Store, modelName string, model learningModel, reconcile reconciliationModel, maxCalls int, videoReports ...artifact.Ref) (report learningReport, err error) {
 	if err = validateAnalysisChunks(inv, chunks); err != nil {
 		return report, err
 	}
@@ -346,7 +348,7 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reco
 	}); err != nil {
 		return report, err
 	}
-	app, err := stepharbor.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}})
+	app, completion, err := dagwait.Open(ctx, stepharbor.Config{Storage: memory.Storage(), RecordCodec: record.RecordOptions{}})
 	if err != nil {
 		return report, err
 	}
@@ -362,7 +364,7 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reco
 	if err = app.Start(ctx); err != nil {
 		return report, err
 	}
-	result, err := binding.Handle.Run(ctx, "learning-run", compiled.Nodes)
+	result, err := completion.Run(ctx, binding.Handle, "learning-run", compiled.Nodes)
 	report.Calls = calls.Load()
 	if err != nil {
 		return report, err
@@ -394,5 +396,10 @@ func learn(ctx context.Context, inv Inventory, chunks []Inventory, groups []reco
 		}
 		report.Reconciliations = append(report.Reconciliations, ref)
 	}
+	domainRef, err := persistLearningDomain(ctx, store, inv, report.Inventory, report.Reconciliations, modelName, videoReports...)
+	if err != nil {
+		return report, err
+	}
+	report.Domain = &domainRef
 	return report, nil
 }

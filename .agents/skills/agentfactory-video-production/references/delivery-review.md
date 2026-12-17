@@ -1,0 +1,10 @@
+# Review and deliver the actual video
+
+Read this after the target and typed plans pass preflight, or when an existing run is waiting on acceptance. A mechanical check does not decide what the audience understands.
+
+1. **Pin the thing being reviewed.** Record the candidate digest, exact rule and target source, plan and approvals, renderer evidence, and whether the run was fresh or resumed. Do not hand-edit a candidate outside production. Use the [production runbook](../../../../docs/AUTONOMOUS-VIDEO.md) to resume at the first incomplete stage, not to restart unchanged work.
+2. **Check representative hard moments first.** Open the actual render. An attachment that opens is not proof of continuous playback; report which modalities were actually inspected. Review both sides of important cuts and the frames immediately before/at/after visual reveals or handoffs. Check whether the visual follows the narration, retained context is still present, source caption appears once, and text and presenter are clear at phone size. Bare-frame phone legibility and platform overlay safe areas are separate checks. Compare editorial functions to the reference, not shared vocabulary or pixel similarity alone.
+3. **Separate evidence types.** Source/asset hashes, frame counts, marker scores and signal/ASR agreement diagnose technical faults; they do not prove factual/visual equivalence or human audio perception. If listening, approved facts, provenance, readability or critical timing cannot be verified, leave that result unapproved.
+4. **Resolve the smallest concrete defect.** Record what failed and where, why, and the next safe revertible recovery. Fix evidence, contract, or planning before regenerating. Independently recheck the affected seam or representative sample, then verify the actual complete candidate before delivery. A sample, rendered candidate, technical success or unchanged replay alone is not delivery.
+
+For opt-in comparison modes also use the [replica proof and preflight](replica-workflow.md); scope that verdict to the selected comparison.

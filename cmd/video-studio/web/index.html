@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f6f2"><title>创作台 · AgentFactory</title>
+<link rel="icon" href="/brand.svg"><link rel="stylesheet" href="/studio.css">
+<script defer src="/studio.js"></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
+<symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m10 8 6 4-6 4z"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 0 1 5.1.6c0 2-2.6 2.1-2.6 4m0 3h.01"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+</svg>
+<header><div class="top wrap"><a href="#create" class="logo"><img alt="" src="/brand.svg">AgentFactory<span>STUDIO</span></a>
+<nav aria-label="主导航"><a href="#create">创作台</a><a href="#templates">模板库</a><a href="#projects">我的作品<span id="count" hidden></span></a></nav>
+<div class="right"><button class="quiet" id="help" aria-label="使用帮助"><svg><use href="#i-help"/></svg><span>使用帮助</span></button></div>
+</div></header>
+<main class="wrap">
+<div id="warning" class="notice" hidden role="alert"></div>
+<section id="create">
+<div class="heading"><div><p class="eyebrow"><i></i>NEW PROJECT</p><h1>制作新视频</h1></div><div class="privacy"><svg><use href="#i-lock"/></svg>私有工作区</div></div>
+<div class="compose">
+<div class="flow">
+<div class="block">
+<div class="caption"><div><b>01</b><h2>选择剪辑模板</h2></div><button id="choose" class="quiet"><svg><use href="#i-grid"/></svg>从模板库选择</button></div>
+<div id="current" hidden></div>
+<button id="import" class="new-template" data-learn><span class="art" aria-hidden="true"><span></span><span></span><span></span></span><span class="hint"><strong>上传参考视频</strong><small>提取剪辑节奏、字幕和构图，保存为你的模板</small></span><span class="plus"><svg><use href="#i-add"/></svg></span></button>
+</div>
+<div class="block">
+<div class="caption"><div><b>02</b><h2>上传口播原片</h2></div></div>
+<input id="raw" hidden type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v">
+<button class="drop" id="source"><span class="upload-icon"><svg><use href="#i-upload"/></svg></span><strong>点击选择原片<span class="desktop">，或拖到这里</span></strong><small>MP4、MOV、M4V · 512 MB 以内 · 需含人声</small></button>
+<div id="selected-file" class="file" hidden><svg><use href="#i-film"/></svg><div><strong id="file-name"></strong><small id="file-size"></small></div><button class="quiet" id="replace">更换</button><button class="icon" id="remove" aria-label="移除原片"><svg><use href="#i-close"/></svg></button></div>
+</div>
+</div>
+<section class="preview" aria-label="制作信息">
+<div class="screen">
+<div id="poster"><span class="bracket tl"></span><span class="bracket tr"></span><span class="bracket bl"></span><span class="bracket br"></span>
+<span class="tag"><i></i>原片预览</span><span class="poster-text">上传后在这里预览原片</span></div>
+<video id="player" controls playsinline hidden preload="metadata"></video>
+</div>
+<div class="info">
+<label for="name">作品名称</label><input id="name" type="text" maxlength="60" placeholder="自动使用原片文件名">
+<div class="summary"><span>剪辑模板</span><strong id="template-name">尚未选择</strong></div>
+<div id="upload-status" hidden><p id="upload-copy" role="status"></p><progress max="100" id="upload-progress"></progress></div>
+<button class="primary" id="produce" disabled>开始制作 <svg><use href="#i-next"/></svg></button>
+<small class="center" id="advice">选择模板并上传原片后即可开始</small>
+</div>
+</section>
+</div>
+<div class="recent" hidden><div class="caption"><h2>最近制作</h2><a href="#projects">全部作品 ↗</a></div><div id="recent" class="list"></div></div>
+</section>
+<section id="templates" hidden><div class="heading"><div><p class="eyebrow"><i></i>STYLE LIBRARY</p><h1>模板库</h1></div><button class="primary slim" data-learn><svg><use href="#i-add"/></svg>新建模板</button></div>
+<div id="library" class="library"></div></section>
+<section id="projects" hidden><div class="heading"><div><p class="eyebrow"><i></i>MY PROJECTS</p><h1>我的作品</h1></div><a href="#create" class="primary slim"><svg><use href="#i-add"/></svg>新建作品</a></div>
+<div class="list" id="films"></div></section>
+</main>
+<dialog id="learn"><form id="learn-form"><div class="dialog-head"><h2>创建剪辑模板</h2><button class="icon" type="button" data-close aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
+<p>选一条希望复用剪法的成片。分析完成并通过检查后，就可以用它制作新视频。</p>
+<input id="reference" type="file" hidden accept="video/mp4,video/quicktime,.mp4,.mov,.m4v">
+<button class="drop" type="button" id="reference-drop"><span class="upload-icon"><svg><use href="#i-upload"/></svg></span><strong id="ref-name">选择参考视频</strong><small id="ref-size">MP4、MOV、M4V · 512 MB 以内</small></button>
+<label for="ref-title">模板名称</label><input id="ref-title" type="text" required maxlength="60" placeholder="为这套剪法起个名字">
+<p id="ref-error" class="notice" hidden role="alert"></p>
+<div id="ref-status" hidden><p id="ref-copy" role="status"></p><progress max="100" id="ref-progress"></progress></div>
+<button id="start" class="primary" disabled>生成模板 <svg><use href="#i-next"/></svg></button>
+</form></dialog>
+<dialog id="detail"><div class="dialog-head"><h2 id="detail-title"></h2><button class="icon" data-close aria-label="关闭"><svg><use href="#i-close"/></svg></button></div><div id="detail-body"></div></dialog>
+<dialog id="guide"><div class="dialog-head"><h2>如何制作视频</h2><button class="icon" data-close aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
+<h3>01　选一套剪法</h3><p>上传一条有权使用的参考视频，或从模板库选择已就绪的模板。参考视频用来分析风格，不会被剪进新作品。</p>
+<h3>02　上传自己的口播</h3><p>支持带声音的 MP4、MOV 或 M4V 视频。单个文件不超过 512 MB，最长 60 分钟，画面不超过 4K。</p>
+<h3>03　制作和下载</h3><p>在「我的作品」查看制作进度。只有成片通过检查后才能预览和下载；缺少必要素材时会显示原因。</p>
+<div class="tip">这是当前浏览器的私有工作区。清除站点数据或更换浏览器后，无法直接找回这个工作区。</div></dialog>
+<div role="status" id="toast" hidden></div>
+</body></html>

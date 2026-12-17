@@ -1,0 +1,61 @@
+name: Autonomous video binary
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths:
+      - '**.go'
+      - go.mod
+      - go.sum
+      - '.github/workflows/autonomous-binary.yml'
+permissions:
+  contents: read
+concurrency:
+  group: autonomous-binary-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  executable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Report every Go formatting difference
+        id: formatting
+        run: |
+          set -euo pipefail
+          git ls-files -z '*.go' | xargs -0 gofmt -w
+          git diff -- '*.go' | tee "$RUNNER_TEMP/gofmt.patch"
+          if [[ -s "$RUNNER_TEMP/gofmt.patch" ]]; then
+            echo 'clean=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'clean=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test and compile the runtime
+        run: |
+          set -euo pipefail
+          go test ./...
+          mkdir -p "$RUNNER_TEMP/af-binary/bin"
+          go build -trimpath -o "$RUNNER_TEMP/af-binary/bin/agentfactory" .
+          "$RUNNER_TEMP/af-binary/bin/agentfactory" video-produce -help
+          (cd "$RUNNER_TEMP/af-binary" && sha256sum bin/agentfactory > SHA256SUMS && git -C "$GITHUB_WORKSPACE" rev-parse HEAD > commit.txt)
+          tar -czf "$RUNNER_TEMP/agentfactory.tar.gz" -C "$RUNNER_TEMP/af-binary" bin SHA256SUMS commit.txt
+      - name: Require committed formatting
+        if: always()
+        run: test "${{ steps.formatting.outputs.clean }}" = true
+      - uses: actions/upload-artifact@v4
+        if: success() && steps.formatting.outputs.clean == 'true'
+        with:
+          name: af-autonomous-bin-${{ github.sha }}
+          path: ${{ runner.temp }}/agentfactory.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error

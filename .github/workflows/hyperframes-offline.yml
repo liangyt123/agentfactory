@@ -1,0 +1,64 @@
+name: HyperFrames offline multitrack runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths:
+      - '.github/workflows/hyperframes-offline.yml'
+      - 'tools/video/ci-hyperframes-bundle.sh'
+permissions:
+  contents: read
+concurrency:
+  group: hyperframes-offline-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - name: Install system tools and font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
+      - name: Package and verify real multilayer rendering
+        run: bash tools/video/ci-hyperframes-bundle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-node-${{ github.sha }}
+          path: ${{ runner.temp }}/af-hf-offline/archives/node.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-deps-${{ github.sha }}
+          path: ${{ runner.temp }}/af-hf-offline/archives/hyperframes.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-browser-${{ github.sha }}
+          path: ${{ runner.temp }}/af-hf-offline/archives/browser.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-manifest-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/af-hf-offline/archives/SHA256SUMS
+            ${{ runner.temp }}/af-hf-offline/archives/entry.txt
+            ${{ runner.temp }}/af-hf-offline/archives/environment.txt
+            ${{ runner.temp }}/af-hf-offline/smoke/pixels.json
+            ${{ runner.temp }}/af-hf-offline/smoke/lint.json
+            ${{ runner.temp }}/af-hf-offline/smoke/check.json
+            ${{ runner.temp }}/af-hf-offline/smoke/multitrack.mp4
+          retention-days: 7
+          if-no-files-found: error

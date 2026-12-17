@@ -7,15 +7,47 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  windows-video-scripts:
+    runs-on: windows-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parse Windows video environment scripts
+        shell: pwsh
+        run: |
+          $files = @('tools/video/setup-environment.ps1', 'tools/video/produce.ps1')
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | Format-List | Out-String | Write-Error
+            }
+          }
+      - name: Test fresh video output and startup logs
+        shell: pwsh
+        run: ./tools/video/test-produce.ps1
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/research/requirements-ci.txt
+      - name: Install pinned research dependencies
+        run: python3 -m pip install -r tools/research/requirements-ci.txt
       - name: Formatting
         run: |
           unformatted="$(gofmt -l .)"
@@ -34,5 +66,39 @@ jobs:
           node --check studio/model.mjs
           node --check studio/editor.js
           node --test studio/model.test.mjs
+      - name: Validate offline ASR adapter contract
+        run: python3 -m unittest discover -s tools/asr -p 'test_*.py'
+      - name: Validate director cache and sampled evidence contract
+        run: |
+          command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python3 -m unittest discover -s tools/video -p 'test_director_cache.py' -v
+          python3 -m unittest discover -s tools/video -p 'test_external_agent.py' -v
+          python3 -m py_compile tools/video/director_cycle.py tools/video/director_runtime.py tools/video/director_render.py tools/video/director_audit.py tools/video/external_agent.py
+      - name: Validate independent editorial regression checks
+        run: |
+          python3 -m unittest discover -s tools/video -p test_editorial_regression.py -v
+          python3 -m unittest discover -s tools/video -p test_planning_skill_regression.py -v
+          python3 -m unittest discover -s tools/video -p test_skillopt_editorial_regression.py -v
+          python3 -m unittest discover -s tools/video -p test_skillopt_host_regression.py -v
+          python3 -m unittest discover -s tools/video -p test_skillopt_media_regression.py -v
+      - name: Validate reverse-research experiment contract
+        run: |
+          python3 -m unittest discover -s tools/research -p 'test_experiment_protocol.py' -v
+          python3 -m py_compile tools/research/circle_motion_research.py
+      - name: Validate external research backend contract
+        run: python3 -m unittest discover -s tools/research -p 'test_research_backend.py' -v
+      - name: Validate RSI meta-research execution and proposal contract
+        run: |
+          python3 -m unittest discover -s tools/research -p 'test_rsi_meta_agent.py' -v
+          python3 -m py_compile tools/research/rsi_meta_agent.py tools/research/rsi_meta_experiment.py
+      - name: Build and smoke-test the production binary
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          set -euo pipefail
+          go build -trimpath -o "$RUNNER_TEMP/agentfactory" .
+          AF_TEST_BINARY="$RUNNER_TEMP/agentfactory" \
+            go test . -run '^TestBinarySkillComposition$' -count=1 -v -timeout=4m
       - run: go vet ./...
       - run: go test -race ./...

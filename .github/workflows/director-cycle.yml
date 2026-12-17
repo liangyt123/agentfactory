@@ -1,0 +1,37 @@
+name: Director cycle binary
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths: ['director_cycle.go', 'director_cycle_test.go', 'tools/video/director_cycle.py', '.github/workflows/director-cycle.yml']
+permissions:
+  contents: read
+jobs:
+  binary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check actual StepHarbor binding
+        run: |
+          test -z "$(gofmt -l director_cycle.go director_cycle_test.go)"
+          go test -race -run 'TestDirectorCycleBoundDAG|TestDirectorCheckpointCannotOverwrite' .
+      - name: Build executable
+        run: |
+          mkdir -p "$RUNNER_TEMP/director-bin"
+          go build -trimpath -o "$RUNNER_TEMP/director-bin/agentfactory" .
+          "$RUNNER_TEMP/director-bin/agentfactory" director-cycle -help
+          cd "$RUNNER_TEMP/director-bin"
+          sha256sum agentfactory > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: director-cycle-bin-${{ github.sha }}
+          path: ${{ runner.temp }}/director-bin
+          retention-days: 3
+          if-no-files-found: error

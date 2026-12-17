@@ -1,0 +1,201 @@
+name: Offline Go development environment
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths:
+      - go.mod
+      - go.sum
+      - '.github/workflows/go-dev-offline.yml'
+permissions:
+  contents: read
+concurrency:
+  group: go-dev-offline-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Package exact toolchain, source and verified dependencies
+        id: bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/af-go-dev"
+          mkdir -p "$out/source" "$out/archives"
+          go mod download
+          go mod verify
+          goroot="$(go env GOROOT)"
+          git archive HEAD | tar -xf - -C "$out/source"
+          go mod vendor
+          mv vendor "$out/source/vendor"
+          export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOFLAGS=-mod=vendor
+          export PATH="$goroot/bin:$PATH"
+          cd "$out/source"
+          go version
+          go test ./...
+          go build ./...
+          cd "$out/archives"
+          tar -czf toolchain.tar.gz -C "$goroot" .
+          tar -czf source-vendor.tar.gz -C "$out/source" .
+          go version > go-version.txt
+          printf '%s\n' "$GITHUB_SHA" > commit.txt
+          sha256sum "$out/source/go.mod" "$out/source/go.sum" | sed "s|$out/source/||" > modules.sha256
+          sha256sum toolchain.tar.gz source-vendor.tar.gz > archives.sha256
+          for bundle in toolchain source-vendor; do
+            split -b 64M -d -a 2 "$bundle.tar.gz" "$bundle.part-"
+          done
+          sha256sum *.part-* > parts.sha256
+          for bundle in toolchain source-vendor; do
+            count=$(find . -maxdepth 1 -name "$bundle.part-*" -type f | wc -l)
+            (( count >= 1 && count <= 8 ))
+            echo "${bundle//-/_}_count=$count" >> "$GITHUB_OUTPUT"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: af-go-dev-manifest-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/af-go-dev/archives/*.sha256
+            ${{ runner.temp }}/af-go-dev/archives/go-version.txt
+            ${{ runner.temp }}/af-go-dev/archives/commit.txt
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.toolchain_count) > 0 }}
+        with:
+          name: af-go-dev-toolchain-00-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/toolchain.part-00
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.toolchain_count) > 1 }}
+        with:
+          name: af-go-dev-toolchain-01-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/toolchain.part-01
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.toolchain_count) > 2 }}
+        with:
+          name: af-go-dev-toolchain-02-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/toolchain.part-02
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.toolchain_count) > 3 }}
+        with:
+          name: af-go-dev-toolchain-03-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/toolchain.part-03
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.toolchain_count) > 4 }}
+        with:
+          name: af-go-dev-toolchain-04-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/toolchain.part-04
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.toolchain_count) > 5 }}
+        with:
+          name: af-go-dev-toolchain-05-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/toolchain.part-05
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.toolchain_count) > 6 }}
+        with:
+          name: af-go-dev-toolchain-06-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/toolchain.part-06
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.toolchain_count) > 7 }}
+        with:
+          name: af-go-dev-toolchain-07-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/toolchain.part-07
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.source_vendor_count) > 0 }}
+        with:
+          name: af-go-dev-source-vendor-00-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/source-vendor.part-00
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.source_vendor_count) > 1 }}
+        with:
+          name: af-go-dev-source-vendor-01-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/source-vendor.part-01
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.source_vendor_count) > 2 }}
+        with:
+          name: af-go-dev-source-vendor-02-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/source-vendor.part-02
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.source_vendor_count) > 3 }}
+        with:
+          name: af-go-dev-source-vendor-03-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/source-vendor.part-03
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.source_vendor_count) > 4 }}
+        with:
+          name: af-go-dev-source-vendor-04-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/source-vendor.part-04
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.source_vendor_count) > 5 }}
+        with:
+          name: af-go-dev-source-vendor-05-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/source-vendor.part-05
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.source_vendor_count) > 6 }}
+        with:
+          name: af-go-dev-source-vendor-06-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/source-vendor.part-06
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ fromJSON(steps.bundle.outputs.source_vendor_count) > 7 }}
+        with:
+          name: af-go-dev-source-vendor-07-${{ github.sha }}
+          path: ${{ runner.temp }}/af-go-dev/archives/source-vendor.part-07
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error

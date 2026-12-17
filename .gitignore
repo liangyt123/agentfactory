@@ -5,3 +5,7 @@ candidate.json
 companion.md
 .env
 /data/
+
+# Generated Python bytecode.
+__pycache__/
+*.py[cod]

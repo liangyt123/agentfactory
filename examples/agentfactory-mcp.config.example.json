@@ -1,0 +1,33 @@
+{
+  "listen": "127.0.0.1:8787",
+  "service_token_env": "AF_SERVICE_TOKEN",
+  "storage": {
+    "kind": "sqlite",
+    "path": "data/agentfactory.db"
+  },
+  "max_nodes": 128,
+  "max_parallel": 4,
+  "servers": [
+    {
+      "name": "resource2skill",
+      "revision": "REPLACE_WITH_IMMUTABLE_SERVER_VERSION_OR_COMMIT",
+      "transport": "stdio",
+      "command": "/absolute/path/to/python",
+      "args": [
+        "/absolute/path/to/resource2skill/mcp_server.py"
+      ],
+      "env": [
+        "PATH"
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "server": "resource2skill",
+      "name": "REPLACE_WITH_REVIEWED_READ_ONLY_TOOL",
+      "capability": "skills.search",
+      "allow_idempotent_effects": false,
+      "allow_open_world": false
+    }
+  ]
+}

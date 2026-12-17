@@ -1,0 +1,33 @@
+name: Original Resource2Skill wiki
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/step-harbor-mcp-orchestration]
+    paths:
+      - 'tools/research/video_experience.json'
+      - 'tools/research/video_wiki*.py'
+      - 'scene_wiki*.go'
+      - '.github/workflows/resource2skill.yml'
+permissions:
+  contents: read
+jobs:
+  wiki:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git clone https://github.com/microsoft/Resource2Skill.git /tmp/r2s
+          git -C /tmp/r2s checkout --detach 1d562f932f65a7fe7ecfc40f946ad97b4b4dc866
+          python3 -m venv /tmp/r2s-venv
+          /tmp/r2s-venv/bin/pip install PyYAML jsonschema
+          /tmp/r2s-venv/bin/python -I tools/research/resource2skill.py --checkout /tmp/r2s --domain web --limit 3 > /tmp/wiki.json
+          python3 -c 'import json; x=json.load(open("/tmp/wiki.json")); assert x["total_entries"]>0 and x["status"]=="candidate_only" and x["promotion_allowed"] is False'
+      - name: Video domain contract with original WikiRegistry and BM25
+        run: RESOURCE2SKILL_CHECKOUT=/tmp/r2s /tmp/r2s-venv/bin/python -m unittest discover -s tools/research -p test_video_wiki.py -v
+      - name: Actual production discovery context
+        run: |
+          set -euo pipefail
+          /tmp/r2s-venv/bin/python -I tools/research/video_wiki.py --checkout /tmp/r2s --wiki "$RUNNER_TEMP/video-wiki" production-context > "$RUNNER_TEMP/scene-context.json"
+          python3 -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["schema"]=="agentfactory.video-production-context/v1" and len(x["entries"])>0 and x["promotion_allowed"] is False' "$RUNNER_TEMP/scene-context.json"

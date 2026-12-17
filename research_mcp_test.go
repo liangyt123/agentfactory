@@ -28,9 +28,10 @@ func TestMCPResearchConfiguration(t *testing.T) {
 func TestMCPResearchActualTransport(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 	var calls atomic.Int64
+	closedWorld := false
 	schema := map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []string{"query"}}
 	for _, name := range []string{"search", "write"} {
-		server.AddTool(&mcp.Tool{Name: name, InputSchema: schema, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: name == "search"}}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		server.AddTool(&mcp.Tool{Name: name, InputSchema: schema, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: name == "search", OpenWorldHint: &closedWorld}}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			calls.Add(1)
 			var args map[string]string
 			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil || len(args) != 1 || args["query"] != "fixture question" {

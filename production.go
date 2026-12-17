@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -520,18 +521,80 @@ func compileProductionPlan(ctx context.Context, store artifact.Store, recipeRef 
 	return plan, nil
 }
 
-func decodeProductionProposal(raw []byte) (productionProposal, error) {
-	var proposal productionProposal
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+func readProductionBlob(ctx context.Context, store artifact.Store, ref artifact.Ref, limit int64) ([]byte, error) {
+	if ref.Validate() != nil || ref.Size <= 0 || ref.Size > limit {
+		return nil, errors.New("invalid or oversized generation artifact")
+	}
+	reader, err := store.Open(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	raw, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) != ref.Size || digest(raw) != ref.SHA256 {
+		return nil, errors.New("generation artifact digest or size mismatch")
+	}
+	return raw, nil
+}
+
+func loadProductionPlan(ctx context.Context, store artifact.Store, ref artifact.Ref) (ProductionPlan, Recipe, []byte, error) {
+	var plan ProductionPlan
+	var recipe Recipe
+	raw, err := readProductionBlob(ctx, store, ref, maxArtifact)
+	if err != nil {
+		return plan, recipe, nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&proposal); err != nil {
-		return proposal, err
+	if err := decoder.Decode(&plan); err != nil {
+		return plan, recipe, nil, err
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		if err == nil {
-			return proposal, errors.New("trailing production proposal data")
-		}
-		return proposal, err
+		return plan, recipe, nil, errors.New("trailing production plan data")
 	}
-	return proposal, nil
+	recipe, err = artifact.ReadJSON[Recipe](ctx, store, plan.Recipe, maxArtifact)
+	if err != nil {
+		return plan, recipe, nil, err
+	}
+	if err := validateRecipeLineage(ctx, store, plan.Recipe, recipe); err != nil {
+		return plan, recipe, nil, err
+	}
+	request, err := readProductionBlob(ctx, store, plan.Request, maxProductionRequest)
+	if err != nil {
+		return plan, recipe, nil, err
+	}
+	if plan.SchemaVersion != productionSchemaVersion || plan.RecipeID != recipe.ID ||
+		plan.RecipeVersion != recipe.Version || plan.RequestSHA256 != plan.Request.SHA256 ||
+		plan.ID != "production-"+digest([]byte(plan.Recipe.SHA256 + ":" + plan.Request.SHA256))[:16] ||
+		plan.Validation != "structural_only" || plan.Execution != "not_executable" ||
+		(plan.Status != "candidate_only" && plan.Status != "blocked") || strings.TrimSpace(plan.Model) == "" {
+		return plan, recipe, nil, errors.New("production plan is blocked or has inconsistent provenance")
+	}
+	inv, err := inventory(nil, nil, request)
+	if err != nil {
+		return plan, recipe, nil, err
+	}
+	input := productionModelInput{
+		RequestText: string(request), RequestRef: plan.Request, RequestInventory: inv,
+		RequestFact: productionRequestFact(inv, plan.Request, request), Recipe: productionContext(recipe),
+	}
+	proposal := productionProposal{
+		Proposal: plan.Proposal, SourceCoverage: plan.SourceCoverage,
+		RequirementCoverage: plan.RequirementCoverage, StepCoverage: plan.StepCoverage, NewGaps: plan.NewGaps,
+	}
+	if err := validateProductionProposal(input, recipe, proposal); err != nil {
+		return plan, recipe, nil, err
+	}
+	blockers := productionBlockers(proposal)
+	expectedStatus := "candidate_only"
+	if len(blockers) != 0 {
+		expectedStatus = "blocked"
+	}
+	if plan.Status != expectedStatus || !sameRecipeJSON(blockers, plan.Blockers) {
+		return plan, recipe, nil, errors.New("production plan blocker ledger does not match its proposal")
+	}
+	return plan, recipe, request, nil
 }

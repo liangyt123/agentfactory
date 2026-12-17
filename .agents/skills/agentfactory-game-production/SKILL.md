@@ -63,4 +63,17 @@ Do not imply that these controls replicate an unseen tutorial editor.
 
 ## Current capability boundary
 
-The GameProject contract and Studio authoring layer are implemented first. Autonomous source generation, safe workspace execution, browser-driven acceptance, evidence-based repair and final fidelity certification remain separate production capabilities. Do not mark them implemented until code and end-to-end tests prove them.
+The GameProject contract and Studio authoring layer are implemented. Use the immutable Recipe and held-out planning comparison in docs/SKILL-EVALUATION.md, candidate generation in docs/GAME-GENERATION.md, and bounded independent browser verification and repair in docs/RUNTIME-VERIFICATION.md. These are initial implementations; actual video, provider, browser and fidelity acceptance must be demonstrated before claiming completion. Do not introduce a second workflow scheduler or duplicate skill schema.
+
+## Evidence -> Knowledge -> Unknown
+
+The application packages `evidence`, `knowledge` and `unknown` define the canonical domain contracts. Use them instead of inventing new parallel structures.
+
+- Every important extracted fact must link to immutable Evidence IDs and exact source locations/quotes.
+- A source excerpt proves that a source contains the excerpt; it does not prove that the described behavior is true in a running game.
+- Model output and MCP responses are unverified inputs. Never promote them to experimentally verified Knowledge without an independent verifier and durable receipt.
+- Unknown gaps must remain visible until evidence-backed resolution. Unknown is never pass.
+- Preserve video frame timestamps, transcript time ranges, asset hashes and test receipts. Never infer editor controls or runtime behavior from absent frames.
+- For the short-video acceptance workflow, follow `docs/VIDEO-VALIDATION.md` and report source-supported, inferred, runtime-verified and unresolved claims separately.
+
+Use the shared `productioncycle` lifecycle for scheduling-independent acceptance and repair policy; keep game schemas, tests and browser execution in the game adapter. See docs/PRODUCTION-CYCLE.md.
