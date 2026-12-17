@@ -87,6 +87,20 @@ Skill catalog 的数据热更新不会热换 Go handler 或 StepHarbor 执行引
 
 该映射先按 Agent Platform / Agent Infrastructure / AI 应用工程岗位准备。之后用目标岗位的真实招聘描述替换通用能力标签，不把“写了某个框架”当作能力证明。
 
+## 用当前招聘样本校准能力映射
+
+2026-12-17 核对的官方岗位样本包括 [OpenAI Software Engineer, Agent Platform](https://openai.com/careers/software-engineer-agent-platform-san-francisco/)、[OpenAI Software Engineer, API Agents](https://openai.com/careers/software-engineer-api-agents-san-francisco/) 和 [Microsoft AI Software Engineer, Agent Platform](https://microsoft.ai/careers/job/4524536009/)。这些岗位反复强调：长程任务的状态/资源/重试/恢复，受控工具与安全执行，API 和可复用能力，可靠性/时延/成本，事件轨迹、评估和端到端产品交付。招聘页会变化；正式求职时应按目标岗位的最新描述校准。
+
+| 招聘能力 | AgentFactory / StepHarbor 展示方式 |
+| --- | --- |
+| Harness、工作流和长程恢复 | StepHarbor DAG、middleware、任务身份、重试/取消语义，以及一次可复核的中断恢复演示 |
+| 工具接入与授权 | MCP/ACP typed capability、allowlist、effect 边界、拒绝路径测试、真实 host 授权记录 |
+| 评估与轨迹 | Agent 决策事件、失败分析、独立 holdout、Skill 晋升/回滚收据 |
+| 生产可靠性与效率 | 可复跑的 CI/Race、真实工作负载的并发/时延/资源/成本数据和测量条件 |
+| 产品交付 | 原口播与模板生成的实际成片、独立质量门禁；游戏案例用独立可玩性回归证明跨领域复用 |
+
+表格描述的是需要展示的证据，不是当前完成状态。任何尚未通过的 host 授权、整任务恢复、真实音视频评估或端到端验收都保持为开放项。
+
 ## 首批作品案例来源
 
 | 项目 | 展示的长程工作 | 发布前需要的可复核证据 |
