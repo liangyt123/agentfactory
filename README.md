@@ -1,5 +1,7 @@
 # AgentFactory
 
+[Harness reference and portfolio design](docs/HARNESS-REFERENCE-AND-PORTFOLIO.zh-CN.md) — reference projects, architecture boundaries and evidence-backed demo scenarios.
+
 P1: StepHarbor-backed tutorial learning and evidence coverage. Outputs are
 **unverified candidates**, not a production-ready knowledge base.
 
