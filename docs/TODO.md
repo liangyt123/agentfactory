@@ -53,6 +53,15 @@
 - [ ] Investigate observed ~100 ms small-DAG scheduling floor in pinned StepHarbor; profile before changing the framework. Test cancellation/panic in composition memoization and confirm handler concurrency safety.
 - [ ] Measure real video workloads and paired end-to-end performance; synthetic parallel speedup is not production evidence.
 
+## P1 — Harness examples and engineering portfolio
+
+- [ ] Use OpenHands Software Agent SDK as an architecture/example reference and implement the corresponding boundaries through the existing Go and StepHarbor contracts; keep StepHarbor as the sole workflow scheduler.
+- [ ] Add runnable examples for middleware-backed decisions, typed plugins/MCP, Skill evaluation/promotion/rollback, and an honestly measured long-running task.
+- [ ] Build a public case index from real run records, artifacts, tests and CI receipts; map each case to agent-runtime, extension, reliability, evaluation and multimodal delivery skills.
+- [ ] Keep pending host authorization, process-resume and media-review gaps visible. Do not present fixtures or incomplete runs as production acceptance.
+
+See [Harness architecture and portfolio route](AGENT-HARNESS-PORTFOLIO.zh-CN.md).
+
 ## Delivery
 
 Batch changes, format and run local tests first, then consolidated CI. Existing engineering branch code passed CI at 2b42fbd4f8dec7760b64b49c6e903244c8f5a7ae; this is not certification of the unfinished items above. Do not claim Agent Extend integration or audio acceptance until verified.
