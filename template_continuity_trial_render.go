@@ -242,7 +242,7 @@ func continuityTrialActivation(base, trial templaterules.Rule) (bool, error) {
 }
 
 func continuityTrialApprovedWindows(ctx context.Context, store artifact.Store, r hfPlanRecord, ruleSHA string) ([]privateCarryWindow, error) {
-	e, err := artifact.ReadJSON[fineAssetEvidence](ctx, store, *r.AssetEvidence, maxArtifact)
+	e, err := readFineAssetEvidence(ctx, store, *r.AssetEvidence)
 	if err != nil || e.CarryApproval == nil || e.RevealApproval == nil || !e.SceneOnly || e.Ledger.Ranker != fineassets.SceneCaptionRanker || len(e.Acquisition) != 0 {
 		return nil, errors.New("continuity trial requires the original independently approved carry and reveal evidence")
 	}

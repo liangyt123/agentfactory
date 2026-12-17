@@ -159,7 +159,7 @@ func TestTemplatePlannerUsesOnlyVerifiedInScopeKnowledge(t *testing.T) {
 
 func TestTemplateSlotsCoverTimeline(t *testing.T) {
 	p := videoingest.EditingPlan{Frames: 505, Captions: []videoingest.EditingCaption{{StartFrame: 140, EndFrame: 210, Text: "a"}}}
-	slots := templateSlots(p, 150)
+	slots := templateSlotsWithCadence(p, 150, nil)
 	var end int64
 	for _, slot := range slots {
 		if slot.StartFrame != end || slot.EndFrame <= end {
@@ -198,7 +198,7 @@ func TestSmoothShotCadenceBoundsAndRemovesIsolatedSpikes(t *testing.T) {
 
 func TestTemplateSlotsFallBackWithoutCadenceEvidence(t *testing.T) {
 	p := videoingest.EditingPlan{Frames: 500}
-	want := templateSlots(p, 120)
+	want := templateSlotsWithCadence(p, 120, nil)
 	got := templateSlotsWithCadence(p, 120, nil)
 	if len(got) != len(want) {
 		t.Fatal("fallback slot count changed")

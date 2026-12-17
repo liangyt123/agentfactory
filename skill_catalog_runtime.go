@@ -35,13 +35,6 @@ type skillCatalogRuntime struct {
 	generation uint64
 }
 
-type skillRuntimePin struct {
-	Catalog artifact.Ref `json:"catalog"`
-	SkillID string       `json:"skill_id"`
-	Recipe  artifact.Ref `json:"recipe"`
-	Version int          `json:"version"`
-}
-
 type skillRuntimeSkill struct {
 	ID      string       `json:"id"`
 	Recipe  artifact.Ref `json:"recipe"`
@@ -168,31 +161,6 @@ func (r *skillCatalogRuntime) snapshot() (*skillCatalogSnapshot, error) {
 		return nil, errors.New("skill runtime has no valid catalog snapshot")
 	}
 	return snapshot, nil
-}
-
-// PinSkill resolves the current active Recipe once. The returned refs remain
-// stable even if a later catalog reload promotes or rolls back the skill.
-func (r *skillCatalogRuntime) PinSkill(ctx context.Context, id string) (skillRuntimePin, error) {
-	var out skillRuntimePin
-	if _, err := r.Reload(ctx); err != nil {
-		return out, err
-	}
-	snapshot, err := r.snapshot()
-	if err != nil {
-		return out, err
-	}
-	entry, ok := snapshot.Catalog.Skills[id]
-	if !ok {
-		return out, errors.New("skill is not registered in the active catalog")
-	}
-	recipe, err := catalogRecipe(ctx, r.store, entry.Active)
-	if err != nil {
-		return out, err
-	}
-	if recipe.ID != id {
-		return out, errors.New("active Recipe identity differs from catalog key")
-	}
-	return skillRuntimePin{Catalog: snapshot.Ref, SkillID: id, Recipe: entry.Active, Version: recipe.Version}, nil
 }
 
 // PinComposition captures exactly one catalog snapshot for a new run. The

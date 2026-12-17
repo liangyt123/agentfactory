@@ -254,19 +254,35 @@ func verifiedBlob(ctx context.Context, store artifact.Store, ref artifact.Ref) (
 }
 
 type finalReport struct {
-	Schema        string                  `json:"schema_version"`
-	Stage         string                  `json:"stage"`
-	Status        string                  `json:"status"`
-	Final         string                  `json:"final"`
-	Failure       string                  `json:"failure"`
-	SkipAudio     bool                    `json:"caption_audio_review_skipped"`
-	TemplateCheck artifact.Ref            `json:"template_check"`
-	FinalReview   artifact.Ref            `json:"final_review"`
-	Rule          artifact.Ref            `json:"resolved_template_rule"`
-	Steps         map[string]artifact.Ref `json:"step_outputs"`
+	SourceSHA256         string                  `json:"source_sha256"`
+	CandidateSkillSHA256 string                  `json:"candidate_skill_sha256"`
+	ResumedFrom          string                  `json:"resumed_from"`
+	Schema               string                  `json:"schema_version"`
+	Stage                string                  `json:"stage"`
+	Status               string                  `json:"status"`
+	Final                string                  `json:"final"`
+	Failure              string                  `json:"failure"`
+	SkipAudio            bool                    `json:"caption_audio_review_skipped"`
+	TemplateCheck        artifact.Ref            `json:"template_check"`
+	FinalReview          artifact.Ref            `json:"final_review"`
+	Rule                 artifact.Ref            `json:"resolved_template_rule"`
+	Steps                map[string]artifact.Ref `json:"step_outputs"`
 }
 
 func verifyFinal(ctx context.Context, store artifact.Store, output string, v templaterules.Resolved) (string, error) {
+	return verifyFinalBound(ctx, store, output, v, "", "")
+}
+
+// VerifyCandidateVideo uses the same delivery gate as Studio, with additional
+// fresh-source and candidate identity requirements. It does not promote a Skill.
+func VerifyCandidateVideo(ctx context.Context, store artifact.Store, output string, v templaterules.Resolved, sourceSHA, skillSHA string) (string, error) {
+	if !hashPattern.MatchString(sourceSHA) || !hashPattern.MatchString(skillSHA) || sourceSHA == v.TemplateSHA256 {
+		return "", errors.New("candidate verification requires an independent source and exact Skill digest")
+	}
+	return verifyFinalBound(ctx, store, output, v, sourceSHA, skillSHA)
+}
+
+func verifyFinalBound(ctx context.Context, store artifact.Store, output string, v templaterules.Resolved, sourceSHA, skillSHA string) (string, error) {
 	bad := errors.New("missing, mismatched or unaccepted production receipt")
 	var r finalReport
 	f, err := os.Open(filepath.Join(output, "run.json"))
@@ -281,6 +297,10 @@ func verifyFinal(ctx context.Context, store artifact.Store, output string, v tem
 		r.Final != final || r.Failure != "" || r.SkipAudio {
 		return "", bad
 	}
+	if skillSHA != "" && (r.ResumedFrom != "" || r.SourceSHA256 != sourceSHA || r.CandidateSkillSHA256 != skillSHA) {
+		return "", errors.New("acceptance report does not bind the fresh source and candidate Skill")
+	}
+
 	var selected struct {
 		Rule templaterules.Resolved `json:"template_rule"`
 	}

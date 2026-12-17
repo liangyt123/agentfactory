@@ -50,13 +50,14 @@ type privateCarryReveal struct {
 }
 
 type privateCarryWindow struct {
-	Family   string `json:"family"`
-	Asset    int    `json:"asset_index"`
-	AssetSHA string `json:"asset_sha256"`
-	Cue      int    `json:"cue"`
-	Start    int64  `json:"start_frame_30fps"`
-	End      int64  `json:"end_exclusive_30fps"`
-	BaseEnd  int64  `json:"normal_caption_end_exclusive_30fps"`
+	Family      string `json:"family"`
+	Asset       int    `json:"asset_index"`
+	AssetSHA    string `json:"asset_sha256"`
+	Cue         int    `json:"cue"`
+	Start       int64  `json:"start_frame_30fps"`
+	End         int64  `json:"end_exclusive_30fps"`
+	BaseEnd     int64  `json:"normal_caption_end_exclusive_30fps"`
+	FullGraphic bool   `json:"full_graphic,omitempty"`
 }
 
 var privateCarryID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)

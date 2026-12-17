@@ -153,9 +153,6 @@ type sceneSlot struct {
 
 // Establish deterministic coverage boundaries before calling a model. The
 // model owns composition, not speech timing or arbitrary executable code.
-func templateSlots(p videoingest.EditingPlan, shotFrames int64) []sceneSlot {
-	return templateSlotsWithCadence(p, shotFrames, nil)
-}
 
 func templateSlotsWithCadence(p videoingest.EditingPlan, shotFrames int64, cadence []int64) []sceneSlot {
 	// Preserve speech readability and bound total slots; montage flashes are
@@ -296,7 +293,7 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			}
 		}
 		if e.StoryboardPolicy != "" {
-			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy && e.StoryboardPolicy != sourceBranchPolicyV1 && !isAudienceStoryboardPolicy(e.StoryboardPolicy) {
+			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy && !isAudienceStoryboardPolicy(e.StoryboardPolicy) {
 				return record, errors.New("unsupported storyboard policy")
 			}
 			from := templateSlotsWithCadence(record.Plan, profile.ShotFrames, profile.ShotCadence)
@@ -321,15 +318,14 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			if len(from) != len(e.Program.Scenes) {
 				return record, errors.New("storyboard lost exact slot coverage")
 			}
-			reserved := c.storyboard(e.StoryboardPolicy, from)
+			var reserved map[int]reservedStoryboardShot
 			if fixedRule != nil {
-				if e.StoryboardPolicy == styledStoryboardPolicy {
-					reserved = c.styledStoryboard(from, fixedRule.Selection.Rule)
-				} else {
-					reserved = c.audienceStoryboardForPolicy(from, fixedRule.Selection.Rule, e.StoryboardPolicy)
-				}
+				reserved, err = fixedStoryboardReservations(c, from, fixedRule.Selection.Rule, e.StoryboardPolicy, carryScenes)
+			} else {
+				reserved = c.storyboard(e.StoryboardPolicy, from)
+				err = mergeCarryScenes(reserved, carryScenes)
 			}
-			if err := mergeCarryScenes(reserved, carryScenes); err != nil {
+			if err != nil {
 				return record, err
 			}
 			record.Plan.StoryboardCarries = nil
@@ -367,7 +363,7 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			return record, checkErr
 		}
 		if record.AssetEvidence != nil {
-			assets, loadErr := artifact.ReadJSON[fineAssetEvidence](ctx, store, *record.AssetEvidence, maxArtifact)
+			assets, loadErr := readFineAssetEvidence(ctx, store, *record.AssetEvidence)
 			if loadErr != nil {
 				return record, loadErr
 			}
@@ -603,7 +599,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		}
 		storyboardPolicy = prev.StoryboardPolicy
 	}
-	if storyboardPolicy == measuredStoryboardPolicy || storyboardPolicy == sourceBranchPolicy || storyboardPolicy == sourceBranchPolicyV1 {
+	if storyboardPolicy == measuredStoryboardPolicy || storyboardPolicy == sourceBranchPolicy {
 		reserved = clock.storyboard(storyboardPolicy, slots)
 	}
 	if fixedRule != nil {
@@ -619,12 +615,8 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		if err != nil {
 			return record, err
 		}
-		if storyboardPolicy == styledStoryboardPolicy {
-			reserved = clock.styledStoryboard(slots, fixedRule.Selection.Rule)
-		} else {
-			reserved = clock.audienceStoryboardForPolicy(slots, fixedRule.Selection.Rule, storyboardPolicy)
-		}
-		if err := mergeCarryScenes(reserved, carryScenes); err != nil {
+		reserved, err = fixedStoryboardReservations(clock, slots, fixedRule.Selection.Rule, storyboardPolicy, carryScenes)
+		if err != nil {
 			return record, err
 		}
 	}
@@ -640,14 +632,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err != nil {
 		return record, err
 	}
-	var assetEvidence fineAssetEvidence
-	if record.AssetEvidence != nil {
-		assetEvidence, err = artifact.ReadJSON[fineAssetEvidence](ctx, store, *record.AssetEvidence, maxArtifact)
-		if err != nil {
-			return record, err
-		}
-	}
-	paragraph, err := readParagraphVisualPlan(ctx, store, record, assetEvidence, fixedRule)
+	paragraph, err := readParagraphVisualPlan(ctx, store, record, fixedRule)
 	if err != nil {
 		return record, err
 	}
@@ -720,6 +705,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		}
 		if storyboardPolicy == audienceSkillStoryboardPolicy {
 			input["storyboard_policy"] = storyboardPolicy
+			if intent := editorialStoryIntentFor(paragraph); intent != nil {
+				input["approved_story_intent"] = intent
+			}
 			if opening, ok := input["verified_opening_transfer"].(map[string]any); ok {
 				opening["rule"] = "Use only for target opening slots and only where approved target narration supports the same discourse role. Preserve one subject with authorized target assets. An absent role need not be forced; missing material for a selected required role must be resolved by the host, not replaced by the presenter. Preparatory cues may orient the viewer but never reveal a later fact. Reference clocks, topics and evidence are not target inputs."
 			}

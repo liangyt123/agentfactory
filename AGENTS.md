@@ -55,6 +55,10 @@ For video composition, keep source-bound subtitles on one authoritative track. R
 
 Do not use CI as a formatter. Before creating or updating a remote commit, run actual local gofmt on every changed Go file, then verify gofmt -l is empty. In a local checkout run bash tools/dev/preflight.sh (format, test, build) using the module's Go toolchain; use --format-only if the full toolchain or modules are unavailable. If editing through a remote connector, first stage the changed Go sources locally and run gofmt, then submit the formatted bytes. CI is the independent final regression gate, not a replacement for local checks. Report missing checkout/toolchain/dependencies explicitly; do not claim a full local build when only formatting was run. Do not repeatedly trigger CI for predictable formatting defects.
 
+## Production format changes
+
+Use one current reader and writer for each AgentFactory-owned video format. Do not add parallel version branches or automatic migrations for retired debug artifacts. Reject stale inputs explicitly and start fresh from authorized source media. This does not authorize deleting sources, accepted deliverables, or other projects' data. A format with only one supported version is not obsolete merely because its identifier ends in v1.
+
 ## Production invocation preflight
 
 Before an expensive or external production run, inspect the latest run report,

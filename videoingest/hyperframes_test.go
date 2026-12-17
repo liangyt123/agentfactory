@@ -28,8 +28,12 @@ func TestHyperFramesCompileEscapesTextAndUsesFrameGrid(t *testing.T) {
 			t.Fatal("missing compiler output", required)
 		}
 	}
-	if strings.Contains(page, "<script") || strings.Contains(page, "https://") {
-		t.Fatal("compiler generated executable or remote content")
+	// Timeline-free output permits only the repository-owned, byte-exact
+	// caption formatter. Title and caption inputs still cannot create scripts.
+	trustedCaptionFormatter := "<script>" + captionWrapJS + "</script>"
+	if strings.Count(page, trustedCaptionFormatter) != 1 || strings.Contains(page, "https://") ||
+		strings.Contains(strings.Replace(page, trustedCaptionFormatter, "", 1), "<script") {
+		t.Fatal("compiler emitted content beyond the trusted local formatter")
 	}
 	p.Captions[0].EndFrame = 121
 	if _, err := CompileHyperFrames(p); err == nil {

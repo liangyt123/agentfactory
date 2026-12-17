@@ -46,10 +46,6 @@ func chapterBoxMaxError(a, b relativeChapterBox) int {
 	return max(d(a.X-b.X), d(a.Y-b.Y), d(a.W-b.W), d(a.H-b.H))
 }
 
-func verifyChapterReferenceLayout(v chapterLayoutRequirement, ruleSHA string) error {
-	return verifyChapterLayoutWithDocuments(v, ruleSHA, false)
-}
-
 func verifyChapterLayoutWithDocuments(v chapterLayoutRequirement, ruleSHA string, documentAssetsReady bool) error {
 	if v.Schema != chapterReferenceLayoutSchema || !validDecisionSHA256(v.ReferenceSHA) || !validDecisionSHA256(v.RuleSHA) ||
 		v.RuleSHA != ruleSHA || !v.Exhibit.valid() || (v.Presenter != nil && !v.Presenter.valid()) {

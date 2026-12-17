@@ -33,7 +33,8 @@ func TestWorkflowSkillComesFromExactSQLiteSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(a.Steps, "agentfactory-video-assets") || slices.Contains(b.Steps, "agentfactory-video-assets") ||
+	if !slices.Contains(a.Steps, "agentfactory-video-story") || !slices.Contains(b.Steps, "agentfactory-video-story") ||
+		!slices.Contains(a.Steps, "agentfactory-video-assets") || slices.Contains(b.Steps, "agentfactory-video-assets") ||
 		a.RuleSHA256 == b.RuleSHA256 || a.Routes[0].OnMissing == "" || b.Routes[0].OnMissing != "" ||
 		!slices.Equal(a.Unknown, []string{"continuity"}) || !slices.Equal(a.Quality, graphic.Rule.QualityChecks) {
 		t.Fatalf("wrong template-dependent workflow: %#v %#v", a, b)

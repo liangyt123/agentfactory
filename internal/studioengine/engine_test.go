@@ -98,6 +98,29 @@ func TestVerifyFinalUsesPinnedRuleAndRealArtifactHash(t *testing.T) {
 		})
 	}
 	writeReport(r)
+	sourceSHA, skillSHA := strings.Repeat("c", 64), strings.Repeat("d", 64)
+	if _, err := VerifyCandidateVideo(ctx, store, out, v, sourceSHA, skillSHA); err == nil {
+		t.Fatal("regular production receipt did not bind a candidate")
+	}
+	candidate := r
+	candidate.SourceSHA256, candidate.CandidateSkillSHA256 = sourceSHA, skillSHA
+	writeReport(candidate)
+	if got, err := VerifyCandidateVideo(ctx, store, out, v, sourceSHA, skillSHA); err != nil || got != id {
+		t.Fatalf("candidate verification %q: %v", got, err)
+	}
+	for _, mutate := range []func(*finalReport){
+		func(x *finalReport) { x.SourceSHA256 = strings.Repeat("e", 64) },
+		func(x *finalReport) { x.CandidateSkillSHA256 = strings.Repeat("e", 64) },
+		func(x *finalReport) { x.ResumedFrom = "old-run" },
+	} {
+		x := candidate
+		mutate(&x)
+		writeReport(x)
+		if _, err := VerifyCandidateVideo(ctx, store, out, v, sourceSHA, skillSHA); err == nil {
+			t.Fatal("stale candidate evidence accepted")
+		}
+	}
+	writeReport(r)
 	write(final, []byte("wrong content"))
 	if _, err = verifyFinal(ctx, store, out, v); err == nil {
 		t.Fatal("accepted wrong output bytes")

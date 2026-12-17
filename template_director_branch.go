@@ -8,7 +8,6 @@ import (
 	"github.com/liangyt123/agentfactory/videoingest"
 )
 
-const sourceBranchPolicyV1 = "source-ordered-pair/v1"
 const sourceBranchPolicy = "source-ordered-pair/v2"
 
 var pairOverview = regexp.MustCompile(`两[类种组][\p{Han}]{0,6}`)
@@ -44,10 +43,6 @@ func cleanBranchQuote(match []string) string {
 }
 
 func (c directorClock) orderedPairs() []branchEpisode {
-	return c.orderedPairsForPolicy(sourceBranchPolicy)
-}
-
-func (c directorClock) orderedPairsForPolicy(policy string) []branchEpisode {
 	out := []branchEpisode{}
 	for i := 0; i+2 < len(c.Cues); i++ {
 		before, one := c.Cues[i], c.Cues[i+1]
@@ -57,7 +52,7 @@ func (c directorClock) orderedPairsForPolicy(policy string) []branchEpisode {
 		}
 		firstMatch := firstBranch.FindStringSubmatch(one.Text)
 		first, firstCue := cleanBranchQuote(firstMatch), i+1
-		if policy == sourceBranchPolicy && first == "" && len(firstMatch) == 2 && openBranchExample.MatchString(firstMatch[1]) {
+		if first == "" && len(firstMatch) == 2 && openBranchExample.MatchString(firstMatch[1]) {
 			continuation := c.Cues[i+2]
 			if continuation.StartFrame >= one.EndFrame && continuation.StartFrame-one.EndFrame <= 15 &&
 				!strings.ContainsAny(continuation.Text, "。！？!?；;") {
@@ -69,7 +64,7 @@ func (c directorClock) orderedPairsForPolicy(policy string) []branchEpisode {
 			continue
 		}
 		a, okA := c.window(i, title, before.StartFrame, before.EndFrame)
-		if !okA && policy == sourceBranchPolicy {
+		if !okA {
 			// Display only the approved prefix whose original onset is
 			// independently found. Never borrow timing for a corrected suffix.
 			rs := []rune(title)
@@ -105,10 +100,6 @@ func (c directorClock) orderedPairsForPolicy(policy string) []branchEpisode {
 }
 
 func (c directorClock) branchProjection(s sceneSlot, e branchEpisode) (reservedStoryboardShot, bool) {
-	return c.branchProjectionForPolicy(s, e, sourceBranchPolicy)
-}
-
-func (c directorClock) branchProjectionForPolicy(s sceneSlot, e branchEpisode, policy string) (reservedStoryboardShot, bool) {
 	end := min(s.EndFrame, e.B2.Until)
 	start := max(s.StartFrame, e.Overview.First)
 	if end-start < 18 {
@@ -120,16 +111,10 @@ func (c directorClock) branchProjectionForPolicy(s sceneSlot, e branchEpisode, p
 			v.Scene.Layers = append(v.Scene.Layers, videoingest.SceneLayer{Kind: "shape", Delay: int(at - s.StartFrame), End: int(z - s.StartFrame), Box: box, Color: color})
 		}
 	}
-	panel := videoingest.SceneBox{X: 40, Y: 548, W: 640, H: 392, Radius: 24}
-	titleBox := videoingest.SceneBox{X: 68, Y: 570, W: 584, H: 64}
-	rowTop, rowStep, rowHeight, textInset, textHeight := 650, 132, 112, 24, 62
-	if policy == sourceBranchPolicy {
-		// Upper graphic area keeps the presenter in the center and
-		// leaves the source captions unobstructed below.
-		panel = videoingest.SceneBox{X: 56, Y: 160, W: 608, H: 300, Radius: 24}
-		titleBox = videoingest.SceneBox{X: 76, Y: 172, W: 568, H: 56}
-		rowTop, rowStep, rowHeight, textInset, textHeight = 237, 94, 80, 11, 58
-	}
+	// Keep the presenter centered and captions unobstructed.
+	panel := videoingest.SceneBox{X: 56, Y: 160, W: 608, H: 300, Radius: 24}
+	titleBox := videoingest.SceneBox{X: 76, Y: 172, W: 568, H: 56}
+	rowTop, rowStep, rowHeight, textInset, textHeight := 237, 94, 80, 11, 58
 	fill(panel, "#F6F8F8", start, end)
 	v.Scene.Layers = append(v.Scene.Layers, videoingest.SceneLayer{Kind: "text", Box: titleBox, Color: "#153137", Text: e.Overview.Text, Delay: int(start - s.StartFrame), End: int(end - s.StartFrame)})
 	v.Carry = append(v.Carry, videoingest.StoryboardCarry{Cue: e.Overview.Cue, Start: start, End: end, Text: e.Overview.Text})
@@ -158,21 +143,43 @@ func (c directorClock) branchProjectionForPolicy(s sceneSlot, e branchEpisode, p
 }
 
 func (c directorClock) storyboard(policy string, slots []sceneSlot) map[int]reservedStoryboardShot {
+	return c.storyboardWithRequired(policy, slots, nil)
+}
+
+func (c directorClock) storyboardWithRequired(policy string, slots []sceneSlot, required map[int]reservedStoryboardShot) map[int]reservedStoryboardShot {
 	shots := map[int]reservedStoryboardShot{}
+	for i, shot := range required {
+		shots[i] = shot
+	}
 	for i, s := range slots {
+		if _, taken := shots[i]; taken {
+			continue
+		}
 		if m, ok := c.measuredShot(s); ok {
 			shots[i] = reservedStoryboardShot{Scene: m}
 		}
 	}
-	if policy != sourceBranchPolicy && policy != sourceBranchPolicyV1 {
+	if policy != sourceBranchPolicy {
 		return shots
 	}
-	for _, e := range c.orderedPairsForPolicy(policy) {
+	for _, e := range c.orderedPairs() {
+		// An inferred sequence is optional as a whole. Do not splice half
+		// of it around a required exhibit, or leave behind its carried labels.
+		overlap := false
+		for i := range required {
+			if slots[i].StartFrame < e.B2.Until && slots[i].EndFrame > e.Overview.First {
+				overlap = true
+				break
+			}
+		}
+		if overlap {
+			continue
+		}
 		for i, s := range slots {
 			if _, taken := shots[i]; taken || s.StartFrame >= e.B2.Until || s.EndFrame <= e.Overview.First {
 				continue
 			}
-			if m, ok := c.branchProjectionForPolicy(s, e, policy); ok {
+			if m, ok := c.branchProjection(s, e); ok {
 				shots[i] = m
 			}
 		}

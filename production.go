@@ -521,22 +521,6 @@ func compileProductionPlan(ctx context.Context, store artifact.Store, recipeRef 
 	return plan, nil
 }
 
-func decodeProductionProposal(raw []byte) (productionProposal, error) {
-	var proposal productionProposal
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&proposal); err != nil {
-		return proposal, err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		if err == nil {
-			return proposal, errors.New("trailing production proposal data")
-		}
-		return proposal, err
-	}
-	return proposal, nil
-}
-
 func readProductionBlob(ctx context.Context, store artifact.Store, ref artifact.Ref, limit int64) ([]byte, error) {
 	if ref.Validate() != nil || ref.Size <= 0 || ref.Size > limit {
 		return nil, errors.New("invalid or oversized generation artifact")

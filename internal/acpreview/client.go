@@ -64,11 +64,6 @@ func Probe(ctx context.Context, cfg Config) (Capabilities, error) {
 	return Capabilities{Image: r.caps.Image, Audio: r.caps.Audio}, nil
 }
 
-// Run preserves the existing text-only entry point.
-func Run(ctx context.Context, cfg Config, prompt string) (Result, error) {
-	return RunMedia(ctx, cfg, prompt, nil)
-}
-
 // RunMedia negotiates image/audio support before sending private evidence.
 // Unsupported media never falls back to text-only review.
 func RunMedia(ctx context.Context, cfg Config, prompt string, media []Attachment) (Result, error) {

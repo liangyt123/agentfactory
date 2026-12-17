@@ -194,7 +194,7 @@ func TestReplicaComparisonActualCompileBindAndProductionHandler(t *testing.T) {
 		t.Fatal("unbound prior render defeated operator replica mode")
 	}
 	wrongPolicy := a
-	wrongPolicy.Policy = save(editorialRules{Version: editorialRuleSchema, CaptionSafeY: 1000, WarningMaxFrames: 18})
+	wrongPolicy.Policy = save(editorialRules{Version: "agentfactory.editorial-preflight/v2", CaptionSafeY: 1000, WarningMaxFrames: 18})
 	wrongRef := save(wrongPolicy)
 	wrongPlan := sceneRecord("valid")
 	wrongPlan.ReplicaApproval = &wrongRef

@@ -54,11 +54,15 @@ of a syllable is silent. Autonomous production now screens the right side of
 approved retake seams on the original PCM before rendering. The energy test is
 only a recall hint. The decision `source-retake-seam-screen` attaches the real
 source WAV for each flag: an actual-audio reviewer can clear an intact next take,
-confirm an old tail, or mark the evidence uncertain. The last two stop before
-rendering; none edit from the energy test. Read `source-retake-seam-screen.json`.
-If nothing is flagged, the normal independent output review still runs.
+confirm an old tail, or mark the evidence uncertain. Uncertainty stops the batch.
+For a heard tail, the first measured 60 ms quiet run following speech may
+propose a right edge, at least another 60 ms before the protected word.
+One batch goes through independent local ASR and a second WAV review, then
+full projected preflight. No quiet gap, missing evidence or a disputed
+word blocks rendering; the screen alone never authorizes an edit.
+Read `source-retake-seam-screen.json`. The independent output audit still runs.
 
-To repair a confirmed old tail, start a **new** autonomous output using the
+To propose a different edge, start a **new** autonomous output using the
 same original source, `-reuse-asr-plan` and `-reuse-asr-review` for the exact
 completed original-ASR review, and `-source-asr-seam-review <private.json>`.
 Do not use `-resume-from` or reuse old editing evidence with the modified cut.

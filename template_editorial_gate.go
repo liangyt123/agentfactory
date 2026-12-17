@@ -19,8 +19,6 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
-const editorialRuleSchema = "agentfactory.editorial-preflight/v2"
-
 type editorialRules struct {
 	Version          string `json:"version"`
 	WarningMaxFrames int64  `json:"warning_max_frames"`
@@ -98,7 +96,7 @@ func checkEditorialPreflight(a editorialCheckInput) (editorialQualified, error) 
 	h, err := narrativeTargetDigest(a.t)
 	if err != nil || verifyNarrativeTarget(a.t) != nil || h != a.approval.TargetSHA || a.approval.editorialBinding != a.plan.editorialBinding ||
 		a.approval.Schema != "agentfactory.editorial-stage-approval/v2" || a.plan.Schema != "agentfactory.editorial-compiled-events/v2" ||
-		(a.rules.Version != editorialRuleSchema && a.rules.Version != productionEditorialRuleSchema) || a.rules.WarningMaxFrames < 4 || a.rules.WarningMaxFrames > 24 || a.rules.CaptionSafeY < 720 || a.rules.CaptionSafeY > 1000 ||
+		a.rules.Version != productionEditorialRuleSchema || a.rules.WarningMaxFrames < 4 || a.rules.WarningMaxFrames > 24 || a.rules.CaptionSafeY < 720 || a.rules.CaptionSafeY > 1000 ||
 		!canonicalEditorialHash(a.approval.SourceSHA) || !canonicalEditorialHash(a.approval.RuleSHA) || !canonicalEditorialHash(a.approval.ReferenceSHA) || a.approval.SourceSHA == a.approval.ReferenceSHA || a.verify == nil || a.verifyReference == nil {
 		return absent, errors.New("unbound editorial source, approved clock, rule or compiler events")
 	}
@@ -131,7 +129,7 @@ func checkEditorialPreflight(a editorialCheckInput) (editorialQualified, error) 
 		name    string
 	}
 	families := []family{{a.approval.Reaction, a.plan.Reaction, "reaction"}, {a.approval.Comparison, a.plan.Comparison, "comparison"}}
-	active, err := selectEditorialScope(a.rules.Version, a.approval.Scope, a.t, a.approval.Reaction, a.approval.Comparison)
+	active, err := selectEditorialScope(a.approval.Scope, a.t, a.approval.Reaction, a.approval.Comparison)
 	if err != nil {
 		return absent, err
 	}
@@ -163,19 +161,6 @@ func checkEditorialPreflight(a editorialCheckInput) (editorialQualified, error) 
 
 		if err := a.checkFamily(f.name, f.anchors, f.window.Layers, witness); err != nil {
 			return absent, fmt.Errorf("%s: %w", f.name, err)
-		}
-	}
-	if a.approval.Scope == nil && len(result.Sourcing) == 0 {
-		end, e := nativeChapterCue(a.t, a.approval.Reaction["return"].Cue)
-		if e != nil {
-			return absent, e
-		}
-		start, e := nativeChapterCue(a.t, a.approval.Comparison["shared_object"].Cue)
-		if e != nil {
-			return absent, e
-		}
-		if end > start {
-			return absent, errors.New("mechanism visual ownership overlaps")
 		}
 	}
 	return result, nil

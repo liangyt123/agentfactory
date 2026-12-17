@@ -71,7 +71,7 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 		if err != nil {
 			return empty, err
 		}
-		if approved != nil && approved.Schema == paragraphEditorialSchema && resources.ParagraphPlan == nil {
+		if approved != nil && resources.ParagraphPlan == nil {
 			if resources.FineAssets == nil {
 				return priorRef, nil
 			}

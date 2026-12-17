@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"github.com/liangyt123/agentfactory/finevisual"
+	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 	"strings"
@@ -87,6 +88,22 @@ func TestDirectorClassifiesWithStableOrderedSourceClaims(t *testing.T) {
 	if len(c.orderedPairs()) != 0 {
 		t.Fatal("untimed second group was manufactured")
 	}
+	speech.Segments[2].Words[1].Text = "石英机芯"
+	c, err = newDirectorClock(p, speech)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots := []sceneSlot{{StartFrame: 0, EndFrame: 90}, {StartFrame: 90, EndFrame: 180}, {StartFrame: 180, EndFrame: 270}}
+	if len(c.storyboard(sourceBranchPolicy, slots)) != 3 {
+		t.Fatal("fixture must project the inferred sequence before ownership is applied")
+	}
+	required := reservedStoryboardShot{Scene: videoingest.Scene{
+		StartFrame: 90, EndFrame: 180, Layers: []videoingest.SceneLayer{{Kind: "image", Asset: 1}},
+	}}
+	reserved, err := fixedStoryboardReservations(c, slots, templaterules.Rule{}, audienceSkillStoryboardPolicy, map[int]reservedStoryboardShot{1: required})
+	if err != nil || len(reserved) != 1 || !sameRecipeJSON(reserved[1], required) {
+		t.Fatalf("required exhibit lost, or a partial inferred sequence remains: %+v, %v", reserved, err)
+	}
 }
 
 func TestDirectorSplitsExampleAcrossExactlyOneAdjacentCue(t *testing.T) {
@@ -101,9 +118,6 @@ func TestDirectorSplitsExampleAcrossExactlyOneAdjacentCue(t *testing.T) {
 			{Frame: 85, Text: "一类是像"}, {Frame: 112, Text: "闪迪"}, {Frame: 157, Text: "这样的"},
 			{Frame: 172, Text: "原"}, {Frame: 179, Text: "厂"}, {Frame: 199, Text: "享受涨价"},
 			{Frame: 259, Text: "二是"}, {Frame: 272, Text: "国内的"}, {Frame: 280, Text: "模组厂商"}},
-	}
-	if len(c.orderedPairsForPolicy(sourceBranchPolicyV1)) != 0 {
-		t.Fatal("changed prior replay semantics")
 	}
 	pairs := c.orderedPairs()
 	if len(pairs) != 1 {

@@ -20,6 +20,34 @@ type RetakeSeamSignal struct {
 	RMSDB       []int  `json:"right_20ms_rms_db"`
 }
 
+const seamSpeechDB = -49
+
+// QuietEdgeMS proposes (never approves) the end of a heard old tail.
+// Sampled speech must be followed by three quiet 20 ms bins, leaving
+// a separate margin before the next retained ledger word.
+func (s RetakeSeamSignal) QuietEdgeMS() (int64, bool) {
+	speech, quiet := 0, 0
+	for i, db := range s.RMSDB {
+		if db >= seamSpeechDB {
+			speech++
+			quiet = 0
+			continue
+		}
+		if speech < 2 {
+			continue
+		}
+		quiet++
+		if quiet == 3 {
+			end := s.RightMS + int64(i+1)*20
+			if end > s.EndMS && end-s.EndMS <= 500 && end+60 <= s.NextWordMS {
+				return end, true
+			}
+			break
+		}
+	}
+	return 0, false
+}
+
 func retakeEdgeRMS(pcm []byte, startMS, protectedMS int64) ([]int, bool) {
 	// Leave 60 ms before the reviewed next word; a normal attack at its
 	// measured start never becomes a tail proposal.
@@ -37,7 +65,7 @@ func retakeEdgeRMS(pcm []byte, startMS, protectedMS int64) ([]int, bool) {
 		}
 		db := int(math.Round(10 * math.Log10(max(sum/320, 1e-10))))
 		levels = append(levels, db)
-		if db >= -49 {
+		if db >= seamSpeechDB {
 			speechLike++
 		}
 	}

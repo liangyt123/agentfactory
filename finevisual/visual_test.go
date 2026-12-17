@@ -82,11 +82,11 @@ func TestRealFFmpeg(t *testing.T) {
 		pass bool
 	}{{good, true}, {bad, false}} {
 		b, _ := fileHash(item.p)
-		r, err := Measure(ctx, ff, source, item.p, a, b, 30, []Interval{{0, 30}})
+		r, err := MeasureWithCards(ctx, ff, source, item.p, a, b, 30, []Interval{{0, 30}}, nil)
 		if err != nil || r.Passed != item.pass {
 			t.Fatal(r, err)
 		}
-		if _, err := Measure(ctx, ff, source, item.p, a, a, 30, []Interval{{0, 30}}); err == nil {
+		if _, err := MeasureWithCards(ctx, ff, source, item.p, a, a, 30, []Interval{{0, 30}}, nil); err == nil {
 			t.Fatal("wrong hash accepted")
 		}
 	}

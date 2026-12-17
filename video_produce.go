@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/liangyt123/agentfactory/productioncycle"
 	"github.com/liangyt123/agentfactory/templaterules"
@@ -24,6 +25,9 @@ import (
 )
 
 type localVideoRun struct {
+	SkillFeedbackStatus       string                  `json:"skill_feedback_status,omitempty"`
+	SourceSHA256              string                  `json:"source_sha256,omitempty"`
+	CandidateSkillSHA256      string                  `json:"candidate_skill_sha256,omitempty"`
 	StageRuntime              []videoStageRuntime     `json:"stage_runtime,omitempty"`
 	RenderNodeInvocations     int                     `json:"render_node_invocations"`
 	TemplateRule              *artifact.Ref           `json:"resolved_template_rule,omitempty"`
@@ -248,6 +252,7 @@ func runVideoProduce(args []string) (retErr error) {
 	template := fs.String("template", "", "private reference video for measured experimental scene planning")
 	templateRule := fs.String("template-rule", "", "use immutable name@version instead of measuring a template")
 	templateRuleDB := fs.String("template-rule-db", "", "application-level SQLite rule library")
+	expectedRuleSHA := fs.String("expected-template-rule-sha256", "", "reject a template rule with a different digest")
 	directorSkill := fs.Bool("director-skill", false, "use the fixed-rule director Skill for source-bound storyboard planning")
 	replicaComparison := fs.String("replica-comparison-approval", "", "immutable reviewed comparison approval ref; fresh template run with no scene repairs")
 	observedReveal := fs.Bool("observed-reveal-experiment", false, "explicit source-bound candidate-only overview reveal using the selected SQLite observed principle")
@@ -284,6 +289,8 @@ func runVideoProduce(args []string) (retErr error) {
 	carrySHA := fs.String("asset-carry-sha256", "", "independently pinned SHA-256 of the continuity approval")
 	paragraphPath := fs.String("paragraph-visual-plan", "", "reviewed source-bound paragraph-to-visual handoff; required progressions fail preflight without approved assets")
 	paragraphSHA := fs.String("paragraph-visual-sha256", "", "independently pinned SHA-256 of the paragraph visual plan")
+	candidateSkillPath := fs.String("candidate-paragraph-skill", "", "offline acceptance: explicit candidate planning Skill text")
+	candidateSkillSHA := fs.String("candidate-paragraph-skill-sha256", "", "pin candidate Skill bytes before launching a fresh holdout")
 	assetModel := fs.String("asset-model", "", "optional exact installed local Ollama embedding tag")
 	assetEndpoint := fs.String("asset-endpoint", "http://127.0.0.1:11434", "local Ollama endpoint")
 	assetCalls := fs.Int("asset-max-calls", 0, "explicit local embedding batch budget")
@@ -334,6 +341,9 @@ func runVideoProduce(args []string) (retErr error) {
 		(*mode != "pauses" && *mode != "keep" && *mode != "reviewed" && *mode != "runtime" && *mode != "autonomous") ||
 		(*execute && ((*mode == "reviewed") != (*approvalPath != "") || (*mode == "reviewed" && *from == ""))) {
 		return errors.New("require source, new output, local model and exactly one of -prepare-only or -execute; reviewed mode requires -plan and -approval")
+	}
+	if *expectedRuleSHA != "" && (*templateRule == "" || !canonicalEditorialHash(*expectedRuleSHA)) {
+		return errors.New("expected template digest requires a fixed template rule")
 	}
 	if (*templateRule == "") != (*templateRuleDB == "") || (*templateRule != "" && (*template != "" || *templateReviewRevision != "" || *templateKnowledgePath != "" || *wikiCheckout != "" || *wikiRoot != "")) {
 		return errors.New("use exactly one of raw template inputs or a fixed template-rule with template-rule-db")
@@ -469,6 +479,20 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		retakeModel.directorSkill = *directorSkill
+	}
+	if *candidateSkillPath != "" || *candidateSkillSHA != "" {
+		if retakeModel == nil || !*directorSkill || !*execute || *mode != "autonomous" || *templateRule == "" ||
+			*skipCaptionAudioReview || *allowUnverifiedASRCandidate || *captionAuditOnly || *captionPreflightOnly || *captionResolutionOnly ||
+			*resumeFrom != "" || *reuseEditingPath != "" || *reuseRough != "" || *reuseASR != "" ||
+			*reuseResolved != "" || *reuseCaption != "" || *reuseASRReview != "" || *from != "" ||
+			*paragraphPath != "" || *paragraphSHA != "" || !canonicalEditorialHash(*candidateSkillSHA) {
+			return errors.New("candidate Skill acceptance requires a fresh fixed-rule director run with full reviews")
+		}
+		data, readErr := readScopedAssetLocal(*candidateSkillPath, 16<<10)
+		if readErr != nil || len(strings.TrimSpace(string(data))) < 20 || digest(data) != *candidateSkillSHA || !utf8.Valid(data) {
+			return errors.New("candidate Skill text is missing, invalid or differs from its pinned digest")
+		}
+		retakeModel.paragraphSkill = string(data)
 	}
 	if !fineLayout(*layout) && *layout != "runtime" {
 		return errors.New("invalid local video layout")
@@ -609,7 +633,7 @@ func runVideoProduce(args []string) (retErr error) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		return err
 	}
-	report := localVideoRun{SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", ResumedFrom: resume.Root, CaptionAudioReviewSkipped: *skipCaptionAudioReview}
+	report := localVideoRun{SourceSHA256: identity.SHA256, SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", ResumedFrom: resume.Root, CaptionAudioReviewSkipped: *skipCaptionAudioReview}
 	if *execute && *mode == "keep" && *allowUnverifiedASRCandidate {
 		report.ASRReviewStatus = "not_run_candidate_only_all_source_content_retained"
 		report.ASRReviewFailure = "semantic source review was not run; source content is retained without content cuts"
@@ -634,6 +658,27 @@ func runVideoProduce(args []string) (retErr error) {
 			report.Failure = retErr.Error()
 			if retakeModel != nil && retakeModel.pending.Load() != 0 {
 				report.Status = "external_decision_incomplete"
+			}
+		}
+		if *directorSkill && retErr != nil {
+			baseline := paragraphPlanningSkill
+			if retakeModel != nil && retakeModel.paragraphSkill != "" {
+				baseline = retakeModel.paragraphSkill
+			}
+			if err := videoSkillFailureHook(root, &report, baseline, retErr); err != nil {
+				report.SkillFeedbackStatus = "optimization_evidence_blocked"
+				retErr = errors.Join(retErr, fmt.Errorf("Skill failure hook: %w", err))
+			} else if report.SkillFeedbackStatus == "optimization_pending" {
+				if err := saveVideoSkillBaseline(root, baseline); err != nil {
+					report.SkillFeedbackStatus = "optimization_evidence_blocked"
+					retErr = errors.Join(retErr, fmt.Errorf("Skill feedback baseline: %w", err))
+				} else {
+					status, dispatchErr := dispatchVideoSkillFeedback(root, *python, os.Getenv("AF_SKILLOPT_ENTRY"), retakeModel.bridge)
+					report.SkillFeedbackStatus = status
+					if dispatchErr != nil {
+						retErr = errors.Join(retErr, fmt.Errorf("Skill feedback dispatch: %w", dispatchErr))
+					}
+				}
 			}
 		}
 		report.endStage(time.Now(), retErr == nil)
@@ -673,6 +718,9 @@ func runVideoProduce(args []string) (retErr error) {
 		ref, evidence, err := resolveTemplateRuleProduction(ctx, store, *templateRuleDB, *templateRule)
 		if err != nil {
 			return fmt.Errorf("resolve fixed template rule: %w", err)
+		}
+		if *expectedRuleSHA != "" && *expectedRuleSHA != evidence.Selection.Digest {
+			return errors.New("selected template rule differs from the pinned evaluation digest")
 		}
 		if assetConfig != nil && evidence.Selection.Rule.RequiresFactImageProof() && assetConfig.RevealApproval == nil {
 			return errors.New("selected template requires exact private image staging with an independently pinned image reveal approval")
@@ -848,7 +896,11 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			if *seamReview != "" {
 				setLocalVideoStage(&report, "source_asr_seam_review")
-				plan, planRef, seamApproval, err = reviewRoughcutSeams(ctx, store, retakeModel, py, absModel, absSource, root, *seamReview, identity, plan.Transcript)
+				var m roughcutSeamManifest
+				if err := decodeCutFile(*seamReview, &m); err != nil {
+					return err
+				}
+				plan, planRef, seamApproval, err = reviewRoughcutSeams(ctx, store, retakeModel, py, absModel, absSource, root, m, identity, plan.Transcript)
 			} else if *reuseReview {
 				prior, err := parseRecipeArtifactRef(*reuseASR)
 				if err != nil || prior == nil {
@@ -926,35 +978,52 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			approved = videoingest.CutApproval{Plan: planRef, IDs: selectRuntimeCuts(plan, active), RuntimePolicy: &catalog.Active, RuntimeCatalog: head}
 		}
-		if *execute && *mode == "autonomous" {
-			setLocalVideoStage(&report, "roughcut_projected_preflight")
-			plan, planRef, approved, err = preflightRoughcut(ctx, store, retakeModel, absSource, root, tools, plan, planRef, approved)
+		// One initial preflight and, only after independently verified
+		// correction, one preflight of the new plan. Never re-edit a seam.
+		for pass := 0; pass < 2; pass++ {
+			if *execute && *mode == "autonomous" {
+				setLocalVideoStage(&report, "roughcut_projected_preflight")
+				plan, planRef, approved, err = preflightRoughcut(ctx, store, retakeModel, absSource, root, tools, plan, planRef, approved)
+				if err != nil {
+					return err
+				}
+				report.Plan = &planRef
+				if err := writeLocalVideoJSON(filepath.Join(root, "plan-ref.json"), planRef); err != nil {
+					return err
+				}
+				if err := writeLocalVideoJSON(filepath.Join(root, "plan.json"), plan); err != nil {
+					return err
+				}
+			}
+			if _, err := videoingest.BuildRoughCutEDL(plan, approved.IDs); err != nil {
+				return err
+			}
+			if err := checkRuntimeApproval(ctx, store, *catalogPath, approved, plan); err != nil {
+				return err
+			}
+			approvalRef, err = saveJSON(ctx, store, approved)
 			if err != nil {
 				return err
 			}
-			report.Plan = &planRef
-			if err := writeLocalVideoJSON(filepath.Join(root, "plan-ref.json"), planRef); err != nil {
-				return err
+			report.Approval = &approvalRef
+			if pass > 0 || !*screenSeams || !*execute || *mode != "autonomous" || plan.SeamReview != nil {
+				break
 			}
-			if err := writeLocalVideoJSON(filepath.Join(root, "plan.json"), plan); err != nil {
-				return err
-			}
-		}
-		if _, err := videoingest.BuildRoughCutEDL(plan, approved.IDs); err != nil {
-			return err
-		}
-		if err := checkRuntimeApproval(ctx, store, *catalogPath, approved, plan); err != nil {
-			return err
-		}
-		approvalRef, err = saveJSON(ctx, store, approved)
-		if err != nil {
-			return err
-		}
-		report.Approval = &approvalRef
-		if *screenSeams && *execute && *mode == "autonomous" && plan.SeamReview == nil {
 			setLocalVideoStage(&report, "source_retake_seam_screen")
-			if err := screenOriginalRetakeSeams(ctx, store, retakeModel, absSource, root, plan, planRef, approved, approvalRef); err != nil {
+			proposal, err := screenOriginalRetakeSeams(ctx, store, retakeModel, absSource, root, plan, planRef, approved, approvalRef)
+			if err != nil {
 				return err
+			}
+			if proposal == nil {
+				break
+			}
+			setLocalVideoStage(&report, "source_asr_seam_review")
+			plan, planRef, approved, err = reviewRoughcutSeams(ctx, store, retakeModel, py, absModel, absSource, root, *proposal, plan.Source, plan.Transcript)
+			if err != nil {
+				return err
+			}
+			if plan.SeamReview == nil || approved.Plan != planRef {
+				return errors.New("missing verified source seam approval")
 			}
 		}
 		if *tailApprovalPath != "" {
@@ -1521,7 +1590,7 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return err
 		}
-		selected, evidence, err := runTemplateFineCycle(ctx, store, resources, handlers, initial, *fineRepairs, journal)
+		selected, evidence, err := runTemplateFineCycle(ctx, store, resources, handlers, initial, identity.SHA256, *fineRepairs, journal)
 		closeErr := journal.Close()
 		err = errors.Join(err, closeErr)
 		if err != nil {
@@ -1703,6 +1772,12 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil || current == nil || *current != *report.FineCatalog {
 			return errors.New("finecut runtime head changed; candidate retained, rerun with current policy")
 		}
+	}
+	if *candidateSkillSHA != "" {
+		if retakeModel == nil || !retakeModel.paragraphSkillAccepted.Load() {
+			return errors.New("candidate Skill did not participate in the accepted planning run")
+		}
+		report.CandidateSkillSHA256 = *candidateSkillSHA
 	}
 	dest := filepath.Join(root, "final.mp4")
 	if err := copyAcceptedVideoVerified(video, dest, render.Receipt.VideoSHA256); err != nil {

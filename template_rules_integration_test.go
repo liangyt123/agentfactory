@@ -221,7 +221,7 @@ func TestAudiencePackagingStatesFollowApprovedClock(t *testing.T) {
 	}, Words: []sourceOnset{{46, "单"}, {55, "颗"}, {61, "芯"}, {69, "片"}, {79, "性能逼近极限"}, {144, "2."}, {153, "5"}, {159, "D"}, {167, "和"}, {176, "3"}, {184, "D"}, {190, "的堆底来提升算力"}}}
 	rule := templaterules.Rule{Mechanisms: []templaterules.Mechanism{{Role: "explain", Structure: "presenter-with-graphic", Progression: "reveal-when-supported"}}}
 	slots := []sceneSlot{{StartFrame: 0, EndFrame: 117}, {StartFrame: 117, EndFrame: 245}}
-	result := c.audienceStoryboard(slots, rule)
+	result := c.audienceStoryboardForPolicy(slots, rule, audienceStoryboardPolicy)
 	if len(result) != 2 {
 		t.Fatalf("expected two original scenes: %+v", result)
 	}
@@ -251,7 +251,7 @@ func TestAudiencePackagingStatesFollowApprovedClock(t *testing.T) {
 		{Cues: []videoingest.EditingCaption{c.Cues[0], {StartFrame: 117, EndFrame: 245, Text: "不能通过2.5D和3D的堆叠来提升算力"}}, Words: c.Words},
 		{Cues: []videoingest.EditingCaption{{StartFrame: 0, EndFrame: 117, Text: "先种下种子"}, {StartFrame: 117, EndFrame: 245, Text: "随后胚根伸出"}}, Words: c.Words},
 	} {
-		if len(bad.audienceStoryboard(slots, rule)) != 0 {
+		if len(bad.audienceStoryboardForPolicy(slots, rule, audienceStoryboardPolicy)) != 0 {
 			t.Fatal("unsupported subject, missing clock or negation produced packaging diagram")
 		}
 	}

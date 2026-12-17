@@ -58,12 +58,12 @@ func TestSDKReview(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cfg := Config{Command: os.Args[0], Args: []string{"-test.run=^TestAgentFixture$", "acp-fixture"}}
-	got, err := Run(ctx, cfg, "review")
+	got, err := RunMedia(ctx, cfg, "review", nil)
 	if err != nil || got.Text != "hello" || got.SessionID != "review" || got.StopReason != "end_turn" {
 		t.Fatalf("unexpected result: %+v %v", got, err)
 	}
 	cfg.OutputLimit = 4
-	if _, err := Run(ctx, cfg, "review"); err == nil || !strings.Contains(err.Error(), "output exceeds limit") {
+	if _, err := RunMedia(ctx, cfg, "review", nil); err == nil || !strings.Contains(err.Error(), "output exceeds limit") {
 		t.Fatalf("expected bounded output failure, got %v", err)
 	}
 	if _, err := RunMedia(ctx, cfg, "review", []Attachment{{Role: "audio", Type: "audio/wav", Bytes: []byte{1}}}); err == nil || !strings.Contains(err.Error(), "advertise audio") {
@@ -76,7 +76,7 @@ func TestSDKReviewCancel(t *testing.T) {
 	defer cancel()
 	cfg := Config{Command: os.Args[0], Args: []string{"-test.run=^TestAgentFixture$", "acp-hang"}}
 	start := time.Now()
-	if _, err := Run(ctx, cfg, "review"); err == nil || time.Since(start) > 3*time.Second {
+	if _, err := RunMedia(ctx, cfg, "review", nil); err == nil || time.Since(start) > 3*time.Second {
 		t.Fatalf("cancel did not stop ACP promptly: %v", err)
 	}
 }

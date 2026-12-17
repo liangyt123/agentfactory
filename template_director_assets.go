@@ -19,7 +19,7 @@ func directorAssetSubjects(ctx context.Context, store artifact.Store, r hfPlanRe
 	if r.AssetEvidence == nil {
 		return nil, errors.New("director assets lack source library evidence")
 	}
-	e, err := artifact.ReadJSON[fineAssetEvidence](ctx, store, *r.AssetEvidence, maxArtifact)
+	e, err := readFineAssetEvidence(ctx, store, *r.AssetEvidence)
 	if err != nil || e.Schema != fineassets.Schema {
 		return nil, errors.New("director assets have an invalid source library receipt")
 	}

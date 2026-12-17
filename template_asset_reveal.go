@@ -59,7 +59,7 @@ func assetRevealLimits(ctx context.Context, store artifact.Store, r hfPlanRecord
 		}
 		return nil, nil
 	}
-	e, err := artifact.ReadJSON[fineAssetEvidence](ctx, store, *r.AssetEvidence, maxArtifact)
+	e, err := readFineAssetEvidence(ctx, store, *r.AssetEvidence)
 	if err != nil || e.Schema != fineassets.Schema {
 		return nil, errors.New("image reveal: invalid asset evidence")
 	}

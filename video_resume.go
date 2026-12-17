@@ -66,6 +66,9 @@ func selectVideoResume(prior, output string) (videoResumeSelection, error) {
 	if _, err := os.Lstat(filepath.Join(prior, "final.mp4")); !errors.Is(err, os.ErrNotExist) {
 		return out, errors.New("prior run already has final.mp4 or its status cannot be determined")
 	}
+	if err := blockVideoSkillRetry(resolved); err != nil {
+		return out, err
+	}
 	out.Root = resolved
 	// Missing checkpoints are normal after interruption; malformed ones are
 	// not a reason to silently execute a more expensive earlier stage.

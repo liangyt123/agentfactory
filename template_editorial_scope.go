@@ -15,12 +15,7 @@ type editorialDependency struct {
 
 const productionEditorialRuleSchema = "agentfactory.editorial-preflight/v3"
 
-func selectEditorialScope(version string, scope *editorialScope, t narrativeTarget, reaction, comparison map[string]editorialAnchor) (map[string]bool, error) {
-	if version == editorialRuleSchema && scope == nil {
-		// Historic v2 keeps its diagnostic two-family contract. Its active role
-		// checks below retain the original order and rules, including missing assets.
-		return map[string]bool{"reaction": true, "comparison": true}, nil
-	}
+func selectEditorialScope(scope *editorialScope, t narrativeTarget, reaction, comparison map[string]editorialAnchor) (map[string]bool, error) {
 	if scope == nil || len(scope.Active) == 0 || len(scope.Active) > 2 || len(scope.Dependencies) > 2 {
 		return nil, errors.New("replica requires an explicit nonempty approved mechanism scope")
 	}

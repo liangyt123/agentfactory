@@ -191,7 +191,7 @@ func TestSkillCatalogRuntimeHotReloadKeepsInFlightCompositionPinned(t *testing.T
 	if err := os.WriteFile(headPath, []byte(`{"sha256":"invalid"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runtime.PinSkill(ctx, base.ID); err == nil {
+	if _, err := runtime.PinComposition(ctx, spec, "Run two pure algorithm skills.", productionResources{}); err == nil {
 		t.Fatal("new pin accepted a corrupt catalog head")
 	}
 	status, err := runtime.Status()
@@ -208,9 +208,13 @@ func TestSkillCatalogRuntimeRejectsInvalidActiveRecipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	recipe, recipeRef := runtimeTestRecipe(t, store, "recipe-active-validation")
+	second, secondRef := runtimeTestRecipe(t, store, "recipe-active-validation-second")
 	headPath := filepath.Join(t.TempDir(), "skill-catalog.json")
 	initialCatalog, err := mutateSkillCatalog(ctx, store, headPath, func(catalog *skillCatalog) error {
-		return registerCatalogSkill(ctx, store, catalog, recipeRef)
+		if err := registerCatalogSkill(ctx, store, catalog, recipeRef); err != nil {
+			return err
+		}
+		return registerCatalogSkill(ctx, store, catalog, secondRef)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -218,6 +222,14 @@ func TestSkillCatalogRuntimeRejectsInvalidActiveRecipe(t *testing.T) {
 	runtime, err := newSkillCatalogRuntime(ctx, store, headPath)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	spec := compositionSpec{Skills: []compositionSelection{
+		{Alias: "first", ID: recipe.ID},
+		{Alias: "second", ID: second.ID},
+	}}
+	if _, err := runtime.PinComposition(ctx, spec, "Run two pure algorithm skills.", productionResources{}); err != nil {
+		t.Fatalf("valid active Recipes did not compose: %v", err)
 	}
 
 	invalid := recipe
@@ -242,8 +254,9 @@ func TestSkillCatalogRuntimeRejectsInvalidActiveRecipe(t *testing.T) {
 	if err != nil || status.Catalog != initialCatalog || status.Generation != 1 {
 		t.Fatalf("invalid candidate replaced the last good snapshot: %+v %v", status, err)
 	}
-	if _, err := runtime.PinSkill(ctx, recipe.ID); err == nil {
-		t.Fatal("new Skill pin accepted an invalid active Recipe")
+	if _, err := runtime.PinComposition(ctx, spec, "Run two pure algorithm skills.", productionResources{}); err == nil ||
+		!strings.Contains(err.Error(), "active Recipe identity differs") {
+		t.Fatalf("new composition did not reject the invalid active Recipe: %v", err)
 	}
 }
 

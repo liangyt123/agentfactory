@@ -48,12 +48,10 @@
   durable whole-job recovery remain unverified. See
   [external decisions](EXTERNAL-DECISIONS.md) for the current transport contract.
 
-## P1 — Engineering RSI and performance
+## P1 — Production performance
 
-- [ ] Connect real paired binary evidence and authenticated CI receipts to existing engineeringcycle evaluator; implement controlled promotion/rollback, independent holdout and repeatable evaluation. No automatic merge authorization from synthetic tests.
 - [ ] Investigate observed ~100 ms small-DAG scheduling floor in pinned StepHarbor; profile before changing the framework. Test cancellation/panic in composition memoization and confirm handler concurrency safety.
 - [ ] Measure real video workloads and paired end-to-end performance; synthetic parallel speedup is not production evidence.
-- [ ] Continue multi-generation RSI with independent transfer evaluation and real agent proposals; retain negative/no-op outcomes.
 
 ## Delivery
 
@@ -113,7 +111,6 @@ Each test ran three times before and after the change. All assertions passed.
 | --- | ---: | ---: |
 | TestLearningGraph | 190–200 | 130–170 |
 | TestExecuteResearchUsesBoundedStepHarborDAG | 210 | 120–130 |
-| TestResearchCampaignDAG | 110–120 | 50–60 |
 | TestAlgorithmUsesSharedProductionLifecycle | 120 | 40–50 |
 
 The algorithm fixture checked repair, holdout, and immutable candidate history.

@@ -79,10 +79,6 @@ func runtimeCases(output runtimeOutput) []productioncycle.CaseResult {
 	return results
 }
 
-func hasRuntimeRegression(previous, current runtimeOutput) bool {
-	return productioncycle.HasRegression(runtimeCases(previous), runtimeCases(current))
-}
-
 func repairSourceFiles(files map[string][]byte, patch gameRepairOutput) (map[string][]byte, error) {
 	if len(patch.Files) == 0 || len(patch.Files) > 3 {
 		return nil, errors.New("repair must replace 1..3 browser source files")
@@ -190,10 +186,6 @@ func checkGameRevision(ctx context.Context, store artifact.Store, previous, next
 		}
 	}
 	return nil
-}
-
-func executeGameCycle(ctx context.Context, store artifact.Store, initial artifact.Ref, development, holdout runtimeSuite, image string, repairs int, verify gameRuntimeVerifier, repair gameCycleRepairer) (gameCycleReport, error) {
-	return executeGameCycleJournal(ctx, store, initial, development, holdout, image, repairs, verify, repair, nil)
 }
 
 func executeGameCycleJournal(ctx context.Context, store artifact.Store, initial artifact.Ref, development, holdout runtimeSuite, image string, repairs int, verify gameRuntimeVerifier, repair gameCycleRepairer, journal *productioncycle.Journal) (gameCycleReport, error) {

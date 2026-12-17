@@ -42,7 +42,7 @@ func TestMeasureRectVerifiesActualHeroPixels(t *testing.T) {
 	if err != nil || len(right) != 1 || !right[0].Passed {
 		t.Fatalf("correct hero crop: %+v %v", right, err)
 	}
-	wrong, err := MeasureAt(ctx, ffmpeg, video, placements, 72, 650)
+	wrong, err := MeasureRect(ctx, ffmpeg, video, placements, 72, 650, 576, 300)
 	if err != nil || len(wrong) != 1 || wrong[0].Passed {
 		t.Fatalf("wrong crop should fail: %+v %v", wrong, err)
 	}

@@ -16,19 +16,20 @@ import (
 )
 
 type fineAssetConfig struct {
-	Library          artifact.Ref  `json:"library"`
-	Model            string        `json:"model,omitempty"`
-	Endpoint         string        `json:"endpoint,omitempty"`
-	MaxCalls         int           `json:"max_calls,omitempty"`
-	CommonsUserAgent string        `json:"commons_user_agent,omitempty"`
-	Generate         bool          `json:"generate,omitempty"`
-	Motion           bool          `json:"motion,omitempty"`
-	SceneOnly        bool          `json:"scene_only,omitempty"`
-	SceneCueCoverage bool          `json:"scene_cue_coverage,omitempty"`
-	RevealApproval   *artifact.Ref `json:"reveal_approval,omitempty"`
+	EditorialAcquisition []fineassets.Acquisition `json:"editorial_acquisition,omitempty"`
+	Assignments          []fineassets.Assignment  `json:"assignments,omitempty"`
+	Library              artifact.Ref             `json:"library"`
+	Model                string                   `json:"model,omitempty"`
+	Endpoint             string                   `json:"endpoint,omitempty"`
+	MaxCalls             int                      `json:"max_calls,omitempty"`
+	CommonsUserAgent     string                   `json:"commons_user_agent,omitempty"`
+	Generate             bool                     `json:"generate,omitempty"`
+	Motion               bool                     `json:"motion,omitempty"`
+	SceneOnly            bool                     `json:"scene_only,omitempty"`
+	SceneCueCoverage     bool                     `json:"scene_cue_coverage,omitempty"`
+	RevealApproval       *artifact.Ref            `json:"reveal_approval,omitempty"`
 
 	CarryApproval *artifact.Ref `json:"carry_approval,omitempty"`
-	ParagraphPlan *artifact.Ref `json:"paragraph_visual_plan,omitempty"`
 
 	ImageProvider      string `json:"image_provider,omitempty"`
 	ImageEndpoint      string `json:"image_endpoint,omitempty"`
@@ -45,7 +46,6 @@ type fineAssetEvidence struct {
 	SceneOnly      bool                     `json:"scene_only,omitempty"`
 	RevealApproval *artifact.Ref            `json:"reveal_approval,omitempty"`
 	CarryApproval  *artifact.Ref            `json:"carry_approval,omitempty"`
-	ParagraphPlan  *artifact.Ref            `json:"paragraph_visual_plan,omitempty"`
 }
 
 func configuredImageGenerator(c fineAssetConfig) (fineassets.ImageGenerator, error) {
@@ -63,8 +63,11 @@ func privateEditingImageOnly(c fineAssetConfig) bool {
 }
 
 func validateFineAssetConfig(c fineAssetConfig) error {
-	if c.ParagraphPlan != nil && (!c.SceneOnly || !c.SceneCueCoverage || c.RevealApproval == nil || c.ParagraphPlan.Validate() != nil) {
-		return errors.New("paragraph visual plan requires exact scene staging and pinned word evidence")
+	if len(c.EditorialAcquisition) > 0 && len(c.Assignments) == 0 {
+		return errors.New("editorial acquisition requires exact assignments")
+	}
+	if len(c.Assignments) > 0 && (!c.SceneCueCoverage || c.RevealApproval == nil) {
+		return errors.New("exact editorial assignments require reveal approval")
 	}
 	if c.RevealApproval != nil && (!c.SceneCueCoverage || c.RevealApproval.Validate() != nil) {
 		return errors.New("image reveal approval requires exact caption staging and a valid local proof")
@@ -130,7 +133,12 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 	if err != nil {
 		return base, err
 	}
-	var acquisition []fineassets.Acquisition
+	acquisition := c.EditorialAcquisition
+	if len(c.Assignments) > 0 {
+		if err := fineassets.ValidateEditorialOrigins(lib, acquisition); err != nil {
+			return base, err
+		}
+	}
 	if c.CommonsUserAgent != "" {
 		provider, err := fineassets.NewCommons(c.CommonsUserAgent)
 		if err != nil {
@@ -165,7 +173,7 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 		}
 		acquisition = append(acquisition, generated...)
 	}
-	ledger := fineassets.Ledger{Schema: fineassets.Schema, Method: "lexical", Ranker: ranker, Motion: c.Motion, Queries: q}
+	ledger := fineassets.Ledger{Schema: fineassets.Schema, Method: "lexical", Ranker: ranker, Motion: c.Motion, Queries: q, Assignments: c.Assignments}
 	if c.Model != "" && len(lib.Assets) != 0 && len(q) != 0 {
 		provider, err := newLocalCutEmbedder(c.Endpoint)
 		if err != nil {
@@ -204,7 +212,7 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 	if err != nil {
 		return base, err
 	}
-	e, err := saveJSON(ctx, store, fineAssetEvidence{Schema: fineassets.Schema, Library: libraryRef, Base: baseRef, Ledger: ledger, Acquisition: acquisition, SceneOnly: c.SceneOnly, RevealApproval: c.RevealApproval, CarryApproval: c.CarryApproval, ParagraphPlan: c.ParagraphPlan})
+	e, err := saveJSON(ctx, store, fineAssetEvidence{Schema: fineassets.Schema, Library: libraryRef, Base: baseRef, Ledger: ledger, Acquisition: acquisition, SceneOnly: c.SceneOnly, RevealApproval: c.RevealApproval, CarryApproval: c.CarryApproval})
 	if err != nil {
 		return base, err
 	}
@@ -219,13 +227,28 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 
 // Replay never queries the provider or the original asset folder. All images
 // and vector observations are in the content-addressed private store.
+func readFineAssetEvidence(ctx context.Context, store artifact.Store, ref artifact.Ref) (fineAssetEvidence, error) {
+	var evidence fineAssetEvidence
+	if ref.MediaType != "application/json" {
+		return evidence, errors.New("asset evidence requires a JSON artifact")
+	}
+	data, err := readProductionBlob(ctx, store, ref, maxArtifact)
+	if err != nil {
+		return evidence, err
+	}
+	if err := decodeNarrative(data, &evidence); err != nil {
+		return evidence, fmt.Errorf("asset receipt no longer matches the current format; start a fresh run: %w", err)
+	}
+	if evidence.Schema != fineassets.Schema {
+		return evidence, errors.New("invalid asset evidence")
+	}
+	return evidence, nil
+}
+
 func replayFineAssets(ctx context.Context, store artifact.Store, base hfPlanRecord, ref artifact.Ref) (hfPlanRecord, error) {
-	e, err := artifact.ReadJSON[fineAssetEvidence](ctx, store, ref, maxArtifact)
+	e, err := readFineAssetEvidence(ctx, store, ref)
 	if err != nil {
 		return base, err
-	}
-	if e.Schema != fineassets.Schema {
-		return base, errors.New("invalid asset evidence")
 	}
 	stored, err := artifact.ReadJSON[hfPlanRecord](ctx, store, e.Base, maxArtifact)
 	if err != nil || !sameRecipeJSON(stored, base) {
@@ -235,8 +258,15 @@ func replayFineAssets(ctx context.Context, store artifact.Store, base hfPlanReco
 	if err != nil {
 		return base, err
 	}
-	if e.Ledger.Ranker == fineassets.SceneCaptionRanker && (len(e.Acquisition) != 0 || len(lib.Assets) == 0) {
-		return base, errors.New("dense scene staging requires a nonempty private library and no acquisition")
+	if e.Ledger.Ranker == fineassets.SceneCaptionRanker {
+		if len(lib.Assets) == 0 || (len(e.Acquisition) > 0 && (len(e.Ledger.Assignments) == 0 || e.RevealApproval == nil)) {
+			return base, errors.New("dense scene staging requires a nonempty reviewed library")
+		}
+		if len(e.Ledger.Assignments) > 0 {
+			if err := fineassets.ValidateEditorialOrigins(lib, e.Acquisition); err != nil {
+				return base, err
+			}
+		}
 	}
 	q, err := fineAssetQueries(base.Plan, e.SceneOnly, e.Ledger.Ranker)
 	if err != nil {
@@ -268,7 +298,7 @@ func fineAssetQueries(plan videoingest.EditingPlan, sceneOnly bool, ranker strin
 // Empty acquisition is an explicit no-image outcome, not missing evidence.
 func matchFineAssets(lib fineassets.Library, q []fineassets.Query, ledger fineassets.Ledger) ([]fineassets.Placement, error) {
 	if len(lib.Assets) == 0 {
-		if lib.Schema != fineassets.Schema || ledger.Schema != fineassets.Schema || ledger.Method != "lexical" || (ledger.Ranker != "" && ledger.Ranker != fineassets.VisualRanker) || ledger.Model != "" || ledger.ModelDigest != "" || len(ledger.Vectors) != 0 || !sameRecipeJSON(q, ledger.Queries) {
+		if lib.Schema != fineassets.Schema || ledger.Schema != fineassets.Schema || ledger.Method != "lexical" || (ledger.Ranker != "" && ledger.Ranker != fineassets.VisualRanker) || ledger.Model != "" || ledger.ModelDigest != "" || len(ledger.Vectors) != 0 || len(ledger.Assignments) != 0 || !sameRecipeJSON(q, ledger.Queries) {
 			return nil, errors.New("invalid empty acquisition evidence")
 		}
 		return nil, nil

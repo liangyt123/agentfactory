@@ -44,6 +44,9 @@ func validateEditorialParagraphStructure(p paragraphVisualPlan, cues []videoinge
 			return fmt.Errorf("paragraph %d must cover the next cues and explain its viewer goal and visual decision", i+1)
 		}
 		next = b.LastCue + 1
+		if b.FullGraphic && b.Visual != "required_progression" {
+			return errors.New("full_graphic is only available for a required progression")
+		}
 		switch b.Visual {
 		case "presenter":
 			if b.Family != "" || len(b.RevealCues) != 0 || b.MinHold != 0 || len(b.ImageSlots) != 0 {
@@ -131,18 +134,27 @@ func compileEditorialWindows(p paragraphVisualPlan, plan videoingest.EditingPlan
 	if err := checkRequiredParagraphWindows(&p, plan.Captions, carry); err != nil {
 		return nil, err
 	}
-	byFamily := map[string]bool{}
+	byFamily := map[string]paragraphVisualBeat{}
 	for _, b := range p.Beats {
 		if b.Visual == "required_progression" {
-			byFamily[b.Family] = true
+			byFamily[b.Family] = b
 		}
 	}
+	out := make([]privateCarryWindow, 0, len(carry))
 	for _, w := range carry {
-		if !byFamily[w.Family] {
+		b, ok := byFamily[w.Family]
+		if !ok {
 			return nil, fmt.Errorf("approved exhibit %q is outside the current editorial recipe", w.Family)
 		}
+		if b.FullGraphic {
+			first, approved := reveals[w.Asset]
+			if !approved || first != w.Start || w.Asset < 1 || w.Asset > len(plan.Assets) || plan.Assets[w.Asset-1].SHA != w.AssetSHA {
+				return nil, fmt.Errorf("full_graphic for %q requires the exact approved asset and reveal", w.Family)
+			}
+		}
+		w.FullGraphic = b.FullGraphic
+		out = append(out, w)
 	}
-	out := append([]privateCarryWindow(nil), carry...)
 	for _, b := range p.Beats {
 		for _, want := range b.ImageSlots {
 			cue := plan.Captions[want.Cue]
@@ -165,7 +177,7 @@ func compileEditorialWindows(p paragraphVisualPlan, plan videoingest.EditingPlan
 }
 
 func editorialCutSlots(slots []sceneSlot, p *paragraphVisualPlan, cues []videoingest.EditingCaption) []sceneSlot {
-	if p == nil || p.Schema != paragraphEditorialSchema {
+	if p == nil {
 		return slots
 	}
 	cuts := map[int64]bool{}
@@ -204,7 +216,7 @@ func editorialCutSlots(slots []sceneSlot, p *paragraphVisualPlan, cues []videoin
 }
 
 func checkEditorialJoins(p *paragraphVisualPlan, plan videoingest.EditingPlan, program videoingest.SceneProgram) error {
-	if p == nil || p.Schema != paragraphEditorialSchema {
+	if p == nil {
 		return nil
 	}
 	at := func(f int64) *videoingest.Scene {
@@ -295,6 +307,9 @@ func checkEditorialJoins(p *paragraphVisualPlan, plan videoingest.EditingPlan, p
 
 func editorialPlanForReplay(ctx context.Context, store artifact.Store, r hfPlanRecord) (*paragraphVisualPlan, error) {
 	if r.ParagraphEvidence == nil {
+		if r.DirectorPolicy == audienceSkillStoryboardPolicy {
+			return nil, errors.New("director checkpoint lacks the current paragraph plan; start a fresh run")
+		}
 		return nil, nil
 	}
 	if r.TemplateRule == nil {
@@ -304,7 +319,7 @@ func editorialPlanForReplay(ctx context.Context, store artifact.Store, r hfPlanR
 	if err != nil {
 		return nil, err
 	}
-	return readParagraphVisualPlan(ctx, store, r, fineAssetEvidence{}, &rule)
+	return readParagraphVisualPlan(ctx, store, r, &rule)
 }
 
 func writeEditorialAssetNeeds(root string, p *paragraphVisualPlan) error {
@@ -334,7 +349,7 @@ func writeEditorialAssetNeeds(root string, p *paragraphVisualPlan) error {
 // Include boundary context in both adjacent storyboard batches and in the
 // independent review; a hard validator must not rely on undisclosed inputs.
 func editorialJoinsForRange(p *paragraphVisualPlan, cues []videoingest.EditingCaption, start, end int64) []paragraphJoin {
-	if p == nil || p.Schema != paragraphEditorialSchema {
+	if p == nil {
 		return nil
 	}
 	var out []paragraphJoin

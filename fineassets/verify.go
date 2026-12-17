@@ -103,14 +103,6 @@ func inspectAssetCrop(p Placement, rgb []byte, stage MotionStage, square bool) (
 	o.Passed = o.MeanError <= 22
 	return o, nil
 }
-func Measure(ctx context.Context, ffmpeg, video string, placements []Placement) ([]Observation, error) {
-	return MeasureAt(ctx, ffmpeg, video, placements, 72, 300)
-}
-
-// MeasureAt compares the same 576x300 resolved JPEG in an isolated scene crop.
-func MeasureAt(ctx context.Context, ffmpeg, video string, placements []Placement, x, y int) ([]Observation, error) {
-	return MeasureRect(ctx, ffmpeg, video, placements, x, y, 576, 300)
-}
 
 // MeasureRect checks a host-selected crop against the complete staged JPEG.
 // Matching aspect ratios ensure this is an appearance comparison, not a

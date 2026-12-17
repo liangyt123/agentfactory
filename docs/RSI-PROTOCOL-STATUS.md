@@ -1,30 +1,11 @@
 # Optional research-method RSI protocol status
 
-This document records a separate research-method and algorithmic
-meta-research prototype. It is not the current engineering RSI objective.
-For repository-level code improvement using frozen commits, CI evidence and
-matched benchmarks, see [ENGINEERING-RSI.md](ENGINEERING-RSI.md). That path
-does not require a local model, Ollama or this optional experiment.
-
-The prototype below reuses the existing AgentFactory productioncycle and
-director systems. It does not replace the production workflow or claim
-official RSI-Compass conformance.
+This document describes the standalone algorithmic meta-research CLI. It
+does not replace the video production or SkillOpt workflow and does not
+claim official RSI-Compass conformance.
 
 ## Implemented protocol components
 
-- `research_comparison.go`: paired scores bound to frozen task/seed, target,
-  evaluator and budget profile. Missing, duplicate or incomplete trials are
-  invalid, not zero scores.
-- `research_protocol.go`: immutable researcher manifest digest and
-  method-only revision validation, disjoint source/transfer identity checks,
-  multiple candidate comparisons and four-arm meta comparison. No automatic
-  winner or promotion.
-- `research_budget.go`: private local reservation ledger with a fixed run
-  identity, absolute deadline, single cooperating writer and no refunds.
-  This is reservation accounting, not OS-level CPU/GPU/token metering,
-  tamper resistance, power-loss durability or distributed accounting.
-- `research_reward.go`: read-only decoder for numeric Harbor `reward.json`
-  mappings. It is not a complete Harbor task launcher or verifier adapter.
 - `tools/research/rsi_meta_agent.py`: bounded research-method DSL with local
   mutation, frontier expansion, adaptive radius and coordinate crossover.
   Each generation receives fresh knapsack calibration evidence and prior
@@ -85,22 +66,6 @@ The CI host submits deterministic no-op proposals. CI verifies the execution
 and evidence protocol; it does not count as a live model-driven improvement
 result. No local Ollama or other live model was invoked by CI.
 
-## Status against P0/P1
-
-| Stage | Status |
-| --- | --- |
-| P0.1 audit | first source audit recorded |
-| P0.2 matched trial protocol | implemented and tested |
-| P0.3 researcher snapshot | digest/lineage contract implemented; full production asset resolution remains |
-| P0.4 method versioning | method-only revision contract; production director migration remains |
-| P0.5 persistent budget | local reservation ledger tested; actual GPU/token metering remains |
-| P0.6 loop separation | source-only generation handoff and final holdout isolation implemented |
-| P0.7 Tier 0 | deterministic executable algorithm fixtures |
-| P0.8 Tier 1 | deterministic cross-family transfer fixtures; live model run remains |
-| P1.1 RSI-Compass adapter | numeric reward decoder only; official Harbor adapter remains |
-| P1.2 method competition | deterministic competition fixture and paired comparisons |
-| P1.3 Tier 2 | recursive LLM-assisted method proposal and StepHarbor execution implemented; live model result and independent replication remain |
-
 ## Next scientific gate
 
 Run the default three-generation workflow with an explicitly configured local
@@ -111,7 +76,6 @@ with fresh source and transfer seeds and a second independent task suite.
 Account for calibration and meta-research costs. Do not promote based on one
 run.
 
-After that, connect real production ResearcherSnapshot assets and domain
-adapters, then test more generations and independent replications. Official
-RSI-Compass claims require its native task definitions, verifier rewards,
-isolation and audit protocol; this prototype does not substitute for them.
+Official RSI-Compass claims require its native task definitions, verifier
+rewards, isolation and audit protocol; this experiment does not substitute
+for them.

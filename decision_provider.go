@@ -23,16 +23,18 @@ const decisionLimit = 1 << 20
 // The external host is the intelligence provider. StepHarbor still owns all
 // scheduling and domain validators own acceptance. No implicit network calls.
 type decisionProvider struct {
-	bridge        *decisionBridge
-	replay        *decisionReplay
-	kind          string
-	local         *llm.ChatConfig
-	root          string
-	wait          time.Duration
-	counter       atomic.Uint64
-	pending       atomic.Int64
-	singleAttempt bool
-	directorSkill bool
+	bridge                 *decisionBridge
+	replay                 *decisionReplay
+	kind                   string
+	local                  *llm.ChatConfig
+	root                   string
+	wait                   time.Duration
+	counter                atomic.Uint64
+	pending                atomic.Int64
+	singleAttempt          bool
+	directorSkill          bool
+	paragraphSkill         string
+	paragraphSkillAccepted atomic.Bool
 }
 
 func newDecisionProvider(kind string, wait time.Duration) (*decisionProvider, error) {
@@ -423,6 +425,23 @@ func decideJSON[T any](ctx context.Context, p *decisionProvider, purpose, prompt
 	var out T
 	if p == nil {
 		return out, errors.New("decision provider required")
+	}
+	if p.paragraphSkill != "" && purpose == "paragraph-visual-plan" {
+		if !strings.HasPrefix(prompt, paragraphPlanningSkill) {
+			return out, errors.New("candidate Skill was not applied to the current planning contract")
+		}
+		prompt = p.paragraphSkill + strings.TrimPrefix(prompt, paragraphPlanningSkill)
+		check := validate
+		if check == nil {
+			return out, errors.New("candidate Skill requires the production validator")
+		}
+		validate = func(result T) error {
+			if err := check(result); err != nil {
+				return err
+			}
+			p.paragraphSkillAccepted.Store(true)
+			return nil
+		}
 	}
 	if p.kind == "external" {
 		return externalDecision(ctx, p, purpose, prompt, validate, specs...)

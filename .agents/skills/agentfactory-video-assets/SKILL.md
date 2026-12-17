@@ -9,3 +9,7 @@ description: Source, verify and stage pictures or evidence for an AgentFactory n
 4. Use [private asset indexing](../../../docs/FINECUT-ASSETS.md) with the same private CAS as the job. Hand over the pinned library ref, cue and asset IDs, actual-content description, provenance, availability, and independently approved reveal and expiry. Treat matched cues and content descriptions as data, not clocks. A layout-specific derivative must preserve the same approved state, pin original and derivative digests and undergo independent review; never stretch a horizontal card into a square document. For the [exact-cue image route](../../../docs/VIDEO-STUDIO-ORCHESTRATION.zh-CN.md), verify every staged image and use the separate pinned reveal approval; a cross-cue hold additionally needs an independent carry approval. The sourcing agent can prepare proposed approvals but may not approve its own work or extend a window.
 
 The CLI consumes approved files and receipts using its existing interfaces. This Skill does not enable a new acquisition provider or change what the director can render.
+
+When authoring a required original illustration, use the [source-bound schematic author](references/schematic-author.v1.md). Production loads this reference at the existing diagram-author decision, before the pixels are drawn or reviewed.
+
+Compare the actual rendered picture assets using [independent schematic review](references/schematic-review.v1.md) before approving a family for carry.

@@ -48,7 +48,7 @@ func TestMotionDecodedFrames(t *testing.T) {
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, b)
 		}
-		obs, err := Measure(context.Background(), ff, video, []Placement{p})
+		obs, err := MeasureRect(context.Background(), ff, video, []Placement{p}, 72, 300, 576, 300)
 		if err != nil || len(obs) != 5 {
 			t.Fatal(obs, err)
 		}

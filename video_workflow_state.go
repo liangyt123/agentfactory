@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/liangyt123/agentfactory/templaterules"
 )
@@ -121,7 +122,11 @@ func videoTemplatePlanningRunID(database string, proposal recipeProposal, inputs
 		if resources.TemplateModel != nil && resources.TemplateModel.directorSkill {
 			identity["storyboard_policy"] = audienceSkillStoryboardPolicy
 			identity["paragraph_plan"] = resources.ParagraphPlan
-			identity["paragraph_skill_sha256"] = digest([]byte(paragraphDecisionPrompt()))
+			prompt := paragraphDecisionPrompt()
+			if skills := resources.TemplateModel.paragraphSkill; skills != "" {
+				prompt = skills + strings.TrimPrefix(prompt, paragraphPlanningSkill)
+			}
+			identity["paragraph_skill_sha256"] = digest([]byte(prompt))
 			identity["template_workflow_schema"] = templaterules.WorkflowSkillSchema
 			identity["audience_director_prompt_sha256"] = digest([]byte(
 				audienceDirectorPromptPrefix(true) + scenePlannerVisualInstruction + compactSceneFallbackInstruction))

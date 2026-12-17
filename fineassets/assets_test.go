@@ -113,7 +113,7 @@ func TestActualRenderRegion(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("fixture %v %s", err, out)
 		}
-		o, err := Measure(context.Background(), ff, file, []Placement{p})
+		o, err := MeasureRect(context.Background(), ff, file, []Placement{p}, 72, 300, 576, 300)
 		if err != nil || len(o) != 1 || o[0].Passed != tc.pass {
 			t.Fatal(o, err)
 		}

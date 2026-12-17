@@ -30,6 +30,7 @@ func CompileWorkflowSkill(v Resolved) (WorkflowSkill, error) {
 		return WorkflowSkill{}, err
 	}
 	const (
+		story      = "agentfactory-video-story"
 		planning   = "agentfactory-video-planning"
 		rhythm     = "agentfactory-video-rhythm"
 		assets     = "agentfactory-video-assets"
@@ -38,7 +39,7 @@ func CompileWorkflowSkill(v Resolved) (WorkflowSkill, error) {
 	)
 	s := WorkflowSkill{
 		Schema: WorkflowSkillSchema, Template: v.Name + "@" + v.Version.Version, RuleSHA256: v.Digest,
-		Steps:   []string{planning, rhythm, storyboard, forecast},
+		Steps:   []string{story, planning, rhythm, storyboard, forecast},
 		Quality: append([]string(nil), v.Rule.QualityChecks...),
 		Unknown: append([]string(nil), v.Rule.Unknown...),
 	}
@@ -54,7 +55,7 @@ func CompileWorkflowSkill(v Resolved) (WorkflowSkill, error) {
 		s.Routes = append(s.Routes, route)
 	}
 	if needsAssets {
-		s.Steps = []string{planning, rhythm, assets, storyboard, forecast}
+		s.Steps = []string{story, planning, rhythm, assets, storyboard, forecast}
 	}
 	if n := v.Rule.Narrative; n != nil && n.Policy == NarrativeFusedOpening {
 		s.Opening = append([]NarrativeStep(nil), n.Steps...)

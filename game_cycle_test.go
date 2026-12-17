@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/liangyt123/agentfactory/productioncycle"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
@@ -46,7 +47,7 @@ func TestGameCycleStopsOnRegression(t *testing.T) {
 	previous := runtimeOutput{Results: []runtimeCaseResult{{ID: "a", Status: "passed"}, {ID: "b", Status: "failed"}}}
 	improved := runtimeOutput{Results: []runtimeCaseResult{{ID: "a", Status: "passed"}, {ID: "b", Status: "passed"}}}
 	regressed := runtimeOutput{Results: []runtimeCaseResult{{ID: "a", Status: "failed"}, {ID: "b", Status: "passed"}}}
-	if hasRuntimeRegression(previous, improved) || !hasRuntimeRegression(previous, regressed) {
+	if productioncycle.HasRegression(runtimeCases(previous), runtimeCases(improved)) || !productioncycle.HasRegression(runtimeCases(previous), runtimeCases(regressed)) {
 		t.Fatal("a gain on another case cannot excuse regression")
 	}
 }
@@ -129,7 +130,7 @@ func TestGameCycleKeepsImmutableAttemptsAndSealedHoldout(t *testing.T) {
 				}
 				return saveJSON(ctx, store, c)
 			}
-			report, err := executeGameCycle(ctx, store, initial, dev, holdout, image, 2, verify, repair)
+			report, err := executeGameCycleJournal(ctx, store, initial, dev, holdout, image, 2, verify, repair, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

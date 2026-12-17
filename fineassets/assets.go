@@ -66,15 +66,21 @@ type Placement struct {
 	Motion    bool   `json:"motion,omitempty"`
 	Quality   int    `json:"quality,omitempty"`
 }
+type Assignment struct {
+	Query int    `json:"query"`
+	ID    string `json:"asset_id"`
+}
+
 type Ledger struct {
-	Schema      string      `json:"schema"`
-	Method      string      `json:"method"`
-	Ranker      string      `json:"ranker,omitempty"`
-	Motion      bool        `json:"motion,omitempty"`
-	Model       string      `json:"model,omitempty"`
-	ModelDigest string      `json:"model_digest,omitempty"`
-	Queries     []Query     `json:"queries"`
-	Vectors     [][]float32 `json:"vectors,omitempty"`
+	Schema      string       `json:"schema"`
+	Method      string       `json:"method"`
+	Ranker      string       `json:"ranker,omitempty"`
+	Motion      bool         `json:"motion,omitempty"`
+	Model       string       `json:"model,omitempty"`
+	ModelDigest string       `json:"model_digest,omitempty"`
+	Queries     []Query      `json:"queries"`
+	Assignments []Assignment `json:"assignments,omitempty"`
+	Vectors     [][]float32  `json:"vectors,omitempty"`
 }
 
 func validDescription(s string) bool {
@@ -348,6 +354,27 @@ func Match(l Library, q []Query, e Ledger) ([]Placement, error) {
 		}
 	default:
 		return nil, errors.New("unknown asset retrieval method")
+	}
+	if len(e.Assignments) > 0 {
+		if !dense || len(e.Assignments) > MaxPlacements || len(e.Assignments) != len(l.Assets) {
+			return nil, errors.New("invalid exact editorial assignments")
+		}
+		assets := make(map[string]Asset, len(l.Assets))
+		for _, a := range l.Assets {
+			assets[a.ID] = a
+		}
+		previous := -1
+		out := make([]Placement, 0, len(e.Assignments))
+		for _, item := range e.Assignments {
+			a, ok := assets[item.ID]
+			if !ok || item.Query <= previous || item.Query >= len(q) || (a.Synthetic && !ImageQuality(a.JPEG)) {
+				return nil, errors.New("invalid exact editorial assignment")
+			}
+			out = append(out, makePlacement(q[item.Query], a, 1, false, true))
+			delete(assets, item.ID)
+			previous = item.Query
+		}
+		return out, nil
 	}
 	out := []Placement{}
 	used := map[string]bool{}

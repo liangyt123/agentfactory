@@ -185,12 +185,6 @@ func decode(ctx context.Context, ffmpeg, path string, frame int64) ([]byte, erro
 	return out.Bytes(), nil
 }
 
-// Measure binds the exact source and render bytes before and after decoding.
-// Tool or I/O errors remain incomplete rather than observed quality failures.
-func Measure(ctx context.Context, ffmpeg, source, render, sourceSHA, videoSHA string, frames int64, captions []Interval) (Report, error) {
-	return MeasureWithCards(ctx, ffmpeg, source, render, sourceSHA, videoSHA, frames, captions, nil)
-}
-
 // InspectCard checks the pinned explanatory layout's teal accent and bright
 // text region. It does not establish the actual glyphs or their meaning.
 func InspectCard(frame int64, pixels []byte) (CardObservation, error) {

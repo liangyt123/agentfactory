@@ -207,11 +207,12 @@ func TestProductionPlanCanonicalizationIsDeterministic(t *testing.T) {
 	}
 }
 
-func TestDecodeProductionProposalRejectsUnknownAndTrailingFields(t *testing.T) {
-	if _, err := decodeProductionProposal([]byte("{\"proposal\":{},\"unexpected\":true}")); err == nil {
+func TestDecisionDecoderRejectsUnknownAndTrailingProductionProposalFields(t *testing.T) {
+	var proposal productionProposal
+	if err := decodeDecision([]byte("{\"proposal\":{},\"unexpected\":true}"), &proposal); err == nil {
 		t.Fatal("accepted an unknown model output field")
 	}
-	if _, err := decodeProductionProposal([]byte("{\"proposal\":{}} {}")); err == nil {
+	if err := decodeDecision([]byte("{\"proposal\":{}} {}"), &proposal); err == nil {
 		t.Fatal("accepted trailing model output data")
 	}
 }

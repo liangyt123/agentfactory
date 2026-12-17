@@ -2,6 +2,7 @@ package videoingest
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -251,6 +252,9 @@ func (p EditingPlan) hasHostTimeline() bool {
 
 func hfSeconds(frames int64) string { return strconv.FormatFloat(float64(frames)/30, 'f', 6, 64) }
 
+//go:embed caption_wrap.js
+var captionWrapJS string
+
 // Timeline-free compositions use HyperFrames' documented clip timing
 // attributes. Every variable text value is escaped, not interpreted as code.
 func CompileHyperFrames(p EditingPlan) (string, error) {
@@ -315,7 +319,13 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	} else if p.DataCardPreview != nil {
 		compileDataCardPreview(&b, p)
 	}
-	b.WriteString("</div></body></html>\n")
+	b.WriteString("</div>")
+	if len(display) > 0 {
+		b.WriteString("<script>")
+		b.WriteString(captionWrapJS)
+		b.WriteString("</script>")
+	}
+	b.WriteString("</body></html>\n")
 	page := b.String()
 	if p.hasHostTimeline() {
 		page = strings.Replace(page, " data-no-timeline=\"true\"", "", 1)

@@ -129,3 +129,34 @@ func Acquire(ctx context.Context, p Provider, q []Query, base Library) (Library,
 	}
 	return base, log, nil
 }
+
+// ValidateEditorialOrigins verifies that every acquired photo used by an
+// exact-cue assignment has a single licensed receipt bound to its image.
+func ValidateEditorialOrigins(l Library, logs []Acquisition) error {
+	photos := make(map[string]string)
+	for _, a := range l.Assets {
+		if !a.Synthetic {
+			photos[a.ID] = a.SHA
+		}
+	}
+	if len(logs) != len(photos) {
+		return errors.New("missing exact stock-photo provenance")
+	}
+	for _, log := range logs {
+		if log.Status != "acquired" || len(log.Items) != 1 {
+			return errors.New("invalid stock-photo acquisition")
+		}
+		o := log.Items[0]
+		known := false
+		for _, t := range topics {
+			known = known || t.Search == o.Query
+		}
+		if !known || o.Query != log.Topic || photos[o.AssetID] != o.AssetSHA || o.AssetSHA == "" ||
+			o.Provider != "wikimedia-commons" || (o.License != "CC0" && o.License != "Public domain") ||
+			!commonsURL(o.Page, "commons.wikimedia.org", "/wiki/File:") || !commonsURL(o.Download, "upload.wikimedia.org", "/wikipedia/commons/") {
+			return errors.New("invalid stock-photo provenance")
+		}
+		delete(photos, o.AssetID)
+	}
+	return nil
+}

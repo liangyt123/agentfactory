@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/liangyt123/agentfactory/fineassets"
+	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
@@ -17,26 +18,22 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 	var e fineAssetEvidence
 	if r.AssetEvidence != nil {
 		var err error
-		e, err = artifact.ReadJSON[fineAssetEvidence](ctx, store, *r.AssetEvidence, maxArtifact)
+		e, err = readFineAssetEvidence(ctx, store, *r.AssetEvidence)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
-	paragraph, err := readParagraphVisualPlan(ctx, store, *r, e, rule)
+	paragraph, err := readParagraphVisualPlan(ctx, store, *r, rule)
 	if err != nil {
 		return nil, nil, err
 	}
 	slots = editorialCutSlots(slots, paragraph, c.Cues)
-	editorial := paragraph != nil && paragraph.Schema == paragraphEditorialSchema
-	if e.CarryApproval == nil && !editorial {
-		if err := checkRequiredParagraphWindows(paragraph, c.Cues, nil); err != nil {
-			return nil, nil, err
-		}
+	if e.CarryApproval == nil && paragraph == nil {
 		return slots, nil, nil
 	}
 	var windows []privateCarryWindow
 	if e.CarryApproval != nil {
-		if rule == nil || e.RevealApproval == nil || !e.SceneOnly || e.Ledger.Ranker != fineassets.SceneCaptionRanker || len(e.Acquisition) != 0 {
+		if rule == nil || e.RevealApproval == nil || !e.SceneOnly || e.Ledger.Ranker != fineassets.SceneCaptionRanker || (len(e.Acquisition) != 0 && len(e.Ledger.Assignments) == 0) {
 			return nil, nil, errors.New("image continuity requires fixed-rule staging and independent word review")
 		}
 		a, err := readPrivateCarryJSON[privateCarryApproval](ctx, store, *e.CarryApproval, 24<<10)
@@ -47,9 +44,23 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		if err != nil {
 			return nil, nil, err
 		}
+		if len(e.Acquisition) > 0 {
+			if err := fineassets.ValidateEditorialOrigins(lib, e.Acquisition); err != nil {
+				return nil, nil, err
+			}
+		}
 		windows, err = compilePrivateCarry(a, *r, c, lib, rule.Selection.Digest, e.Library)
 		if err != nil {
 			return nil, nil, err
+		}
+	}
+	// Automatically sourced photographic stills are standalone, never a
+	// substitute for an independently reconstructed exhibit progression.
+	if len(e.Acquisition) > 0 {
+		for _, w := range windows {
+			if !r.Plan.Assets[w.Asset-1].Synthetic {
+				return nil, nil, errors.New("stock photo cannot participate in reconstructed continuity")
+			}
 		}
 	}
 	mins, err := assetRevealLimits(ctx, store, *r, c)
@@ -61,13 +72,11 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 			return nil, nil, errors.New("image continuity start differs from independently approved reveal")
 		}
 	}
-	if editorial {
+	if paragraph != nil {
 		windows, err = compileEditorialWindows(*paragraph, r.Plan, windows, mins)
 		if err != nil {
 			return nil, nil, err
 		}
-	} else if err := checkRequiredParagraphWindows(paragraph, c.Cues, windows); err != nil {
-		return nil, nil, err
 	}
 	if len(windows) == 0 {
 		return slots, nil, nil
@@ -108,7 +117,7 @@ func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, w
 		}
 		last = w.End
 		edges = append(edges, w.Start, w.End)
-		ranges = append(ranges, videoingest.PrivateImageRange{Asset: w.Asset, Start: w.Start, End: w.End})
+		ranges = append(ranges, videoingest.PrivateImageRange{Asset: w.Asset, Start: w.Start, End: w.End, FullGraphic: w.FullGraphic})
 		byStart[w.Start] = w
 	}
 	sort.Slice(edges, func(i, j int) bool { return edges[i] < edges[j] })
@@ -136,6 +145,9 @@ func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, w
 				return nil, nil, nil, errors.New("image continuity window was fragmented")
 			}
 			image, presenter := videoingest.PrivateScenePhotoBoxes()
+			if w.FullGraphic {
+				image, presenter = videoingest.PrivateFullGraphicBox(), videoingest.FullScenePresenter()
+			}
 			reserved[len(out)] = reservedStoryboardShot{Scene: videoingest.Scene{StartFrame: a, EndFrame: b, Presenter: presenter, Background: "#101722", Layers: []videoingest.SceneLayer{{Kind: "image", Box: image, Color: "#FFFFFF", Asset: w.Asset}}}}
 		}
 		out = append(out, next)
@@ -144,6 +156,23 @@ func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, w
 		return nil, nil, nil, errors.New("image continuity exceeds scene coverage budget")
 	}
 	return out, reserved, ranges, nil
+}
+
+// Use the same ownership rules when compiling, repairing and replaying.
+func fixedStoryboardReservations(c directorClock, slots []sceneSlot, rule templaterules.Rule, policy string, required map[int]reservedStoryboardShot) (map[int]reservedStoryboardShot, error) {
+	if policy == audienceSkillStoryboardPolicy {
+		return c.storyboardWithRequired(sourceBranchPolicy, slots, required), nil
+	}
+	var shots map[int]reservedStoryboardShot
+	if policy == styledStoryboardPolicy {
+		shots = c.styledStoryboard(slots, rule)
+	} else {
+		shots = c.audienceStoryboardForPolicy(slots, rule, policy)
+	}
+	if err := mergeCarryScenes(shots, required); err != nil {
+		return nil, err
+	}
+	return shots, nil
 }
 
 func mergeCarryScenes(dst, src map[int]reservedStoryboardShot) error {

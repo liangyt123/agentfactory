@@ -18,9 +18,9 @@ import (
 
 // A real fixed-rule scene-planning request through the production host
 // file handoff and validator, with a synthetic offline reply, no LLM or render.
-func TestAudienceSkillReachesFormerlyReservedSlotsThroughProductionDecision(t *testing.T) {
+func TestAudienceSkillReachesBothSlotsThroughProductionDecision(t *testing.T) {
 	audienceSkillDecisionFixture(t, "那先进封装呢是因为单颗芯片性能逼近极限", "必须通过2.5D和3D的堆叠来提升算力",
-		[]sourceOnset{{46, "单"}, {55, "颗"}, {61, "芯"}, {69, "片"}, {79, "性能逼近极限"}, {144, "2."}, {153, "5"}, {159, "D"}, {167, "和"}, {176, "3"}, {184, "D"}, {190, "的堆底来提升算力"}}, true)
+		[]sourceOnset{{46, "单"}, {55, "颗"}, {61, "芯"}, {69, "片"}, {79, "性能逼近极限"}, {144, "2."}, {153, "5"}, {159, "D"}, {167, "和"}, {176, "3"}, {184, "D"}, {190, "的堆底来提升算力"}})
 }
 
 func TestAudienceSkillDispatchesDifferentTopicsWithNoTemplateTerms(t *testing.T) {
@@ -31,12 +31,12 @@ func TestAudienceSkillDispatchesDifferentTopicsWithNoTemplateTerms(t *testing.T)
 		{"dye", "植物染色先把叶片泡软", "然后小火加热，让颜色进入水里"},
 	} {
 		t.Run(f.name, func(t *testing.T) {
-			audienceSkillDecisionFixture(t, f.intro, f.continuation, []sourceOnset{{8, f.intro}, {130, f.continuation}}, false)
+			audienceSkillDecisionFixture(t, f.intro, f.continuation, []sourceOnset{{8, f.intro}, {130, f.continuation}})
 		})
 	}
 }
 
-func audienceSkillDecisionFixture(t *testing.T, cueA, cueB string, onsets []sourceOnset, legacyOwned bool) {
+func audienceSkillDecisionFixture(t *testing.T, cueA, cueB string, onsets []sourceOnset) {
 	t.Helper()
 	ctx := context.Background()
 	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
@@ -70,7 +70,7 @@ func audienceSkillDecisionFixture(t *testing.T, cueA, cueB string, onsets []sour
 		Name: "synthetic", Version: "1", TemplateSHA256: referenceSHA,
 		Evidence: templaterules.Ref{SHA256: profile.SHA256, Size: profile.Size, MediaType: profile.MediaType},
 		Rule: templaterules.Rule{Policy: templaterules.Policy, MedianShotFrames: 117,
-			Mechanisms: []templaterules.Mechanism{{Role: "explain", Structure: "presenter-with-graphic", Progression: "reveal-when-supported"}},
+			Mechanisms: []templaterules.Mechanism{{Role: "explain", Structure: "presenter", Progression: "clean-cut"}},
 			Details:    []templaterules.Detail{{Attribute: "continuity", Value: "stable-graphic-anchor", Stills: []int{17}}},
 		},
 	})
@@ -83,15 +83,21 @@ func audienceSkillDecisionFixture(t *testing.T, cueA, cueB string, onsets []sour
 	}
 	record := hfPlanRecord{Plan: p, TemplateRule: &resolved, Transcript: speech}
 
-	var before hfPlanRecord
-	if legacyOwned {
-		legacy := &decisionProvider{kind: "external"}
-		before, err = buildTemplateScenes(ctx, store, record, profile, legacy)
-		if err != nil || legacy.counter.Load() != 0 || len(before.Plan.SceneProgram.Scenes) != 2 ||
-			len(before.Plan.SceneProgram.Scenes[0].Layers) == 0 || len(before.Plan.SceneProgram.Scenes[1].Layers) == 0 {
-			t.Fatalf("legacy fixture must use its two host-owned slots, got %v", err)
-		}
+	stamp, err := captionClockSHA(p.Captions)
+	if err != nil {
+		t.Fatal(err)
 	}
+	recipe := paragraphVisualPlan{Schema: paragraphEditorialSchema, SourceSHA: targetSHA,
+		CaptionSHA: stamp, RuleSHA: selection.Digest,
+		Beats: []paragraphVisualBeat{{FirstCue: 0, LastCue: 1, Goal: "Explain the two spoken stages", Reason: "This template keeps the presenter through the explanation", Visual: "presenter"}}}
+	if err := validateParagraphVisualPlan(recipe, p, selection.Digest); err != nil {
+		t.Fatal(err)
+	}
+	pr, err := saveJSON(ctx, store, recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.ParagraphEvidence = &pr
 
 	cfg, err := newDecisionProvider("external", 5*time.Second)
 	if err != nil {
@@ -131,6 +137,7 @@ func audienceSkillDecisionFixture(t *testing.T, cueA, cueB string, onsets []sour
 			_, input, ok := strings.Cut(packet.Prompt, "INPUT:\n")
 			var context struct {
 				Workflow   templaterules.WorkflowSkill  `json:"template_workflow_skill"`
+				Story      *editorialStoryIntent        `json:"approved_story_intent"`
 				Policy     string                       `json:"storyboard_policy"`
 				RuleDigest string                       `json:"rule_digest"`
 				Approved   []videoingest.EditingCaption `json:"approved_cues"`
@@ -142,6 +149,7 @@ func audienceSkillDecisionFixture(t *testing.T, cueA, cueB string, onsets []sour
 				} `json:"slots"`
 			}
 			if !ok || json.Unmarshal([]byte(input), &context) != nil || context.Policy != audienceSkillStoryboardPolicy ||
+				context.Story == nil || *context.Story != *editorialStoryIntentFor(&recipe) ||
 				context.RuleDigest != selection.Digest || context.Workflow.Schema != templaterules.WorkflowSkillSchema || context.Workflow.RuleSHA256 != selection.Digest || len(context.Workflow.Routes) != len(selection.Rule.Mechanisms) || len(context.Approved) != 2 || context.Approved[0].Text != cueA ||
 				context.Approved[1].Text != cueB || context.Assets == nil || len(context.Assets) != 0 || len(context.Objectives) == 0 ||
 				len(context.Slots) != 2 || context.Slots[0].ID != 1 || context.Slots[0].StartFrame != 0 ||
@@ -175,14 +183,6 @@ func audienceSkillDecisionFixture(t *testing.T, cueA, cueB string, onsets []sour
 	e, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *result.SceneEvidence, maxArtifact)
 	if err != nil || e.StoryboardPolicy != audienceSkillStoryboardPolicy {
 		t.Fatalf("new source-bound plan omitted Skill policy: %v %+v", err, e)
-	}
-	if legacyOwned {
-		if _, err := replayTemplateScenes(ctx, store, record, *before.SceneEvidence); err != nil {
-			t.Fatalf("legacy storyboard no longer replays: %v", err)
-		}
-		if _, err := replayTemplateScenes(ctx, store, result, *before.SceneEvidence); err == nil {
-			t.Fatal("Skill result can silently substitute a legacy storyboard")
-		}
 	}
 	if result.DirectorPolicy != audienceSkillStoryboardPolicy {
 		t.Fatal("Skill result did not bind the actual editing plan")

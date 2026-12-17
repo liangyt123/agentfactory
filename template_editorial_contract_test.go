@@ -89,7 +89,7 @@ func TestEditorialVisualFloorRetainsPresenterOnlyTemplates(t *testing.T) {
 	if requireEditorialVisualFloor(p, r) == nil {
 		t.Fatal("visual template was entirely downgraded")
 	}
-	if requireEditorialVisualFloor(paragraphVisualPlan{Schema: paragraphVisualSchema}, r) == nil {
+	if requireEditorialVisualFloor(paragraphVisualPlan{Schema: "agentfactory.paragraph-visual-plan/v1"}, r) == nil {
 		t.Fatal("new production accepted old permissive recipe")
 	}
 }

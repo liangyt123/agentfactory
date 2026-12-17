@@ -12,7 +12,7 @@ func TestVerifyChapterReferenceLayout(t *testing.T) {
 	e, p := videoingest.PrivateChapterHeroBoxes()
 	ebox, pbox := relativeChapterBoxOf(e), relativeChapterBoxOf(p)
 	ok := chapterLayoutRequirement{chapterReferenceLayoutSchema, strings.Repeat("b", 64), sh, ebox, "visible", &pbox}
-	if err := verifyChapterReferenceLayout(ok, sh); err != nil {
+	if err := verifyChapterLayoutWithDocuments(ok, sh, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
@@ -30,7 +30,7 @@ func TestVerifyChapterReferenceLayout(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			v := ok
 			test.change(&v)
-			if err := verifyChapterReferenceLayout(v, sh); err == nil || !strings.Contains(err.Error(), test.err) {
+			if err := verifyChapterLayoutWithDocuments(v, sh, false); err == nil || !strings.Contains(err.Error(), test.err) {
 				t.Fatalf("got %v, want %q", err, test.err)
 			}
 		})

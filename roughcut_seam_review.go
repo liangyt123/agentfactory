@@ -17,7 +17,7 @@ import (
 
 const roughcutSeamSchema = "agentfactory.source-retake-seams/v1"
 
-// The operator proposes a bounded correction on the original source clock.
+// The seam screen or operator proposes a bounded correction on the original source clock.
 // It is a request to remeasure and listen, not approval and not new ASR text.
 type roughcutSeamManifest struct {
 	Schema            string         `json:"schema"`
@@ -373,17 +373,13 @@ func ensureSeamsOnly(old, next videoingest.RoughCutEDL, patches []roughcutSeam) 
 
 // This creates a NEW plan and approval, not a new approval of old output.
 // The ordinary roughcut render, independent ASR and publication audits follow.
-func reviewRoughcutSeams(ctx context.Context, store artifact.Store, p *decisionProvider, python, model, sourcePath, root, path string,
+func reviewRoughcutSeams(ctx context.Context, store artifact.Store, p *decisionProvider, python, model, sourcePath, root string, m roughcutSeamManifest,
 	source videoingest.Source, reviewed artifact.Ref) (videoingest.RoughCutPlan, artifact.Ref, videoingest.CutApproval, error) {
 	var plan videoingest.RoughCutPlan
 	var approval videoingest.CutApproval
 	var empty artifact.Ref
-	var m roughcutSeamManifest
 	if p == nil || p.kind != "external" {
 		return plan, empty, approval, errors.New("seam review requires actual audio-capable external review")
-	}
-	if err := decodeCutFile(path, &m); err != nil {
-		return plan, empty, approval, err
 	}
 	old, plan, approval, err := loadRoughcutSeamPrior(ctx, store, m)
 	if err != nil || plan.Source != source || plan.Transcript != reviewed || approval.RuntimeCatalog != nil || approval.RuntimePolicy != nil {

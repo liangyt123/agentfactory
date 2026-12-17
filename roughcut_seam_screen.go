@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/liangyt123/agentfactory/videoingest"
@@ -27,18 +28,44 @@ type sourceSeamScreenResult struct {
 	Reviews       []sourceSeamScreenProof        `json:"reviews"`
 }
 
-// Runs before any roughcut render. Signal alone changes nothing. If genuine
-// listening confirms an old tail or cannot confidently clear it, stop before
-// generating a flawed cut. The report can initialize a bounded seam manifest.
+// A listening result permits only a proposal for the independent seam
+// verifier. Missing or mixed evidence stops the whole batch before render.
+func (r sourceSeamScreenResult) repairProposal() (*roughcutSeamManifest, error) {
+	if len(r.Signals) != len(r.Reviews) || len(r.Signals) > 16 {
+		return nil, errors.New("incomplete source seam screen")
+	}
+	m := roughcutSeamManifest{Schema: roughcutSeamSchema, SourceSHA: r.SourceSHA, TranscriptSHA: r.TranscriptSHA, ProjectedDecision: &r.Cut}
+	for i, proof := range r.Reviews {
+		s := r.Signals[i]
+		if !reflect.DeepEqual(s, proof.Signal) || proof.Verdict.CandidateID != s.CandidateID ||
+			proof.Audio.Validate() != nil || proof.Audio.MediaType != "audio/wav" || proof.Receipt.ID == "" ||
+			!validDecisionSHA256(proof.Receipt.RequestSHA256) || !validDecisionSHA256(proof.Receipt.ResponseSHA256) {
+			return nil, errors.New("unbound source seam evidence")
+		}
+		if proof.Verdict.Status == "intact" {
+			continue
+		}
+		ms, ok := s.QuietEdgeMS()
+		if proof.Verdict.Status != "old_tail" || !ok {
+			return nil, fmt.Errorf("source seam %s is %s without a clear next-word guard; see source-retake-seam-screen.json", s.CandidateID, proof.Verdict.Status)
+		}
+		m.Seams = append(m.Seams, roughcutSeam{CandidateID: s.CandidateID, StartMS: s.StartMS, OldEndMS: s.EndMS, NewEndMS: ms})
+	}
+	if len(m.Seams) == 0 {
+		return nil, nil
+	}
+	return &m, nil
+}
+
 func screenOriginalRetakeSeams(ctx context.Context, store artifact.Store, p *decisionProvider, sourcePath, root string,
-	plan videoingest.RoughCutPlan, planRef artifact.Ref, approval videoingest.CutApproval, approvalRef artifact.Ref) error {
+	plan videoingest.RoughCutPlan, planRef artifact.Ref, approval videoingest.CutApproval, approvalRef artifact.Ref) (*roughcutSeamManifest, error) {
 	edl, err := videoingest.BuildRoughCutEDL(plan, approval.IDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	d, err := saveJSON(ctx, store, cutDecisionArtifact{SchemaVersion: "agentfactory.cut-decision/v1", Plan: planRef, Approval: approvalRef, EDL: edl})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	result := sourceSeamScreenResult{Schema: "agentfactory.source-retake-seam-screen/v1", SourceSHA: plan.Source.SHA256,
 		TranscriptSHA: plan.Transcript.SHA256, Cut: d, Signals: []videoingest.RetakeSeamSignal{}, Reviews: []sourceSeamScreenProof{}}
@@ -47,20 +74,20 @@ func screenOriginalRetakeSeams(ctx context.Context, store artifact.Store, p *dec
 	}
 	signals, err := videoingest.ScreenRoughcutRetakeSeams(ctx, sourcePath, videoingest.FFmpegToolchain{}, plan, approval.IDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	result.Signals = append(result.Signals, signals...)
 	if err := report(); err != nil {
-		return err
+		return nil, err
 	}
 	if len(signals) == 0 {
-		return nil
+		return nil, nil
 	}
 	if len(signals) > 16 {
-		return errors.New("too many flagged seams for this bounded batch; inspect the preflight report")
+		return nil, errors.New("too many flagged seams for this bounded batch; inspect the preflight report")
 	}
 	if p == nil || p.kind != "external" {
-		return errors.New("flagged source seams need an actual audio reviewer")
+		return nil, errors.New("flagged source seams need an actual audio reviewer")
 	}
 	result.Reviews, err = parallelDecisions(ctx, p, len(signals), func(ctx context.Context, i int) (sourceSeamScreenProof, error) {
 		s := signals[i]
@@ -94,19 +121,14 @@ func screenOriginalRetakeSeams(ctx context.Context, store artifact.Store, p *dec
 		return proof, err
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	after, err := videoingest.RoughCutSource(ctx, sourcePath, videoingest.FFmpegToolchain{})
 	if err != nil || after != plan.Source {
-		return errors.New("source changed during listening")
+		return nil, errors.New("source changed during listening")
 	}
 	if err := report(); err != nil {
-		return err
+		return nil, err
 	}
-	for _, p := range result.Reviews {
-		if p.Verdict.Status != "intact" {
-			return fmt.Errorf("source seam %s is %s before render; see source-retake-seam-screen.json", p.Signal.CandidateID, p.Verdict.Status)
-		}
-	}
-	return nil
+	return result.repairProposal()
 }

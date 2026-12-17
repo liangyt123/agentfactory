@@ -51,7 +51,7 @@ func TestMeasureSquareValidatesDocumentReferenceAndPixels(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Passed {
 		t.Fatalf("wrong square crop: %+v %v", got, err)
 	}
-	if _, err := MeasureAt(ctx, ffmpeg, video, []Placement{p}, 72, 300); err == nil {
+	if _, err := MeasureRect(ctx, ffmpeg, video, []Placement{p}, 72, 300, 576, 300); err == nil {
 		t.Fatal("accepted square JPEG through ordinary photo validation")
 	}
 }

@@ -1,12 +1,8 @@
 # Optional algorithmic meta-research prototype (not engineering RSI)
 
-This document describes a separate bounded multi-generation algorithmic
-meta-research experiment. It changes a declarative solver-search method using
-source-only experiment feedback. It is not the engineering RSI objective and
-is not required to improve the AgentFactory or StepHarbor codebase.
-
-For the current project direction, see [ENGINEERING-RSI.md](ENGINEERING-RSI.md).
-The engineering loop does not require a local model, Ollama, or this prototype.
+This standalone experiment changes a declarative solver-search method using
+source-only feedback. It is not part of video editing, SkillOpt or release
+qualification.
 
 ## Optional experiment execution
 

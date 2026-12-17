@@ -76,9 +76,9 @@ func museumEditorialCase(t *testing.T) editorialCheckInput {
 		t.Fatal(e)
 	}
 	bind := editorialBinding{SourceSHA: strings.Repeat("a", 64), TargetSHA: h, RuleSHA: strings.Repeat("b", 64)}
-	return editorialCheckInput{rules: editorialRules{Version: editorialRuleSchema, WarningMaxFrames: 18, CaptionSafeY: 1000}, t: n,
+	return editorialCheckInput{rules: editorialRules{Version: productionEditorialRuleSchema, WarningMaxFrames: 18, CaptionSafeY: 1000}, t: n,
 		approval: editorialStageApproval{editorialBinding: bind, Schema: "agentfactory.editorial-stage-approval/v2", ReferenceSHA: strings.Repeat("c", 64),
-			ReferenceStills: []editorialReferenceStill{{10, newRef(31)}, {20, newRef(32)}, {30, newRef(33)}, {40, newRef(34)}}, Reaction: reaction, Comparison: comparison, ProtectedObject: protected, Rights: rights},
+			ReferenceStills: []editorialReferenceStill{{10, newRef(31)}, {20, newRef(32)}, {30, newRef(33)}, {40, newRef(34)}}, Reaction: reaction, Comparison: comparison, ProtectedObject: protected, Rights: rights, Scope: &editorialScope{Active: []string{"reaction", "comparison"}, Dependencies: []editorialDependency{{Before: "reaction", After: "comparison"}}}},
 		plan: editorialCompiled{editorialBinding: bind, Schema: "agentfactory.editorial-compiled-events/v2", Reaction: editorialWindow{Layers: rl}, Comparison: editorialWindow{Layers: cl}},
 		verifyReference: func(w editorialReferenceStill) error {
 			p := binary[w.Evidence.SHA256]
@@ -237,5 +237,18 @@ func TestEditorialSourcingRealLocalFineAssetIndexAndGuardedExternalRequest(t *te
 	got, e = checkEditorialPreflight(a)
 	if e != nil || got.Status != "render_eligible_not_release" {
 		t.Fatalf("complete licensed and bound visual case blocked: %#v %v", got, e)
+	}
+}
+
+func TestEditorialPreflightRejectsRetiredPolicyAndMissingScope(t *testing.T) {
+	a := museumEditorialCase(t)
+	a.rules.Version = "agentfactory.editorial-preflight/v2"
+	if _, err := checkEditorialPreflight(a); err == nil {
+		t.Fatal("retired editorial preflight policy was accepted")
+	}
+	a.rules.Version = productionEditorialRuleSchema
+	a.approval.Scope = nil
+	if _, err := checkEditorialPreflight(a); err == nil {
+		t.Fatal("omitted scope silently enabled mechanisms")
 	}
 }

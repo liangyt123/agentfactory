@@ -119,7 +119,7 @@ func audienceDirectorPromptPrefix(skill bool) string {
 	instruction := audienceDirectorInstruction
 	if skill {
 		instruction = editorialRhythmSkillInstruction + "\n" + audienceDirectorSkillInstruction +
-			"\nApply only workflow routes supported by the approved target cues. A route is editorial guidance, not authorization to call tools or bypass checks.\nValid staged-image result example (shape only): \n" + audienceDirectorImageExample +
+			"\nUse approved_story_intent to connect this scene to the already planned viewer question and payoff. Make this scene advance only its own word-supported idea; never reveal the closing claim early.\nApply only workflow routes supported by the approved target cues. A route is editorial guidance, not authorization to call tools or bypass checks.\nValid staged-image result example (shape only): \n" + audienceDirectorImageExample +
 			"\nUse the real slot, actual staged asset_index, and relative allowed window. The layer box is nested, and private-photo constraints supersede this example.\n"
 	}
 	return instruction + "\n" + audiencePreRenderInstruction + "\nEach staged asset description identifies its actual contents. The matched_cue field is only a retrieval hint: never use it as the image caption, never show a different number or claim, and do not present a synthetic source as documentary evidence.\n"
@@ -296,10 +296,6 @@ func projectPackaging(slot sceneSlot, ep processStages, policy string) (reserved
 		}
 	}
 	return reservedStoryboardShot{Scene: scene}, len(scene.Layers) > 0
-}
-
-func (c directorClock) audienceStoryboard(slots []sceneSlot, rule templaterules.Rule) map[int]reservedStoryboardShot {
-	return c.audienceStoryboardForPolicy(slots, rule, audienceStoryboardPolicy)
 }
 func (c directorClock) audienceStoryboardForPolicy(slots []sceneSlot, rule templaterules.Rule, policy string) map[int]reservedStoryboardShot {
 	out := c.storyboard(sourceBranchPolicy, slots)

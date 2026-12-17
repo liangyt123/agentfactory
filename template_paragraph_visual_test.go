@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -29,11 +27,11 @@ func TestRequiredParagraphVisuals(t *testing.T) {
 		t.Fatal(err)
 	}
 	rule := strings.Repeat("b", 64)
-	plan := paragraphVisualPlan{Schema: paragraphVisualSchema, SourceSHA: p.SourceSHA256, CaptionSHA: stamp, RuleSHA: rule, Beats: []paragraphVisualBeat{
-		{FirstCue: 0, LastCue: 0, Goal: "Frame the question", Visual: "presenter_ok"},
-		{FirstCue: 1, LastCue: 3, Goal: "Show the path on one diagram", Visual: "required_progression", Family: "filter-path", RevealCues: []int{1, 2, 3}, MinHold: 20},
-		{FirstCue: 4, LastCue: 4, Goal: "Switch to cost", Visual: "optional_visual"},
-	}}
+	plan := paragraphVisualPlan{Schema: paragraphEditorialSchema, SourceSHA: p.SourceSHA256, CaptionSHA: stamp, RuleSHA: rule, Beats: []paragraphVisualBeat{
+		{FirstCue: 0, LastCue: 0, Goal: "Frame the question", Reason: "Hold the question", Visual: "presenter"},
+		{FirstCue: 1, LastCue: 3, Goal: "Show the path on one diagram", Reason: "Follow the same diagram", Visual: "required_progression", Family: "filter-path", RevealCues: []int{1, 2, 3}, MinHold: 24},
+		{FirstCue: 4, LastCue: 4, Goal: "Switch to cost", Reason: "Introduce the next topic", Visual: "presenter"},
+	}, Joins: []paragraphJoin{{NextCue: 1, Kind: "reveal_exhibit", Reason: "Start the diagram"}, {NextCue: 4, Kind: "cut", Reason: "Return to the speaker"}}}
 	if err = validateParagraphVisualPlan(plan, p, rule); err != nil {
 		t.Fatal(err)
 	}
@@ -78,65 +76,6 @@ func TestRequiredParagraphVisuals(t *testing.T) {
 		t.Fatal("a stale rule was accepted")
 	}
 
-	optional := plan
-	optional.Beats = []paragraphVisualBeat{{FirstCue: 0, LastCue: 4, Goal: "Leave the optional example to the presenter", Visual: "optional_visual"}}
-	if err := validateParagraphVisualPlan(optional, p, rule); err != nil {
-		t.Fatal(err)
-	}
-	if err := checkRequiredParagraphWindows(&optional, p.Captions, nil); err != nil {
-		t.Fatalf("optional short card cannot block: %v", err)
-	}
-}
-
-// Real previous-chip regression is an opt-in test input, not a product rule.
-// It proves missing material blocks the productionCarry pre-scene entry;
-// older optional-only runs remain compatible.
-func TestReviewedChipParagraphBlocksBeforeScenePlanning(t *testing.T) {
-	path := os.Getenv("AF_REVIEWED_CHIP_PLAN_FIXTURE")
-	if path == "" {
-		t.Skip("set the reviewed private editorial plan")
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var edit videoingest.EditingPlan
-	if err = json.Unmarshal(b, &edit); err != nil {
-		t.Fatal(err)
-	}
-	d, err := captionClockSHA(edit.Captions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(edit.Captions) != 18 {
-		t.Fatal("wrong chip fixture")
-	}
-	ruleSHA := "48f0416d8e5bdb07e4a1f95de93e11ad883365fce0aaaa7db59474536e3967ab"
-	p := paragraphVisualPlan{Schema: paragraphVisualSchema, SourceSHA: edit.SourceSHA256, CaptionSHA: d, RuleSHA: ruleSHA, Beats: []paragraphVisualBeat{
-		{FirstCue: 0, LastCue: 7, Goal: "Introduce the question", Visual: "optional_visual"},
-		{FirstCue: 8, LastCue: 12, Goal: "Connect inference, storage demand and high-end flash", Visual: "required_progression", Family: "storage-chain", RevealCues: []int{9, 10, 12}, MinHold: 30},
-		{FirstCue: 13, LastCue: 17, Goal: "Explain the reported agreement without endorsing a forecast", Visual: "presenter_ok"},
-	}}
-	ctx := context.Background()
-	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rule := ruleEvidence{Selection: templaterules.Resolved{Digest: ruleSHA}}
-	pr, err := saveJSON(ctx, store, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pin, err := saveJSON(ctx, store, fineAssetEvidence{Schema: "test-fixture", ParagraphPlan: &pr})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := hfPlanRecord{Plan: edit, AssetEvidence: &pin}
-	_, _, err = productionCarry(ctx, store, &r, directorClock{Cues: edit.Captions}, &rule, nil)
-	if err == nil || !strings.Contains(err.Error(), "storage-chain") || !strings.Contains(err.Error(), "before scene planning") {
-		t.Fatalf("required middle missing: expected pre-scene failure, got %v", err)
-	}
-	t.Log(err)
 }
 
 func TestMandatoryParagraphGateBeforeStoryboardWithoutAssets(t *testing.T) {
@@ -156,7 +95,7 @@ func TestMandatoryParagraphGateBeforeStoryboardWithoutAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := paragraphVisualPlan{Schema: paragraphVisualSchema, SourceSHA: p.SourceSHA256, CaptionSHA: sha, RuleSHA: rule.Selection.Digest}
+	plan := paragraphVisualPlan{Schema: paragraphEditorialSchema, SourceSHA: p.SourceSHA256, CaptionSHA: sha, RuleSHA: rule.Selection.Digest}
 	bind := func(beat paragraphVisualBeat) {
 		t.Helper()
 		plan.Beats = []paragraphVisualBeat{beat}
@@ -166,7 +105,7 @@ func TestMandatoryParagraphGateBeforeStoryboardWithoutAssets(t *testing.T) {
 		}
 		r.ParagraphEvidence = &ref
 	}
-	bind(paragraphVisualBeat{FirstCue: 0, LastCue: 1, Goal: "Explain the flow", Visual: "required_progression", Family: "flow", RevealCues: []int{0, 1}, MinHold: 18})
+	bind(paragraphVisualBeat{FirstCue: 0, LastCue: 1, Goal: "Explain the flow", Reason: "Show consecutive flow states", Visual: "required_progression", Family: "flow", RevealCues: []int{0, 1}, MinHold: 24})
 	slots := []sceneSlot{{StartFrame: 0, EndFrame: 90}}
 	if _, _, err := productionCarry(ctx, store, &r, directorClock{Cues: cues}, &rule, slots); err == nil || !strings.Contains(err.Error(), "approvals missing") {
 		t.Fatalf("missing assets did not stop planning: %v", err)
@@ -175,7 +114,7 @@ func TestMandatoryParagraphGateBeforeStoryboardWithoutAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bind(paragraphVisualBeat{FirstCue: 0, LastCue: 1, Goal: "Let the narrator explain", Visual: "presenter_ok"})
+	bind(paragraphVisualBeat{FirstCue: 0, LastCue: 1, Goal: "Let the narrator explain", Reason: "Use presenter for setup", Visual: "presenter"})
 	if _, _, err := productionCarry(ctx, store, &r, directorClock{Cues: cues}, &rule, slots); err != nil {
 		t.Fatalf("explicit presenter-only must be accepted: %v", err)
 	}
@@ -210,5 +149,45 @@ func TestParagraphStageCannotSkipUnapprovedCaptions(t *testing.T) {
 	r.ReplicaApproval = &rule
 	if paragraphStageRequired(r) {
 		t.Fatal("replica comparator must not plan new target content")
+	}
+}
+
+func TestCurrentEditorialInputsRejectOldRecords(t *testing.T) {
+	ctx := context.Background()
+	store, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := videoingest.EditingPlan{SourceSHA256: strings.Repeat("a", 64),
+		Captions: []videoingest.EditingCaption{{StartFrame: 0, EndFrame: 42, Text: "The gate closes."}}}
+	stamp, err := captionClockSHA(edit.Captions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := ruleEvidence{Selection: templaterules.Resolved{Digest: strings.Repeat("b", 64)}}
+	record := hfPlanRecord{Plan: edit, DirectorPolicy: audienceSkillStoryboardPolicy}
+	if _, err := readParagraphVisualPlan(ctx, store, record, &rule); err == nil {
+		t.Fatal("director replay treated a missing current plan as optional")
+	}
+	p := paragraphVisualPlan{Schema: paragraphEditorialSchema, SourceSHA: edit.SourceSHA256, CaptionSHA: stamp,
+		RuleSHA: rule.Selection.Digest, Beats: []paragraphVisualBeat{{FirstCue: 0, LastCue: 0, Goal: "Introduce the gate", Reason: "Keep an uncluttered presenter", Visual: "presenter"}}}
+	if err := validateParagraphVisualPlan(p, edit, rule.Selection.Digest); err != nil {
+		t.Fatal(err)
+	}
+	p.Schema = "agentfactory.paragraph-visual-plan/v1"
+	ref, err := saveJSON(ctx, store, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.ParagraphEvidence = &ref
+	if _, err := readParagraphVisualPlan(ctx, store, record, &rule); err == nil {
+		t.Fatal("old plan was accepted through the same reader as new runs")
+	}
+	legacy, err := saveJSON(ctx, store, map[string]any{"schema": "asset/v1", "paragraph_visual_plan": ref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readFineAssetEvidence(ctx, store, legacy); err == nil || !strings.Contains(err.Error(), "paragraph_visual_plan") {
+		t.Fatalf("old asset receipt must not silently discard the legacy plan field: %v", err)
 	}
 }

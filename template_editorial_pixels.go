@@ -17,33 +17,62 @@ import (
 
 const editorialPixelW, editorialPixelH = 144, 75
 
-// Verify decoded rendered frames, not only the plan. V2 reserves screen-space
-// stills in the host's fixed private-photo box and does not permit covering or
-// fading a required board. All target frames in every required interval count.
+// Verify every required frame against the same staged image at its exact
+// compile/replay-owned crop. Never substitute chapter derivatives for this gate.
 func verifyEditorialImagePixels(ctx context.Context, path string, plan videoingest.EditingPlan) error {
-	if len(plan.PrivateImageRanges) == 0 {
-		return nil
+	groups, err := editorialPixelChecks(plan)
+	if err != nil {
+		return err
 	}
-	if len(plan.PrivateImageRanges) > 96 {
-		return errors.New("editorial pixel verification exceeds budget")
-	}
-	box, _ := videoingest.PrivateScenePhotoBoxes()
-	pred := make([]string, 0, len(plan.PrivateImageRanges))
-	refs := make([][]byte, len(plan.PrivateImageRanges))
-	var priorEnd int64
-	for i, r := range plan.PrivateImageRanges {
-		if r.Start < priorEnd || r.End <= r.Start || r.End > plan.Frames || r.Asset < 1 || r.Asset > len(plan.Assets) || r.Hero || r.Document != nil {
-			return errors.New("required visual has invalid or unsupported pixel bounds")
+	for _, g := range groups {
+		if len(g.ranges) == 0 {
+			continue
 		}
-		priorEnd = r.End
-		var err error
-		refs[i], err = editorialReferenceRGB(plan.Assets[r.Asset-1].JPEG)
-		if err != nil {
+		if err := verifyEditorialPixelCrop(ctx, path, g); err != nil {
 			return err
 		}
-		pred = append(pred, fmt.Sprintf("between(n,%d,%d)", r.Start, r.End-1))
 	}
-	filter := fmt.Sprintf("select='%s',crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", strings.Join(pred, "+"), box.W, box.H, box.X, box.Y, editorialPixelW, editorialPixelH)
+	return nil
+}
+
+type editorialPixelCheck struct {
+	box    videoingest.SceneBox
+	ranges []videoingest.PrivateImageRange
+	pred   []string
+	refs   [][]byte
+}
+
+func editorialPixelChecks(plan videoingest.EditingPlan) ([2]editorialPixelCheck, error) {
+	var groups [2]editorialPixelCheck
+	if len(plan.PrivateImageRanges) > 96 {
+		return groups, errors.New("editorial pixel verification exceeds budget")
+	}
+	groups[0].box, _ = videoingest.PrivateScenePhotoBoxes()
+	groups[1].box = videoingest.PrivateFullGraphicBox()
+	var priorEnd int64
+	for _, r := range plan.PrivateImageRanges {
+		if r.Start < priorEnd || r.End <= r.Start || r.End > plan.Frames || r.Asset < 1 || r.Asset > len(plan.Assets) || r.Hero || r.Document != nil {
+			return groups, errors.New("required visual has invalid or unsupported pixel bounds")
+		}
+		priorEnd = r.End
+		g := &groups[0]
+		if r.FullGraphic {
+			g = &groups[1]
+		}
+		ref, err := editorialReferenceRGB(plan.Assets[r.Asset-1].JPEG)
+		if err != nil {
+			return groups, err
+		}
+		g.ranges = append(g.ranges, r)
+		g.refs = append(g.refs, ref)
+		g.pred = append(g.pred, fmt.Sprintf("between(n,%d,%d)", r.Start, r.End-1))
+	}
+	return groups, nil
+}
+
+func verifyEditorialPixelCrop(ctx context.Context, path string, check editorialPixelCheck) error {
+	box := check.box
+	filter := fmt.Sprintf("select='%s',crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W, box.H, box.X, box.Y, editorialPixelW, editorialPixelH)
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-threads", "2", "-i", filepath.Clean(path),
 		"-map", "0:v:0", "-an", "-sn", "-dn", "-filter_threads", "1", "-vf", filter, "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1")
 	stdout, err := cmd.StdoutPipe()
@@ -54,7 +83,7 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 	if err = cmd.Start(); err != nil {
 		return err
 	}
-	err = checkEditorialDecodedFrames(stdout, plan.PrivateImageRanges, refs)
+	err = checkEditorialDecodedFrames(stdout, check.ranges, check.refs)
 	if err != nil {
 		_ = cmd.Process.Kill()
 	}
@@ -125,7 +154,7 @@ func afterRenderEditorialHook(ctx context.Context, store artifact.Store, record 
 	if err != nil {
 		return err
 	}
-	if p == nil || p.Schema != paragraphEditorialSchema {
+	if p == nil {
 		return nil
 	}
 	if err := verifyEditorialImagePixels(ctx, path, record.Plan); err != nil {

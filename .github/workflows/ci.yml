@@ -2,13 +2,8 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
-    inputs:
-      baseline_commit:
-        description: Exact ancestor commit with compatible Skill runtime (optional)
-        required: false
-        type: string
   push:
-    branches: [main, feat/rsi-evaluation-contract, feat/engineering-rsi-loop]
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -40,7 +35,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -84,6 +78,9 @@ jobs:
         run: |
           python3 -m unittest discover -s tools/video -p test_editorial_regression.py -v
           python3 -m unittest discover -s tools/video -p test_planning_skill_regression.py -v
+          python3 -m unittest discover -s tools/video -p test_skillopt_editorial_regression.py -v
+          python3 -m unittest discover -s tools/video -p test_skillopt_host_regression.py -v
+          python3 -m unittest discover -s tools/video -p test_skillopt_media_regression.py -v
       - name: Validate reverse-research experiment contract
         run: |
           python3 -m unittest discover -s tools/research -p 'test_experiment_protocol.py' -v
@@ -94,48 +91,14 @@ jobs:
         run: |
           python3 -m unittest discover -s tools/research -p 'test_rsi_meta_agent.py' -v
           python3 -m py_compile tools/research/rsi_meta_agent.py tools/research/rsi_meta_experiment.py
-      - name: Build and verify production binary composition
+      - name: Build and smoke-test the production binary
         env:
-          # Keep the feature-branch comparison baseline fixed until a
-          # reviewed promotion explicitly advances it. Per-push baselines
-          # would silently compare each candidate only with its predecessor.
-          RSI_BASE: ${{ inputs.baseline_commit || (github.ref_name == 'feat/engineering-rsi-loop' && 'd76f7c1f01286207f0a1f7414d2221aac232846e') || github.event.before || '' }}
           GOTOOLCHAIN: local
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          evidence="$RUNNER_TEMP/engineering-binary-evidence"
-          mkdir -p "$evidence"
-          git rev-parse HEAD > "$evidence/candidate-commit.txt"
-          go version > "$evidence/toolchain.txt"
-          go env GOOS GOARCH CGO_ENABLED >> "$evidence/toolchain.txt"
           go build -trimpath -o "$RUNNER_TEMP/agentfactory" .
-          sha256sum "$RUNNER_TEMP/agentfactory" > "$evidence/binaries.sha256"
-          "$RUNNER_TEMP/agentfactory" skill-runtime -h >/dev/null 2>&1
-          if [[ -n "$RSI_BASE" ]]; then
-            [[ "$RSI_BASE" =~ ^[0-9a-f]{40}$ ]]
-            git merge-base --is-ancestor "$RSI_BASE" HEAD
-            test "$RSI_BASE" != "$(git rev-parse HEAD)"
-            git worktree add --detach "$RUNNER_TEMP/rsi-baseline" "$RSI_BASE"
-            trap 'git worktree remove --force "$RUNNER_TEMP/rsi-baseline"' EXIT
-            cmp go.mod "$RUNNER_TEMP/rsi-baseline/go.mod"
-            cmp go.sum "$RUNNER_TEMP/rsi-baseline/go.sum"
-            (cd "$RUNNER_TEMP/rsi-baseline" && go build -trimpath -o "$RUNNER_TEMP/agentfactory-base" .)
-            printf '%s\n' "$RSI_BASE" > "$evidence/baseline-commit.txt"
-            sha256sum "$RUNNER_TEMP/agentfactory-base" >> "$evidence/binaries.sha256"
-            export AF_RSI_BASE_BINARY="$RUNNER_TEMP/agentfactory-base"
-          fi
-          AF_RSI_BINARY="$RUNNER_TEMP/agentfactory" AF_RSI_BINARY_REPORT="$evidence/observations.json" \
-            go test . -run '^TestEngineeringBinaryComposition$' -count=1 -v -timeout=4m
-          go test . -run '^$' -bench '^BenchmarkCompositionDAGParallelism$' -benchtime=3x -count=1 -benchmem \
-            | tee "$evidence/parallelism-benchmark.txt"
-          cat "$evidence/observations.json"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: engineering-binary-evidence-${{ github.sha }}
-          path: ${{ runner.temp }}/engineering-binary-evidence
-          if-no-files-found: ignore
-          retention-days: 14
+          AF_TEST_BINARY="$RUNNER_TEMP/agentfactory" \
+            go test . -run '^TestBinarySkillComposition$' -count=1 -v -timeout=4m
       - run: go vet ./...
       - run: go test -race ./...

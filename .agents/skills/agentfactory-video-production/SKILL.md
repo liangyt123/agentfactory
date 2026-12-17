@@ -11,7 +11,7 @@ Use the [production runbook](../../../docs/AUTONOMOUS-VIDEO.md) for actual invoc
 | --- | --- | --- |
 | A verified, reusable reference rule | [Learn and register the template](references/template-learning.md) | Immutable rule version, measured observations, approved mechanism scope, and matching SQLite/CAS. |
 | Approved wording, cuts or clock | [Prepare the target](references/target-preparation.md) | Verified target speech, captions and exact clock. |
-| Narrative order and audience goals | [Plan the explanation](../agentfactory-video-planning/SKILL.md) | Reviewed cue-bound handoff: viewer goal and required/optional/presenter decision for every span. |
+| Narrative order and audience goals | [Plan the explanation](../agentfactory-video-planning/SKILL.md) | Reviewed cue-bound handoff: viewer goal and presenter, required image, or required progression decision for every span. |
 | Pacing and continuity | [Plan the editorial rhythm](../agentfactory-video-rhythm/SKILL.md) | Verified entry, readable same-exhibit hold, and release windows. |
 | Approved material for a planned span | [Prepare visual assets](../agentfactory-video-assets/SKILL.md) | Pinned evidence, actual asset contents, and authorized display windows. |
 | Typed shots ready for assigned slots | [Build the storyboard](../agentfactory-video-storyboard/SKILL.md) | Validated slot designs and required paragraph coverage. |

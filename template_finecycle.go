@@ -77,7 +77,7 @@ func templateRepairTargets(p videoingest.SceneProgram, attempt templateFineAttem
 
 // The shared production cycle owns scheduling and repair budget. This
 // adapter binds actual renders and localizes quality defects to scene data.
-func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources productionResources, handlers []productionHandler, initial artifact.Ref, repairs int, journal *productioncycle.Journal) (productionValues, artifact.Ref, error) {
+func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources productionResources, handlers []productionHandler, initial artifact.Ref, sourceSHA string, repairs int, journal *productioncycle.Journal) (productionValues, artifact.Ref, error) {
 	if resources.TemplateProfile == nil || resources.TemplateModel == nil {
 		return nil, artifact.Ref{}, errors.New("template cycle requires measured reference and authorized planner")
 	}
@@ -358,6 +358,13 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 				return artifact.Ref{}, fmt.Errorf("scene %d requires audio capability or review: %s", v.Scene, v.Reason)
 			}
 		}
+		if resources.TemplateRule != nil && resources.TemplateModel != nil && resources.TemplateModel.directorSkill &&
+			(!finevisual.RhythmScreen(ref, a.Rhythm) || !a.Visual.Passed) {
+			// Do not silently generate another storyboard under the same Skill
+			// after objective rejection. The terminal production hook saves the
+			// digest-bound case and activates the configured optimization path.
+			return artifact.Ref{}, errors.New("fixed-rule render failed objective quality; route to Skill feedback before retry")
+		}
 		targets := templateRepairTargets(*record.Plan.SceneProgram, a, ref)
 		if len(targets) == 0 {
 			return artifact.Ref{}, errors.New("no actionable scene interval")
@@ -375,6 +382,9 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 	}
 	if saveErr := writeLocalVideoJSON(filepath.Join(resources.OutputRoot, "template-finecycle.json"), report); saveErr != nil {
 		return nil, artifact.Ref{}, errors.Join(err, saveErr)
+	}
+	if evidenceErr := writeSkillOptEvidence(ctx, store, resources, sourceSHA, report); evidenceErr != nil {
+		err = errors.Join(err, evidenceErr)
 	}
 	if err != nil {
 		return nil, artifact.Ref{}, err

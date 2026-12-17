@@ -227,3 +227,56 @@ func TestRoughcutSeamShortReadbackNeedsExplicitAudibleResolution(t *testing.T) {
 		t.Fatal("proposed protected word not present in the independent short probe")
 	}
 }
+
+func TestHeardTailRequiresMeasuredGapAndIndependentVerification(t *testing.T) {
+	p, a, s, e, h := fixtureRoughcutSeam(t)
+	signal := videoingest.RetakeSeamSignal{CandidateID: "cut-old", StartMS: 2000, EndMS: 2400, RightMS: 2400, NextWordMS: 3000, NextWord: "新一轮", RMSDB: []int{-24, -23, -70, -72, -73}}
+	proof := sourceSeamScreenProof{Signal: signal, Audio: e.Proofs[0].Audio, Receipt: e.Proofs[0].Receipt, Verdict: roughcutSeamVerdict{CandidateID: "cut-old", Status: "old_tail", Reason: "heard"}}
+	screen := sourceSeamScreenResult{SourceSHA: p.Source.SHA256, TranscriptSHA: p.Transcript.SHA256, Cut: *e.Manifest.PriorAttempt, Signals: []videoingest.RetakeSeamSignal{signal}, Reviews: []sourceSeamScreenProof{proof}}
+	for _, test := range []struct {
+		levels []int
+		want   int64
+	}{
+		{signal.RMSDB, 2500}, {[]int{-22, -21, -25, -35, -71, -72, -73}, 2540},
+	} {
+		screen.Signals[0].RMSDB = test.levels
+		screen.Reviews[0].Signal = screen.Signals[0]
+		m, err := screen.repairProposal()
+		if err != nil || m == nil || len(m.Seams) != 1 || m.Seams[0].NewEndMS != test.want || m.ProjectedDecision == nil || *m.ProjectedDecision != screen.Cut {
+			t.Fatalf("proposal %+v: %v", m, err)
+		}
+		if _, err := bindRoughcutSeams(p, a, s, *m); err != nil {
+			t.Fatal(err)
+		}
+		e.Manifest = *m
+		e.Proofs[0].Verdict = proof.Verdict
+		if _, err := applyRoughcutSeams(p, a, s, e, h, fixtureSeamRef("f", "application/json")); err == nil {
+			t.Fatal("screen replaced independent verification")
+		}
+	}
+	for _, test := range []string{"intact", "uncertain", "no quiet", "unbound", "missing proof", "missing audio", "missing receipt", "close word"} {
+		screen.Signals[0] = signal
+		screen.Reviews = []sourceSeamScreenProof{proof}
+		switch test {
+		case "intact", "uncertain":
+			screen.Reviews[0].Verdict.Status = test
+		case "no quiet":
+			screen.Signals[0].RMSDB = []int{-26, -30, -55, -65}
+			screen.Reviews[0].Signal = screen.Signals[0]
+		case "unbound":
+			screen.Reviews[0].Signal.StartMS++
+		case "missing proof":
+			screen.Reviews = nil
+		case "missing audio":
+			screen.Reviews[0].Audio = artifact.Ref{}
+		case "missing receipt":
+			screen.Reviews[0].Receipt = externalDecisionReceipt{}
+		case "close word":
+			screen.Signals[0].NextWordMS = 2559
+			screen.Reviews[0].Signal = screen.Signals[0]
+		}
+		if m, err := screen.repairProposal(); m != nil || (err == nil) != (test == "intact") {
+			t.Fatalf("%s returned %+v: %v", test, m, err)
+		}
+	}
+}
