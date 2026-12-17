@@ -10,14 +10,9 @@ AgentFactory 展示的是：用 Go 和 StepHarbor，把模型、工具与领域�
 
 ## 开源参考与采用方式
 
-| 参考项目 | 适合研究的部分 | AgentFactory 的采用方式 |
-| --- | --- | --- |
-| [OpenHands Software Agent SDK](https://github.com/OpenHands/software-agent-sdk) | Agent、工具、工作区、事件与服务 API 的职责边界；长任务如何持续产生日志和可检查事件 | 主架构参照。把事件与工具契约转成适合 Go 应用的边界；视频、游戏的执行环境仍由各自领域能力提供 |
-| [LangGraph](https://langchain-ai.github.io/langgraph/concepts/persistence/) | 检查点、人工中断、恢复时状态如何被读取，以及暂停后的执行语义 | 作为持久化和恢复语义的对照基准；通用任务生命周期仍交给 StepHarbor |
-| [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) | 工具调用、MCP、审批、handoff 和运行追踪 | 对照外部决策与工具治理契约；模型和 MCP 提供方保持可替换 |
-| [PydanticAI](https://pydantic.dev/docs/ai/core-concepts/agent/) | 类型化依赖注入、工具 schema、输出校验和可测试性 | 借鉴强类型领域输入/输出与验证设计；在 Go 中落实，不引入 Python 运行时 |
+本阶段固定以 [OpenHands Software Agent SDK](https://github.com/OpenHands/software-agent-sdk) 及其官方 [OpenHands Extensions](https://github.com/openhands/extensions) 作为唯一主架构参照。SDK 展示 Agent、工具、workspace、事件与服务 API 的职责边界；Extensions 展示 skills、plugins、apps 和 runnable examples 的组织方式。AgentFactory 将这些边界转成 Go/StepHarbor 的消费者契约，领域执行环境继续由视频、游戏等适配器提供。
 
-这些项目提供比较基准和设计样本，不作为 AgentFactory 的隐藏依赖。每个借鉴点都要落到本项目的调用契约、运行证据和场景验收上。
+OpenHands SDK 与 Extensions 均为 MIT 许可。设计复用按职责和扩展契约实现；若直接复用上游代码，保留版权与许可文件，并记录来源和版本。
 
 ## 职责边界
 
