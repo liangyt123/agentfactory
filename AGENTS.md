@@ -92,6 +92,13 @@ These rules apply to every research and production domain, including video, game
 For video research, prioritize semantic visual causality, composition, material and lighting coherence, object interaction, editing rhythm, and audio as appropriate to the source. Do not repeatedly optimize a low-fidelity diagram to imitate a cinematic scene when the evidence calls for a different rendering or compositing mechanism.
 
 
+## Video Skill and hook regression
+
+- Treat the Skill, its declared hook configuration, and the trusted hook implementation as one regression surface. Any change to a Skill, its hook selection or its handoff contract must run the relevant Skill + hook regression together. Do not bypass a hook or substitute an instruction for a deterministic check. Hook configuration selects only registered checks, never arbitrary commands or code obtained from a template.
+- When a case fails, diagnose the first broken handoff. If the Skill omitted an editorial obligation, fix the Skill so it plans that obligation; if the requirement was declared but not sourced, compiled or rendered, fix the corresponding stage. If a hook missed a real violation or rejected a good output, fix the hook and cover both behaviors. Do not add decorative substitutes, tune thresholds to the current clip, or wait for the user to rediscover the same failure.
+- Freeze cases and expectations independently of the planner. Keep a reproduced bad case, a good control, and a separate held-out topic for promotion. A bad case becoming green is meaningful only when the underlying stage is fixed and the good/held-out cases do not regress. Never feed holdout expectations or private source footage to the planner.
+- For the paragraph planning Skill, run the configured checks using [the Skill regression procedure](tools/video/EDITORIAL-REGRESSION.md). Report separately what was replayed offline, what was newly generated, and what was verified on an actual render. A green offline check alone does not authorize delivery or promotion.
+
 ## Engineering repair contract
 
 Follow [docs/ENGINEERING-REPAIR-CONTRACT.md](docs/ENGINEERING-REPAIR-CONTRACT.md) for every code repair, AI decision repair, and production recovery change.

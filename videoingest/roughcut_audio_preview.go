@@ -113,7 +113,24 @@ func RenderRoughCutAudioPreview(ctx context.Context, source, output string, tool
 	}
 	fmt.Fprintf(&graph, "concat=n=%d:v=0:a=1[a]", len(edl.Keep))
 	ff, _ := tools.binaries()
-	_, _, err = runProcess(ctx, ff, []string{"-v", "error", "-xerror", "-nostdin", "-n", "-protocol_whitelist", "file,pipe", "-copyts", "-start_at_zero", "-i", source, "-filter_complex_threads", "1", "-filter_complex", graph.String(), "-map", "[a]", "-c:a", "aac", "-ar", "48000", "-movflags", "+faststart", output}, maxProcessOutput)
+	// Use the same exact AAC path as the no-edit video renderer. The
+	// preview still receives its own ASR; identical verified PCM allows
+	// that already-audited recognition to follow the new video container.
+	if fullRoughCutKeep(plan, edl, ids) && canRemuxNormalizedRoughCut(ctx, source, tools, before, edl) {
+		ledger, err := narrationProbe(ctx, tools, source, true)
+		if err != nil || !exactNarrationScope(ledger) {
+			return out, errors.New("cannot prove no-edit preview AAC identity")
+		}
+		args := []string{"-v", "error", "-xerror", "-nostdin", "-n", "-protocol_whitelist", "file,pipe", "-i", source, "-map", "0:a:0", "-c:a", "copy", "-copyts", "-avoid_negative_ts", "disabled", "-movflags", "+faststart", output}
+		if _, _, err = runProcess(ctx, ff, args, maxProcessOutput); err != nil {
+			return out, err
+		}
+		if err = verifyRoughCutNarrationCopy(ctx, tools, source, output, ledger); err != nil {
+			return out, err
+		}
+	} else {
+		_, _, err = runProcess(ctx, ff, []string{"-v", "error", "-xerror", "-nostdin", "-n", "-protocol_whitelist", "file,pipe", "-copyts", "-start_at_zero", "-i", source, "-filter_complex_threads", "1", "-filter_complex", graph.String(), "-map", "[a]", "-c:a", "aac", "-ar", "48000", "-movflags", "+faststart", output}, maxProcessOutput)
+	}
 	if err != nil {
 		return out, err
 	}

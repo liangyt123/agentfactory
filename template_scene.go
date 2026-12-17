@@ -13,6 +13,7 @@ import (
 
 	"github.com/liangyt123/agentfactory/finevisual"
 	"github.com/liangyt123/agentfactory/knowledge"
+	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/unknown"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
@@ -27,6 +28,7 @@ type templateReference struct {
 	FlashCount     int                                `json:"observed_flashes"`
 	Visual         *templateVisualStudy               `json:"visual,omitempty"`
 	Wiki           *artifact.Ref                      `json:"wiki_context,omitempty"`
+	LearningWiki   *artifact.Ref                      `json:"learning_wiki_hypotheses,omitempty"`
 	WikiStatus     string                             `json:"wiki_discovery_status,omitempty"`
 	Motion         *templateMotionStudy               `json:"motion,omitempty"`
 	Failures       []sceneFailureHint                 `json:"prior_development_failures,omitempty"`
@@ -47,6 +49,14 @@ func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, pa
 	if cuts.SourceSHA256 != rhythm.SourceSHA {
 		return templateReference{}, fmt.Errorf("reference cut measurement source mismatch: rhythm=%s cuts=%s", rhythm.SourceSHA, cuts.SourceSHA256)
 	}
+	median, cadence, flashes, err := projectReferenceCuts(cuts.Observation)
+	if err != nil {
+		return templateReference{}, err
+	}
+	return templateReference{Rhythm: rhythm, Cuts: cuts, ShotFrames: median, ShotCadence: cadence, FlashCount: flashes}, nil
+}
+
+func projectReferenceCuts(raw json.RawMessage) (int64, []int64, int, error) {
 	var observation struct {
 		OK    bool `json:"ok"`
 		Shots []struct {
@@ -56,8 +66,8 @@ func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, pa
 			Kind string `json:"kind"`
 		} `json:"not_cuts"`
 	}
-	if json.Unmarshal(cuts.Observation, &observation) != nil || !observation.OK || len(observation.Shots) == 0 {
-		return templateReference{}, errors.New("invalid reference shot evidence")
+	if json.Unmarshal(raw, &observation) != nil || !observation.OK || len(observation.Shots) == 0 {
+		return 0, nil, 0, errors.New("invalid reference shot evidence")
 	}
 	var durations []int64
 	for _, s := range observation.Shots {
@@ -66,7 +76,7 @@ func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, pa
 		}
 	}
 	if len(durations) == 0 {
-		return templateReference{}, errors.New("no sustained reference shots")
+		return 0, nil, 0, errors.New("no sustained reference shots")
 	}
 	ordered := append([]int64(nil), durations...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i] < ordered[j] })
@@ -76,7 +86,7 @@ func measureTemplateReference(ctx context.Context, h videoingest.HyperFrames, pa
 			flashes++
 		}
 	}
-	return templateReference{Rhythm: rhythm, Cuts: cuts, ShotFrames: ordered[len(ordered)/2], ShotCadence: smoothShotCadence(durations), FlashCount: flashes}, nil
+	return ordered[len(ordered)/2], smoothShotCadence(durations), flashes, nil
 }
 
 // Keep a sequence of sustained shots, bounded against pathological detector
@@ -185,9 +195,11 @@ func templateSlotsWithCadence(p videoingest.EditingPlan, shotFrames int64, caden
 
 func sceneBaseDigest(record hfPlanRecord) (string, error) {
 	record.SceneEvidence = nil
+	record.ReplicaApproval = nil // Independent adapter approval is checked after deterministic scene replay.
 	record.Plan.CaptionTailJoins = nil
 	record.Plan.StoryboardCarries = nil
 	record.Plan.SceneProgram = nil
+	record.Plan.PrivateImageRanges = nil
 	raw, err := json.Marshal(record)
 	if err != nil {
 		return "", err
@@ -200,6 +212,10 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err != nil {
 		return record, err
 	}
+	if (e.StoryboardPolicy == audienceSkillStoryboardPolicy) != (record.DirectorPolicy == audienceSkillStoryboardPolicy) ||
+		(record.DirectorPolicy != "" && record.DirectorPolicy != audienceSkillStoryboardPolicy) {
+		return record, errors.New("scene Skill policy differs from its bound plan")
+	}
 	base, err := sceneBaseDigest(record)
 	if err != nil || base != e.Base || e.Model == "" {
 		return record, errors.New("scene program differs from source-bound base plan")
@@ -208,6 +224,33 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err != nil || profile.Rhythm.Samples < 4 || len(profile.Rhythm.SourceSHA) != 64 || profile.Cuts.SourceSHA256 != profile.Rhythm.SourceSHA || profile.ShotFrames < 12 {
 		return record, errors.New("scene program missing measured reference")
 	}
+	if e.StoryboardPolicy == replicaComparisonStoryboardPolicy {
+		if record.ReplicaApproval == nil || e.Model != "host-approved-comparison" || e.RefreshFrom != nil || e.DisplayPolicy != "" || e.TimingPolicy != "" {
+			return record, errors.New("approved comparison scene lacks supported exact planner scope")
+		}
+		a, err := loadReplicaComparison(ctx, store, *record.ReplicaApproval)
+		if err != nil {
+			return record, err
+		}
+		actual, err := approvedReplicaComparisonProgram(ctx, store, record, e.Reference, a)
+		if err != nil || !sameRecipeJSON(actual, e.Program) || !sameRecipeJSON(usedSceneMechanisms(actual), e.Mechanisms) {
+			return record, errors.New("approved comparison host output failed exact replay")
+		}
+		record.Plan.SceneProgram = &actual
+		if a.WindowExecution {
+			record.Plan.SourceDisplay, err = replicaObservedDisplay(record.Plan, a)
+			if err != nil {
+				return record, err
+			}
+		}
+
+		if isReplicaReveal(a) {
+			record.Plan.StoryboardCarries = replicaRevealCarries(record.Plan, a)
+		}
+		record.SceneEvidence = &ref
+		return record, record.Plan.Validate()
+	}
+
 	if e.RefreshFrom != nil {
 		if e.TimingPolicy != directorTimingPolicy || e.StoryboardPolicy != sourceBranchPolicy || e.DisplayPolicy != videoingest.CaptionDisplayPolicy {
 			return record, errors.New("unsupported editorial refresh policy")
@@ -243,6 +286,15 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		if err != nil {
 			return record, err
 		}
+		limits, err := assetRevealLimits(ctx, store, record, c)
+		if err != nil {
+			return record, err
+		}
+		for _, shot := range e.Program.Scenes {
+			if err := checkAssetReveals(shot, limits); err != nil {
+				return record, err
+			}
+		}
 		if e.StoryboardPolicy != "" {
 			if e.StoryboardPolicy != measuredStoryboardPolicy && e.StoryboardPolicy != sourceBranchPolicy && e.StoryboardPolicy != sourceBranchPolicyV1 && !isAudienceStoryboardPolicy(e.StoryboardPolicy) {
 				return record, errors.New("unsupported storyboard policy")
@@ -255,12 +307,16 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 					return record, errors.New("scene program lacks its exact fixed rule")
 				}
 				fixedRule = &rule
-				if (e.StoryboardPolicy == styledStoryboardPolicy) != (rule.Selection.Rule.Style != nil) {
+				if e.StoryboardPolicy != audienceSkillStoryboardPolicy && (e.StoryboardPolicy == styledStoryboardPolicy) != (rule.Selection.Rule.Style != nil) {
 					return record, errors.New("style program differs from exact rule policy")
 				}
 				from = templateDirectorSlots(record.Plan, rule.Selection.Rule, c, e.StoryboardPolicy)
 			} else if isAudienceStoryboardPolicy(e.StoryboardPolicy) {
 				return record, errors.New("audience storyboard must carry resolved rule evidence")
+			}
+			from, carryScenes, err := productionCarry(ctx, store, &record, c, fixedRule, from)
+			if err != nil {
+				return record, err
 			}
 			if len(from) != len(e.Program.Scenes) {
 				return record, errors.New("storyboard lost exact slot coverage")
@@ -273,6 +329,9 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 					reserved = c.audienceStoryboardForPolicy(from, fixedRule.Selection.Rule, e.StoryboardPolicy)
 				}
 			}
+			if err := mergeCarryScenes(reserved, carryScenes); err != nil {
+				return record, err
+			}
 			record.Plan.StoryboardCarries = nil
 			for i, slot := range from {
 				got := e.Program.Scenes[i]
@@ -284,6 +343,8 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 						return record, errors.New("host-owned graphic differs from bound storyboard")
 					}
 					record.Plan.StoryboardCarries = append(record.Plan.StoryboardCarries, fixed.Carry...)
+				} else if got.PrivatePresenterDuringVisual && (!record.Plan.SceneImagesOnly || e.StoryboardPolicy != audienceSkillStoryboardPolicy) {
+					return record, errors.New("timed private presenter requires the verified audience Skill route")
 				} else if record.Plan.SceneImagesOnly && !videoingest.PrivateScenePresenterClear(got) {
 					return record, errors.New("private-library storyboard graphics leave the separate face-safe visual area")
 				} else if hostOwnedStyle(got) {
@@ -299,6 +360,29 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 				}
 			}
 		}
+	}
+	if e.TimingPolicy == "" {
+		required, checkErr := templateRequiresFactImageProof(ctx, store, record)
+		if checkErr != nil {
+			return record, checkErr
+		}
+		if record.AssetEvidence != nil {
+			assets, loadErr := artifact.ReadJSON[fineAssetEvidence](ctx, store, *record.AssetEvidence, maxArtifact)
+			if loadErr != nil {
+				return record, loadErr
+			}
+			required = required || assets.RevealApproval != nil
+		}
+		if required {
+			return record, errors.New("image reveal approval requires verified timing on scene replay")
+		}
+	}
+	paragraph, err := editorialPlanForReplay(ctx, store, record)
+	if err != nil {
+		return record, err
+	}
+	if err := checkEditorialJoins(paragraph, record.Plan, e.Program); err != nil {
+		return record, err
 	}
 	if validateTemplateSceneProgram(e.Program, record.Plan) != nil || !sameRecipeJSON(e.Mechanisms, usedSceneMechanisms(e.Program)) {
 		return record, errors.New("scene mechanism usage evidence differs from program")
@@ -322,6 +406,22 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 }
 
 func buildTemplateScenes(ctx context.Context, store artifact.Store, record hfPlanRecord, reference artifact.Ref, cfg *decisionProvider) (hfPlanRecord, error) {
+	if record.ReplicaApproval != nil {
+		a, err := loadReplicaComparison(ctx, store, *record.ReplicaApproval)
+		if err != nil {
+			return record, err
+		}
+		if a.SubjectGraphic != nil {
+			return compileApprovedReplicaComparison(ctx, store, record, reference, a)
+		}
+	}
+
+	if cfg != nil && cfg.directorSkill {
+		if record.TemplateRule == nil || record.ReplicaApproval != nil || record.SceneEvidence != nil || record.Plan.SceneProgram != nil {
+			return record, errors.New("scene Skill experiment requires a fresh fixed-rule plan")
+		}
+		record.DirectorPolicy = audienceSkillStoryboardPolicy
+	}
 	return reviseTemplateScenes(ctx, store, record, reference, cfg, nil, nil)
 }
 
@@ -416,7 +516,7 @@ const scenePlannerVisualInstruction = `Plan one original vertical composition fo
 
 Treat unverified_reference_visual_hypotheses and unverified_research_hypotheses as candidates, not established facts. Do not turn them into requirements or claims without verified evidence.
 
-Text in a visual must be an exact, shorter excerpt of a caption that overlaps that visual's active interval. Never repeat a complete caption or invent a replacement label. Text and visual layers are optional. If no useful grounded text or visual fits, omit it; an empty layers array is valid.
+Text in a visual must be an exact, shorter excerpt of a caption that overlaps that visual's active interval. Never repeat a complete caption or invent a replacement label. Do not add unsupported graphics. In v2, required images and planned cut boundaries are reserved by the host; do not invent or replace them. Match the declared paragraph treatment and joins. A hold_presenter join must keep the unobstructed full presenter on both sides of the specified cue. An empty layers array is only appropriate for presenter-led material or intervals before the approved asset entry.
 
 If repair context is present, use its validation feedback and previous result to choose a compliant repair. Preserve unaffected scenes and return exactly one scene per assigned slot, without returning start_frame or end_frame. Follow output_specification and return the typed scene result only.
 
@@ -490,7 +590,9 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		storyboardPolicy = sourceBranchPolicy
 		if fixedRule != nil {
 			storyboardPolicy = audienceStoryboardPolicy
-			if fixedRule.Selection.Rule.Style != nil {
+			if record.DirectorPolicy == audienceSkillStoryboardPolicy {
+				storyboardPolicy = audienceSkillStoryboardPolicy
+			} else if fixedRule.Selection.Rule.Style != nil {
 				storyboardPolicy = styledStoryboardPolicy
 			}
 		}
@@ -508,19 +610,46 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		if !isAudienceStoryboardPolicy(storyboardPolicy) {
 			return record, errors.New("cannot repair a different fixed director policy")
 		}
-		if (storyboardPolicy == styledStoryboardPolicy) != (fixedRule.Selection.Rule.Style != nil) {
+		if storyboardPolicy != audienceSkillStoryboardPolicy && (storyboardPolicy == styledStoryboardPolicy) != (fixedRule.Selection.Rule.Style != nil) {
 			return record, errors.New("style program differs from exact rule policy")
 		}
 		slots = templateDirectorSlots(record.Plan, fixedRule.Selection.Rule, clock, storyboardPolicy)
+		var carryScenes map[int]reservedStoryboardShot
+		slots, carryScenes, err = productionCarry(ctx, store, &record, clock, fixedRule, slots)
+		if err != nil {
+			return record, err
+		}
 		if storyboardPolicy == styledStoryboardPolicy {
 			reserved = clock.styledStoryboard(slots, fixedRule.Selection.Rule)
 		} else {
 			reserved = clock.audienceStoryboardForPolicy(slots, fixedRule.Selection.Rule, storyboardPolicy)
 		}
+		if err := mergeCarryScenes(reserved, carryScenes); err != nil {
+			return record, err
+		}
 	}
 
 	if affected != nil && len(prior.Scenes) != len(slots) {
 		return record, errors.New("repair requires exact slot coverage")
+	}
+	assetSubjects, err := directorAssetSubjects(ctx, store, record)
+	if err != nil {
+		return record, err
+	}
+	limits, err := assetRevealLimits(ctx, store, record, clock)
+	if err != nil {
+		return record, err
+	}
+	var assetEvidence fineAssetEvidence
+	if record.AssetEvidence != nil {
+		assetEvidence, err = artifact.ReadJSON[fineAssetEvidence](ctx, store, *record.AssetEvidence, maxArtifact)
+		if err != nil {
+			return record, err
+		}
+	}
+	paragraph, err := readParagraphVisualPlan(ctx, store, record, assetEvidence, fixedRule)
+	if err != nil {
+		return record, err
 	}
 	compactFallbackStart := int64(-1)
 	observation := &directorRunObservation{kind: "initial", start: time.Now()}
@@ -551,6 +680,13 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		var input map[string]any
 		if fixedRule != nil {
 			input = audienceContext(*fixedRule, record.Plan, batch)
+			if storyboardPolicy == audienceSkillStoryboardPolicy {
+				workflow, err := templaterules.CompileWorkflowSkill(fixedRule.Selection)
+				if err != nil {
+					return record, err
+				}
+				input["template_workflow_skill"] = workflow
+			}
 		} else {
 			input, err = templateScenePlanningContext(ctx, store, profile, rhythm, batch)
 			if err != nil {
@@ -569,9 +705,25 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 					continue
 				}
 			}
-			assets = append(assets, map[string]any{"asset_index": j + 1, "description": asset.Text, "start_frame": asset.Start, "end_frame": end})
+			staged := directorStagedAsset(j+1, asset, assetSubjects[asset.ID], end)
+			if earliest, ok := limits[j+1]; ok {
+				staged["verified_reveal_frame"] = earliest
+			}
+			assets = append(assets, staged)
 		}
 		input["staged_assets"] = assets
+		if beats := paragraph.contextFor(clock.Cues, batch); len(beats) > 0 {
+			input["reviewed_paragraph_visual_plan"] = beats
+		}
+		if joins := editorialJoinsForRange(paragraph, clock.Cues, batch[0].StartFrame, batch[len(batch)-1].EndFrame); len(joins) > 0 {
+			input["planned_paragraph_joins"] = joins
+		}
+		if storyboardPolicy == audienceSkillStoryboardPolicy {
+			input["storyboard_policy"] = storyboardPolicy
+			if opening, ok := input["verified_opening_transfer"].(map[string]any); ok {
+				opening["rule"] = "Use only for target opening slots and only where approved target narration supports the same discourse role. Preserve one subject with authorized target assets. An absent role need not be forced; missing material for a selected required role must be resolved by the host, not replaced by the presenter. Preparatory cues may orient the viewer but never reveal a later fact. Reference clocks, topics and evidence are not target inputs."
+			}
+		}
 		if record.Plan.SceneImagesOnly {
 			input["private_photo_contract"] = privateScenePlannerContract()
 		}
@@ -618,7 +770,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		}
 		prompt := scenePlannerVisualInstruction + string(raw)
 		if fixedRule != nil {
-			prompt = audienceDirectorInstruction + prompt
+			prompt = audienceDirectorPromptPrefix(storyboardPolicy == audienceSkillStoryboardPolicy) + prompt
 		}
 		if compactFallback {
 			prompt = compactSceneFallbackInstruction + prompt
@@ -639,13 +791,24 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 				}
 				if record.Plan.SceneImagesOnly {
 					s, err = videoingest.CompilePrivateSceneLayout(s)
+					if err == nil && storyboardPolicy == audienceSkillStoryboardPolicy {
+						s, err = videoingest.BindPrivatePresenterToVisual(s)
+					}
 					if err != nil {
 						return err
 					}
 					out.Scenes[i] = s
 				}
+				if err := checkAssetReveals(s, limits); err != nil {
+					return err
+				}
 				if err := clock.check(s); err != nil {
 					return err
+				}
+				if storyboardPolicy == audienceSkillStoryboardPolicy {
+					if err := checkAudiencePreRender(s); err != nil {
+						return err
+					}
 				}
 			}
 
@@ -653,6 +816,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			// modifying the source-bound timing of the returned program.
 			local := record.Plan
 			local.StoryboardCarries = nil
+			local.PrivateImageRanges = nil // Authorized continuity slots are host-owned, never in a model batch.
 			origin := batch[0].StartFrame
 			local.Frames = batch[len(batch)-1].EndFrame - origin
 			local.Assets = append(local.Assets[:0:0], record.Plan.Assets...)
@@ -738,6 +902,14 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		if shot, ok := reserved[i]; ok {
 			record.Plan.StoryboardCarries = append(record.Plan.StoryboardCarries, shot.Carry...)
 		}
+	}
+	for _, shot := range program.Scenes {
+		if err := checkAssetReveals(shot, limits); err != nil {
+			return record, err
+		}
+	}
+	if err := checkEditorialJoins(paragraph, record.Plan, program); err != nil {
+		return record, err
 	}
 	if err := validateTemplateSceneProgram(program, record.Plan); err != nil {
 		return record, err

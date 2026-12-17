@@ -142,6 +142,9 @@ func validateReusableTemplate(ctx context.Context, store artifact.Store, p templ
 	if sha != p.Rhythm.SourceSHA || p.Rhythm.Samples < 4 || p.ShotFrames < 12 || p.Wiki != nil || len(p.Evidence)+len(p.KnowledgeFacts)+len(p.Unknowns)+len(p.Failures) > 0 {
 		return errors.New("reference cache contains mismatched or order-specific evidence")
 	}
+	if _, err := readLearningWiki(ctx, store, p.LearningWiki); err != nil {
+		return err
+	}
 	if err := validateVideoTemplateCheckpoint("motion", p, false); err != nil {
 		return err
 	}

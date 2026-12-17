@@ -55,23 +55,30 @@ type EditingCard struct {
 }
 
 type EditingPlan struct {
-	SchemaVersion     string            `json:"schema_version"`
-	SourceSHA256      string            `json:"source_sha256"`
-	SourceDurationMS  int64             `json:"source_duration_ms"`
-	Frames            int64             `json:"frames"`
-	FPS               int               `json:"fps"`
-	Width             int               `json:"width"`
-	Height            int               `json:"height"`
-	Layout            string            `json:"layout"`
-	Title             string            `json:"title"`
-	StoryboardCarries []StoryboardCarry `json:"storyboard_carries,omitempty"`
-	CaptionTailJoins  []CaptionTailJoin `json:"caption_tail_joins,omitempty"`
-	Captions          []EditingCaption  `json:"captions"`
-	Cards             []EditingCard     `json:"cards,omitempty"`
+	ChapterPreview    *ChapterPreview `json:"-"`
+	chapterSurvey     bool
+	DataCardPreview   *DataCardPreview    `json:"-"`
+	OpeningBackdrop   *OpeningBackdrop    `json:"-"`
+	SchemaVersion     string              `json:"schema_version"`
+	SourceSHA256      string              `json:"source_sha256"`
+	SourceDurationMS  int64               `json:"source_duration_ms"`
+	Frames            int64               `json:"frames"`
+	FPS               int                 `json:"fps"`
+	Width             int                 `json:"width"`
+	Height            int                 `json:"height"`
+	Layout            string              `json:"layout"`
+	Title             string              `json:"title"`
+	StoryboardCarries []StoryboardCarry   `json:"storyboard_carries,omitempty"`
+	SourceDisplay     []SourceDisplayText `json:"verified_external_display,omitempty"`
+	CaptionTailJoins  []CaptionTailJoin   `json:"caption_tail_joins,omitempty"`
+	Captions          []EditingCaption    `json:"captions"`
+	Cards             []EditingCard       `json:"cards,omitempty"`
 
-	Assets          []fineassets.Placement `json:"assets,omitempty"`
-	SceneImagesOnly bool                   `json:"scene_images_only,omitempty"`
-	SceneProgram    *SceneProgram          `json:"scene_program,omitempty"`
+	Assets                []fineassets.Placement `json:"assets,omitempty"`
+	SceneImagesOnly       bool                   `json:"scene_images_only,omitempty"`
+	SceneAssetQueryPolicy string                 `json:"scene_asset_query_policy,omitempty"`
+	PrivateImageRanges    []PrivateImageRange    `json:"private_image_ranges,omitempty"`
+	SceneProgram          *SceneProgram          `json:"scene_program,omitempty"`
 }
 
 func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout string) (EditingPlan, error) {
@@ -173,6 +180,15 @@ func (p EditingPlan) RenderedQuoteCards() []EditingCard {
 }
 
 func (p EditingPlan) Validate() error {
+	if err := p.ChapterPreview.validate(p); err != nil {
+		return err
+	}
+	if err := p.DataCardPreview.validate(p); err != nil {
+		return err
+	}
+	if err := p.OpeningBackdrop.validate(p); err != nil {
+		return err
+	}
 	if p.SchemaVersion != EditingPlanSchema || !validSemanticDigest(p.SourceSHA256) ||
 		p.Frames < 30 || p.Frames > editingMaxFrames || p.FPS != 30 || p.Width != 720 || p.Height != 1280 ||
 		p.SourceDurationMS <= 0 || math.Abs(float64(p.SourceDurationMS)-float64(p.Frames)*1000/30) > 100 ||
@@ -189,6 +205,9 @@ func (p EditingPlan) Validate() error {
 			return errors.New("invalid caption text or timing")
 		}
 		last = c.EndFrame
+	}
+	if err := p.validateSourceDisplay(); err != nil {
+		return err
 	}
 	for _, claim := range p.StoryboardCarries {
 		if !p.allowsStoryboardCarry(claim) {
@@ -215,12 +234,19 @@ func (p EditingPlan) Validate() error {
 		}
 		last = c.EndFrame
 	}
+	if len(p.PrivateImageRanges) > 0 && p.SceneProgram == nil {
+		return errors.New("authorized private image ranges require scene coverage")
+	}
 	if p.SceneProgram != nil {
 		if err := p.SceneProgram.Validate(p); err != nil {
 			return err
 		}
 	}
 	return validateEditingAssets(p)
+}
+
+func (p EditingPlan) hasHostTimeline() bool {
+	return p.SceneProgram != nil || p.OpeningBackdrop != nil || p.DataCardPreview != nil || p.ChapterPreview != nil
 }
 
 func hfSeconds(frames int64) string { return strconv.FormatFloat(float64(frames)/30, 'f', 6, 64) }
@@ -241,7 +267,7 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	} else {
 		b.WriteString("#presenter{left:216px;top:654px;width:288px;height:288px;object-fit:cover;border-radius:50%;border:5px solid #5dd2bd;background:#080c12}.quote{left:72px;top:300px;width:576px;min-height:180px;padding:32px;background:#1b3042;border-left:8px solid #5dd2bd;border-radius:18px;font-size:42px;line-height:1.45;text-align:left;overflow-wrap:anywhere;z-index:2}.caption{bottom:140px}")
 	}
-	if p.SceneProgram != nil {
+	if p.hasHostTimeline() {
 		b.WriteString("#presenter-wrap{position:absolute;left:0;top:0;width:720px;height:1280px;overflow:hidden;z-index:10}#presenter-wrap #presenter{left:0;top:0;width:100%;height:100%;border:0;border-radius:0;object-fit:cover}#root>.caption{z-index:100}#root>#title{z-index:90}#root>.quote{z-index:65}#root>img[id^=illustration-]{z-index:64!important}#root>div[id^=illustration-label-]{z-index:66!important}")
 	}
 	if len(p.CaptionTailJoins) > 0 {
@@ -250,11 +276,11 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	b.WriteString("</style></head><body>")
 	duration := hfSeconds(p.Frames)
 	fmt.Fprintf(&b, "<div id=\"root\" data-composition-id=\"root\" data-start=\"0\" data-duration=\"%s\" data-width=\"720\" data-height=\"1280\" data-fps=\"30\" data-no-timeline=\"true\">", duration)
-	if p.SceneProgram != nil {
+	if p.hasHostTimeline() {
 		b.WriteString("<div id=\"presenter-wrap\">")
 	}
 	fmt.Fprintf(&b, "<video id=\"presenter\" class=\"clip\" src=\"assets/presenter.mp4\" data-start=\"0\" data-duration=\"%s\" data-track-index=\"0\" data-has-audio=\"true\" playsinline></video>", duration)
-	if p.SceneProgram != nil {
+	if p.hasHostTimeline() {
 		b.WriteString("</div>")
 	}
 	if p.Title != "" {
@@ -282,10 +308,16 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 	}
 	if p.SceneProgram != nil {
 		compileSceneProgram(&b, p)
+	} else if p.ChapterPreview != nil {
+		compileChapterPreview(&b, p)
+	} else if p.OpeningBackdrop != nil {
+		compileOpeningBackdrop(&b, p)
+	} else if p.DataCardPreview != nil {
+		compileDataCardPreview(&b, p)
 	}
 	b.WriteString("</div></body></html>\n")
 	page := b.String()
-	if p.SceneProgram != nil {
+	if p.hasHostTimeline() {
 		page = strings.Replace(page, " data-no-timeline=\"true\"", "", 1)
 	}
 	if strings.HasSuffix(p.Layout, "-large-caption") {
@@ -703,7 +735,13 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	if err := stageEditingAssets(assets, p); err != nil {
 		return out, err
 	}
-	if p.SceneProgram != nil {
+	if err := p.ChapterPreview.stage(assets, false); err != nil {
+		return out, err
+	}
+	if err := p.OpeningBackdrop.stage(assets); err != nil {
+		return out, err
+	}
+	if p.hasHostTimeline() {
 		if err := stageSceneRuntime(h, assets); err != nil {
 			return out, err
 		}
@@ -795,6 +833,12 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 		if err != nil || finalHash != rendered.SHA256 {
 			return out, errors.New("rendered video changed during asset verification")
 		}
+	}
+	if err := p.ChapterPreview.stage(assets, true); err != nil {
+		return out, err
+	}
+	if err := p.OpeningBackdrop.verifyStaged(assets); err != nil {
+		return out, err
 	}
 	if err := os.Rename(video, filepath.Join(output, "final.mp4")); err != nil {
 		return out, err

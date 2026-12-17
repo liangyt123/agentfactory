@@ -22,9 +22,12 @@ type hfPlanRecord struct {
 
 	CaptionTextEvidence *artifact.Ref `json:"caption_text_evidence,omitempty"`
 	CaptionEvidence     *artifact.Ref `json:"caption_evidence,omitempty"`
+	ParagraphEvidence   *artifact.Ref `json:"paragraph_visual_plan,omitempty"`
 	AssetEvidence       *artifact.Ref `json:"asset_evidence,omitempty"`
 	SceneEvidence       *artifact.Ref `json:"scene_evidence,omitempty"`
 	TemplateRule        *artifact.Ref `json:"template_rule,omitempty"`
+	DirectorPolicy      string        `json:"director_policy,omitempty"`
+	ReplicaApproval     *artifact.Ref `json:"replica_comparison_approval,omitempty"`
 }
 
 type hfRenderRecord struct {
@@ -32,6 +35,8 @@ type hfRenderRecord struct {
 	Plan          artifact.Ref                   `json:"plan"`
 	Directory     string                         `json:"relative_directory,omitempty"`
 	Receipt       videoingest.HyperFramesReceipt `json:"receipt"`
+	Binding       *hfInputBinding                `json:"input_binding,omitempty"`
+	BindingSHA    string                         `json:"input_binding_sha256,omitempty"`
 }
 
 func compileHFPlan(ctx context.Context, store artifact.Store, source string, transcript artifact.Ref, media *artifact.Ref, title, layout string) (hfPlanRecord, error) {
@@ -53,9 +58,15 @@ func compileHFPlan(ctx context.Context, store artifact.Store, source string, tra
 // annotation; installing it after replay would invalidate an otherwise valid
 // source-bound storyboard.
 func verifyHFPlanForRender(ctx context.Context, store artifact.Store, record hfPlanRecord, source string) error {
+	_, err := verifyAndBindHFPlanForRender(ctx, store, record, source)
+	return err
+}
+
+func verifyAndBindHFPlanForRender(ctx context.Context, store artifact.Store, record hfPlanRecord, source string) (hfInputBinding, error) {
+	var empty hfInputBinding
 	rebuilt, err := compileHFPlan(ctx, store, source, record.Transcript, record.Media, record.Plan.Title, record.Plan.Layout)
 	if record.CaptionEvidence != nil && record.CaptionTextEvidence != nil {
-		return errors.New("conflicting caption evidence")
+		return empty, errors.New("conflicting caption evidence")
 	}
 	if err == nil && record.CaptionTextEvidence != nil {
 		rebuilt, err = replayCaptionTextDecision(ctx, store, rebuilt, *record.CaptionTextEvidence)
@@ -64,40 +75,78 @@ func verifyHFPlanForRender(ctx context.Context, store artifact.Store, record hfP
 		rebuilt, err = replayCaptionDecision(ctx, store, rebuilt, *record.CaptionEvidence)
 	}
 	if err == nil && record.AssetEvidence != nil {
-		rebuilt, err = replayFineAssets(ctx, store, rebuilt, *record.AssetEvidence)
+		rebuilt, err = replayRenderAssets(ctx, store, rebuilt, record)
 	}
 	if err != nil {
-		return fmt.Errorf("rebuild source and caption evidence: %w", err)
+		return empty, fmt.Errorf("rebuild source and caption evidence: %w", err)
 	}
 	if record.TemplateRule != nil {
 		if record.SceneEvidence == nil {
-			return errors.New("fixed rule requires source-bound scene evidence")
+			return empty, errors.New("fixed rule requires source-bound scene evidence")
 		}
 		if _, err = readRuleResolution(ctx, store, *record.TemplateRule); err != nil {
-			return fmt.Errorf("replay fixed template rule: %w", err)
+			return empty, fmt.Errorf("replay fixed template rule: %w", err)
 		}
 		rebuilt.TemplateRule = record.TemplateRule
 	}
+	if record.DirectorPolicy != "" && (record.DirectorPolicy != audienceSkillStoryboardPolicy || record.TemplateRule == nil || record.SceneEvidence == nil || record.ReplicaApproval != nil) {
+		return empty, errors.New("invalid source-bound director policy")
+	}
+	rebuilt.DirectorPolicy = record.DirectorPolicy
+	rebuilt.ParagraphEvidence = record.ParagraphEvidence
+	rebuilt.ReplicaApproval = record.ReplicaApproval
 	if record.SceneEvidence != nil {
 		rebuilt, err = replayTemplateScenes(ctx, store, rebuilt, *record.SceneEvidence)
 		if err != nil {
-			return fmt.Errorf("replay source-bound scene evidence: %w", err)
+			return empty, fmt.Errorf("replay source-bound scene evidence: %w", err)
 		}
 	}
 	if !sameRecipeJSON(rebuilt, record) {
-		return errors.New("editing plan does not match the original source and transcript")
+		return empty, errors.New("editing plan does not match the original source and transcript")
 	}
-	return nil
+	return verifyHFInputBinding(ctx, store, record)
+}
+
+// New paragraph receipts bind asset staging after the rule and the plan were
+// attached. Legacy asset receipts were staged before those attachments.
+func replayRenderAssets(ctx context.Context, store artifact.Store, base, record hfPlanRecord) (hfPlanRecord, error) {
+	if record.ParagraphEvidence != nil {
+		if _, err := editorialPlanForReplay(ctx, store, record); err != nil {
+			return base, err
+		}
+		base.TemplateRule = record.TemplateRule
+		base.DirectorPolicy = record.DirectorPolicy
+		base.ParagraphEvidence = record.ParagraphEvidence
+	}
+	return replayFineAssets(ctx, store, base, *record.AssetEvidence)
 }
 
 func renderHFPlan(ctx context.Context, store artifact.Store, ref artifact.Ref, record hfPlanRecord, source, output string, provider videoingest.HyperFrames) (hfRenderRecord, error) {
-	out := hfRenderRecord{SchemaVersion: "agentfactory.hyperframes-export/v1", Plan: ref}
-	if err := verifyHFPlanForRender(ctx, store, record, source); err != nil {
+	return renderHFPlanWithRenderer(ctx, store, ref, record, source, output, provider, videoingest.RenderHyperFrames)
+}
+func renderHFPlanWithRenderer(ctx context.Context, store artifact.Store, ref artifact.Ref, record hfPlanRecord, source, output string, provider videoingest.HyperFrames, render hfRenderer) (hfRenderRecord, error) {
+	out := hfRenderRecord{SchemaVersion: "agentfactory.hyperframes-export/v2", Plan: ref}
+	actual, err := artifact.ReadJSON[hfPlanRecord](ctx, store, ref, maxArtifact)
+	if err != nil || !sameRecipeJSON(actual, record) {
+		return out, errors.New("render does not have the exact stored editing plan")
+	}
+	binding, err := verifyAndBindHFPlanForRender(ctx, store, record, source)
+	if err != nil {
 		return out, err
 	}
-	var err error
-	out.Receipt, err = videoingest.RenderHyperFrames(ctx, provider, videoingest.FFmpegToolchain{}, record.Plan, source, output)
-	return out, err
+	if render == nil {
+		return out, errors.New("missing renderer")
+	}
+	out.Binding = &binding
+	out.BindingSHA, err = renderIdentityJSON(binding)
+	if err != nil {
+		return out, err
+	}
+	out.Receipt, err = render(ctx, provider, videoingest.FFmpegToolchain{}, record.Plan, source, output)
+	if err != nil {
+		return out, err
+	}
+	return out, afterRenderEditorialHook(ctx, store, record, filepath.Join(output, "final.mp4"))
 }
 
 func runHyperFrames(command string, args []string) error {

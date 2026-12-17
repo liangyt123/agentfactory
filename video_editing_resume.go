@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
@@ -25,6 +28,10 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 	if prior.SchemaVersion != "agentfactory.hyperframes-plan/v1" || prior.Media == nil || prior.CaptionEvidence == nil ||
 		prior.CaptionTextEvidence != nil || prior.SceneEvidence == nil || prior.Plan.SceneProgram == nil {
 		return empty, errors.New("editing checkpoint lacks audio-reviewed, rendered-media-bound planning evidence")
+	}
+	skill := resources.TemplateModel != nil && resources.TemplateModel.directorSkill
+	if err := checkEditingResumeSkillPolicy(resources, prior, skill); err != nil {
+		return empty, err
 	}
 	m, err := capabilityRef(inputs, "media")
 	if err != nil || m != *prior.Media {
@@ -48,6 +55,49 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 	base, err = replayCaptionDecision(ctx, store, base, *prior.CaptionEvidence)
 	if err != nil || !sameRecipeJSON(base.Plan.Captions, prior.Plan.Captions) {
 		return empty, errors.New("editing checkpoint captions differ from exact audio-reviewed evidence")
+	}
+	if skill {
+		// Verify the old full binding before discarding its storyboard. The
+		// original accepted roughcut + captions survive; replacing source-
+		// timed visuals can never preserve the previous approval.
+		ev, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *prior.SceneEvidence, maxArtifact)
+		if err != nil || ev.Reference != *resources.TemplateProfile || ev.StoryboardPolicy != audienceSkillStoryboardPolicy {
+			return empty, errors.New("director Skill checkpoint has incompatible reference or scene policy")
+		}
+		if err := verifyHFPlanForRender(ctx, store, prior, source); err != nil {
+			return empty, err
+		}
+		approved, err := editorialPlanForReplay(ctx, store, prior)
+		if err != nil {
+			return empty, err
+		}
+		if approved != nil && approved.Schema == paragraphEditorialSchema && resources.ParagraphPlan == nil {
+			if resources.FineAssets == nil {
+				return priorRef, nil
+			}
+			resources.ParagraphPlan = prior.ParagraphEvidence
+		}
+		if resources.FineAssets != nil {
+			cfg := *resources.FineAssets
+			cfg.SceneOnly = true
+			resources.FineAssets = &cfg
+		}
+		base, err = prepareParagraphAndAssets(ctx, store, base, resources)
+		if err != nil {
+			return empty, err
+		}
+		base, err = buildTemplateScenes(ctx, store, base, *resources.TemplateProfile, resources.TemplateModel)
+		if err != nil {
+			return empty, err
+		}
+		if base.DirectorPolicy != audienceSkillStoryboardPolicy || base.CaptionEvidence == nil ||
+			*base.CaptionEvidence != *prior.CaptionEvidence || !sameRecipeJSON(base.Plan.Captions, prior.Plan.Captions) {
+			return empty, errors.New("fresh director Skill scene planning changed caption or policy binding")
+		}
+		if err := verifyHFPlanForRender(ctx, store, base, source); err != nil {
+			return empty, err
+		}
+		return saveJSON(ctx, store, base)
 	}
 	if resources.FineAssets != nil {
 		cfg := *resources.FineAssets
@@ -125,6 +175,56 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 		return empty, err
 	}
 	return saveJSON(ctx, store, fresh)
+}
+
+func checkEditingResumeSkillPolicy(resources productionResources, prior hfPlanRecord, skill bool) error {
+	if !skill {
+		if prior.DirectorPolicy != "" {
+			return errors.New("director Skill checkpoint cannot be reused as default planning")
+		}
+		return nil
+	}
+	if prior.DirectorPolicy != audienceSkillStoryboardPolicy || prior.ReplicaApproval != nil ||
+		prior.TemplateRule == nil || resources.TemplateRule == nil || *prior.TemplateRule != *resources.TemplateRule {
+		return errors.New("director Skill editing recovery requires the exact original fixed rule and director policy")
+	}
+	if resources.FineAssets != nil && !privateEditingImageOnly(*resources.FineAssets) {
+		return errors.New("director Skill editing asset replacement requires a pre-staged private image library only")
+	}
+	return nil
+}
+
+const videoResumeFixedRuleFile = "resolved-template-rule-ref.json"
+
+// A prior run's pointer is not permission to trust its CAS bytes. The caller
+// has just resolved and reverified the current rule. Only compare the exact
+// private, immutable rule and analysis references, never an untrusted name.
+func validateDirectorResumeRule(resume videoResumeSelection, current artifact.Ref, rule ruleEvidence) error {
+	bad := errors.New("director Skill resume must use the identical fixed rule and complete analysis")
+	prior, err := readVideoTemplateCheckpoint(resume.TemplateProfile)
+	if err != nil || prior.Stage != "profile" || prior.TemplateSHA != rule.Selection.TemplateSHA256 || prior.Profile != rule.Profile {
+		return bad
+	}
+	var ref artifact.Ref
+	raw, err := readVideoResumeFile(filepath.Join(resume.Root, videoResumeFixedRuleFile))
+	if errors.Is(err, os.ErrNotExist) {
+		// Compatibility with a stopped run produced before the early pointer
+		// existed. A missing report cannot stand in for that evidence.
+		raw, err = readVideoResumeFile(filepath.Join(resume.Root, "run.json"))
+		var report struct {
+			Rule *artifact.Ref `json:"resolved_template_rule"`
+		}
+		if err != nil || json.Unmarshal(raw, &report) != nil || report.Rule == nil {
+			return bad
+		}
+		ref = *report.Rule
+	} else if err != nil || json.Unmarshal(raw, &ref) != nil {
+		return bad
+	}
+	if ref != current || ref.Validate() != nil {
+		return bad
+	}
+	return nil
 }
 
 func refreshVerifiedBranches(ctx context.Context, store artifact.Store, base hfPlanRecord, profile templateReference, old videoingest.SceneProgram) (videoingest.SceneProgram, []videoingest.StoryboardCarry, error) {

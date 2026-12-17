@@ -107,3 +107,20 @@ and existing runtime evaluation. No extra model API or Docker is needed.
 The dispatcher contract test uses the real upstream registry and an explicit
 fixture target; that fixture is NOT a real render. Real rendering and
 template-derived skill transfer still require separate acceptance.
+
+## Use pinned Wiki hints during standalone template learning
+
+`template-rule-analyze` optionally accepts three operator-supplied absolute paths:
+`-resource2skill-checkout`, `-resource2skill-wiki`, and `-resource2skill-python`.
+With these flags, it runs the original pinned Registry/BM25 adapter locally, then
+saves the exact allowlisted historical hypotheses in the private CAS. Only the
+initial visual proposal sees them, labeled as unverified. It must cite the
+actual target reference stills, and the independent reviewer does not receive
+Wiki hints. A resume reuses the original snapshot; to compare different hints,
+start a new analysis. Nothing about this path authorizes script execution or
+moves historical hints straight into approved rules or target-side prompts.
+
+This uses the actual upstream Wiki; it does **not** run upstream Gemini video
+distillation. The official analyzer expects a public video URL and configured
+provider. Do not upload a private reference to satisfy that interface. Omitting
+all three flags is the unchanged baseline.

@@ -165,6 +165,9 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			if err != nil || r.Plan != candidate || r.Receipt.Status != "rendered_structural_checks_passed" {
 				return v, errors.New("unbound render receipt")
 			}
+			if err := verifyHFOutputBinding(ctx, store, candidate, record, r); err != nil {
+				return v, err
+			}
 			path, err := containedMediaPath(resources.OutputRoot, filepath.Join(filepath.FromSlash(r.Directory), "final.mp4"))
 			if err != nil {
 				return v, err
@@ -174,7 +177,11 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 				return v, err
 			}
 			passed := identity.SHA256 == r.Receipt.VideoSHA256 && identity.SHA256 == a.Rhythm.SourceSHA
-			items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, true)
+			editorial, err := editorialPlanForReplay(ctx, store, record)
+			if err != nil {
+				return v, err
+			}
+			items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, true, editorial)
 			if err != nil {
 				return v, err
 			}
@@ -205,6 +212,9 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		r, err := artifact.ReadJSON[hfRenderRecord](ctx, store, rref, maxArtifact)
 		if err != nil || r.Plan != candidate {
 			return v, errors.New("render differs from scene candidate")
+		}
+		if err := verifyHFOutputBinding(ctx, store, candidate, record, r); err != nil {
+			return v, err
 		}
 		path, err := containedMediaPath(resources.OutputRoot, filepath.Join(filepath.FromSlash(r.Directory), "final.mp4"))
 		if err != nil {
@@ -317,7 +327,11 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			screenReview = &reviewRef
 			fmt.Fprintln(os.Stderr, "Sampled frame review artifact:", reviewRef.SHA256)
 		}
-		items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, false)
+		editorial, err := editorialPlanForReplay(ctx, store, record)
+		if err != nil {
+			return v, err
+		}
+		items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, false, editorial)
 		if err != nil {
 			return v, err
 		}

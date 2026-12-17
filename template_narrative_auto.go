@@ -329,6 +329,39 @@ func bindNarrativeRoles(t narrativeTarget, idx map[string]narrativeAliasIndex, r
 	return a, nil
 }
 
+// Bind exactly one authorized subject for a separated fused pivot. Do not
+// manufacture adjacency by carrying the first graphic across intervening speech.
+func bindNarrativeRecallAsset(t narrativeTarget, roles *narrativeAnnotations) {
+	for i := range roles.Beats {
+		report := &roles.Beats[i]
+		if report.Role != "reported_claim" {
+			continue
+		}
+		for _, pivot := range roles.Beats[i+1:] {
+			if pivot.Role != "reframe" || pivot.PriorCue == nil || *pivot.PriorCue != report.Cue {
+				continue
+			}
+			unextended := *report
+			unextended.ThroughCue = nil
+			a, errA := narrativeWindow(t, unextended)
+			b, errB := narrativeWindow(t, pivot)
+			if errA != nil || errB != nil || b.Start-a.End < narrativeMinShot {
+				return
+			}
+			var ids []string
+			for _, asset := range t.Assets {
+				if asset.Cue == report.Cue && narrativeAssetAllowsRecall(asset, a, b) {
+					ids = append(ids, asset.ID)
+				}
+			}
+			if len(ids) == 1 && (report.AssetID == "" || report.AssetID == ids[0]) {
+				report.AssetID, report.ThroughCue = ids[0], nil
+			}
+			return
+		}
+	}
+}
+
 func narratorOnly(t narrativeTarget, sel templaterules.Resolved) (narrativePlan, error) {
 	id, err := narrativeTargetDigest(t)
 	if err != nil {

@@ -15,15 +15,18 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	_ "modernc.org/sqlite"
 )
 
 const (
-	Policy        = "audience-director/v1"
-	applicationID = 0x41465231 // AFR1
-	schemaVersion = 1
+	Policy                       = "audience-director/v1"
+	DetailIndependentEmphasis    = "caption-independent-emphasis"
+	QualityFactImageSpokenAnchor = "fact-image-spoken-anchor/v1"
+	applicationID                = 0x41465231 // AFR1
+	schemaVersion                = 1
 )
 
 var (
@@ -73,21 +76,24 @@ type Detail struct {
 }
 
 type Rule struct {
-	Narrative        *NarrativeGroup `json:"narrative_group,omitempty"`
-	Policy           string          `json:"policy"`
-	MedianShotFrames int64           `json:"median_shot_frames"`
-	Mechanisms       []Mechanism     `json:"mechanisms"`
-	Cadence          *Cadence        `json:"sustained_cadence,omitempty"`
-	Details          []Detail        `json:"reviewed_structural_details,omitempty"`
-	Unknown          []string        `json:"unknown_details,omitempty"`
-	Style            *Style          `json:"style_package,omitempty"`
+	Narrative        *NarrativeGroup   `json:"narrative_group,omitempty"`
+	Policy           string            `json:"policy"`
+	MedianShotFrames int64             `json:"median_shot_frames"`
+	Mechanisms       []Mechanism       `json:"mechanisms"`
+	Cadence          *Cadence          `json:"sustained_cadence,omitempty"`
+	Details          []Detail          `json:"reviewed_structural_details,omitempty"`
+	Unknown          []string          `json:"unknown_details,omitempty"`
+	Style            *Style            `json:"style_package,omitempty"`
+	Observed         *ObservedPatterns `json:"observed_patterns,omitempty"`
+	QualityChecks    []string          `json:"quality_checks,omitempty"`
 }
 type Version struct {
-	Name           string `json:"name"`
-	Version        string `json:"version"`
-	TemplateSHA256 string `json:"template_sha256"`
-	Evidence       Ref    `json:"evidence"`
-	Rule           Rule   `json:"rule"`
+	Name                    string `json:"name"`
+	Version                 string `json:"version"`
+	TemplateSHA256          string `json:"template_sha256"`
+	Evidence                Ref    `json:"evidence"`
+	Rule                    Rule   `json:"rule"`
+	ContinuityTrialEvidence *Ref   `json:"continuity_trial_evidence,omitempty"`
 }
 type Resolved struct {
 	Version
@@ -102,6 +108,9 @@ func (v Version) validate(sel Selection) error {
 		!shaFormat.MatchString(v.Evidence.SHA256) || v.Evidence.MediaType != "application/json" || v.Evidence.Size < 1 || v.Evidence.Size > 32<<20 {
 		return errors.New("invalid rule identity or profile reference")
 	}
+	if r := v.ContinuityTrialEvidence; r != nil && (!shaFormat.MatchString(r.SHA256) || r.Size < 1 || r.Size > 2<<20 || r.MediaType != "application/json") {
+		return errors.New("invalid continuity trial evidence")
+	}
 	if v.Rule.Policy != Policy || v.Rule.MedianShotFrames < 12 || v.Rule.MedianShotFrames > 240 || len(v.Rule.Mechanisms) < 1 || len(v.Rule.Mechanisms) > 8 {
 		return errors.New("invalid rule policy or bounded cadence")
 	}
@@ -112,7 +121,7 @@ func (v Version) validate(sel Selection) error {
 		return errors.New("unbounded template rule details")
 	}
 	for _, d := range v.Rule.Details {
-		if !supportedDetail(d.Attribute, d.Value) || len(d.Stills) == 0 || len(d.Stills) > 18 {
+		if (d.Value == DetailIndependentEmphasis && v.ContinuityTrialEvidence == nil) || !supportedDetail(d.Attribute, d.Value) || len(d.Stills) == 0 || len(d.Stills) > 18 {
 			return errors.New("unsupported template detail or missing still locations")
 		}
 		prev := -1
@@ -134,6 +143,13 @@ func (v Version) validate(sel Selection) error {
 	if err := v.Rule.Style.validate(); err != nil {
 		return err
 	}
+	if err := v.Rule.Observed.validate(); err != nil {
+		return err
+	}
+	if len(v.Rule.QualityChecks) > 1 || len(v.Rule.QualityChecks) == 1 &&
+		(v.Rule.QualityChecks[0] != QualityFactImageSpokenAnchor || !v.Rule.SupportsFactImageQuality()) {
+		return errors.New("unsupported quality check or incompatible visual mechanism")
+	}
 	seen := map[Mechanism]bool{}
 	for _, m := range v.Rule.Mechanisms {
 		if !oneOf(m.Role, "establish", "explain", "compare", "recap") || !oneOf(m.Structure, "presenter", "presenter-with-graphic", "full-graphic", "montage") ||
@@ -145,6 +161,22 @@ func (v Version) validate(sel Selection) error {
 	}
 	return nil
 }
+
+// Scope this general safety check to templates that learned an explanatory
+// graphic mechanism. It is not a claim about when a reference spoke a word.
+func (r Rule) RequiresFactImageProof() bool {
+	return slices.Contains(r.QualityChecks, QualityFactImageSpokenAnchor)
+}
+
+func (r Rule) SupportsFactImageQuality() bool {
+	for _, m := range r.Mechanisms {
+		if m.Progression == "reveal-when-supported" && (m.Structure == "presenter-with-graphic" || m.Structure == "full-graphic") {
+			return true
+		}
+	}
+	return false
+}
+
 func supportedDetail(k, v string) bool {
 	switch k {
 	case "presenter-placement":
@@ -154,7 +186,7 @@ func supportedDetail(k, v string) bool {
 	case "text-hierarchy":
 		return oneOf(v, "headline-and-labels", "emphasize-key-value")
 	case "continuity":
-		return v == "stable-graphic-anchor"
+		return v == "stable-graphic-anchor" || v == DetailIndependentEmphasis
 	case "entry-exit":
 		return v == "progressive-reveal"
 	case "transition":
@@ -277,6 +309,9 @@ func Register(ctx context.Context, path string, v Version) (Resolved, error) {
 	if err != nil {
 		return Resolved{}, err
 	}
+	if len(b) > 16<<10 {
+		return Resolved{}, errors.New("template rule row exceeds bounded payload")
+	}
 	sum := hash(b)
 	db, err := open(path, true)
 	if err != nil {
@@ -337,7 +372,7 @@ func lookup(ctx context.Context, q querier, s Selection) (Resolved, error) {
 	if err != nil {
 		return Resolved{}, err
 	}
-	if len(raw) > 8192 || hash(raw) != r.Digest {
+	if len(raw) > 16<<10 || hash(raw) != r.Digest {
 		return Resolved{}, errors.New("template rule stored digest mismatch")
 	}
 	if err = json.Unmarshal(raw, &r.Version); err != nil {

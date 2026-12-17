@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/liangyt123/agentfactory/fineassets"
 	"github.com/liangyt123/agentfactory/finevisual"
 	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
@@ -73,6 +76,34 @@ func TestTemplateRuleRegistrationAndProductionResolve(t *testing.T) {
 		t.Fatalf("read persisted resolve result: %+v %v", got, err)
 	}
 	rule := resolved.Selection.Rule
+	if len(rule.QualityChecks) != 1 || rule.QualityChecks[0] != templaterules.QualityFactImageSpokenAnchor {
+		t.Fatalf("reviewed explanatory graphics did not register a closed SQLite quality check: %+v", rule.QualityChecks)
+	}
+	legacy := resolved.Selection.Version
+	legacy.Name = "legacy-demo"
+	legacy.Rule.QualityChecks = nil
+	legacyResolved, err := templaterules.Register(ctx, db, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, replayedLegacy, err := resolveTemplateRuleProduction(ctx, store, db, "legacy-demo@1")
+	if err != nil || replayedLegacy.Selection.Digest != legacyResolved.Digest || len(replayedLegacy.Selection.Rule.QualityChecks) != 0 {
+		t.Fatalf("legacy rule must keep its immutable digest and policy: %+v %v", replayedLegacy, err)
+	}
+	badLegacy := legacy
+	badLegacy.Name = "bad-legacy"
+	badLegacy.Rule.MedianShotFrames++
+	if _, err := templaterules.Register(ctx, db, badLegacy); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = resolveTemplateRuleProduction(ctx, store, db, "bad-legacy@1"); err == nil {
+		t.Fatal("legacy quality compatibility masked an unrelated rule change")
+	}
+
+	strictPlan := hfPlanRecord{TemplateRule: &ref, Plan: videoingest.EditingPlan{Assets: []fineassets.Placement{{ID: "needs-proof"}}}}
+	if _, err := assetRevealLimits(ctx, store, strictPlan, directorClock{}); err == nil {
+		t.Fatal("resolved SQLite quality check permits an image without approval")
+	}
 	if rule.Cadence == nil || rule.Cadence.P25Frames != 80 || rule.Cadence.P75Frames != 100 || len(rule.Details) < 1 {
 		t.Fatalf("did not retain cadence and evidence-bound detail: %+v", rule)
 	}
@@ -84,6 +115,97 @@ func TestTemplateRuleRegistrationAndProductionResolve(t *testing.T) {
 	if _, _, err = resolveTemplateRuleProduction(ctx, store, db, "demo@2"); err == nil {
 		t.Fatal("unknown version resolved")
 	}
+	// A new observed version must use the actual SQLite writer and verified
+	// resolver. Nothing about the test clip is promoted or sent to the director.
+	idsForObservations := []string{templaterules.PatternSameObject, templaterules.PatternCommentary, templaterules.PatternSplit, templaterules.PatternReveal, templaterules.PatternPresenterRelease}
+	makeProof := func(level string, ids []string) artifact.Ref {
+		proof := put(`{"synthetic_fixture":"`+level+`","no_real_world_claim":true}`, "application/json")
+		descriptor, e := saveJSON(ctx, store, observedPatternReceipt{Schema: observedPatternReceiptSchema, TemplateSHA: refSHA, Kind: level, PatternIDs: ids, Observation: proof})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return descriptor
+	}
+	rf := makeProof(templaterules.SupportOriginal, idsForObservations)
+	manual := makeProof(templaterules.SupportManual, idsForObservations[:1])
+	compiler := makeProof(templaterules.SupportCompiler, idsForObservations[:1])
+	m := observedPatternManifest{Schema: observedPatternManifestSchema, TemplateSHA: refSHA}
+	for _, id := range idsForObservations {
+		x := observedPatternItem{ID: id, Supports: []observedPatternSupport{{Level: templaterules.SupportOriginal, Evidence: rf}}}
+		if id == templaterules.PatternSameObject {
+			x.Supports = append(x.Supports, observedPatternSupport{Level: templaterules.SupportManual, Evidence: manual}, observedPatternSupport{Level: templaterules.SupportCompiler, Evidence: compiler})
+		}
+		m.Items = append(m.Items, x)
+	}
+	manifest := filepath.Join(t.TempDir(), "observed.json")
+	fn := func(m observedPatternManifest) {
+		t.Helper()
+		buf, e := json.Marshal(m)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(manifest, buf, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	fn(m)
+	storeArgs := []string{"-artifacts", cas, "-template-rule-db", db, "-template-rule", "demo@observed1", "-base-rule", "demo@1", "-observed-manifest", manifest}
+	var saved bytes.Buffer
+	if e := runObservedRuleStore("template-rule-add-observations", storeArgs, &saved); e != nil {
+		t.Fatal(e)
+	}
+	_, observed, e := resolveTemplateRuleProduction(ctx, store, db, "demo@observed1")
+	if e != nil || observed.Selection.Rule.Observed == nil || len(observed.Selection.Rule.Observed.Items) != 5 {
+		t.Fatalf("observed version not resolved %#v %v", observed, e)
+	}
+	var proofOfRow templaterules.Resolved
+	if e = json.Unmarshal(saved.Bytes(), &proofOfRow); e != nil || proofOfRow.Digest != observed.Selection.Digest {
+		t.Fatal("registered output does not match persisted version", e)
+	}
+	for _, it := range observed.Selection.Rule.Observed.Items {
+		if it.Stage != "candidate_only" || it.RealProduction != "not_verified" || it.BlindTransfer != "not_verified" {
+			t.Fatalf("implicit promotion: %#v", it)
+		}
+		if it.ID == templaterules.PatternSameObject && len(it.Support) != 3 {
+			t.Fatal("lost the support strata")
+		}
+	}
+	if before, e := templaterules.Resolve(ctx, db, templaterules.Selection{Name: "demo", Version: "1"}); e != nil || before.Digest != resolved.Selection.Digest || before.Rule.Observed != nil {
+		t.Fatal("base rule version changed", e)
+	}
+	var readback bytes.Buffer
+	if e := runObservedRuleStore("template-rule-inspect", []string{"-artifacts", cas, "-template-rule-db", db, "-template-rule", "demo@observed1"}, &readback); e != nil || !strings.Contains(readback.String(), observed.Selection.Digest) {
+		t.Fatal("actual inspection did not read observed row", e)
+	}
+	public, _ := json.Marshal(audienceContext(observed, plan, []sceneSlot{{StartFrame: 0, EndFrame: 100}}))
+	if strings.Contains(string(public), templaterules.PatternSameObject) || strings.Contains(string(public), m.Items[0].Supports[0].Evidence.SHA256) {
+		t.Fatal("private candidate hints reached the director")
+	}
+	wrong := m
+	wrong.TemplateSHA = strings.Repeat("c", 64)
+	fn(wrong)
+	storeArgs[5] = "demo@wrong-source"
+	if e := runObservedRuleStore("template-rule-add-observations", storeArgs, io.Discard); e == nil {
+		t.Fatal("observations from a different original attached")
+	}
+	wrong = m
+	wrong.Items = append([]observedPatternItem(nil), m.Items...)
+	wrong.Items[0].Supports = []observedPatternSupport{{Level: templaterules.SupportCompiler, Evidence: compiler}}
+	fn(wrong)
+	storeArgs[5] = "demo@fixture-only"
+	if e := runObservedRuleStore("template-rule-add-observations", storeArgs, io.Discard); e == nil {
+		t.Fatal("fixture promoted to original observation")
+	}
+	if e := os.WriteFile(filepath.Join(cas, compiler.SHA256), []byte("changed fixture proof"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e := resolveTemplateRuleProduction(ctx, store, db, "demo@observed1"); e == nil {
+		t.Fatal("observed version resolved with altered proof")
+	}
+	if _, _, e := resolveTemplateRuleProduction(ctx, store, db, "demo@1"); e != nil {
+		t.Fatal("corrupted optional research proof should not change the original rule", e)
+	}
+
 	if err = os.WriteFile(filepath.Join(cas, sound.SHA256), []byte("wrong wave"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +295,33 @@ func TestFixedRuleSurvivesActualRenderPreflightAndRejectsSubstitution(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, err := compileHFPlan(ctx, store, source, speech, nil, "", "full")
+	root := t.TempDir()
+	mediaDir := filepath.Join(root, "roughcut-fixture", "export")
+	if err := os.MkdirAll(mediaDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	srcBytes, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mediaDir, "roughcut.mp4"), srcBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mediaDir, "roughcut.srt"), []byte("test fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	x := roughCutExport{}
+	x.Receipt.VideoSHA256 = id.SHA256
+	x.Receipt.SubtitleSHA256 = digest([]byte("test fixture"))
+	export, err := saveJSON(ctx, store, x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	media, err := saveJSON(ctx, store, compositionMedia{SchemaVersion: "agentfactory.rendered-media/v1", Export: export, Directory: "roughcut-fixture/export", VideoSHA256: x.Receipt.VideoSHA256, SubtitleSHA256: x.Receipt.SubtitleSHA256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := compileHFPlan(ctx, store, source, speech, &media, "", "full")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,11 +353,80 @@ func TestFixedRuleSurvivesActualRenderPreflightAndRejectsSubstitution(t *testing
 	if err = verifyHFPlanForRender(ctx, store, edited, source); err != nil {
 		t.Fatalf("identical rule rejected before rendering: %v", err)
 	}
+	called := 0
+	hook := func(_ context.Context, _ videoingest.HyperFrames, _ videoingest.FFmpegToolchain, p videoingest.EditingPlan, _, _ string) (videoingest.HyperFramesReceipt, error) {
+		called++
+		if p.SceneProgram == nil {
+			t.Fatal("renderer missing verified scene program")
+		}
+		return videoingest.HyperFramesReceipt{}, nil
+	}
+	handlers := applicationProductionCatalog(store, productionResources{OutputRoot: root, HFExecutable: "not-invoked", hfRenderer: hook})
+	var invoke func(context.Context, productionValues) (productionValues, error)
+	for _, h := range handlers {
+		if h.Descriptor.ID == "hyperframes_render" {
+			invoke = h.Execute
+			if h.Descriptor.Version != "v4" {
+				t.Fatal("wrong render contract version")
+			}
+		}
+	}
+	if invoke == nil {
+		t.Fatal("production render handler missing")
+	}
+	check := func(record hfPlanRecord, allowed bool) {
+		t.Helper()
+		ref, e := saveJSON(ctx, store, record)
+		if e != nil {
+			t.Fatal(e)
+		}
+		in, e := capabilityOutput("editing_plan", ref)
+		if e != nil {
+			t.Fatal(e)
+		}
+		prior := called
+		out, e := invoke(ctx, in)
+		if !allowed {
+			if e == nil || called != prior {
+				t.Fatalf("bad artifact reached renderer: %v", e)
+			}
+			return
+		}
+		if e != nil || called != prior+1 {
+			t.Fatalf("valid artifact did not reach renderer: %v", e)
+		}
+		renderRef, e := capabilityRef(out, "render")
+		if e != nil {
+			t.Fatal(e)
+		}
+		receipt, e := artifact.ReadJSON[hfRenderRecord](ctx, store, renderRef, maxArtifact)
+		if e != nil || receipt.Binding == nil || receipt.BindingSHA == "" || receipt.Binding.ReferenceSHA != refSHA || receipt.Binding.Profile == nil || *receipt.Binding.Profile != profile {
+			t.Fatalf("render omitted input rule identity %v %#v", e, receipt.Binding)
+		}
+		if e := verifyHFOutputBinding(ctx, store, ref, record, receipt); e != nil {
+			t.Fatal(e)
+		}
+		receipt.Binding.AssetsSHA = strings.Repeat("f", 64)
+		if e := verifyHFOutputBinding(ctx, store, ref, record, receipt); e == nil {
+			t.Fatal("candidate review accepted substituted asset binding")
+		}
+
+	}
+	check(edited, true)
+	rawBase := base
+	rawBase.TemplateRule = nil
+	raw, err := buildTemplateScenes(ctx, store, rawBase, profile, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(raw, true)
+
 	bad := edited
 	bad.TemplateRule = &b
 	if err = verifyHFPlanForRender(ctx, store, bad, source); err == nil {
 		t.Fatal("render accepted valid but different version")
 	}
+	check(bad, false)
 	evidence, err := artifact.ReadJSON[templateSceneEvidence](ctx, store, *edited.SceneEvidence, maxArtifact)
 	if err != nil {
 		t.Fatal(err)
@@ -225,6 +442,7 @@ func TestFixedRuleSurvivesActualRenderPreflightAndRejectsSubstitution(t *testing
 	if err = verifyHFPlanForRender(ctx, store, bad, source); err == nil {
 		t.Fatal("render accepted earlier reveal despite the same rule")
 	}
+	check(bad, false)
 }
 
 func TestControlledGraphicNeverIntersectsPresenterOrCaptionZone(t *testing.T) {

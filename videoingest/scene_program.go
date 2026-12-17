@@ -18,16 +18,17 @@ type SceneProgram struct {
 }
 
 type Scene struct {
-	StartFrame          int64                `json:"start_frame"`
-	EndFrame            int64                `json:"end_frame"`
-	Presenter           SceneBox             `json:"presenter"`
-	Background          string               `json:"background"`
-	Layers              []SceneLayer         `json:"layers"`
-	BackdropBlur        int                  `json:"backdrop_blur,omitempty"`
-	FlashFrames         int                  `json:"flash_frames,omitempty"`
-	StylePresenterFit   bool                 `json:"style_presenter_fit,omitempty"`
-	PresenterContinuity *PresenterContinuity `json:"presenter_continuity,omitempty"`
-	PresenterMotion     []SceneKey           `json:"presenter_motion,omitempty"`
+	StartFrame                   int64                `json:"start_frame"`
+	EndFrame                     int64                `json:"end_frame"`
+	Presenter                    SceneBox             `json:"presenter"`
+	Background                   string               `json:"background"`
+	Layers                       []SceneLayer         `json:"layers"`
+	BackdropBlur                 int                  `json:"backdrop_blur,omitempty"`
+	FlashFrames                  int                  `json:"flash_frames,omitempty"`
+	StylePresenterFit            bool                 `json:"style_presenter_fit,omitempty"`
+	PresenterContinuity          *PresenterContinuity `json:"presenter_continuity,omitempty"`
+	PresenterMotion              []SceneKey           `json:"presenter_motion,omitempty"`
+	PrivatePresenterDuringVisual bool                 `json:"private_presenter_during_visual,omitempty"`
 }
 
 type SceneBox struct {
@@ -196,7 +197,7 @@ func validateSceneGraphic(g SceneGraphic, plan EditingPlan, startFrame, endFrame
 			if caption, ok := sceneCaptionExactMatch(plan, startFrame, endFrame, e.Text); ok {
 				return fmt.Errorf("infographic text element %d text %q duplicates complete overlapping source caption %q (start_frame=%d,end_frame=%d) in active_text_interval={start_frame:%d,end_frame:%d}; use a meaningful strict shorter exact substring, omit the text element, or remove the infographic if no source-grounded visual remains", i, e.Text, caption.Text, caption.StartFrame, caption.EndFrame, startFrame, endFrame)
 			}
-			if !sceneCaptionContains(plan, startFrame, endFrame, e.Text) {
+			if !sceneCaptionContains(plan, startFrame, endFrame, e.Text) && !plan.allowsSourceDisplay(startFrame, endFrame, e.Text) {
 				captions, omitted := sceneOverlappingCaptions(plan, startFrame, endFrame, 8)
 				encoded, _ := json.Marshal(captions)
 				return fmt.Errorf("infographic text element %d text %q is not an exact substring of any overlapping source caption; active_text_interval={start_frame:%d,end_frame:%d} overlapping_source_captions=%s omitted_caption_count=%d. Choose a meaningful strict shorter exact excerpt from one listed caption, omit the text element, or remove the infographic if no source-grounded visual remains", i, e.Text, startFrame, endFrame, encoded, omitted)
@@ -248,6 +249,20 @@ func sceneOverlappingCaptions(plan EditingPlan, startFrame, endFrame int64, limi
 
 var privatePhotoBox = SceneBox{X: 72, Y: 650, W: 576, H: 300}
 var privatePhotoPresenter = SceneBox{X: 207, Y: 72, W: 306, H: 544}
+var privateChapterDocumentImage = SceneBox{X: 58, Y: 250, W: 600, H: 600}
+var privateChapterHeroImage = SceneBox{X: 24, Y: 84, W: 672, H: 350}
+var privateChapterHeroPresenter = SceneBox{X: 243, Y: 468, W: 234, H: 416}
+
+// PrivateChapterDocumentBox is the fixed stage for a host-approved document.
+// It ends above the existing caption area without altering caption timing.
+func PrivateChapterDocumentBox() SceneBox { return privateChapterDocumentImage }
+
+// PrivateChapterHeroBoxes is an opt-in host layout for a verified chapter range.
+// The image keeps the staged asset's aspect ratio and stays clear of the small
+// presenter and lower caption area. The model's private image boxes never change.
+func PrivateChapterHeroBoxes() (image, presenter SceneBox) {
+	return privateChapterHeroImage, privateChapterHeroPresenter
+}
 
 // PrivateScenePhotoBoxes keeps the planner input and renderer on identical coordinates.
 func PrivateScenePhotoBoxes() (image, presenter SceneBox) {
@@ -279,9 +294,28 @@ func CompilePrivateSceneLayout(s Scene) (Scene, error) {
 
 // PrivateScenePresenterClear is only for unreserved, model-authored shots.
 // Clean speaker-only scenes need no separate graphics area.
+// BindPrivatePresenterToVisual lets the trusted renderer hold full framing
+// until the approved layer starts and return when it ends. It never moves a
+// cue, changes material, relies on model motion, or introduces overlapping faces.
+func BindPrivatePresenterToVisual(s Scene) (Scene, error) {
+	if !PrivateScenePresenterClear(s) {
+		return s, errors.New("private visual timing requires the trusted separated layout")
+	}
+	if len(s.Layers) == 1 {
+		n := s.EndFrame - s.StartFrame
+		l := s.Layers[0]
+		end := sceneLayerEnd(l, n)
+		if l.Delay < 0 || int64(l.Delay) >= end || end > n {
+			return s, errors.New("invalid timed private visual")
+		}
+		s.PrivatePresenterDuringVisual = l.Delay > 0 || end < n
+	}
+	return s, nil
+}
+
 func PrivateScenePresenterClear(s Scene) bool {
 	if len(s.Layers) == 0 {
-		return s.Presenter == FullScenePresenter() && len(s.PresenterMotion) == 0 && s.PresenterContinuity == nil && !s.StylePresenterFit && s.FlashFrames == 0 && s.BackdropBlur == 0
+		return !s.PrivatePresenterDuringVisual && s.Presenter == FullScenePresenter() && len(s.PresenterMotion) == 0 && s.PresenterContinuity == nil && !s.StylePresenterFit && s.FlashFrames == 0 && s.BackdropBlur == 0
 	}
 	if len(s.Layers) != 1 || s.Presenter != privatePhotoPresenter || len(s.PresenterMotion) != 0 || s.PresenterContinuity != nil || s.StylePresenterFit || s.FlashFrames != 0 || s.BackdropBlur != 0 {
 		return false
@@ -306,10 +340,19 @@ func PrivateScenePresenterClear(s Scene) bool {
 	return true
 }
 
-func scenePrivateImageFits(s Scene, l SceneLayer) bool {
-	return l.Box == privatePhotoBox && l.MoveX == 0 && l.MoveY == 0 &&
+func scenePrivateImageFits(s Scene, l SceneLayer, r PrivateImageRange) bool {
+	image, presenter := PrivateScenePhotoBoxes()
+	if r.Hero {
+		image, presenter = PrivateChapterHeroBoxes()
+	} else if r.Document != nil {
+		image, presenter = PrivateChapterDocumentBox(), FullScenePresenter()
+	}
+	if (r.Hero || r.Document != nil) && (s.BackdropBlur != 0 || l.Depth != 0 || s.PrivatePresenterDuringVisual) {
+		return false
+	}
+	return l.Box == image && l.MoveX == 0 && l.MoveY == 0 &&
 		len(l.Keyframes) == 0 && !l.Shadow && len(s.Layers) == 1 && len(s.PresenterMotion) == 0 &&
-		s.Presenter == privatePhotoPresenter && s.PresenterContinuity == nil &&
+		s.Presenter == presenter && s.PresenterContinuity == nil &&
 		s.FlashFrames == 0 && !s.StylePresenterFit
 }
 
@@ -323,7 +366,60 @@ func PrivateScenePhotoEnd(plan EditingPlan, a fineassets.Placement) int64 {
 	return a.Start
 }
 
+// PrivateImageRange is a render projection, not an authorization. The
+// production entry point reconstructs it from pinned evidence before rendering.
+type PrivateImageRange struct {
+	Asset    int                     `json:"asset_index"`
+	Start    int64                   `json:"start_frame"`
+	End      int64                   `json:"end_exclusive"`
+	Hero     bool                    `json:"hero,omitempty"`
+	Document *PrivateChapterDocument `json:"document,omitempty"`
+}
+
+// PrivateChapterDocument is an independently approved, separately staged
+// visual derivative. It does not replace the source placement or its evidence.
+type PrivateChapterDocument struct {
+	SHA256 string `json:"sha256"`
+	JPEG   []byte `json:"jpeg"`
+}
+
+func privateChapterDocumentAt(p EditingPlan, asset int, start, end int64) *PrivateChapterDocument {
+	for _, r := range p.PrivateImageRanges {
+		if r.Asset == asset && r.Start == start && r.End == end {
+			return r.Document
+		}
+	}
+	return nil
+}
+
+func privateChapterDocumentScene(p EditingPlan, s Scene) *PrivateChapterDocument {
+	if len(s.Layers) != 1 || s.Layers[0].Kind != "image" {
+		return nil
+	}
+	return privateChapterDocumentAt(p, s.Layers[0].Asset, s.StartFrame, s.EndFrame)
+}
+
 func (p SceneProgram) Validate(plan EditingPlan) error {
+	ranges := map[int]PrivateImageRange{}
+	usedRanges := map[int]bool{}
+	var lastRange int64
+	for _, r := range plan.PrivateImageRanges {
+		if !plan.SceneImagesOnly || plan.SceneAssetQueryPolicy != fineassets.SceneCaptionRanker ||
+			r.Asset < 1 || r.Asset > len(plan.Assets) || ranges[r.Asset].Asset != 0 ||
+			r.Start < lastRange || r.Start >= r.End || r.End > plan.Frames {
+			return errors.New("invalid private image range")
+		}
+		if r.Document != nil && (r.Hero || !fineassets.ValidChapterDocumentJPEG(r.Document.SHA256, r.Document.JPEG)) {
+			return errors.New("private document requires exclusive mode and a verified square JPEG")
+		}
+		a := plan.Assets[r.Asset-1]
+		if a.Motion || r.Start < a.Start || r.Start >= PrivateScenePhotoEnd(plan, a) || r.End < a.End {
+			return errors.New("private image range differs from its source placement")
+		}
+		ranges[r.Asset] = r
+		lastRange = r.End
+	}
+
 	if len(p.Scenes) == 0 || len(p.Scenes) > 300 {
 		return errors.New("invalid scene coverage")
 	}
@@ -337,6 +433,10 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 		}
 		if !validSceneBox(s.Presenter, limits.CanvasHeight, n) {
 			return sceneBoxError(sceneIndex, -1, s.Presenter, limits.CanvasHeight, n)
+		}
+		if s.PrivatePresenterDuringVisual && (!plan.SceneImagesOnly || !PrivateScenePresenterClear(s) || len(s.Layers) != 1 ||
+			(s.Layers[0].Delay == 0 && sceneLayerEnd(s.Layers[0], n) == n)) {
+			return fmt.Errorf("scene %d invalid host-timed private presenter", sceneIndex)
 		}
 		if !sceneColor.MatchString(s.Background) {
 			return fmt.Errorf("scene %d invalid background color", sceneIndex)
@@ -417,7 +517,15 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 					}
 				}
 
-				if plan.SceneImagesOnly && (!scenePrivateImageFits(s, l) || layerEnd > PrivateScenePhotoEnd(plan, a)) {
+				if r, ok := ranges[l.Asset]; ok {
+					if usedRanges[l.Asset] || !scenePrivateImageFits(s, l, r) || layerStart != r.Start || layerEnd != r.End ||
+						s.StartFrame != r.Start || s.EndFrame != r.End {
+						return errors.New("private image carry must cover its exact authorized scene, once")
+					}
+					usedRanges[l.Asset] = true
+					break
+				}
+				if plan.SceneImagesOnly && (!scenePrivateImageFits(s, l, PrivateImageRange{}) || layerEnd > PrivateScenePhotoEnd(plan, a)) {
 					return errors.New("private image requires the fixed photo area, separate presenter and no competing layers or motion")
 				}
 				if s.StartFrame+int64(l.Delay) < a.Start || s.StartFrame+endOffset > a.End {
@@ -452,6 +560,9 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 	if end != plan.Frames {
 		return errors.New("scene program must cover complete timeline")
 	}
+	if len(usedRanges) != len(ranges) {
+		return errors.New("private image carry scene is missing")
+	}
 	return nil
 }
 
@@ -468,8 +579,29 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 	for i, s := range p.SceneProgram.Scenes {
 		t := gsapFrameTime(s.StartFrame)
 		box := s.Presenter
-		fmt.Fprintf(&js, "tl.set('#root',{backgroundColor:'%s'},%s);tl.set('#presenter-wrap',{left:%d,top:%d,width:%d,height:%d,borderRadius:%d,x:0,y:0,z:0,rotationX:0,rotationY:0,rotation:0,scale:1,opacity:1},%s);",
-			s.Background, t, box.X, box.Y, box.W, box.H, box.Radius, t)
+		fmt.Fprintf(&js, "tl.set('#root',{backgroundColor:'%s'},%s);", s.Background, t)
+		setPresenter := func(b SceneBox, at int64) {
+			fmt.Fprintf(&js, "tl.set('#presenter-wrap',{left:%d,top:%d,width:%d,height:%d,borderRadius:%d,x:0,y:0,z:0,rotationX:0,rotationY:0,rotation:0,scale:1,opacity:1},%s);", b.X, b.Y, b.W, b.H, b.Radius, gsapFrameTime(at))
+		}
+		document := privateChapterDocumentScene(p, s)
+		if document != nil {
+			// Hide only the visual wrapper. The one continuous presenter
+			// clip and its narration still own the source clock.
+			fmt.Fprintf(&js, "tl.set('#presenter-wrap',{opacity:0},%s);", t)
+		} else if s.PrivatePresenterDuringVisual {
+			l := s.Layers[0]
+			at := s.StartFrame + int64(l.Delay)
+			until := s.StartFrame + sceneLayerEnd(l, s.EndFrame-s.StartFrame)
+			if at > s.StartFrame {
+				setPresenter(FullScenePresenter(), s.StartFrame)
+			}
+			setPresenter(box, at)
+			if until < s.EndFrame {
+				setPresenter(FullScenePresenter(), until)
+			}
+		} else {
+			setPresenter(box, s.StartFrame)
+		}
 		if box.Entry > 0 {
 			fmt.Fprintf(&js, "tl.fromTo('#presenter-wrap',{rotation:%d,scale:0.8},{rotation:0,scale:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
 				box.Rotation, hfSeconds(int64(box.Entry)), t)
@@ -490,7 +622,11 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			}
 			fmt.Fprintf(b, "<div id=\"%s\" class=\"clip\"%s style=\"left:%dpx;top:%dpx;width:%dpx;height:%dpx;z-index:%d;perspective:800px\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"%d\" data-layout-allow-overlap=\"true\"><div id=\"%s-inner\" style=\"width:100%%;height:100%%;border-radius:%dpx;transform-origin:center;transform-style:preserve-3d;",
 				id, roleAttr, box.X, box.Y, box.W, box.H, 20+l.Depth, hfSeconds(start), hfSeconds(end-start), j+5, id, box.Radius)
-			compileSceneLayerBody(b, l)
+			if document != nil {
+				fmt.Fprintf(b, "overflow:hidden\"><img src=\"assets/%s\" style=\"width:100%%;height:100%%;object-fit:cover\" alt=\"资料图\"></div></div>", editingDocumentFilename(l.Asset-1))
+			} else {
+				compileSceneLayerBody(b, l)
+			}
 			if box.Entry > 0 {
 				fmt.Fprintf(&js, "tl.fromTo('#%s-inner',{x:%d,y:%d,rotation:%d,opacity:0},{x:0,y:0,rotation:0,opacity:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
 					id, l.MoveX, l.MoveY, box.Rotation, hfSeconds(int64(box.Entry)), gsapFrameTime(start))

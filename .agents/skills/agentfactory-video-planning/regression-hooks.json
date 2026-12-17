@@ -1,0 +1,7 @@
+{
+  "schema": "agentfactory.planning-regression-hooks/v1",
+  "hooks": [
+    {"phase": "paragraph_plan", "check": "required_evidence_slots"},
+    {"phase": "compiled_plan", "check": "editorial_regression"}
+  ]
+}

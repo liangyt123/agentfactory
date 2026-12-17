@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/liangyt123/agentfactory/fineassets"
@@ -16,6 +17,12 @@ func EditingAssetQueries(p EditingPlan) ([]fineassets.Query, error) {
 	if !editingSemantic(p.Layout) {
 		return nil, errors.New("assets require a semantic explanatory layout")
 	}
+	if p.SceneAssetQueryPolicy != "" {
+		if p.SceneAssetQueryPolicy != fineassets.SceneCaptionRanker || !p.SceneImagesOnly {
+			return nil, errors.New("invalid scene asset query policy")
+		}
+		return fineassets.SceneCaptionQueries(p.Frames, editingCaptionCues(p))
+	}
 	cards := []fineedit.Cue{}
 	for _, c := range p.Cards {
 		cards = append(cards, fineedit.Cue{Start: c.StartFrame, End: c.EndFrame, Text: c.Text})
@@ -23,6 +30,12 @@ func EditingAssetQueries(p EditingPlan) ([]fineassets.Query, error) {
 	return fineassets.Queries(p.Frames, editingCaptionCues(p), cards)
 }
 func validateEditingAssets(p EditingPlan) error {
+	if p.SceneAssetQueryPolicy != "" {
+		if !editingSemantic(p.Layout) || !p.SceneImagesOnly || p.SceneAssetQueryPolicy != fineassets.SceneCaptionRanker {
+			return errors.New("invalid scene asset query policy")
+		}
+		return fineassets.ValidateSceneCaptionPlacements(p.Frames, editingCaptionCues(p), p.Assets)
+	}
 	if len(p.Assets) == 0 {
 		return nil
 	}
@@ -35,7 +48,8 @@ func validateEditingAssets(p EditingPlan) error {
 	}
 	return fineassets.ValidatePlacements(p.Frames, editingCaptionCues(p), cards, p.Assets)
 }
-func editingAssetFilename(i int) string { return fmt.Sprintf("illustration-%03d.jpg", i+1) }
+func editingAssetFilename(i int) string    { return fmt.Sprintf("illustration-%03d.jpg", i+1) }
+func editingDocumentFilename(i int) string { return fmt.Sprintf("chapter-document-%03d.jpg", i+1) }
 func compileEditingAssets(b *strings.Builder, p EditingPlan) {
 	if p.SceneImagesOnly {
 		return
@@ -59,6 +73,16 @@ func stageEditingAssets(dir string, p EditingPlan) error {
 			return err
 		}
 	}
+	for _, r := range p.PrivateImageRanges {
+		if d := r.Document; d != nil {
+			if r.Hero || r.Asset < 1 || r.Asset > len(p.Assets) || !fineassets.ValidChapterDocumentJPEG(d.SHA256, d.JPEG) {
+				return errors.New("invalid private document staging request")
+			}
+			if err := os.WriteFile(filepath.Join(dir, editingDocumentFilename(r.Asset-1)), d.JPEG, 0600); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p EditingPlan) ([]fineassets.Observation, error) {
@@ -69,30 +93,30 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 			return nil, errors.New("staged illustration changed")
 		}
 	}
-	placements := p.Assets
-	if p.SceneImagesOnly {
-		if p.SceneProgram == nil {
-			return nil, errors.New("scene-bound images require a validated scene program")
-		}
-		placements = nil
-		for _, s := range p.SceneProgram.Scenes {
-			for _, l := range s.Layers {
-				if l.Kind != "image" {
-					continue
-				}
-				a := p.Assets[l.Asset-1]
-				a.Start, a.End = s.StartFrame+int64(l.Delay), s.StartFrame+sceneLayerEnd(l, s.EndFrame-s.StartFrame)
-				placements = append(placements, a)
+	for _, r := range p.PrivateImageRanges {
+		if d := r.Document; d != nil {
+			path := filepath.Join(output, "assets", editingDocumentFilename(r.Asset-1))
+			h, _, err := hashSource(path, fineassets.MaxChapterDocumentJPEG)
+			if err != nil || h != d.SHA256 {
+				return nil, errors.New("staged chapter document changed")
 			}
 		}
 	}
-	x, y := 72, 300
-	if p.SceneImagesOnly {
-		x, y = privatePhotoBox.X, privatePhotoBox.Y
-	}
-	obs, err := fineassets.MeasureAt(ctx, ffmpeg, video, placements, x, y)
+	groups, err := editingAssetMeasurementGroups(p)
 	if err != nil {
 		return nil, err
+	}
+	var obs []fineassets.Observation
+	for _, group := range groups {
+		c := group.crop
+		measurements, err := fineassets.MeasureRect(ctx, ffmpeg, video, group.placements, c.x, c.y, c.w, c.h)
+		if err != nil {
+			return nil, err
+		}
+		obs = append(obs, measurements...)
+	}
+	if p.SceneImagesOnly {
+		sort.SliceStable(obs, func(i, j int) bool { return obs[i].Frame < obs[j].Frame })
 	}
 	for _, o := range obs {
 		if !o.Passed {
@@ -100,4 +124,52 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 		}
 	}
 	return obs, nil
+}
+
+// Separate render crops without resetting the global verification budget.
+type editingAssetCrop struct{ x, y, w, h int }
+
+type editingAssetMeasurementGroup struct {
+	crop       editingAssetCrop
+	placements []fineassets.Placement
+}
+
+func editingAssetMeasurementGroups(p EditingPlan) ([]editingAssetMeasurementGroup, error) {
+	if !p.SceneImagesOnly {
+		return []editingAssetMeasurementGroup{{editingAssetCrop{72, 300, 576, 300}, p.Assets}}, nil
+	}
+	if p.SceneProgram == nil {
+		return nil, errors.New("scene-bound images require a validated scene program")
+	}
+	var groups []editingAssetMeasurementGroup
+	byCrop := make(map[editingAssetCrop]int)
+	count := 0
+	for _, s := range p.SceneProgram.Scenes {
+		for _, l := range s.Layers {
+			if l.Kind != "image" {
+				continue
+			}
+			count++
+			if count > fineassets.MaxPlacements || l.Asset < 1 || l.Asset > len(p.Assets) {
+				return nil, errors.New("invalid scene-bound image verification request")
+			}
+			c := editingAssetCrop{l.Box.X, l.Box.Y, l.Box.W, l.Box.H}
+			at, ok := byCrop[c]
+			if !ok {
+				at = len(groups)
+				byCrop[c] = at
+				groups = append(groups, editingAssetMeasurementGroup{crop: c})
+			}
+			a := p.Assets[l.Asset-1]
+			a.Start, a.End = s.StartFrame+int64(l.Delay), s.StartFrame+sceneLayerEnd(l, s.EndFrame-s.StartFrame)
+			if d := privateChapterDocumentAt(p, l.Asset, a.Start, a.End); d != nil {
+				if l.Box != PrivateChapterDocumentBox() || !fineassets.ValidChapterDocumentJPEG(d.SHA256, d.JPEG) {
+					return nil, errors.New("invalid chapter document measurement request")
+				}
+				a.SHA, a.JPEG = d.SHA256, d.JPEG
+			}
+			groups[at].placements = append(groups[at].placements, a)
+		}
+	}
+	return groups, nil
 }

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
@@ -38,5 +40,44 @@ func TestLocalPauseApprovalNeverDeletesContent(t *testing.T) {
 	approved, skipped, err := localPauseApproval(p, ref)
 	if err != nil || len(approved.IDs) != 1 || approved.IDs[0] != "valid" || len(skipped) != 2 {
 		t.Fatal(approved, skipped, err)
+	}
+}
+
+func TestFixedDirectorGraphRequiresParagraphNode(t *testing.T) {
+	provider, err := newDecisionProvider("external", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.directorSkill = true
+	rule := artifact.Ref{SHA256: strings.Repeat("a", 64), Size: 10, MediaType: "application/json"}
+	catalog := applicationProductionCatalog(nil, productionResources{
+		Source: "unused.mp4", OutputRoot: t.TempDir(), ASRPython: "python3", ASRModel: "/tmp/model", HFExecutable: "/tmp/node",
+		TemplateModel: provider, TemplateRule: &rule,
+	})
+	for _, graph := range []func([]productionHandler) (recipeProposal, error){localVideoGraph, localVideoFineGraph} {
+		p, err := graph(catalog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var chain []string
+		for _, step := range p.Steps {
+			if step.ID == "captions" || step.ID == "paragraph" || step.ID == "editing" || step.ID == "render" {
+				chain = append(chain, step.ID)
+			}
+		}
+		if strings.Join(chain, "/") != "captions/paragraph/editing/render" {
+			t.Fatal("missing mandatory production stage", chain)
+		}
+		if _, err := bindProductionHandlers(p, "video", catalog); err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range p.Steps {
+			if step.ID == "editing" && (len(step.Bindings) != 1 || step.Bindings[0].StepID != "paragraph" || step.Bindings[0].Input != "paragraph_plan") {
+				t.Fatal("editing can bypass paragraph node", step)
+			}
+		}
+	}
+	if _, err := storyboardFromParagraph(context.Background(), nil, hfPlanRecord{}, productionResources{}); err == nil || !strings.Contains(err.Error(), "paragraph node") {
+		t.Fatal("missing stage output did not fail before storyboard", err)
 	}
 }

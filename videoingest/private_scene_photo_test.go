@@ -79,6 +79,16 @@ func TestPrivateScenePhotoActualHyperFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	program, cues, q := privateScenePhotoFixture("观察晶圆制造")
+	expectedFrame := int64(62)
+	if os.Getenv("AF_PRIVATE_TIMED_PHOTO") == "1" {
+		program.Scenes[1].Layers[0].Delay = 24
+		program.Scenes[1].Layers[0].End = 70
+		program.Scenes[1], err = BindPrivatePresenterToVisual(program.Scenes[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectedFrame = 72
+	}
 	p := EditingPlan{SchemaVersion: EditingPlanSchema, SourceSHA256: id.SHA256, SourceDurationMS: id.DurationMS,
 		Frames: frames, FPS: 30, Width: 720, Height: 1280, Layout: "explain-semantic",
 		SceneImagesOnly: true, SceneProgram: &program, Captions: cues,
@@ -98,8 +108,44 @@ func TestPrivateScenePhotoActualHyperFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.VideoFrames != 120 || len(out.Assets) != 1 || !out.Assets[0].Passed || out.Assets[0].Frame != 62 {
+	if out.VideoFrames != 120 || len(out.Assets) != 1 || !out.Assets[0].Passed || out.Assets[0].Frame != expectedFrame {
 		t.Fatalf("render evidence: frames=%d assets=%+v", out.VideoFrames, out.Assets)
 	}
 	t.Logf("rendered frames=%d image=%s observation=%+v", out.VideoFrames, p.Assets[0].SHA, out.Assets[0])
+}
+
+func TestTimedPrivateSceneUsesFullPresenterUntilVerifiedPhoto(t *testing.T) {
+	program, cues, q := privateScenePhotoFixture("Source cue illustrates the foundry")
+	s := program.Scenes[1]
+	s.Layers[0].Delay, s.Layers[0].End = 23, 65
+	got, err := BindPrivatePresenterToVisual(s)
+	if err != nil || !got.PrivatePresenterDuringVisual {
+		t.Fatalf("missing trusted visual timing: %+v %v", got, err)
+	}
+	program.Scenes[1] = got
+	p := EditingPlan{Frames: 120, Captions: cues, Assets: []fineassets.Placement{{Query: q}}, SceneImagesOnly: true, SceneProgram: &program}
+	if err := program.Validate(p); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	compileSceneProgram(&b, p)
+	html := b.String()
+	for _, part := range []string{
+		"left:0,top:0,width:720,height:1280",
+		"left:207,top:72,width:306,height:544",
+		gsapFrameTime(48),
+		gsapFrameTime(90),
+		"data-start=\"" + hfSeconds(48) + "\"",
+	} {
+		if !strings.Contains(html, part) {
+			t.Errorf("missing timed layout fragment %s", part)
+		}
+	}
+	if strings.Index(html, "left:207,top:72,width:306,height:544") > strings.LastIndex(html, "left:0,top:0,width:720,height:1280") {
+		t.Fatal("did not return to the presenter")
+	}
+	p.SceneImagesOnly = false
+	if err := program.Validate(p); err == nil {
+		t.Fatal("non-private scene accepted host-owned private timing")
+	}
 }

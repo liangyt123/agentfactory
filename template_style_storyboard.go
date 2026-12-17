@@ -1,8 +1,6 @@
 package main
 
 import (
-	"strings"
-
 	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 )
@@ -151,24 +149,5 @@ func hasSchematicPanel(s videoingest.Scene) bool {
 }
 
 func publicDirectorStyle(r templaterules.Rule) map[string]any {
-	if r.Style == nil {
-		return nil
-	}
-	s := map[string]any{}
-	if p := r.Style.Palette; p != nil {
-		c := p.Fallback()
-		s["semantic_palette"] = map[string]string{"background": c.Background, "primary": c.Primary, "body": c.Body, "accent": c.Accent}
-	}
-	if a := r.Style.Asset; a != nil {
-		s["asset_role"] = a.Role
-		s["target_trigger"] = a.Trigger
-		s["missing_asset"] = a.Missing
-	}
-	if c := r.Style.Continuity; c != nil {
-		s["continuity"] = strings.ReplaceAll(c.Role, "-", " ")
-		s["target_handoff_frames"] = c.Frames
-		s["handoff_mode"] = c.Mode
-		s["handoff_provenance"] = c.Origin
-	}
-	return s
+	return templaterules.DirectorStyle(r)
 }
