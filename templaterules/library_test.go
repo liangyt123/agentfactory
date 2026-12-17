@@ -121,3 +121,27 @@ func TestConcurrentSameVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestQualityChecksRejectExecutableAndUnreviewedRules(t *testing.T) {
+	ctx := context.Background()
+	p := filepath.Join(t.TempDir(), "quality.sqlite")
+	v := version()
+	v.Rule.QualityChecks = []string{"sh -c echo passed"}
+	if _, err := Register(ctx, p, v); err == nil {
+		t.Fatal("executable text accepted as a quality policy")
+	}
+	v.Rule.QualityChecks = []string{QualityFactImageSpokenAnchor}
+	v.Rule.Mechanisms[0].Progression = "clean-cut"
+	if _, err := Register(ctx, p, v); err == nil {
+		t.Fatal("quality selector accepted without a compatible visual mechanism")
+	}
+	v.Rule.Mechanisms[0].Progression = "reveal-when-supported"
+	first, err := Register(ctx, p, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Resolve(ctx, p, Selection{v.Name, v.Version})
+	if err != nil || got.Digest != first.Digest || len(got.Rule.QualityChecks) != 1 || got.Rule.QualityChecks[0] != QualityFactImageSpokenAnchor {
+		t.Fatalf("could not round-trip quality check: %+v %v", got, err)
+	}
+}

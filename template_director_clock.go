@@ -89,7 +89,7 @@ func normalizedOnset(t string) string {
 func (c directorClock) window(cue int, text string, start, end int64) (directorWindow, bool) {
 	q := c.Cues[cue]
 	v := directorWindow{Cue: cue, Text: text}
-	if text == "" || q.Text == text || !strings.Contains(q.Text, text) || directorUncertainty.MatchString(q.Text) && !directorUncertainty.MatchString(text) {
+	if text == "" || standaloneDirectorOperator(text) || q.Text == text || !strings.Contains(q.Text, text) || directorUncertainty.MatchString(q.Text) && !directorUncertainty.MatchString(text) {
 		return v, false
 	}
 	want := normalizedOnset(text)

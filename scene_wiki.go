@@ -146,3 +146,25 @@ func usedSceneMechanisms(p videoingest.SceneProgram) []string {
 	}
 	return out
 }
+
+// A learning hint can orient observation, but never authorize facts, replace
+// independent visual review or participate in a target render as evidence.
+type learningWikiKey struct{}
+
+func readLearningWiki(ctx context.Context, store artifact.Store, ref *artifact.Ref) (*sceneWikiContext, error) {
+	if ref == nil {
+		return nil, nil
+	}
+	if ref.MediaType != "application/json" || ref.Size > 64<<10 || ref.Validate() != nil {
+		return nil, errors.New("invalid Resource2Skill learning snapshot reference")
+	}
+	raw, err := readProductionBlob(ctx, store, *ref, 64<<10)
+	if err != nil || digest(raw) != ref.SHA256 {
+		return nil, errors.New("Resource2Skill learning snapshot missing or changed")
+	}
+	var hints sceneWikiContext
+	if err := decodeDecision(raw, &hints); err != nil || !hints.valid() {
+		return nil, errors.New("untrusted Resource2Skill learning snapshot")
+	}
+	return &hints, nil
+}

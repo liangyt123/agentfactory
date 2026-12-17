@@ -210,6 +210,26 @@ func Queries(frames int64, captions, cards []fineedit.Cue) ([]Query, error) {
 	}
 	return out, nil
 }
+
+// SceneCaptionRanker is opt-in. Its candidates are the exact complete
+// approved captions, not a decoration cadence or an extra display interval.
+const SceneCaptionRanker = "scene-caption-visual/v1"
+const MaxSceneQueries = 6000
+
+func SceneCaptionQueries(frames int64, captions []fineedit.Cue) ([]Query, error) {
+	if _, err := fineedit.Assess(frames, captions, nil); err != nil {
+		return nil, err
+	}
+	out := make([]Query, 0, len(captions))
+	for _, c := range captions {
+		if !validDescription(c.Text) {
+			return nil, errors.New("invalid source-bound scene cue")
+		}
+		out = append(out, Query{c.Start, c.End, c.Text})
+	}
+	return out, nil
+}
+
 func Texts(l Library, q []Query) []string {
 	out := []string{}
 	for _, a := range l.Assets {
@@ -293,12 +313,19 @@ func Match(l Library, q []Query, e Ledger) ([]Placement, error) {
 	if err := l.Validate(); err != nil {
 		return nil, err
 	}
-	if e.Schema != Schema || (e.Ranker != "" && e.Ranker != VisualRanker) || len(q) > MaxQueries || len(q) != len(e.Queries) {
+	dense := e.Ranker == SceneCaptionRanker
+	visual := e.Ranker == VisualRanker || dense
+	maxQueries := MaxQueries
+	if dense {
+		maxQueries = MaxSceneQueries
+	}
+	if e.Schema != Schema || e.Ranker != "" && !visual || len(q) > maxQueries || len(q) != len(e.Queries) ||
+		dense && (e.Method != "lexical" || e.Motion) {
 		return nil, errors.New("invalid query ledger")
 	}
 	var last int64
 	for i, v := range q {
-		if v != e.Queries[i] || v.Start < last || v.End-v.Start < 60 || v.End-v.Start > 90 || !validDescription(v.Text) {
+		if v != e.Queries[i] || v.Start < last || v.End <= v.Start || !dense && (v.End-v.Start < 60 || v.End-v.Start > 90) || !validDescription(v.Text) {
 			return nil, errors.New("query ledger differs from source")
 		}
 		last = v.End
@@ -324,6 +351,12 @@ func Match(l Library, q []Query, e Ledger) ([]Placement, error) {
 	}
 	out := []Placement{}
 	used := map[string]bool{}
+	type candidate struct {
+		q     Query
+		index int
+		score float64
+	}
+	var candidates []candidate
 	for i, v := range q {
 		best, second := -1.0, -1.0
 		idx := -1
@@ -333,7 +366,7 @@ func Match(l Library, q []Query, e Ledger) ([]Placement, error) {
 			if e.Method == "ollama-local" {
 				s, _ = cosine(e.Vectors[j], e.Vectors[len(l.Assets)+i])
 			}
-			if e.Ranker == VisualRanker && a.Synthetic && !ImageQuality(a.JPEG) {
+			if visual && a.Synthetic && !ImageQuality(a.JPEG) {
 				s = -1
 			}
 			scores[j] = s
@@ -344,27 +377,58 @@ func Match(l Library, q []Query, e Ledger) ([]Placement, error) {
 				second = s
 			}
 		}
-		if e.Ranker == VisualRanker {
+		if visual {
 			idx = rankVisual(l.Assets, scores, idx, threshold)
 		} else if best-second < .06 {
 			idx = -1
 		}
-		if idx < 0 || scores[idx] < threshold || used[l.Assets[idx].ID] {
+		if idx < 0 || scores[idx] < threshold {
+			continue
+		}
+		c := candidate{q: v, index: idx, score: scores[idx]}
+		if dense {
+			candidates = append(candidates, c)
 			continue
 		}
 		a := l.Assets[idx]
-		placement := Placement{Query: v, ID: a.ID, SHA: a.SHA, JPEG: a.JPEG, Score: int(math.Round(scores[idx] * 1000)), Synthetic: a.Synthetic, Motion: e.Motion}
-		if e.Ranker == VisualRanker {
-			placement.Quality = QualityScore(a.JPEG)
+		if used[a.ID] {
+			continue
 		}
+		placement := makePlacement(v, a, c.score, e.Motion, visual)
 		out = append(out, placement)
 		used[a.ID] = true
 		if len(out) == MaxPlacements {
 			break
 		}
 	}
+	if dense {
+		// Never let a weaker early mention consume an asset whose own caption
+		// matches much more closely. Retain the strict ambiguity threshold,
+		// and return chronological order for repeatable scene IDs.
+		sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
+		for _, c := range candidates {
+			a := l.Assets[c.index]
+			if used[a.ID] {
+				continue
+			}
+			out = append(out, makePlacement(c.q, a, c.score, false, true))
+			used[a.ID] = true
+			if len(out) == MaxPlacements {
+				break
+			}
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
+	}
 	return out, nil
 }
+func makePlacement(q Query, a Asset, score float64, motion, visual bool) Placement {
+	p := Placement{Query: q, ID: a.ID, SHA: a.SHA, JPEG: a.JPEG, Score: int(math.Round(score * 1000)), Synthetic: a.Synthetic, Motion: motion}
+	if visual {
+		p.Quality = QualityScore(a.JPEG)
+	}
+	return p
+}
+
 func ValidatePlacements(frames int64, captions, cards []fineedit.Cue, p []Placement) error {
 	if len(p) == 0 {
 		return nil
@@ -373,6 +437,18 @@ func ValidatePlacements(frames int64, captions, cards []fineedit.Cue, p []Placem
 	if err != nil {
 		return err
 	}
+	return validatePlacements(q, p, false)
+}
+
+func ValidateSceneCaptionPlacements(frames int64, captions []fineedit.Cue, p []Placement) error {
+	q, err := SceneCaptionQueries(frames, captions)
+	if err != nil {
+		return err
+	}
+	return validatePlacements(q, p, true)
+}
+
+func validatePlacements(q []Query, p []Placement, dense bool) error {
 	allowed := map[Query]bool{}
 	for _, v := range q {
 		allowed[v] = true
@@ -383,7 +459,7 @@ func ValidatePlacements(frames int64, captions, cards []fineedit.Cue, p []Placem
 	var last int64
 	seen := map[string]bool{}
 	for _, a := range p {
-		if !allowed[a.Query] || a.Start < last || !idPattern.MatchString(a.ID) || seen[a.ID] || a.Score < 240 || a.Score > 1000 || a.Quality < 0 || a.Quality > 1000 || !ValidImage(a.SHA, a.JPEG) {
+		if dense && a.Motion || !allowed[a.Query] || a.Start < last || !idPattern.MatchString(a.ID) || seen[a.ID] || a.Score < 240 || a.Score > 1000 || a.Quality < 0 || a.Quality > 1000 || !ValidImage(a.SHA, a.JPEG) {
 			return errors.New("invalid source-bound asset placement")
 		}
 		last = a.End

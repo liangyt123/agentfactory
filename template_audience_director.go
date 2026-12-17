@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"regexp"
 	"sort"
 	"strings"
@@ -11,9 +12,10 @@ import (
 
 const audienceStoryboardPolicyV1 = "audience-structure/v1"
 const audienceStoryboardPolicy = "audience-structure/v2"
+const audienceSkillStoryboardPolicy = "audience-skill/v1"
 
 func isAudienceStoryboardPolicy(p string) bool {
-	return p == audienceStoryboardPolicy || p == audienceStoryboardPolicyV1 || p == styledStoryboardPolicy
+	return p == audienceStoryboardPolicy || p == audienceStoryboardPolicyV1 || p == styledStoryboardPolicy || p == audienceSkillStoryboardPolicy
 }
 
 type audienceParagraph struct {
@@ -83,30 +85,45 @@ func audienceParagraphs(p videoingest.EditingPlan, slots []sceneSlot) []audience
 }
 
 func audienceContext(rule ruleEvidence, p videoingest.EditingPlan, slots []sceneSlot) map[string]any {
-	relative := rule.Selection.Rule
-	relative.Style = nil
-	relative.Narrative = nil // Never send private reference evidence to a director.
-	if rule.Selection.Rule.Style != nil {
-		relative.Details = append([]templaterules.Detail(nil), relative.Details...)
-		for i := range relative.Details {
-			relative.Details[i].Stills = nil
-		}
-	}
+	// The Studio pins these same projections as the version's executable
+	// style. Neither contains the private reference evidence.
+	relative := templaterules.DirectorHints(rule.Selection.Rule)
 	context := map[string]any{"template_rule": relative, "template_rule_version": rule.Selection.Name + "@" + rule.Selection.Version.Version,
 		"rule_digest": rule.Selection.Digest, "paragraph_objectives": audienceParagraphs(p, slots), "slots": slots}
-	if s := publicDirectorStyle(rule.Selection.Rule); s != nil {
+	if s := templaterules.DirectorStyle(rule.Selection.Rule); s != nil {
 		context["executable_style"] = s
 	}
 	if n := rule.Selection.Rule.Narrative; n != nil && n.Policy == templaterules.NarrativeFusedOpening && len(slots) > 0 && slots[0].StartFrame < 750 {
 		context["verified_opening_transfer"] = map[string]any{
 			"roles": n.Steps,
-			"rule":  "Use only for target opening slots and only where approved target narration supports the same discourse role. Preserve a single underlying subject with authorized target assets; if none, stay on presenter. Preparatory cues may orient the viewer but must never reveal a later fact. No template visual clocks, topics or evidence are target inputs; never force an absent role.",
+			"rule":  "Use only for target opening slots and only where approved target narration supports the same discourse role. Preserve a single underlying subject with authorized target assets; if none, stay on presenter only for optional or unmatched roles; a selected required visual must be resolved by the host. Preparatory cues may orient the viewer but must never reveal a later fact. No template visual clocks, topics or evidence are target inputs; never force an absent role.",
 		}
 	}
 	return context
 }
 
-const audienceDirectorInstruction = `DIRECTOR CONTRACT: optimize for the viewer learning the new subject, not for similarity in topic or frame-by-frame copying. The fixed template_rule supplies transferable cadence, visual roles, and reviewed nonbinding structural hints; it supplies zero facts about the target. Prefer subject-specific original geometry or authorized assets to a stock panel. Maintain the same recognizable object/rows across neighboring shots when the same point continues; reveal a new element at its approved word window, retire it on a topic change or at its evidenced interval. Match source qualifications and negation. An empty speaker-led scene is the correct answer when there is no explanatory visual, not an excuse to make a card with a single restated noun. The last output remains a typed design array; never return rationale. `
+//go:embed .agents/skills/agentfactory-video-storyboard/references/audience-director.v1.md
+var audienceDirectorInstruction string
+
+//go:embed .agents/skills/agentfactory-video-storyboard/references/audience-director.v2.md
+var audienceDirectorSkillInstruction string
+
+//go:embed .agents/skills/agentfactory-video-rhythm/references/rhythm-plan.v1.md
+var editorialRhythmSkillInstruction string
+
+// Shape only. IDs, boxes and intervals in generated results come from the
+// actual request; private-photo rules may constrain them further.
+const audienceDirectorImageExample = `[{"slot_id":1,"presenter":{"x":180,"y":0,"width":360,"height":640,"radius":0,"entry_rotation":0,"entry_frames":0},"background":"#17212B","layers":[{"kind":"image","box":{"x":60,"y":650,"width":600,"height":320,"radius":0,"entry_rotation":0,"entry_frames":0},"color":"#FFFFFF","text":"","delay_frames":0,"entry_x":0,"entry_y":0,"end_offset":48,"asset_index":1}]}]`
+
+func audienceDirectorPromptPrefix(skill bool) string {
+	instruction := audienceDirectorInstruction
+	if skill {
+		instruction = editorialRhythmSkillInstruction + "\n" + audienceDirectorSkillInstruction +
+			"\nApply only workflow routes supported by the approved target cues. A route is editorial guidance, not authorization to call tools or bypass checks.\nValid staged-image result example (shape only): \n" + audienceDirectorImageExample +
+			"\nUse the real slot, actual staged asset_index, and relative allowed window. The layer box is nested, and private-photo constraints supersede this example.\n"
+	}
+	return instruction + "\n" + audiencePreRenderInstruction + "\nEach staged asset description identifies its actual contents. The matched_cue field is only a retrieval hint: never use it as the image caption, never show a different number or claim, and do not present a synthetic source as documentary evidence.\n"
+}
 
 type processStages struct {
 	Intro, Side, Stack directorWindow
@@ -286,6 +303,11 @@ func (c directorClock) audienceStoryboard(slots []sceneSlot, rule templaterules.
 }
 func (c directorClock) audienceStoryboardForPolicy(slots []sceneSlot, rule templaterules.Rule, policy string) map[int]reservedStoryboardShot {
 	out := c.storyboard(sourceBranchPolicy, slots)
+	if policy == audienceSkillStoryboardPolicy {
+		// The Skill owns the interpretation of topic-specific examples;
+		// independently source-bound measured/ordered branches stay trusted.
+		return out
+	}
 	suited := false
 	for _, m := range rule.Mechanisms {
 		if (m.Structure == "presenter-with-graphic" || m.Structure == "full-graphic") && m.Role == "explain" {

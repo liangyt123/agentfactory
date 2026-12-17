@@ -111,6 +111,25 @@ func TestRoughCutRealFFmpeg(t *testing.T) {
 	if err != nil || len(plan.Candidates) != 1 {
 		t.Fatalf("fixture planning failed: %v %v", plan.Candidates, err)
 	}
+	keepDirectory := filepath.Join(dir, "keep-render")
+	keep, err := RenderRoughCut(ctx, source, keepDirectory, tools, plan, nil)
+	if err != nil || keep.VideoSHA256 == identity.SHA256 ||
+		!strings.Contains(strings.Join(keep.Limitations, " "), "Normalized no-edit remux") {
+		t.Fatalf("expected independently verified stream-copy artifact, got: %+v, %v", keep, err)
+	}
+	candidate := filepath.Join(keepDirectory, "roughcut.mp4")
+	preview, err := RenderRoughCutAudioPreview(ctx, source, filepath.Join(dir, "exact-preview.m4a"), tools, plan, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	measured, err := MeasureASRAudioInput(ctx, candidate, tools)
+	if err != nil || !preview.EqualAudio(measured) {
+		t.Fatalf("preview→video ASR samples differ for exact no-edit: %v", err)
+	}
+	audio, err := VerifyRetainedAudio(ctx, source, candidate, tools, plan, nil, keep)
+	if err != nil || !audio.Passed || audio.FailedBlocks != 0 {
+		t.Fatalf("original audio did not survive a no-edit roughcut: %+v, %v", audio, err)
+	}
 	dest := filepath.Join(dir, "output")
 	out, err := RenderRoughCut(ctx, source, dest, tools, plan, []string{plan.Candidates[0].ID})
 	if err != nil {

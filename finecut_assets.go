@@ -16,14 +16,19 @@ import (
 )
 
 type fineAssetConfig struct {
-	Library          artifact.Ref `json:"library"`
-	Model            string       `json:"model,omitempty"`
-	Endpoint         string       `json:"endpoint,omitempty"`
-	MaxCalls         int          `json:"max_calls,omitempty"`
-	CommonsUserAgent string       `json:"commons_user_agent,omitempty"`
-	Generate         bool         `json:"generate,omitempty"`
-	Motion           bool         `json:"motion,omitempty"`
-	SceneOnly        bool         `json:"scene_only,omitempty"`
+	Library          artifact.Ref  `json:"library"`
+	Model            string        `json:"model,omitempty"`
+	Endpoint         string        `json:"endpoint,omitempty"`
+	MaxCalls         int           `json:"max_calls,omitempty"`
+	CommonsUserAgent string        `json:"commons_user_agent,omitempty"`
+	Generate         bool          `json:"generate,omitempty"`
+	Motion           bool          `json:"motion,omitempty"`
+	SceneOnly        bool          `json:"scene_only,omitempty"`
+	SceneCueCoverage bool          `json:"scene_cue_coverage,omitempty"`
+	RevealApproval   *artifact.Ref `json:"reveal_approval,omitempty"`
+
+	CarryApproval *artifact.Ref `json:"carry_approval,omitempty"`
+	ParagraphPlan *artifact.Ref `json:"paragraph_visual_plan,omitempty"`
 
 	ImageProvider      string `json:"image_provider,omitempty"`
 	ImageEndpoint      string `json:"image_endpoint,omitempty"`
@@ -32,12 +37,15 @@ type fineAssetConfig struct {
 	ImageLocalCaptions bool   `json:"image_local_captions,omitempty"`
 }
 type fineAssetEvidence struct {
-	Schema      string                   `json:"schema"`
-	Library     artifact.Ref             `json:"library"`
-	Base        artifact.Ref             `json:"base"`
-	Ledger      fineassets.Ledger        `json:"ledger"`
-	Acquisition []fineassets.Acquisition `json:"acquisition,omitempty"`
-	SceneOnly   bool                     `json:"scene_only,omitempty"`
+	Schema         string                   `json:"schema"`
+	Library        artifact.Ref             `json:"library"`
+	Base           artifact.Ref             `json:"base"`
+	Ledger         fineassets.Ledger        `json:"ledger"`
+	Acquisition    []fineassets.Acquisition `json:"acquisition,omitempty"`
+	SceneOnly      bool                     `json:"scene_only,omitempty"`
+	RevealApproval *artifact.Ref            `json:"reveal_approval,omitempty"`
+	CarryApproval  *artifact.Ref            `json:"carry_approval,omitempty"`
+	ParagraphPlan  *artifact.Ref            `json:"paragraph_visual_plan,omitempty"`
 }
 
 func configuredImageGenerator(c fineAssetConfig) (fineassets.ImageGenerator, error) {
@@ -55,7 +63,13 @@ func privateEditingImageOnly(c fineAssetConfig) bool {
 }
 
 func validateFineAssetConfig(c fineAssetConfig) error {
-	if c.SceneOnly && !privateEditingImageOnly(c) {
+	if c.ParagraphPlan != nil && (!c.SceneOnly || !c.SceneCueCoverage || c.RevealApproval == nil || c.ParagraphPlan.Validate() != nil) {
+		return errors.New("paragraph visual plan requires exact scene staging and pinned word evidence")
+	}
+	if c.RevealApproval != nil && (!c.SceneCueCoverage || c.RevealApproval.Validate() != nil) {
+		return errors.New("image reveal approval requires exact caption staging and a valid local proof")
+	}
+	if (c.SceneOnly || c.SceneCueCoverage) && (!privateEditingImageOnly(c) || !c.SceneOnly) {
 		return errors.New("scene-bound image replacement accepts only an explicit private image library")
 	}
 	if c.ImageProvider == "" {
@@ -108,7 +122,11 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 			return base, err
 		}
 	}
-	q, err := videoingest.EditingAssetQueries(base.Plan)
+	ranker := fineassets.VisualRanker
+	if c.SceneCueCoverage {
+		ranker = fineassets.SceneCaptionRanker
+	}
+	q, err := fineAssetQueries(base.Plan, c.SceneOnly, ranker)
 	if err != nil {
 		return base, err
 	}
@@ -147,7 +165,7 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 		}
 		acquisition = append(acquisition, generated...)
 	}
-	ledger := fineassets.Ledger{Schema: fineassets.Schema, Method: "lexical", Ranker: fineassets.VisualRanker, Motion: c.Motion, Queries: q}
+	ledger := fineassets.Ledger{Schema: fineassets.Schema, Method: "lexical", Ranker: ranker, Motion: c.Motion, Queries: q}
 	if c.Model != "" && len(lib.Assets) != 0 && len(q) != 0 {
 		provider, err := newLocalCutEmbedder(c.Endpoint)
 		if err != nil {
@@ -186,13 +204,16 @@ func buildFineAssetPlan(ctx context.Context, store artifact.Store, base hfPlanRe
 	if err != nil {
 		return base, err
 	}
-	e, err := saveJSON(ctx, store, fineAssetEvidence{Schema: fineassets.Schema, Library: libraryRef, Base: baseRef, Ledger: ledger, Acquisition: acquisition, SceneOnly: c.SceneOnly})
+	e, err := saveJSON(ctx, store, fineAssetEvidence{Schema: fineassets.Schema, Library: libraryRef, Base: baseRef, Ledger: ledger, Acquisition: acquisition, SceneOnly: c.SceneOnly, RevealApproval: c.RevealApproval, CarryApproval: c.CarryApproval, ParagraphPlan: c.ParagraphPlan})
 	if err != nil {
 		return base, err
 	}
 	base.AssetEvidence = &e
 	base.Plan.Assets = placements
 	base.Plan.SceneImagesOnly = c.SceneOnly
+	if c.SceneCueCoverage {
+		base.Plan.SceneAssetQueryPolicy = ranker
+	}
 	return base, base.Plan.Validate()
 }
 
@@ -214,7 +235,10 @@ func replayFineAssets(ctx context.Context, store artifact.Store, base hfPlanReco
 	if err != nil {
 		return base, err
 	}
-	q, err := videoingest.EditingAssetQueries(base.Plan)
+	if e.Ledger.Ranker == fineassets.SceneCaptionRanker && (len(e.Acquisition) != 0 || len(lib.Assets) == 0) {
+		return base, errors.New("dense scene staging requires a nonempty private library and no acquisition")
+	}
+	q, err := fineAssetQueries(base.Plan, e.SceneOnly, e.Ledger.Ranker)
 	if err != nil {
 		return base, err
 	}
@@ -224,7 +248,21 @@ func replayFineAssets(ctx context.Context, store artifact.Store, base hfPlanReco
 	}
 	base.AssetEvidence = &ref
 	base.Plan.SceneImagesOnly = e.SceneOnly
+	if e.Ledger.Ranker == fineassets.SceneCaptionRanker {
+		base.Plan.SceneAssetQueryPolicy = e.Ledger.Ranker
+	}
 	return base, base.Plan.Validate()
+}
+
+func fineAssetQueries(plan videoingest.EditingPlan, sceneOnly bool, ranker string) ([]fineassets.Query, error) {
+	if ranker == fineassets.SceneCaptionRanker {
+		if !sceneOnly {
+			return nil, errors.New("dense scene staging requires scene-only images")
+		}
+		plan.SceneImagesOnly = true
+		plan.SceneAssetQueryPolicy = ranker
+	}
+	return videoingest.EditingAssetQueries(plan)
 }
 
 // Empty acquisition is an explicit no-image outcome, not missing evidence.

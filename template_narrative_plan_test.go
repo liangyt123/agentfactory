@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/jpeg"
 	"path/filepath"
@@ -95,8 +96,11 @@ func TestNarrativeEvidenceAndTypedPlan(t *testing.T) {
 		t.Fatalf("%+v %v", plan, err)
 	}
 	missed, err := compileNarrativePlan(target, a, opened, nil)
-	if err != nil || len(missed.Skipped) != 2 || missed.Skipped[0].Reason != "no_verified_subject_asset" {
-		t.Fatalf("%+v %v", missed, err)
+	var blocked *narrativeAssetBlocked
+	if !errors.As(err, &blocked) || blocked.Code != "missing_required_asset" ||
+		blocked.Rule != "lesson@1" || blocked.Role != "reported_claim" || blocked.Cue != 1 ||
+		blocked.AssetID != "site" || len(missed.Shots) != 0 {
+		t.Fatalf("missing required asset must block without a partial plan: %+v, %v", missed, err)
 	}
 	noPivot := a
 	noPivot.Beats = []narrativeAnnotation{a.Beats[0], a.Beats[1], a.Beats[3]}

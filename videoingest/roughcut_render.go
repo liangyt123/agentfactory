@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -163,6 +164,17 @@ func RoughCutFilter(edl RoughCutEDL) (string, error) {
 }
 
 func RenderRoughCut(ctx context.Context, source, outputDir string, tools FFmpegToolchain, plan RoughCutPlan, ids []string) (RoughCutReceipt, error) {
+	return renderRoughCut(ctx, source, outputDir, tools, plan, ids, false)
+}
+
+// PreserveNormalizedKeepRoughCut is only for a separately requested
+// no-edit experiment on an already-normalized 30fps source with one AAC
+// track. It never falls back to encoding or accepts a genuine cut.
+func PreserveNormalizedKeepRoughCut(ctx context.Context, source, outputDir string, tools FFmpegToolchain, plan RoughCutPlan, ids []string) (RoughCutReceipt, error) {
+	return renderRoughCut(ctx, source, outputDir, tools, plan, ids, true)
+}
+func renderRoughCut(ctx context.Context, source, outputDir string, tools FFmpegToolchain, plan RoughCutPlan, ids []string, copySource bool) (RoughCutReceipt, error) {
+
 	var out RoughCutReceipt
 	edl, err := BuildRoughCutEDL(plan, ids)
 	if err != nil {
@@ -172,6 +184,21 @@ func RenderRoughCut(ctx context.Context, source, outputDir string, tools FFmpegT
 	if err != nil || identity != plan.Source {
 		return out, errors.New("render source identity mismatch")
 	}
+	remuxSource := !copySource && fullRoughCutKeep(plan, edl, ids) && canRemuxNormalizedRoughCut(ctx, source, tools, identity, edl)
+	if copySource {
+		if !fullRoughCutKeep(plan, edl, ids) {
+			return out, errors.New("exact source retention is allowed only for an empty no-edit EDL")
+		}
+		_, frames, e := InspectEditingSource(ctx, source, tools)
+		if e != nil || frames != edl.SourceFrames {
+			return out, errors.New("exact source retention requires a normalized 30fps source")
+		}
+		ledger, e := narrationProbe(ctx, tools, source, true)
+		if e != nil || !exactNarrationScope(ledger) {
+			return out, errors.New("exact source retention requires one original AAC narration track")
+		}
+	}
+
 	// Plans are untrusted inputs even when this API is called directly.
 	selected := map[string]bool{}
 	for _, id := range ids {
@@ -231,10 +258,31 @@ func RenderRoughCut(ctx context.Context, source, outputDir string, tools FFmpegT
 	}()
 	video := filepath.Join(outputDir, "roughcut.mp4")
 	ffmpeg, _ := tools.binaries()
-	_, _, err = runProcess(ctx, ffmpeg, []string{"-protocol_whitelist", "file,pipe", "-hide_banner", "-loglevel", "error", "-nostdin", "-n",
-		"-copyts", "-start_at_zero", "-i", source, "-filter_complex_threads", "1", "-filter_complex", filter,
-		"-map", "[v]", "-map", "[a]", "-r", "30", "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-ar", "48000", "-movflags", "+faststart", video}, maxProcessOutput)
+	if copySource {
+		var in *os.File
+		var f *os.File
+		in, err = os.Open(source)
+		if err == nil {
+			f, err = os.OpenFile(video, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			if err == nil {
+				var n int64
+				n, err = io.Copy(f, io.LimitReader(in, defaultMaxSource+1))
+				err = errors.Join(err, f.Close())
+				if err == nil && n != identity.SizeBytes {
+					err = errors.New("retained source bytes changed during copy")
+				}
+			}
+			err = errors.Join(err, in.Close())
+		}
+	} else if remuxSource {
+		err = remuxNormalizedRoughCut(ctx, source, video, tools)
+	} else {
+		_, _, err = runProcess(ctx, ffmpeg, []string{"-protocol_whitelist", "file,pipe", "-hide_banner", "-loglevel", "error", "-nostdin", "-n",
+			"-copyts", "-start_at_zero", "-i", source, "-filter_complex_threads", "1", "-filter_complex", filter,
+			"-map", "[v]", "-map", "[a]", "-r", "30", "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-ar", "48000", "-movflags", "+faststart", video}, maxProcessOutput)
+	}
+
 	if err != nil {
 		return out, err
 	}
@@ -278,6 +326,10 @@ func RenderRoughCut(ctx context.Context, source, outputDir string, tools FFmpegT
 	if err != nil {
 		return out, err
 	}
+	if copySource && videoHash != identity.SHA256 {
+		return out, errors.New("retained source file changed; packet and PCM identity are not proven")
+	}
+
 	subtitleHash, _, err := hashSource(subtitle, 8<<20)
 	if err != nil {
 		return out, err
@@ -291,6 +343,13 @@ func RenderRoughCut(ctx context.Context, source, outputDir string, tools FFmpegT
 		VideoMS: int64(math.Round(vsec * 1000)), AudioMS: int64(math.Round(asec * 1000)), ResidualQuiet: residual,
 		Limitations: []string{"Frame and stream checks do not prove local lip synchronization or transcript accuracy.",
 			"Residual quiet is advisory and may be intentional. Re-ASR and semantic seam review remain required for final acceptance."}}
+	if copySource {
+		out.Limitations = append(out.Limitations, "Exact no-edit retention: complete file bytes matched the original normalized input; narration AAC and PCM are unchanged.")
+	}
+	if remuxSource {
+		out.Limitations = append(out.Limitations, "Normalized no-edit remux: AAC packet payloads, timing and decoded narration were independently matched to the source.")
+	}
+
 	raw, err = json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return out, err

@@ -23,14 +23,16 @@ const decisionLimit = 1 << 20
 // The external host is the intelligence provider. StepHarbor still owns all
 // scheduling and domain validators own acceptance. No implicit network calls.
 type decisionProvider struct {
-	bridge  *decisionBridge
-	replay  *decisionReplay
-	kind    string
-	local   *llm.ChatConfig
-	root    string
-	wait    time.Duration
-	counter atomic.Uint64
-	pending atomic.Int64
+	bridge        *decisionBridge
+	replay        *decisionReplay
+	kind          string
+	local         *llm.ChatConfig
+	root          string
+	wait          time.Duration
+	counter       atomic.Uint64
+	pending       atomic.Int64
+	singleAttempt bool
+	directorSkill bool
 }
 
 func newDecisionProvider(kind string, wait time.Duration) (*decisionProvider, error) {
@@ -314,6 +316,9 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 					}
 					fmt.Fprintf(os.Stderr, "Rejected prior decision replayed as repair context: id=%s purpose=%s\n", id, purpose)
 				}
+				if p.singleAttempt {
+					return out, fmt.Errorf("external decision rejected; single-attempt contract: %w", validationErr)
+				}
 				if repair != nil {
 					return out, fmt.Errorf("external decision rejected after one bounded repair: %w", validationErr)
 				}
@@ -444,6 +449,9 @@ func decideJSON[T any](ctx context.Context, p *decisionProvider, purpose, prompt
 	}
 	if validationErr := validate(out); validationErr != nil {
 		observeDirectorRejection(ctx)
+		if p.singleAttempt {
+			return out, fmt.Errorf("local decision rejected; single-attempt contract: %w", validationErr)
+		}
 		previous, marshalErr := json.Marshal(out)
 		if marshalErr != nil {
 			return out, validationErr

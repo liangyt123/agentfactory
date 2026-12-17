@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/liangyt123/agentfactory/templaterules"
 )
 
 const videoWorkflowStateFile = "step-harbor-state.json"
@@ -114,6 +116,17 @@ func videoTemplatePlanningRunID(database string, proposal recipeProposal, inputs
 	identity["caption_resolution"] = resources.CaptionResolution
 	identity["asr_model_dir"] = resources.ASRModel
 	identity["asr_python"] = resources.ASRPython
+	if resources.TemplateRule != nil && resources.ReplicaApproval == nil && resources.ObservedReveal == nil {
+		identity["audience_director_prompt_sha256"] = digest([]byte(audienceDirectorInstruction))
+		if resources.TemplateModel != nil && resources.TemplateModel.directorSkill {
+			identity["storyboard_policy"] = audienceSkillStoryboardPolicy
+			identity["paragraph_plan"] = resources.ParagraphPlan
+			identity["paragraph_skill_sha256"] = digest([]byte(paragraphDecisionPrompt()))
+			identity["template_workflow_schema"] = templaterules.WorkflowSkillSchema
+			identity["audience_director_prompt_sha256"] = digest([]byte(
+				audienceDirectorPromptPrefix(true) + scenePlannerVisualInstruction + compactSceneFallbackInstruction))
+		}
+	}
 	if provider := resources.TemplateModel; provider != nil && provider.bridge != nil {
 		identity["decision_bridge_sha256"] = provider.bridge.configDigest
 	}

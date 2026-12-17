@@ -135,3 +135,23 @@ func TestVideoWorkflowDatabaseSurvivesFailureBeforeChildState(t *testing.T) {
 		t.Fatalf("lost the durable owner through an interrupted child: %s, %v", got, err)
 	}
 }
+
+func TestVideoTemplateSkillDoesNotReuseDefaultPlanningIdentity(t *testing.T) {
+	db := filepath.Join(t.TempDir(), videoWorkflowDatabaseFile)
+	ref := &artifact.Ref{SHA256: strings.Repeat("a", 64), Size: 4, MediaType: "application/json"}
+	scope := map[string]any{"template_rule": ref}
+	identify := func(useSkill bool) string {
+		t.Helper()
+		id, err := videoTemplatePlanningRunID(db, recipeProposal{}, nil, scope, productionResources{
+			TemplateRule: ref, TemplateModel: &decisionProvider{kind: "external", directorSkill: useSkill},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	ordinary, scoped := identify(false), identify(true)
+	if ordinary == scoped || ordinary != identify(false) || scoped != identify(true) {
+		t.Fatal("director Skill must have a stable planning identity distinct from the fixed-rule default")
+	}
+}

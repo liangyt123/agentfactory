@@ -64,9 +64,14 @@ func normalizeNarrativeCoverage(p *narrativePlan, frames int64) error {
 			continue
 		}
 		if s.Role == "reframe" {
-			// Clipping cannot turn an intervening full presenter slot into a
-			// same-asset motion. Require the prior rendered slot still has that asset.
-			if len(out) == 0 || out[len(out)-1].Role != "reported_claim" || out[len(out)-1].AssetID != s.AssetID || out[len(out)-1].AssetSHA256 != s.AssetSHA256 {
+			// A live handoff needs adjacency. A recall after speaker-only
+			// coverage is a fresh cut, never an interpolation across that gap.
+			adjacent := len(out) > 0 && sameNarrativeSubject(out[len(out)-1], s)
+			recalled := !adjacent && s.subjectRecall && len(out) >= 2 &&
+				out[len(out)-1].Role == "fallback" && sameNarrativeSubject(out[len(out)-2], s)
+			if recalled {
+				s.Handoff, s.HandoffFrames = "same_subject_recall_cut", 0
+			} else if !adjacent {
 				short = append(short, narrativeSkip{s.Role, "no_adjacent_bound_subject_after_clipping"})
 				s = narrativeFallback(s.Start, s.End)
 				if len(out) > 0 && out[len(out)-1].Role == "fallback" {
@@ -82,4 +87,9 @@ func normalizeNarrativeCoverage(p *narrativePlan, frames int64) error {
 	p.Shots = out
 	p.Skipped = append(p.Skipped, short...)
 	return nil
+}
+
+func sameNarrativeSubject(report, pivot narrativeShot) bool {
+	return report.Role == "reported_claim" && report.AssetID != "" &&
+		report.AssetID == pivot.AssetID && report.AssetSHA256 != "" && report.AssetSHA256 == pivot.AssetSHA256
 }

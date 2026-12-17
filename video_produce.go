@@ -55,6 +55,7 @@ type localVideoRun struct {
 	CaptionHypotheses         *artifact.Ref           `json:"caption_hypotheses,omitempty"`
 	ReusedRoughcut            *artifact.Ref           `json:"reused_roughcut_attempt,omitempty"`
 	ResumedFrom               string                  `json:"resumed_from,omitempty"`
+	ObservedExperiment        map[string]any          `json:"observed_experiment,omitempty"`
 	stageStartedAt            time.Time
 }
 
@@ -222,9 +223,19 @@ func localVideoGraph(catalog []productionHandler) (recipeProposal, error) {
 		add("decision", "roughcut_decision", nil, req("plan"), req("approval")),
 		add("roughcut", "roughcut_render", []string{"decision"}, link("decision", "decision", "decision")),
 		add("reasr", "roughcut_reasr", []string{"roughcut"}, link("media", "roughcut", "media")),
-		add("editing", "hyperframes_plan", []string{"roughcut", "reasr"}, link("media", "roughcut", "media"), link("transcript", "reasr", "transcript"), req("title"), req("layout")),
-		add("render", "hyperframes_render", []string{"editing"}, link("editing_plan", "editing", "editing_plan")),
 	)
+	planArgs := []recipeBinding{link("media", "roughcut", "media"), link("transcript", "reasr", "transcript"), req("title"), req("layout")}
+	if _, required := byID["paragraph_visual_plan"]; required {
+		err = errors.Join(err,
+			add("captions", "video_caption_prepare", []string{"roughcut", "reasr"}, planArgs...),
+			add("paragraph", "paragraph_visual_plan", []string{"captions"}, link("caption_plan", "captions", "caption_plan")),
+			add("editing", "video_storyboard_from_paragraph", []string{"paragraph"}, link("paragraph_plan", "paragraph", "paragraph_plan")),
+		)
+	} else {
+		err = errors.Join(err, add("editing", "hyperframes_plan", []string{"roughcut", "reasr"}, planArgs...))
+	}
+	err = errors.Join(err, add("render", "hyperframes_render", []string{"editing"}, link("editing_plan", "editing", "editing_plan")))
+
 	if err != nil {
 		return p, err
 	}
@@ -237,6 +248,19 @@ func runVideoProduce(args []string) (retErr error) {
 	template := fs.String("template", "", "private reference video for measured experimental scene planning")
 	templateRule := fs.String("template-rule", "", "use immutable name@version instead of measuring a template")
 	templateRuleDB := fs.String("template-rule-db", "", "application-level SQLite rule library")
+	directorSkill := fs.Bool("director-skill", false, "use the fixed-rule director Skill for source-bound storyboard planning")
+	replicaComparison := fs.String("replica-comparison-approval", "", "immutable reviewed comparison approval ref; fresh template run with no scene repairs")
+	observedReveal := fs.Bool("observed-reveal-experiment", false, "explicit source-bound candidate-only overview reveal using the selected SQLite observed principle")
+	observedVoice := fs.String("approved-synthetic-narration", "", "approved exact text for the fixed synthetic source, audited against original ASR")
+	observedASR := fs.String("observed-original-asr", "", "actual original ASR JSON bound by the approved voice receipt")
+
+	observedWindowApproval := fs.String("observed-window-sources", "", "narration-bound official sources for supported evidence windows")
+	observedWindowDir := fs.String("observed-window-files", "", "directory of approved official evidence files named by SHA")
+	observedFactApproval := fs.String("observed-facts-approval", "", "pin local official PDF page and date to the scoped narration")
+	observedFactPDF := fs.String("observed-facts-pdf", "", "local approved exact official statement PDF")
+	observedCache := fs.String("observed-exact-reasr-cache", "", "optional previously measured re-ASR receipt for exact-byte keep only")
+	observedPriorASR := fs.String("observed-prior-reasr-json", "", "exact earlier measured re-ASR transcript named by the cache receipt")
+
 	templateKnowledgePath := fs.String("template-knowledge-facts", "", "absolute JSON file of promoted Knowledge artifact refs from the same artifact store")
 	wikiCheckout := fs.String("resource2skill-checkout", os.Getenv("AF_RESOURCE2SKILL_CHECKOUT"), "trusted pinned Resource2Skill checkout")
 	wikiRoot := fs.String("resource2skill-wiki", os.Getenv("AF_RESOURCE2SKILL_WIKI"), "private Resource2Skill video wiki")
@@ -253,6 +277,13 @@ func runVideoProduce(args []string) (retErr error) {
 	autoAssets := fs.Bool("auto-assets", false, "enable source-bound automatic illustration generation")
 	assetMotion := fs.Bool("asset-motion", false, "enable bounded illustration fade in/out and automatic assets")
 	assetLibrary := fs.String("asset-library", "", "optional private asset library reference JSON")
+	assetSceneCues := fs.Bool("asset-scene-cues", false, "stage authorized private images for every exact approved caption instead of decoration cadence")
+	assetRevealPath := fs.String("asset-reveal-approval", "", "local operator-approved exact image fact/word timing JSON (required with asset-scene-cues)")
+	assetRevealSHA := fs.String("asset-reveal-sha256", "", "independently pinned SHA-256 of the image reveal approval file")
+	carryPath := fs.String("asset-carry-approval", "", "trusted same-family continuity approval for exact scene assets")
+	carrySHA := fs.String("asset-carry-sha256", "", "independently pinned SHA-256 of the continuity approval")
+	paragraphPath := fs.String("paragraph-visual-plan", "", "reviewed source-bound paragraph-to-visual handoff; required progressions fail preflight without approved assets")
+	paragraphSHA := fs.String("paragraph-visual-sha256", "", "independently pinned SHA-256 of the paragraph visual plan")
 	assetModel := fs.String("asset-model", "", "optional exact installed local Ollama embedding tag")
 	assetEndpoint := fs.String("asset-endpoint", "http://127.0.0.1:11434", "local Ollama endpoint")
 	assetCalls := fs.Int("asset-max-calls", 0, "explicit local embedding batch budget")
@@ -314,6 +345,16 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	hasTemplate := *template != "" || *templateRule != ""
 	reuseEditing := *reuseEditingPath
+	// Normal fixed-rule production always includes the editorial Skill.
+	// Reference studies, replica evaluations and caption-only diagnostics do not.
+	if *templateRule != "" && *execute && *replicaComparison == "" && !*observedReveal &&
+		!*captionPreflightOnly && !*captionResolutionOnly && !*captionAuditOnly && !*skipCaptionAudioReview {
+		*directorSkill = true
+	}
+	if *directorSkill && (*templateRule == "" || !*execute ||
+		*replicaComparison != "" || *observedReveal || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly) {
+		return errors.New("director-skill requires authorized fixed-rule scene planning without replica or caption-only modes")
+	}
 	var resume videoResumeSelection
 	if *resumeFrom != "" {
 		candidateKeep := *mode == "keep" && *allowUnverifiedASRCandidate
@@ -326,10 +367,14 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		if resume.TemplateProfile != "" && !hasTemplate {
-			return errors.New("prior run has template checkpoints; resume with the same -template input")
+			return errors.New("prior run has template checkpoints; resume with the same reference or fixed template rule")
 		}
 		if reuseEditing == "" {
 			reuseEditing = resume.FinePlan
+		}
+		if *directorSkill && (resume.Roughcut == "" || filepath.Base(resume.TemplateProfile) != videoResumeTemplateProfileFile ||
+			*skipCaptionAudioReview || *allowUnverifiedASRCandidate) {
+			return errors.New("director Skill resume requires completed fixed-rule and reviewed roughcut checkpoints; publication gates cannot be skipped")
 		}
 		if reuseEditing != "" && (resume.Roughcut == "" || filepath.Base(resume.TemplateProfile) != videoResumeTemplateProfileFile || *skipCaptionAudioReview || *wikiCheckout != "" || *wikiRoot != "" || *templateKnowledgePath != "") {
 			return errors.New("editing checkpoint requires accepted roughcut, complete prior template, and unchanged production evidence options")
@@ -347,6 +392,29 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 		}
 	}
+	if (*observedWindowApproval == "") != (*observedWindowDir == "") || (!*observedReveal && *observedWindowApproval != "") {
+		return errors.New("official windows require both exact local evidence arguments and observed experiment")
+	}
+	if (!*observedReveal && (*observedFactApproval != "" || *observedFactPDF != "")) || (*observedReveal && (*observedFactApproval == "" || *observedFactPDF == "")) {
+		return errors.New("scoped observed reveal requires local approved official facts and PDF; no blank chart fallback")
+	}
+	if (*observedCache == "") != (*observedPriorASR == "") || (!*observedReveal && *observedCache != "") {
+		return errors.New("exact re-ASR cache requires both proof files and scoped observed reveal experiment")
+	}
+
+	if *observedReveal || *observedVoice != "" || *observedASR != "" {
+		if !*observedReveal || *observedVoice == "" || *observedASR == "" || *templateRule == "" || !*execute || *mode != "keep" ||
+			!*allowUnverifiedASRCandidate || !*skipCaptionAudioReview || *from == "" || *fineRepairs != 0 || *resumeFrom != "" || reuseEditing != "" ||
+			*replicaComparison != "" || *reuseRough != "" || *autoAssets || *assetMotion || *assetLibrary != "" || *assetCommons != "" || *imageProvider != "" ||
+			*captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly {
+			return errors.New("observed reveal is a candidate-only fixed-rule keep experiment with original measured plan and reviewed source transcript; no resume, repair, generic asset or caption modes")
+		}
+	}
+
+	if *replicaComparison != "" && (!hasTemplate || !*execute || *resumeFrom != "" || reuseEditing != "" || *reuseRough != "" || *fineRepairs != 0 || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly) {
+		return errors.New("comparison replica requires a fresh template production run with -max-scene-repairs 0; resume/repair and caption-only modes are not yet supported")
+	}
+
 	if reuseEditing != "" && (resume.Root == "" || !hasTemplate || *captionPreflightOnly || *captionResolutionOnly || *captionAuditOnly || *mode != "autonomous") {
 		return errors.New("reuse-editing-checkpoint requires autonomous template resume")
 	}
@@ -400,11 +468,45 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return err
 		}
+		retakeModel.directorSkill = *directorSkill
 	}
 	if !fineLayout(*layout) && *layout != "runtime" {
 		return errors.New("invalid local video layout")
 	}
 	var assetConfig *fineAssetConfig
+	if *assetSceneCues && (!*directorSkill || *assetLibrary == "" || *assetRevealPath == "" || !canonicalEditorialHash(*assetRevealSHA)) {
+		return errors.New("asset-scene-cues requires the fixed-rule director Skill, private image library and pinned asset-reveal approval")
+	}
+	if !*assetSceneCues && (*assetRevealPath != "" || *assetRevealSHA != "") {
+		return errors.New("asset reveal approval requires asset-scene-cues")
+	}
+	var carryApproval privateCarryApproval
+	if *carryPath != "" || *carrySHA != "" {
+		if !*assetSceneCues || *carryPath == "" || !canonicalEditorialHash(*carrySHA) {
+			return errors.New("image carry requires exact scene staging and independently pinned continuity approval")
+		}
+		data, err := readScopedAssetLocal(*carryPath, 24<<10)
+		if err != nil || digest(data) != *carrySHA || decodeNarrative(data, &carryApproval) != nil || carryApproval.Schema != privateCarrySchema {
+			return errors.New("invalid or changed image continuity approval")
+		}
+	}
+	var paragraph paragraphVisualPlan
+	if *paragraphPath != "" || *paragraphSHA != "" {
+		if !*directorSkill || *paragraphPath == "" || !canonicalEditorialHash(*paragraphSHA) {
+			return errors.New("paragraph visual plan requires the fixed-rule director Skill and a pinned contract")
+		}
+		data, err := readScopedAssetLocal(*paragraphPath, 32<<10)
+		if err != nil || digest(data) != *paragraphSHA || decodeNarrative(data, &paragraph) != nil || paragraph.Schema != paragraphEditorialSchema {
+			return errors.New("invalid or changed paragraph visual plan")
+		}
+	}
+	var revealApproval assetRevealApproval
+	if *assetSceneCues {
+		data, readErr := readScopedAssetLocal(*assetRevealPath, 24<<10)
+		if readErr != nil || digest(data) != *assetRevealSHA || decodeNarrative(data, &revealApproval) != nil || revealApproval.Schema != assetRevealSchema {
+			return errors.New("invalid or changed image reveal approval")
+		}
+	}
 	if *autoAssets || *assetMotion || *assetLibrary != "" || *assetCommons != "" || *assetModel != "" || *assetCalls != 0 || *imageProvider != "" || *imageEndpoint != "" || *imageModel != "" || *imageCalls != 0 || *imageLocal {
 		if *prepare || (*layout != "explain-semantic" && *layout != "explain-semantic-large-caption") {
 			return errors.New("assets require explicit semantic layout execution, not approved runtime or prepare mode")
@@ -418,11 +520,12 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			cfg.Library = *r
 		}
-		if err := validateFineAssetConfig(cfg); err != nil {
-			return err
-		}
 		if *templateRule != "" && privateEditingImageOnly(cfg) {
 			cfg.SceneOnly = true
+		}
+		cfg.SceneCueCoverage = *assetSceneCues
+		if err := validateFineAssetConfig(cfg); err != nil {
+			return err
 		}
 		assetConfig = &cfg
 	}
@@ -483,7 +586,7 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		// File-handoff resume starts new decisions as needed; only opt-in
 		// bridged runs replay exact prior decision envelopes.
-		if retakeModel.bridge != nil && reuseEditing == "" {
+		if retakeModel.bridge != nil && reuseEditing == "" && !*directorSkill {
 			retakeModel.replay, err = openDecisionReplay(resume.Root)
 			if err != nil {
 				return err
@@ -542,6 +645,28 @@ func runVideoProduce(args []string) (retErr error) {
 	if err != nil {
 		return err
 	}
+	if *assetSceneCues {
+		revealRef, err := saveJSON(ctx, store, revealApproval)
+		if err != nil {
+			return err
+		}
+		assetConfig.RevealApproval = &revealRef
+		if *carryPath != "" {
+			carryRef, err := saveJSON(ctx, store, carryApproval)
+			if err != nil {
+				return err
+			}
+			assetConfig.CarryApproval = &carryRef
+		}
+	}
+	var paragraphRef *artifact.Ref
+	if *paragraphPath != "" {
+		ref, err := saveJSON(ctx, store, paragraph)
+		if err != nil {
+			return err
+		}
+		paragraphRef = &ref
+	}
 	var fixedRuleRef, fixedProfileRef *artifact.Ref
 	if *templateRule != "" {
 		setLocalVideoStage(&report, "resolve_template_rule")
@@ -549,11 +674,22 @@ func runVideoProduce(args []string) (retErr error) {
 		if err != nil {
 			return fmt.Errorf("resolve fixed template rule: %w", err)
 		}
+		if assetConfig != nil && evidence.Selection.Rule.RequiresFactImageProof() && assetConfig.RevealApproval == nil {
+			return errors.New("selected template requires exact private image staging with an independently pinned image reveal approval")
+		}
 		if evidence.Selection.TemplateSHA256 == identity.SHA256 {
 			return errors.New("template rule source is not independent of original input")
 		}
 		fixedRuleRef, fixedProfileRef = &ref, &evidence.Profile
 		report.TemplateRule, report.Template = fixedRuleRef, fixedProfileRef
+		if *directorSkill && resume.Root != "" {
+			if err := validateDirectorResumeRule(resume, ref, evidence); err != nil {
+				return err
+			}
+		}
+		if err := writeDecision(filepath.Join(root, videoResumeFixedRuleFile), ref); err != nil {
+			return err
+		}
 		if err := writeVideoTemplateCheckpoint(root, "profile", evidence.Selection.TemplateSHA256, evidence.Profile); err != nil {
 			return err
 		}
@@ -582,6 +718,14 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		if err := restoreVideoASRPublication(&report, *reuseRoot, identity.SHA256, *r); err != nil {
 			return err
+		}
+		if *directorSkill && report.ASRReviewStatus != "reviewed" {
+			return errors.New("director Skill roughcut reuse requires prior source-bound ASR approval")
+		}
+		if *directorSkill && report.ASRReview != nil {
+			if _, err := readProductionBlob(ctx, store, *report.ASRReview, maxArtifact); err != nil {
+				return errors.New("director Skill roughcut reuse is missing verified ASR review bytes")
+			}
 		}
 		a, export, review, err := reuseRoughcutAttempt(ctx, store, *reuseRoot, root, absSource, *r)
 		if err != nil {
@@ -870,7 +1014,7 @@ func runVideoProduce(args []string) (retErr error) {
 	var workflowDatabase string
 	if hasTemplate {
 		ledgerRoot := resume.Root
-		if retakeModel.bridge == nil || reuseEditing != "" {
+		if retakeModel.bridge == nil || reuseEditing != "" || *directorSkill {
 			ledgerRoot = ""
 		}
 		workflowDatabase, err = videoWorkflowDatabase(root, ledgerRoot)
@@ -881,7 +1025,7 @@ func runVideoProduce(args []string) (retErr error) {
 	resources := productionResources{Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath,
 		MediaRoots: mediaRoots,
 		ASRPython:  py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, RetakeGate: *retakeGate,
-		TemplateProfile: profileRef, TemplateModel: retakeModel, ExperienceRoot: experienceRoot, SkipCaptionAudioReview: *skipCaptionAudioReview}
+		TemplateProfile: profileRef, TemplateModel: retakeModel, ParagraphPlan: paragraphRef, ExperienceRoot: experienceRoot, SkipCaptionAudioReview: *skipCaptionAudioReview}
 	if *mode == "autonomous" && acceptedRough == nil {
 		setLocalVideoStage(&report, "autonomous_roughcut")
 		cycle, selected, review, err := runAutoRoughcut(ctx, store, resources, planRef, approvalRef, retakeModel, *repairs)
@@ -1201,6 +1345,40 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	resources.TemplateProfile = profileRef
 	resources.TemplateRule = fixedRuleRef
+	if *observedReveal {
+		resources.ObservedReveal, err = loadObservedRevealExperiment(ctx, store, *observedVoice, *observedASR, absSource, plan)
+		if err != nil {
+			return err
+		}
+		resources.ObservedReveal.Facts, err = loadObservedFacts(ctx, store, *observedFactApproval, *observedFactPDF, plan.Source.SHA256)
+		if err != nil {
+			return err
+		}
+		resources.ObservedReveal.Windows, err = loadObservedWindowSources(ctx, store, *observedWindowApproval, *observedWindowDir, plan.Source.SHA256)
+		if err != nil {
+			return err
+		}
+		report.ObservedExperiment = map[string]any{"status": "candidate_only", "observation": "overview_then_reveal", "asset": "original authored vector; generic stock cannot verify the source data", "voice_approval": resources.ObservedReveal.ApprovedRef, "unedited_source_asr": resources.ObservedReveal.OriginalSpeech, "approval_uses_measured_asr_windows": true}
+		if *observedCache != "" {
+			if err = resources.ObservedReveal.loadExactCache(ctx, store, *observedCache, *observedPriorASR, py, absModel, *language); err != nil {
+				return err
+			}
+			report.ObservedExperiment["exact_byte_reasr_cache"] = resources.ObservedReveal.CacheRef
+		}
+
+	}
+
+	if *replicaComparison != "" {
+		ref, err := parseRecipeArtifactRef(*replicaComparison)
+		if err != nil || ref == nil {
+			return errors.New("expected a pinned replica comparison approval artifact")
+		}
+		if _, err := loadReplicaComparison(ctx, store, *ref); err != nil {
+			return err
+		}
+		resources.ReplicaApproval = ref
+	}
+
 	handlers := applicationProductionCatalog(store, resources)
 	// Emit stage names, not raw transcript contents or local credentials.
 	for i := range handlers {
@@ -1245,7 +1423,7 @@ func runVideoProduce(args []string) (retErr error) {
 	setLocalVideoStage(&report, "production_dag")
 	var results map[string]productionValues
 	var versions map[string]string
-	if profileRef != nil {
+	if profileRef != nil && !*observedReveal {
 		setLocalVideoStage(&report, "template_scene_planning")
 		var initial artifact.Ref
 		if reuseEditing != "" {
@@ -1270,13 +1448,9 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 		} else {
 			planGraph := graph
-			if acceptedRough != nil {
-				planGraph.Steps = planGraph.Steps[:1]
-			} else {
-				// Without an accepted roughcut checkpoint, planning must execute the
-				// source render and ASR nodes before HyperFrames can plan the edit.
-				planGraph.Steps = planGraph.Steps[:4]
-			}
+			// Both graph variants end with render; the finecut cycle owns it.
+			// Keep the complete planning chain, not a fixed number of steps.
+			planGraph.Steps = planGraph.Steps[:len(planGraph.Steps)-1]
 			boundCapabilities, err := bindProductionHandlers(planGraph, "video", handlers)
 			if err != nil {
 				return err
@@ -1298,6 +1472,9 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			if resources.TemplateRule != nil {
 				planIdentity["template_rule"] = resources.TemplateRule
+			}
+			if resources.ReplicaApproval != nil {
+				planIdentity["replica_comparison_approval"] = resources.ReplicaApproval
 			}
 			workflowRunID, identityErr := videoTemplatePlanningRunID(workflowDatabase, planGraph, in, planIdentity, resources)
 			if identityErr != nil {
@@ -1326,6 +1503,20 @@ func runVideoProduce(args []string) (retErr error) {
 		if resources.TemplateRule != nil {
 			fineIdentity["template_rule"] = resources.TemplateRule
 		}
+		if resources.ReplicaApproval != nil {
+			fineIdentity["replica_comparison_approval"] = resources.ReplicaApproval
+		}
+		var renderCapabilityVersion string
+		for _, handler := range handlers {
+			if handler.Descriptor.Domain == "video" && handler.Descriptor.ID == "hyperframes_render" {
+				renderCapabilityVersion = handler.Descriptor.Domain + "/" + handler.Descriptor.ID + "@" + handler.Descriptor.Version
+				break
+			}
+		}
+		if renderCapabilityVersion == "" {
+			return errors.New("template run requires a registered renderer")
+		}
+		fineIdentity["render_capability"] = renderCapabilityVersion
 		journal, err := productioncycle.OpenJournal(filepath.Join(root, "template-finecut-cycle-journal"), fineIdentity)
 		if err != nil {
 			return err
@@ -1339,9 +1530,15 @@ func runVideoProduce(args []string) (retErr error) {
 		report.TemplateCheck = &evidence
 		results["editing"] = productionValues{"editing_plan": selected["editing_plan"]}
 		results["render"] = productionValues{"render": selected["render"]}
-		versions["render"] = "video/hyperframes_render@v1"
+		versions["render"] = renderCapabilityVersion
 	} else {
-		results, versions, err = executeBoundProduction(ctx, graph, "video", in, handlers)
+		if resources.ObservedReveal != nil {
+			// Rendering and real speech recognition can exceed StepHarbor's
+			// default 20-second worker timeout even for a one-minute clip.
+			results, versions, err = executeBoundProductionTimed(ctx, graph, "video", in, handlers, 45*time.Minute)
+		} else {
+			results, versions, err = executeBoundProduction(ctx, graph, "video", in, handlers)
+		}
 		if err != nil {
 			return err
 		}
@@ -1374,6 +1571,21 @@ func runVideoProduce(args []string) (retErr error) {
 	if err != nil || render.Receipt.Status != "rendered_structural_checks_passed" {
 		return errors.New("no structurally checked HyperFrames render")
 	}
+	editingOutput, err := capabilityRef(results["editing"], "editing_plan")
+	if err != nil {
+		return err
+	}
+	editingAtReview, err := artifact.ReadJSON[hfPlanRecord](ctx, store, editingOutput, maxArtifact)
+	if err != nil {
+		return err
+	}
+	if err := verifyHFOutputBinding(ctx, store, editingOutput, editingAtReview, render); err != nil {
+		return err
+	}
+	if resources.ObservedReveal != nil && render.Binding != nil && render.Binding.ReplicaComparison != nil {
+		report.ObservedExperiment["rule_evaluation"] = render.Binding.ReplicaComparison.ObservedEvaluation
+	}
+
 	video, err := containedMediaPath(root, filepath.Join(filepath.FromSlash(render.Directory), "final.mp4"))
 	if err != nil {
 		return err

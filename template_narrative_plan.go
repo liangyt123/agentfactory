@@ -25,12 +25,14 @@ type narrativeWord struct {
 	Text string `json:"text"`
 }
 type narrativeTarget struct {
-	Schema     string                       `json:"schema"`
-	ClockBasis string                       `json:"clock_basis"`
-	Frames     int64                        `json:"frames_30fps"`
-	Cues       []videoingest.EditingCaption `json:"approved_cues"`
-	Words      []narrativeWord              `json:"approved_word_onsets"`
-	Assets     []narrativeTargetAsset       `json:"approved_assets"`
+	Presentation      *narrativePresentationRequest `json:"approved_opening_presentation,omitempty"`
+	SubjectContinuity *narrativeSubjectContinuity   `json:"subject_continuity,omitempty"`
+	Schema            string                        `json:"schema"`
+	ClockBasis        string                        `json:"clock_basis"`
+	Frames            int64                         `json:"frames_30fps"`
+	Cues              []videoingest.EditingCaption  `json:"approved_cues"`
+	Words             []narrativeWord               `json:"approved_word_onsets"`
+	Assets            []narrativeTargetAsset        `json:"approved_assets"`
 }
 type narrativeTargetAsset struct {
 	Active   *narrativeAssetLifetime `json:"authorized_lifetime,omitempty"`
@@ -59,6 +61,7 @@ type narrativeAnnotations struct {
 	Beats        []narrativeAnnotation `json:"roles"`
 }
 type narrativeShot struct {
+	subjectRecall bool
 	Start         int64  `json:"start_frame"`
 	End           int64  `json:"end_exclusive"`
 	Role          string `json:"role"`
@@ -79,19 +82,20 @@ type narrativeSkip struct {
 	Reason string `json:"reason"`
 }
 type narrativePlan struct {
-	AutoRequestSHA256 string               `json:"auto_request_sha256,omitempty"`
-	BoundRoles        []narrativeAutoBound `json:"bound_roles,omitempty"`
-	AutoStatus        string               `json:"auto_status,omitempty"`
-	Mode              string               `json:"mode"`
-	Classification    string               `json:"classification"`
-	Rule              string               `json:"rule"`
-	RuleSHA256        string               `json:"rule_sha256"`
-	TargetSHA256      string               `json:"target_sha256"`
-	ClockBasis        string               `json:"clock_basis"`
-	Shots             []narrativeShot      `json:"shots"`
-	Skipped           []narrativeSkip      `json:"skipped"`
-	Unrecorded        []string             `json:"unrecorded"`
-	Palette           map[string]any       `json:"style,omitempty"`
+	Presentation      *narrativePresentationPlan `json:"opening_presentation,omitempty"`
+	AutoRequestSHA256 string                     `json:"auto_request_sha256,omitempty"`
+	BoundRoles        []narrativeAutoBound       `json:"bound_roles,omitempty"`
+	AutoStatus        string                     `json:"auto_status,omitempty"`
+	Mode              string                     `json:"mode"`
+	Classification    string                     `json:"classification"`
+	Rule              string                     `json:"rule"`
+	RuleSHA256        string                     `json:"rule_sha256"`
+	TargetSHA256      string                     `json:"target_sha256"`
+	ClockBasis        string                     `json:"clock_basis"`
+	Shots             []narrativeShot            `json:"shots"`
+	Skipped           []narrativeSkip            `json:"skipped"`
+	Unrecorded        []string                   `json:"unrecorded"`
+	Palette           map[string]any             `json:"style,omitempty"`
 }
 
 var narrativeAssetID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
@@ -173,7 +177,40 @@ func narrativeWindow(t narrativeTarget, a narrativeAnnotation) (narrativeShot, e
 	}
 	return s, nil
 }
-func compileNarrativePlan(t narrativeTarget, roles narrativeAnnotations, selected templaterules.Resolved, assetPresent func(narrativeTargetAsset) bool) (narrativePlan, error) {
+
+// A recall is an editorial fallback, not evidence for an empirical transition.
+const narrativeRecallFrames int64 = 360
+
+func narrativeAssetCovers(asset narrativeTargetAsset, start, end int64) bool {
+	return asset.Active == nil || asset.Active.From <= start && end <= asset.Active.Until
+}
+
+func narrativeAssetAllowsRecall(asset narrativeTargetAsset, report, pivot narrativeShot) bool {
+	return asset.Usage == "approved-target-asset" && asset.Active != nil &&
+		pivot.Start >= report.End && pivot.Start-report.Start <= narrativeRecallFrames &&
+		narrativeAssetCovers(asset, report.Start, pivot.End)
+}
+
+type narrativeAssetBlocked struct {
+	Code    string `json:"code"`
+	Rule    string `json:"rule"`
+	Role    string `json:"role"`
+	AssetID string `json:"asset_id,omitempty"`
+	Cue     int    `json:"target_cue"`
+	Reason  string `json:"reason"`
+}
+
+func (e *narrativeAssetBlocked) Error() string {
+	return fmt.Sprintf("%s: %s role %s target cue %d asset %q: %s", e.Code, e.Rule, e.Role, e.Cue, e.AssetID, e.Reason)
+}
+
+func blockNarrativeAsset(rule string, role narrativeAnnotation, assetID, reason string) (narrativePlan, error) {
+	return narrativePlan{}, &narrativeAssetBlocked{
+		Code: "missing_required_asset", Rule: rule, Role: role.Role, AssetID: assetID, Cue: role.Cue, Reason: reason,
+	}
+}
+
+func compileNarrativePlan(t narrativeTarget, roles narrativeAnnotations, selected templaterules.Resolved, assetPresent func(narrativeTargetAsset) bool, requireSubject ...bool) (narrativePlan, error) {
 	var out narrativePlan
 	if err := selected.Verify(); err != nil {
 		return out, err
@@ -202,7 +239,22 @@ func compileNarrativePlan(t narrativeTarget, roles narrativeAnnotations, selecte
 		}
 		byRole[a.Role] = a
 	}
+	guardedSubject := t.Presentation != nil || t.SubjectContinuity != nil || (len(requireSubject) > 0 && requireSubject[0])
+	guardedPivot := false
+	if guardedSubject {
+		report, found := byRole["reported_claim"]
+		if found {
+			asset, carry, pivot := approvedNarrativeSubject(t, n, report, byRole["reframe"])
+			if asset == "" {
+				return blockNarrativeAsset(out.Rule, report, report.AssetID, "no authorized subject asset for the selected role")
+			}
+			report.AssetID, report.ThroughCue = asset, carry
+			byRole["reported_claim"] = report
+			guardedPivot = pivot
+		}
+	}
 	var reported *narrativeShot
+	var reportedAsset narrativeTargetAsset
 	var lastEnd int64
 	var lastStart int64 = -1
 	for _, step := range n.Steps {
@@ -226,16 +278,16 @@ func compileNarrativePlan(t narrativeTarget, roles narrativeAnnotations, selecte
 		switch step.Role {
 		case "reported_claim":
 			for _, asset := range t.Assets {
-				if asset.ID == a.AssetID && asset.Cue == a.Cue && assetPresent != nil && assetPresent(asset) {
+				if asset.ID == a.AssetID && asset.Cue == a.Cue && narrativeAssetCovers(asset, s.Start, s.End) && assetPresent != nil && assetPresent(asset) {
 					s.AssetID = asset.ID
 					s.AssetSHA256 = asset.Evidence.SHA256
 					s.AssetUsage = asset.Usage
+					reportedAsset = asset
 					break
 				}
 			}
 			if s.AssetID == "" {
-				out.Skipped = append(out.Skipped, narrativeSkip{a.Role, "no_verified_subject_asset"})
-				continue
+				return blockNarrativeAsset(out.Rule, a, a.AssetID, "absent, unverified, or unauthorized for the selected interval")
 			}
 			copy := s
 			reported = &copy
@@ -250,12 +302,20 @@ func compileNarrativePlan(t narrativeTarget, roles narrativeAnnotations, selecte
 			if a.AssetID != "" && a.AssetID != b.AssetID {
 				return out, errors.New("reframe cannot substitute another subject asset")
 			}
-			if reported == nil {
-				out.Skipped = append(out.Skipped, narrativeSkip{a.Role, "no_active_reported_subject"})
+			if reported == nil || !narrativeAssetCovers(reportedAsset, s.Start, s.End) {
+				return blockNarrativeAsset(out.Rule, a, b.AssetID, "required retained asset is unavailable for the reframing interval")
+			}
+			if n.Policy == templaterules.NarrativeFusedOpening && reportedAsset.Active == nil && s.Start-lastEnd > 6 {
+				return blockNarrativeAsset(out.Rule, a, b.AssetID, "reusing the required asset across a gap needs an explicit target authorization interval")
+			}
+			if guardedSubject && !guardedPivot {
+				out.Skipped = append(out.Skipped, narrativeSkip{a.Role, "subject_continuity_not_approved"})
 				continue
 			}
+			s.subjectRecall = n.Policy == templaterules.NarrativeFusedOpening &&
+				narrativeAssetAllowsRecall(reportedAsset, *reported, s)
 			s.AssetID, s.AssetSHA256, s.AssetUsage = reported.AssetID, reported.AssetSHA256, reported.AssetUsage
-			if s.Start > lastEnd && s.Start-lastEnd <= 6 && len(out.Shots) > 0 && out.Shots[len(out.Shots)-1].Role == "reported_claim" {
+			if s.Start > lastEnd && s.Start-lastEnd <= 6 && narrativeAssetCovers(reportedAsset, reported.Start, s.Start) && len(out.Shots) > 0 && out.Shots[len(out.Shots)-1].Role == "reported_claim" {
 				out.Shots[len(out.Shots)-1].End = s.Start
 				lastEnd = s.Start
 			}
@@ -283,6 +343,7 @@ func compileNarrativePlan(t narrativeTarget, roles narrativeAnnotations, selecte
 	if err := normalizeNarrativeCoverage(&out, t.Frames); err != nil {
 		return out, err
 	}
+	out.Presentation = bindNarrativePresentation(t, byRole, guardedPivot, out)
 	return out, nil
 }
 
@@ -295,6 +356,7 @@ func runNarrativePlan(args []string, w io.Writer) error {
 	rolePath := fs.String("cue-roles", "", "approved typed cue-role JSON")
 	auto := fs.Bool("auto-roles", false, "offline classifier request/receipt; never calls a network model")
 	autoResponse := fs.String("auto-response", "", "strict local classifier receipt; omit to write request only")
+	requireSubject := fs.Bool("require-subject-continuity", false, "plan only: require an editor-approved cue-by-cue subject thread; block selected roles with missing required assets")
 	digestOnly := fs.Bool("target-digest", false, "output normalized target digest to bind cue roles")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -359,12 +421,16 @@ func runNarrativePlan(args []string, w io.Writer) error {
 		}
 		classified = answer
 		roles, e = bindNarrativeRoles(t, aliases, answer)
+		if e == nil && rule.Selection.Rule.Narrative.Policy == templaterules.NarrativeFusedOpening {
+			bindNarrativeRecallAsset(t, &roles)
+		}
 		if e != nil {
 			return e
 		}
 		if answer.Status == "no_match" {
 			plan, e := narratorOnly(t, rule.Selection)
 			plan.AutoRequestSHA256 = classified.requestDigest
+			plan.Presentation = bindNarrativePresentation(t, nil, false, plan)
 			if e != nil {
 				return e
 			}
@@ -378,8 +444,15 @@ func runNarrativePlan(args []string, w io.Writer) error {
 		data, err := readProductionBlob(ctx, store, r, 24<<20)
 		return err == nil && digest(data) == r.SHA256
 	}
-	plan, err := compileNarrativePlan(t, roles, rule.Selection, assetPresent)
+	plan, err := compileNarrativePlan(t, roles, rule.Selection, assetPresent, *requireSubject)
 	if err != nil {
+		var blocked *narrativeAssetBlocked
+		if errors.As(err, &blocked) {
+			return errors.Join(err, json.NewEncoder(w).Encode(map[string]any{
+				"status": "asset_search_required_render_blocked", "missing_assets": []*narrativeAssetBlocked{blocked},
+				"render_allowed": false,
+			}))
+		}
 		return err
 	}
 	if *auto {

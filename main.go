@@ -367,8 +367,44 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == "template-opening-evidence" {
 		return runOpeningEvidence(args[1:], os.Stdout)
 	}
+	if len(args) > 0 && args[0] == directorOutlinePurpose {
+		return runTemplateDirectorOutline(args[1:], os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "template-narrative-plan" {
 		return runNarrativePlan(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "template-narrative-render-preview" {
+		return runNarrativeRenderPreview(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "replica-comparison-bind" {
+		return runReplicaComparisonBind(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "pattern-replay" {
+		return runPatternReplay(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == privateCarryCommand {
+		return runPrivateCarryCheck(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "template-editorial-preflight" {
+		return runEditorialPreflight(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "template-card-render-preview" {
+		return runTemplateCardPreview(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == verifiedAssetCommand {
+		return runFirstOfficialCard(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && (args[0] == "template-rule-inspect" || args[0] == "template-workflow-skill" || args[0] == "template-rule-add-observations") {
+		return runObservedRuleStore(args[0], args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "template-continuity-trial-render" {
+		return runTemplateContinuityTrialRender(args[1:])
+	}
+	if len(args) > 0 && args[0] == "template-continuity-trial-fuse" {
+		return runTemplateContinuityTrialFuse(args[1:])
+	}
+	if len(args) > 0 && args[0] == "template-continuity-trial-register" {
+		return runTemplateContinuityTrialRegister(args[1:])
 	}
 	if len(args) > 0 && (args[0] == "template-rule-analyze" || args[0] == "template-rule-register") {
 		return runTemplateRules(args[0], args[1:])

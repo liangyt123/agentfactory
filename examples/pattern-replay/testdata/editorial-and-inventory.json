@@ -1,0 +1,238 @@
+{
+  "schema": "agentfactory.example.symbolic-pattern-experiment/v1",
+  "evidence_scope": "authored_fixture",
+  "learn": [
+    {
+      "id": "visual-shaped-training-one",
+      "source_sha256": "cbea0a0c82ff3d08e0e83b597440955599656832834df88c6e199a5e72792106",
+      "events": [
+        {
+          "kind": "establish",
+          "subject": "main-vault",
+          "evidence_sha256": "f923b1fa08974e39ee3024d8f1afac3167cf21264834b40a78d2c4d59442c579"
+        },
+        {
+          "kind": "first_condition",
+          "subject": "main-vault",
+          "evidence_sha256": "2844a303d383b3643314021dc9b86f145e009155b5870a951dc09ffed7d0ba5f"
+        },
+        {
+          "kind": "second_condition",
+          "subject": "main-vault",
+          "evidence_sha256": "62ae0fee90a034e7b9a588dab56f399b1f2dc99f5c57ec164e5b378f79600ffa"
+        },
+        {
+          "kind": "release",
+          "evidence_sha256": "5e6b1110ac6a803ba18a66002de8ac218ce9a593711ff751202e62730ec417b0"
+        }
+      ]
+    },
+    {
+      "id": "visual-shaped-training-two",
+      "source_sha256": "d901a09465948829e8d00fd329ea44d8e7e1c747b75d9d7c23b5a2580ee03bf3",
+      "events": [
+        {
+          "kind": "establish",
+          "subject": "common-table",
+          "evidence_sha256": "5ef1fb92f8577fc2e804173f08bda2d0b61999ba45f87d91f7000e7ec91121eb"
+        },
+        {
+          "kind": "first_condition",
+          "subject": "common-table",
+          "evidence_sha256": "2516aea861aa3de45a30cc1f098afff69f8e9fd1a07fb939d44b8194054d494a"
+        },
+        {
+          "kind": "second_condition",
+          "subject": "common-table",
+          "evidence_sha256": "f54eb6f3386787a5fb17ad2e2928d0a0605282e32b7767d30db4f622a75ce5e8"
+        },
+        {
+          "kind": "release",
+          "evidence_sha256": "ea48fa77f564668fa68c5832cdb1a4a8362c52f2a6669adec870dd7fd35b58f5"
+        }
+      ]
+    }
+  ],
+  "trials": [
+    {
+      "axis": "same_task_reconstruction",
+      "request": {
+        "trigger": {
+          "kind": "establish",
+          "subject": "comparison-prop",
+          "evidence_sha256": "d648134c56b96c1522e8e250c338bc20c67db7bd1fdfc65c140deba1f1b07d06"
+        }
+      },
+      "observed": {
+        "id": "same-task-authored-video-shaped",
+        "source_sha256": "cbea0a0c82ff3d08e0e83b597440955599656832834df88c6e199a5e72792106",
+        "events": [
+          {
+            "kind": "establish",
+            "subject": "comparison-prop",
+            "evidence_sha256": "d648134c56b96c1522e8e250c338bc20c67db7bd1fdfc65c140deba1f1b07d06"
+          },
+          {
+            "kind": "first_condition",
+            "subject": "comparison-prop",
+            "evidence_sha256": "03eb7e89ceb85810e522cc7c5d4572cf847d7dc434d16a96a6d8635859ff20b5"
+          },
+          {
+            "kind": "second_condition",
+            "subject": "comparison-prop",
+            "evidence_sha256": "ef9b0a808bfd541eed7a707b418b7a71dbad2a4176bca1093b42d4c2e608458d"
+          },
+          {
+            "kind": "release",
+            "evidence_sha256": "f8918c4c1c692c39561b45270721ae128d2716384c2f4337f9587e0aac10abe1"
+          }
+        ]
+      },
+      "want": "match"
+    },
+    {
+      "axis": "heldout_transfer",
+      "request": {
+        "trigger": {
+          "kind": "establish",
+          "subject": "sealed-museum-crate",
+          "evidence_sha256": "6591263fea2875e35ba280e7cd6b61488a89d37f2d278d710faa40fbc63515b9"
+        }
+      },
+      "observed": {
+        "id": "heldout-museum-inventory",
+        "source_sha256": "92e7ef89c5580bd929457f140343dc31c1e46f94b70eba31c704555895ee1846",
+        "events": [
+          {
+            "kind": "establish",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "6591263fea2875e35ba280e7cd6b61488a89d37f2d278d710faa40fbc63515b9"
+          },
+          {
+            "kind": "first_condition",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "4c381a050ef6aa4e15da65edee192bd53cba31ccdac064589e07d5ff47d04036"
+          },
+          {
+            "kind": "second_condition",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "931f8461e2c0eefbb51aab309cc88d18f7fe0a0fded16263fa24baef0c4f2403"
+          },
+          {
+            "kind": "release",
+            "evidence_sha256": "f919e5b2b486cf03a69103ded477470b3ad9ba16f556f6c678423e6a1acee335"
+          }
+        ]
+      },
+      "want": "match"
+    },
+    {
+      "axis": "heldout_transfer",
+      "request": {
+        "trigger": {
+          "kind": "establish",
+          "subject": "sealed-museum-crate",
+          "evidence_sha256": "011a3fe34d9369a5518a311890abf98a5eaa5e0f7b995ff92d11a5c382e403c0"
+        }
+      },
+      "observed": {
+        "id": "heldout-same-count-reversed-conditions",
+        "source_sha256": "e8b355bea27ff72aa090cb179abec9f29672cd76a4353cd8c1355d9dbf70bb59",
+        "events": [
+          {
+            "kind": "establish",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "011a3fe34d9369a5518a311890abf98a5eaa5e0f7b995ff92d11a5c382e403c0"
+          },
+          {
+            "kind": "second_condition",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "5cde3e445cfb716a31480e7ef0b98b0231f829b5f7c6d001f6f9f5e742e4b537"
+          },
+          {
+            "kind": "first_condition",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "f01ed98c58e7cb511a8cb542a41399acbe81eb9885e8c56cbcb4bd40eed6b851"
+          },
+          {
+            "kind": "release",
+            "evidence_sha256": "a5e5e0a6652a59c09102cb8c9159970cf2c3db99650739e4faa1ab148368c8d9"
+          }
+        ]
+      },
+      "want": "mismatch"
+    },
+    {
+      "axis": "heldout_transfer",
+      "request": {
+        "trigger": {
+          "kind": "establish",
+          "subject": "sealed-museum-crate",
+          "evidence_sha256": "ef0eb9ef8feff59e0f7c45de52624e15adb1d4fb1064f807989b0976dc75d799"
+        }
+      },
+      "observed": {
+        "id": "heldout-lookalike-replaces-crate",
+        "source_sha256": "0c752812eaaa8fdc675a9204ca8e9cf1dab8497d73dac8f21a50e59bf8e36523",
+        "events": [
+          {
+            "kind": "establish",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "ef0eb9ef8feff59e0f7c45de52624e15adb1d4fb1064f807989b0976dc75d799"
+          },
+          {
+            "kind": "first_condition",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "184385132abd207abae73e4e7ae02b3f644b1d78c8ab6487b5e10945fc72f77a"
+          },
+          {
+            "kind": "second_condition",
+            "subject": "lookalike-crate",
+            "evidence_sha256": "d217165ea8c7e2653f111d607866747b3557a01f2b075ad1f0fa12a3a8834d28"
+          },
+          {
+            "kind": "release",
+            "evidence_sha256": "a84f1d8b19eccb47be896ca691adf44fbf5bc2f440fb1de9279092f250ad8bb1"
+          }
+        ]
+      },
+      "want": "mismatch"
+    },
+    {
+      "axis": "heldout_transfer",
+      "request": {
+        "trigger": {
+          "kind": "tour_started",
+          "subject": "sealed-museum-crate",
+          "evidence_sha256": "7084a4408a8e405621fcda3d68bbd3ab0055f924a80195d2324b2cb880dc962b"
+        }
+      },
+      "observed": {
+        "id": "heldout-without-trigger",
+        "source_sha256": "ba01cc998397ec3e123d8a949e12e9c0414880ad1f25522214d8eadbb9896297",
+        "events": [
+          {
+            "kind": "tour_started",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "7084a4408a8e405621fcda3d68bbd3ab0055f924a80195d2324b2cb880dc962b"
+          },
+          {
+            "kind": "first_condition",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "53928cb652a73f3f297356a8d5a8c331a1b16364159b764279fda5b83658a7ea"
+          },
+          {
+            "kind": "second_condition",
+            "subject": "sealed-museum-crate",
+            "evidence_sha256": "b3e3ff29978c20f7845221af539eed9fe50267581d326f58f3deeb54c9bd6a61"
+          },
+          {
+            "kind": "release",
+            "evidence_sha256": "8721ee89fe64819955bea075686d2f3be25a54b1f6bfc715a95f64a16435ec2d"
+          }
+        ]
+      },
+      "want": "abstain"
+    }
+  ]
+}

@@ -16,7 +16,11 @@ import (
 
 const roughCutSchema = "agentfactory.roughcut-plan/v1"
 const roughCutFPS = int64(30)
-const roughCutMaxDuration = int64(30 * 60 * 1000)
+
+// RoughCutMaxDurationMS is the shared input duration limit for client admission and production.
+const RoughCutMaxDurationMS = int64(30 * 60 * 1000)
+
+const roughCutMaxDuration = RoughCutMaxDurationMS
 
 type CutRange struct {
 	StartMS int64 `json:"start_ms"`

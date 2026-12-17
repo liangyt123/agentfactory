@@ -53,8 +53,11 @@ func projectTemplateRule(sel templaterules.Selection, ref artifact.Ref, p templa
 		q := func(percent int) int64 { return frames[(len(frames)-1)*percent/100] }
 		cadence = &templaterules.Cadence{Samples: len(frames), P25Frames: q(25), P75Frames: q(75), P90Frames: q(90)}
 	}
-	return templaterules.Version{Name: sel.Name, Version: sel.Version, TemplateSHA256: p.Rhythm.SourceSHA, Evidence: templaterules.Ref{SHA256: ref.SHA256, Size: ref.Size, MediaType: ref.MediaType},
-		Rule: templaterules.Rule{Policy: templaterules.Policy, MedianShotFrames: max(int64(12), min(int64(240), p.ShotFrames)), Mechanisms: mechanisms, Cadence: cadence, Details: details, Unknown: unknown}}, nil
+	rule := templaterules.Rule{Policy: templaterules.Policy, MedianShotFrames: max(int64(12), min(int64(240), p.ShotFrames)), Mechanisms: mechanisms, Cadence: cadence, Details: details, Unknown: unknown}
+	if rule.SupportsFactImageQuality() {
+		rule.QualityChecks = []string{templaterules.QualityFactImageSpokenAnchor}
+	}
+	return templaterules.Version{Name: sel.Name, Version: sel.Version, TemplateSHA256: p.Rhythm.SourceSHA, Evidence: templaterules.Ref{SHA256: ref.SHA256, Size: ref.Size, MediaType: ref.MediaType}, Rule: rule}, nil
 }
 
 // Match only explicit non-negated structural observations, not proposed
@@ -125,6 +128,9 @@ type ruleEvidence struct {
 
 func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selection templaterules.Resolved) (ruleEvidence, error) {
 	var out ruleEvidence
+	if selection.ContinuityTrialEvidence != nil {
+		return out, errors.New("typed continuity trial rule is only eligible for candidate A/B rendering")
+	}
 	if err := selection.Verify(); err != nil {
 		return out, err
 	}
@@ -142,7 +148,7 @@ func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selecti
 	}
 	projected, err := projectTemplateRule(templaterules.Selection{Name: selection.Name, Version: selection.Version.Version}, ref, p)
 	if err == nil && selection.Rule.Style != nil {
-		projected.Rule.Style, err = projectTemplateStyle(p)
+		projected.Rule.Style, err = projectTemplateStyleWithMeasuredPalette(ctx, store, p)
 		if err == nil && selection.Rule.Style.Continuity != nil && selection.Rule.Style.Continuity.Origin == "editorial-override" {
 			err = styleHandoffOverride(projected.Rule.Style)
 		}
@@ -154,6 +160,20 @@ func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selecti
 			projected.Rule.Narrative, err = buildNarrativeGroup(ctx, store, narrativeArtifact(selection.Rule.Narrative.Evidence), selection.TemplateSHA256)
 		}
 	}
+	if err == nil && selection.Rule.Observed != nil {
+		projected.Rule.Observed, err = replayObservedExecution(ctx, store, selection.Rule.Observed, selection.TemplateSHA256)
+		if err != nil {
+			return out, fmt.Errorf("registered observed execution evidence: %w", err)
+		}
+	}
+
+	// An immutable version written before quality checks carries no selector.
+	// Reproduce its original projection, without changing its digest or adding
+	// new policy at read time. Registration still opts new eligible versions in.
+	if len(selection.Rule.QualityChecks) == 0 {
+		projected.Rule.QualityChecks = nil
+	}
+
 	if err != nil || !sameRecipeJSON(projected, selection.Version) {
 		return out, errors.New("registered rule differs from its verified typed projection")
 	}
@@ -166,6 +186,10 @@ func runTemplateRules(command string, args []string) error {
 	if command == "template-rule-analyze" {
 		source := fs.String("template", "", "private reference video")
 		out := fs.String("output", "", "new private template analysis directory")
+		wikiCheckout := fs.String("resource2skill-checkout", "", "trusted pinned Resource2Skill checkout for local learning hints")
+		wikiDir := fs.String("resource2skill-wiki", "", "private Resource2Skill video Wiki")
+		wikiPython := fs.String("resource2skill-python", "", "absolute Python with upstream Wiki dependencies")
+		resume := fs.String("resume-analysis", "", "absolute private prior template-rule-analyze directory (verified completed stages only)")
 		exe := fs.String("hf-executable", "", "absolute trusted HyperFrames executable")
 		entry := fs.String("hf-entry", "", "absolute pinned HyperFrames entry")
 		mcp := fs.String("decision-mcp", "", "optional trusted local decision bridge")
@@ -179,67 +203,118 @@ func runTemplateRules(command string, args []string) error {
 		if fs.NArg() != 0 || *source == "" || *out == "" || !filepath.IsAbs(*exe) || !filepath.IsAbs(*entry) {
 			return errors.New("template-rule-analyze requires reference, new output, and pinned absolute HyperFrames executable and entry")
 		}
-		p, err := newDecisionProvider("external", *wait)
-		if err != nil {
-			return err
+		wikiRequested := *wikiCheckout != "" || *wikiDir != "" || *wikiPython != ""
+		if wikiRequested && (*resume != "" || !filepath.IsAbs(*wikiCheckout) || !filepath.IsAbs(*wikiDir) || !filepath.IsAbs(*wikiPython)) {
+			return errors.New("learning Wiki requires three absolute paths on fresh analysis; resume reuses the pinned hints")
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+		defer cancel()
 		root, err := filepath.Abs(*out)
 		if err != nil {
 			return err
 		}
+		store, err := artifact.NewFilesystem(*cas, maxArtifact)
+		if err != nil {
+			return err
+		}
+		var prior templateAnalysisResume
+		if *resume != "" {
+			if os.Getenv("AF_DECISION_REPLAY_ROOT") != "" {
+				return errors.New("template analysis continuation does not import decision replay")
+			}
+			prior, err = loadTemplateAnalysisResume(ctx, store, *resume, root, *source)
+			if err != nil {
+				return err
+			}
+		}
 		if err = os.Mkdir(root, 0700); err != nil {
 			return err
 		}
-		if err = p.bind(root); err != nil {
+		p, err := newDecisionProvider("external", *wait)
+		if err != nil {
 			return err
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
-		defer cancel()
-		if *mcp != "" {
+		if *mcp != "" && prior.checkpoint.Stage != "motion" && prior.checkpoint.Stage != "profile" {
 			closeBridge, err := connectDecisionBridge(ctx, *mcp, p)
 			if err != nil {
 				return err
 			}
 			defer closeBridge()
 		}
-		store, err := artifact.NewFilesystem(*cas, maxArtifact)
-		if err != nil {
+		if err = p.bind(root); err != nil {
 			return err
 		}
-		h := videoingest.HyperFrames{Executable: *exe, Entry: *entry}
-		if err = h.CheckVersion(ctx); err != nil {
-			return err
-		}
-		fmt.Fprintln(os.Stderr, "Template rule stage: measuring original reference")
-		profile, err := measureTemplateReference(ctx, h, *source)
-		if err != nil {
-			return err
+		profile := prior.profile
+		stage := prior.checkpoint.Stage
+		if stage != "" {
+			if err = prior.persist(root); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "Template rule stage: resuming verified %s checkpoint\n", stage)
+		} else {
+			h := videoingest.HyperFrames{Executable: *exe, Entry: *entry}
+			if err = h.CheckVersion(ctx); err != nil {
+				return err
+			}
+			fmt.Fprintln(os.Stderr, "Template rule stage: measuring original reference")
+			profile, err = measureTemplateReference(ctx, h, *source)
+			if err != nil {
+				return err
+			}
+			if wikiRequested {
+				profile.LearningWiki, err = loadSceneWiki(ctx, store, *wikiPython, *wikiCheckout, *wikiDir, root)
+				if err != nil {
+					return fmt.Errorf("Resource2Skill learning discovery: %w", err)
+				}
+			}
+			if err = saveTemplateRuleAnalysisStage(ctx, store, root, "measured", profile.Rhythm.SourceSHA, profile); err != nil {
+				return err
+			}
+			stage = "measured"
 		}
 		sha := profile.Rhythm.SourceSHA
-		if err = saveTemplateRuleAnalysisStage(ctx, store, root, "measured", sha, profile); err != nil {
-			return err
+		if stage == "measured" {
+			fmt.Fprintln(os.Stderr, "Template rule stage: collecting and reviewing original reference stills")
+			visualCtx := ctx
+			if profile.LearningWiki != nil {
+				hints, err := readLearningWiki(ctx, store, profile.LearningWiki)
+				if err != nil {
+					return err
+				}
+				visualCtx = context.WithValue(ctx, learningWikiKey{}, hints)
+			}
+			profile.Visual, err = studyTemplateVisual(visualCtx, store, p, *source, sha)
+			if err != nil {
+				return err
+			}
+			if err = saveTemplateRuleAnalysisStage(ctx, store, root, "visual", sha, profile); err != nil {
+				return err
+			}
+			stage = "visual"
 		}
-		fmt.Fprintln(os.Stderr, "Template rule stage: collecting and reviewing original reference stills")
-		profile.Visual, err = studyTemplateVisual(ctx, store, p, *source, sha)
-		if err != nil {
-			return err
-		}
-		if err = saveTemplateRuleAnalysisStage(ctx, store, root, "visual", sha, profile); err != nil {
-			return err
-		}
-		fmt.Fprintln(os.Stderr, "Template rule stage: collecting and reviewing ordered frames and synchronized audio")
-		profile.Motion, err = studyTemplateMotion(ctx, store, p, *source, sha)
-		if err != nil {
-			return err
-		}
-		if err = saveTemplateRuleAnalysisStage(ctx, store, root, "motion", sha, profile); err != nil {
-			return err
+		if stage == "visual" {
+			fmt.Fprintln(os.Stderr, "Template rule stage: collecting and reviewing ordered frames and synchronized audio")
+			profile.Motion, err = studyTemplateMotion(ctx, store, p, *source, sha)
+			if err != nil {
+				return err
+			}
+			// Do not supersede the verified visual checkpoint with an
+			// unsupported audio route or incomplete motion evidence.
+			if err = validateReusableTemplate(ctx, store, profile, sha); err != nil {
+				return err
+			}
+			if err = saveTemplateRuleAnalysisStage(ctx, store, root, "motion", sha, profile); err != nil {
+				return err
+			}
+			stage = "motion"
 		}
 		if err = validateReusableTemplate(ctx, store, profile, sha); err != nil {
 			return err
 		}
-		if err = saveTemplateRuleAnalysisStage(ctx, store, root, "profile", sha, profile); err != nil {
-			return err
+		if stage != "profile" {
+			if err = saveTemplateRuleAnalysisStage(ctx, store, root, "profile", sha, profile); err != nil {
+				return err
+			}
 		}
 		fmt.Fprintln(os.Stdout, filepath.Join(root, videoResumeTemplateProfileFile))
 		return nil
@@ -252,6 +327,8 @@ func runTemplateRules(command string, args []string) error {
 	fused := fs.String("narrative-fused", "", "private registration_ref JSON from template-opening-fuse")
 	narrativeImages := fs.String("narrative-images", "", "optional directory of hash-named JPEG/PNG evidence for offline import")
 	checkpoint := fs.String("analysis", "", "completed template-rule-analyze profile checkpoint")
+	observedExecution := fs.String("observed-execution-contract", "", "explicit target-independent scoped compiler contract for a new version")
+	observed := fs.String("observed-manifest", "", "private evidence-backed candidate principles; never auto-promoted")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -298,7 +375,7 @@ func runTemplateRules(command string, args []string) error {
 		return errors.New("presenter handoff override requires -style-package")
 	}
 	if *style {
-		spec.Rule.Style, err = projectTemplateStyle(p)
+		spec.Rule.Style, err = projectTemplateStyleWithMeasuredPalette(ctx, store, p)
 		if err == nil && *ease {
 			err = styleHandoffOverride(spec.Rule.Style)
 		}
@@ -328,6 +405,27 @@ func runTemplateRules(command string, args []string) error {
 			return err
 		}
 	}
+	if *observed != "" {
+		spec.Rule.Observed, err = uploadReviewedObservedManifest(ctx, store, *observed, profileRef.TemplateSHA)
+		if err != nil {
+			return err
+		}
+	}
+
+	if *observedExecution != "" {
+		if spec.Rule.Observed == nil {
+			return errors.New("execution requires the matching evidence-backed observed manifest")
+		}
+		var execution templaterules.ObservedExecution
+		if err := readNarrativeFile(*observedExecution, 8<<10, &execution); err != nil {
+			return err
+		}
+		if err := execution.Validate(spec.Rule.Observed.Items); err != nil {
+			return err
+		}
+		spec.Rule.Observed.Execution = &execution
+	}
+
 	resolved, err := templaterules.Register(ctx, *db, spec)
 	if err != nil {
 		return err
@@ -384,5 +482,31 @@ func readRuleResolution(ctx context.Context, store artifact.Store, ref artifact.
 	if out.Profile.SHA256 != e.SHA256 || out.Profile.Size != e.Size || out.Profile.MediaType != e.MediaType {
 		return out, errors.New("resolved rule profile binding differs")
 	}
+	if out.Selection.Rule.Observed != nil {
+		x, e := replayObservedExecution(ctx, store, out.Selection.Rule.Observed, out.Selection.TemplateSHA256)
+		if e != nil || !sameRecipeJSON(x, out.Selection.Rule.Observed) {
+			return out, errors.New("cached rule observation proof failed exact replay")
+		}
+	}
 	return out, nil
+}
+
+func replayObservedExecution(ctx context.Context, store artifact.Store, registered *templaterules.ObservedPatterns, templateSHA string) (*templaterules.ObservedPatterns, error) {
+	projected, err := projectObservedPatterns(ctx, store, narrativeArtifact(registered.Evidence), templateSHA)
+	if err != nil {
+		return nil, err
+	}
+	// An execution contract is a typed operator selection bound by the
+	// SQLite row digest, not a conclusion inferred from the raw evidence.
+	if err := registered.Execution.Validate(projected.Items); err != nil {
+		return nil, err
+	}
+	for _, asset := range verifiedAssets(registered) {
+		if _, err := verifyObservedAsset(ctx, store, &asset, templateSHA); err != nil {
+			return nil, err
+		}
+	}
+
+	projected.Execution = registered.Execution
+	return projected, nil
 }
