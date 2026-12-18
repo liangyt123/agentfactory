@@ -23,7 +23,7 @@ public final class EditorActivity extends Activity {
     private LinearLayout controls;
     private FrameLayout screen;
     private TextView status;
-    private Button pick, export, reopen, subtitles, transcript;
+    private Button pick, export, reopen, subtitles, transcriptPicker;
     private Uri pendingSrt;
     private VideoView player;
     private Uri input, lastExport;
@@ -41,11 +41,11 @@ public final class EditorActivity extends Activity {
         export = button(R.id.export_video, "导出到系统相册", this::export);
         reopen = button(R.id.reopen_video, "重新打开导出文件", () -> preview(lastExport, true));
         subtitles = button(R.id.import_subtitles, "选择 SRT 字幕", () -> chooseSubtitle(PICK_SRT));
-        transcript = button(R.id.import_transcript, "选择转录 JSON 并校验", () -> chooseSubtitle(PICK_TRANSCRIPT));
+        transcriptPicker = button(R.id.import_transcript, "选择转录 JSON 并校验", () -> chooseSubtitle(PICK_TRANSCRIPT));
         if (state != null && state.getString("pending_srt") != null) {
             pendingSrt = Uri.parse(state.getString("pending_srt"));
         }
-        transcript.setEnabled(pendingSrt != null);
+        transcriptPicker.setEnabled(pendingSrt != null);
         status = new TextView(this);
         status.setId(R.id.preview_status);
         controls.addView(status);
@@ -91,7 +91,7 @@ public final class EditorActivity extends Activity {
                 status.setText("已取消选择文件");
             } else if (request == PICK_SRT) {
                 pendingSrt = selected;
-                transcript.setEnabled(true);
+                transcriptPicker.setEnabled(true);
                 status.setText("SRT 已选，请选择配套转录 JSON");
             } else if (pendingSrt != null) {
                 Uri srt = pendingSrt;
@@ -104,7 +104,7 @@ public final class EditorActivity extends Activity {
     private void ingestSubtitles(Uri srt, Uri transcript) {
         ingesting = true;
         subtitles.setEnabled(false);
-        transcript.setEnabled(false);
+        transcriptPicker.setEnabled(false);
         pick.setEnabled(false);
         export.setEnabled(false);
         reopen.setEnabled(false);
@@ -164,7 +164,7 @@ public final class EditorActivity extends Activity {
         if (input == null || exporting) return;
         exporting = true;
         subtitles.setEnabled(false);
-        transcript.setEnabled(false);
+        transcriptPicker.setEnabled(false);
         pick.setEnabled(false);
         export.setEnabled(false);
         reopen.setEnabled(false);
@@ -185,7 +185,7 @@ public final class EditorActivity extends Activity {
         if (isDestroyed()) return;
         exporting = false;
         subtitles.setEnabled(true);
-        transcript.setEnabled(pendingSrt != null);
+        transcriptPicker.setEnabled(pendingSrt != null);
         pick.setEnabled(true);
         export.setEnabled(input != null);
         if (saved != null) lastExport = saved;
