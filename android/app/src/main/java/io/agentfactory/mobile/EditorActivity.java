@@ -23,7 +23,7 @@ public final class EditorActivity extends Activity {
     private LinearLayout controls;
     private FrameLayout screen;
     private TextView status;
-    private Button pick, export, reopen, subtitles;
+    private Button pick, export, reopen, subtitles, transcript;
     private Uri pendingSrt;
     private VideoView player;
     private Uri input, lastExport;
@@ -40,13 +40,12 @@ public final class EditorActivity extends Activity {
         });
         export = button(R.id.export_video, "导出到系统相册", this::export);
         reopen = button(R.id.reopen_video, "重新打开导出文件", () -> preview(lastExport, true));
-        subtitles = button(R.id.import_subtitles, "导入并校验字幕", () -> {
-            pendingSrt = null;
-            chooseSubtitle(PICK_SRT);
-        });
+        subtitles = button(R.id.import_subtitles, "选择 SRT 字幕", () -> chooseSubtitle(PICK_SRT));
+        transcript = button(R.id.import_transcript, "选择转录 JSON 并校验", () -> chooseSubtitle(PICK_TRANSCRIPT));
         if (state != null && state.getString("pending_srt") != null) {
             pendingSrt = Uri.parse(state.getString("pending_srt"));
         }
+        transcript.setEnabled(pendingSrt != null);
         status = new TextView(this);
         status.setId(R.id.preview_status);
         controls.addView(status);
@@ -57,7 +56,7 @@ public final class EditorActivity extends Activity {
         if (saved != null) lastExport = Uri.parse(saved);
         export.setEnabled(false);
         reopen.setEnabled(lastExport != null);
-        status.setText("等待选择视频");
+        status.setText(pendingSrt == null ? "等待选择视频" : "SRT 已选，请选择配套转录 JSON");
     }
 
     private Button button(int id, String label, Runnable action) {
@@ -89,11 +88,11 @@ public final class EditorActivity extends Activity {
         } else if (request == PICK_SRT || request == PICK_TRANSCRIPT) {
             Uri selected = result == RESULT_OK && data != null ? data.getData() : null;
             if (selected == null) {
-                pendingSrt = null;
-                status.setText("已取消字幕导入");
+                status.setText("已取消选择文件");
             } else if (request == PICK_SRT) {
                 pendingSrt = selected;
-                chooseSubtitle(PICK_TRANSCRIPT);
+                transcript.setEnabled(true);
+                status.setText("SRT 已选，请选择配套转录 JSON");
             } else if (pendingSrt != null) {
                 Uri srt = pendingSrt;
                 pendingSrt = null;
@@ -105,6 +104,7 @@ public final class EditorActivity extends Activity {
     private void ingestSubtitles(Uri srt, Uri transcript) {
         ingesting = true;
         subtitles.setEnabled(false);
+        transcript.setEnabled(false);
         pick.setEnabled(false);
         export.setEnabled(false);
         reopen.setEnabled(false);
@@ -164,6 +164,7 @@ public final class EditorActivity extends Activity {
         if (input == null || exporting) return;
         exporting = true;
         subtitles.setEnabled(false);
+        transcript.setEnabled(false);
         pick.setEnabled(false);
         export.setEnabled(false);
         reopen.setEnabled(false);
@@ -184,6 +185,7 @@ public final class EditorActivity extends Activity {
         if (isDestroyed()) return;
         exporting = false;
         subtitles.setEnabled(true);
+        transcript.setEnabled(pendingSrt != null);
         pick.setEnabled(true);
         export.setEnabled(input != null);
         if (saved != null) lastExport = saved;

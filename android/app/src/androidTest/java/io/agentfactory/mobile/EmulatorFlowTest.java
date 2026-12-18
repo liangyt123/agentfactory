@@ -16,6 +16,9 @@ import android.provider.MediaStore;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.BySelector;
+import androidx.test.uiautomator.StaleObjectException;
+import android.os.SystemClock;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
@@ -108,7 +111,7 @@ public final class EmulatorFlowTest {
         String srtName = "AF-SRT-" + uuid + ".srt";
         String okName = "AF-JSON-GOOD-" + uuid + ".json";
         String badName = "AF-JSON-BAD-" + uuid + ".json";
-        Uri srtUri = putDownload(srtName, "text/plain", srt);
+        Uri srtUri = putDownload(srtName, "application/x-subrip", srt);
         Uri goodUri = putDownload(okName, "application/json", transcript);
         // Independently specified wrong number. Input bytes are the only changes.
         Uri badUri = putDownload(badName, "application/json", transcript.replace("2.95", "2.84"));
@@ -118,7 +121,7 @@ public final class EmulatorFlowTest {
             Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
             assertNotNull(launch);
             app.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-            pickSubtitlePair(srtName, okName);
+            pickSubtitlePair(displayName(srtUri), displayName(goodUri));
             awaitStatus("字幕校验通过：2 条");
             byte[] raw = java.nio.file.Files.readAllBytes(report.toPath());
             JSONObject inventory = new JSONObject(new String(raw, java.nio.charset.StandardCharsets.UTF_8));
@@ -133,7 +136,7 @@ public final class EmulatorFlowTest {
             assertEquals("srt:2@1.800-2.950", cues.getJSONObject(1).getString("locator"));
             assertEquals("再看第二句", cues.getJSONObject(1).getString("text"));
 
-            pickSubtitlePair(srtName, badName);
+            pickSubtitlePair(displayName(srtUri), displayName(badUri));
             awaitStatus("字幕校验失败：SRT/JSON mismatch at cue 2");
             assertArrayEquals("failed invocation overwrote the accepted inventory", raw,
                     java.nio.file.Files.readAllBytes(report.toPath()));
@@ -158,20 +161,42 @@ public final class EmulatorFlowTest {
     private void pickSubtitlePair(String srtName, String transcriptName) {
         click("import_subtitles");
         chooseDocument(srtName);
+        awaitStatus("SRT 已选，请选择配套转录 JSON");
+        click("import_transcript");
         chooseDocument(transcriptName);
     }
 
-    private void chooseDocument(String displayName) {
-        UiObject2 file = device.wait(Until.findObject(By.text(displayName)), 6000);
-        if (file == null) {
-            UiObject2 roots = device.findObject(By.desc("Show roots"));
-            if (roots != null) roots.click();
-            UiObject2 downloads = device.wait(Until.findObject(By.text("Downloads")), 3000);
-            if (downloads != null) downloads.click();
-            file = device.wait(Until.findObject(By.text(displayName)), TIMEOUT);
+    private void chooseDocument(String name) {
+        BySelector target = By.text(name);
+        if (clickFresh(target, 6000)) return;
+        if (clickFresh(By.desc("Show roots"), 2000)) {
+            clickFresh(By.text("Downloads"), 3500);
         }
-        assertNotNull("fixture not visible in system picker: " + displayName, file);
-        file.click();
+        assertTrue("fixture not visible in system picker: " + name, clickFresh(target, TIMEOUT));
+    }
+
+    private boolean clickFresh(BySelector selector, long timeout) {
+        long deadline = SystemClock.uptimeMillis() + timeout;
+        do {
+            UiObject2 item = device.wait(Until.findObject(selector), Math.max(1, deadline - SystemClock.uptimeMillis()));
+            if (item == null) return false;
+            try {
+                item.click();
+                return true;
+            } catch (StaleObjectException moved) {
+                // A refresh replaced this accessibility node, not the actual file.
+                SystemClock.sleep(100);
+            }
+        } while (SystemClock.uptimeMillis() < deadline);
+        return false;
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor c = resolver.query(uri, new String[]{MediaStore.Downloads.DISPLAY_NAME}, null, null, null)) {
+            assertNotNull(c);
+            assertTrue(c.moveToFirst());
+            return c.getString(0);
+        }
     }
 
     private Uri putDownload(String name, String mime, String text) throws Exception {
