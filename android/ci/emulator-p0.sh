@@ -7,6 +7,7 @@ cleanup() {
   adb logcat -d -t 3000 >results/logcat.txt 2>&1 || true
   if [[ $1 != 0 ]]; then
     adb exec-out screencap -p >results/failure-screen.png || true
+    adb exec-out run-as "$pkg" cat files/picker-failure.xml >results/document-picker-failure.xml 2>/dev/null || true
     adb shell uiautomator dump /sdcard/p0-window.xml >/dev/null 2>&1 && adb pull /sdcard/p0-window.xml results/failure-window.xml || true
   fi
 }
@@ -15,6 +16,16 @@ adb shell getprop ro.build.fingerprint >results/device.txt
 adb shell wm dismiss-keyguard
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell mkdir -p /sdcard/Download
+adb push app/src/androidTest/assets/AF-P0-subtitle.srt \
+  app/src/androidTest/assets/AF-P0-transcript-valid.json \
+  app/src/androidTest/assets/AF-P0-transcript-mismatch.json /sdcard/Download/
+for fixture in AF-P0-subtitle.srt AF-P0-transcript-valid.json AF-P0-transcript-mismatch.json; do
+  original=$(sha256sum "app/src/androidTest/assets/$fixture" | cut -d ' ' -f1)
+  staged=$(adb shell sha256sum "/sdcard/Download/$fixture" | tr -d '\r' | cut -d ' ' -f1)
+  [[ "$original" == "$staged" ]]
+  printf '%s  %s\n' "$staged" "$fixture"
+done | tee results/staged-subtitles.sha256
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable

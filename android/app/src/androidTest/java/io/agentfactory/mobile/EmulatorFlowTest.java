@@ -12,13 +12,13 @@ import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.BySelector;
 import androidx.test.uiautomator.StaleObjectException;
-import android.os.SystemClock;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
@@ -103,62 +103,49 @@ public final class EmulatorFlowTest {
         assertEquals(1, android.provider.Settings.Global.getInt(resolver,
                 android.provider.Settings.Global.AIRPLANE_MODE_ON, 0));
 
-        String srt = "1\n00:00:00,250 --> 00:00:01,400\n离线第一句\n\n"
-                + "2\n00:00:01,800 --> 00:00:02,950\n再看第二句\n";
-        String transcript = "{\"segments\":[{\"start\":0.25,\"end\":1.4,\"text\":\"离线第一句\"},"
-                + "{\"start\":1.8,\"end\":2.95,\"text\":\"再看第二句\"}]}";
-        String uuid = UUID.randomUUID().toString();
-        String srtName = "AF-SRT-" + uuid + ".srt";
-        String okName = "AF-JSON-GOOD-" + uuid + ".json";
-        String badName = "AF-JSON-BAD-" + uuid + ".json";
-        Uri srtUri = putDownload(srtName, "application/x-subrip", srt);
-        Uri goodUri = putDownload(okName, "application/json", transcript);
-        // Independently specified wrong number. Input bytes are the only changes.
-        Uri badUri = putDownload(badName, "application/json", transcript.replace("2.95", "2.84"));
-        try {
-            File report = new File(app.getFilesDir(), "subtitle-inventory.json");
-            assertFalse("test requires a fresh app installation", report.exists());
-            Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
-            assertNotNull(launch);
-            app.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-            pickSubtitlePair(displayName(srtUri), displayName(goodUri));
-            awaitStatus("字幕校验通过：2 条");
-            byte[] raw = java.nio.file.Files.readAllBytes(report.toPath());
-            JSONObject inventory = new JSONObject(new String(raw, java.nio.charset.StandardCharsets.UTF_8));
-            JSONObject sources = inventory.getJSONObject("source_sha256");
-            assertEquals(sha(srt.getBytes(java.nio.charset.StandardCharsets.UTF_8)), sources.getString("srt"));
-            assertEquals(sha(transcript.getBytes(java.nio.charset.StandardCharsets.UTF_8)), sources.getString("json"));
-            org.json.JSONArray cues = inventory.getJSONArray("objects");
-            assertEquals(2, cues.length());
-            assertEquals("cue", cues.getJSONObject(0).getString("kind"));
-            assertEquals("srt:1@0.250-1.400", cues.getJSONObject(0).getString("locator"));
-            assertEquals("离线第一句", cues.getJSONObject(0).getString("text"));
-            assertEquals("srt:2@1.800-2.950", cues.getJSONObject(1).getString("locator"));
-            assertEquals("再看第二句", cues.getJSONObject(1).getString("text"));
+        String srtName = "AF-P0-subtitle.srt";
+        String okName = "AF-P0-transcript-valid.json";
+        String badName = "AF-P0-transcript-mismatch.json";
+        byte[] srt = subtitleAsset(srtName);
+        byte[] transcript = subtitleAsset(okName);
+        File report = new File(app.getFilesDir(), "subtitle-inventory.json");
+        assertFalse("test requires a fresh app installation", report.exists());
+        Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
+        assertNotNull(launch);
+        app.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        pickSubtitlePair(srtName, okName);
+        awaitStatus("字幕校验通过：2 条");
+        byte[] raw = java.nio.file.Files.readAllBytes(report.toPath());
+        JSONObject inventory = new JSONObject(new String(raw, java.nio.charset.StandardCharsets.UTF_8));
+        JSONObject sources = inventory.getJSONObject("source_sha256");
+        assertEquals(sha(srt), sources.getString("srt"));
+        assertEquals(sha(transcript), sources.getString("json"));
+        org.json.JSONArray cues = inventory.getJSONArray("objects");
+        assertEquals(2, cues.length());
+        assertEquals("cue", cues.getJSONObject(0).getString("kind"));
+        assertEquals("srt:1@0.250-1.400", cues.getJSONObject(0).getString("locator"));
+        assertEquals("离线第一句", cues.getJSONObject(0).getString("text"));
+        assertEquals("srt:2@1.800-2.950", cues.getJSONObject(1).getString("locator"));
+        assertEquals("再看第二句", cues.getJSONObject(1).getString("text"));
 
-            pickSubtitlePair(displayName(srtUri), displayName(badUri));
-            awaitStatus("字幕校验失败：SRT/JSON mismatch at cue 2");
-            assertArrayEquals("failed invocation overwrote the accepted inventory", raw,
-                    java.nio.file.Files.readAllBytes(report.toPath()));
+        pickSubtitlePair(srtName, badName);
+        awaitStatus("字幕校验失败：SRT/JSON mismatch at cue 2");
+        assertArrayEquals("failed invocation overwrote the accepted inventory", raw,
+                java.nio.file.Files.readAllBytes(report.toPath()));
 
-            File executable = new File(app.getApplicationInfo().nativeLibraryDir, "libagentfactory.so");
-            JSONObject receipt;
-            try (InputStream in = new java.io.FileInputStream(executable)) {
-                receipt = new JSONObject().put("source", "app subprocess from nativeLibraryDir")
-                        .put("native_sha256", sha(in)).put("abi", android.os.Build.SUPPORTED_ABIS[0])
-                        .put("uid", android.os.Process.myUid()).put("internet_allowed", false)
-                        .put("airplane_mode", true).put("negative_case", "SRT/JSON mismatch at cue 2");
-            }
-            java.nio.file.Files.write(new File(app.getFilesDir(), "subtitle-native-receipt.json").toPath(),
-                    receipt.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        } finally {
-            resolver.delete(srtUri, null, null);
-            resolver.delete(goodUri, null, null);
-            resolver.delete(badUri, null, null);
+        File executable = new File(app.getApplicationInfo().nativeLibraryDir, "libagentfactory.so");
+        JSONObject receipt;
+        try (InputStream in = new java.io.FileInputStream(executable)) {
+            receipt = new JSONObject().put("source", "app subprocess from nativeLibraryDir")
+                    .put("native_sha256", sha(in)).put("abi", android.os.Build.SUPPORTED_ABIS[0])
+                    .put("uid", android.os.Process.myUid()).put("internet_allowed", false)
+                    .put("airplane_mode", true).put("negative_case", "SRT/JSON mismatch at cue 2");
         }
+        java.nio.file.Files.write(new File(app.getFilesDir(), "subtitle-native-receipt.json").toPath(),
+                receipt.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    private void pickSubtitlePair(String srtName, String transcriptName) {
+    private void pickSubtitlePair(String srtName, String transcriptName) throws Exception {
         click("import_subtitles");
         chooseDocument(srtName);
         awaitStatus("SRT 已选，请选择配套转录 JSON");
@@ -166,13 +153,16 @@ public final class EmulatorFlowTest {
         chooseDocument(transcriptName);
     }
 
-    private void chooseDocument(String name) {
+    private void chooseDocument(String name) throws Exception {
         BySelector target = By.text(name);
         if (clickFresh(target, 6000)) return;
         if (clickFresh(By.desc("Show roots"), 2000)) {
             clickFresh(By.text("Downloads"), 3500);
         }
-        assertTrue("fixture not visible in system picker: " + name, clickFresh(target, TIMEOUT));
+        if (!clickFresh(target, TIMEOUT)) {
+            device.dumpWindowHierarchy(new File(app.getFilesDir(), "picker-failure.xml"));
+            fail("fixture not visible in system picker: " + name);
+        }
     }
 
     private boolean clickFresh(BySelector selector, long timeout) {
@@ -191,30 +181,12 @@ public final class EmulatorFlowTest {
         return false;
     }
 
-    private String displayName(Uri uri) {
-        try (Cursor c = resolver.query(uri, new String[]{MediaStore.Downloads.DISPLAY_NAME}, null, null, null)) {
-            assertNotNull(c);
-            assertTrue(c.moveToFirst());
-            return c.getString(0);
+    private byte[] subtitleAsset(String name) throws Exception {
+        try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(name);
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            copy(in, out);
+            return out.toByteArray();
         }
-    }
-
-    private Uri putDownload(String name, String mime, String text) throws Exception {
-        ContentValues v = new ContentValues();
-        v.put(MediaStore.Downloads.DISPLAY_NAME, name);
-        v.put(MediaStore.Downloads.MIME_TYPE, mime);
-        v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-        v.put(MediaStore.Downloads.IS_PENDING, 1);
-        Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-        assertNotNull(uri);
-        try (OutputStream out = resolver.openOutputStream(uri)) {
-            assertNotNull(out);
-            out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        }
-        v.clear();
-        v.put(MediaStore.Downloads.IS_PENDING, 0);
-        assertEquals(1, resolver.update(uri, v, null, null));
-        return uri;
     }
 
     private static String sha(byte[] bytes) throws Exception {
@@ -238,8 +210,10 @@ public final class EmulatorFlowTest {
     }
 
     private void awaitStatus(String text) {
-        assertTrue("never reached actual UI state: " + text,
-                device.wait(Until.hasObject(By.res(app.getPackageName(), "preview_status").text(text)), TIMEOUT));
+        if (!device.wait(Until.hasObject(By.res(app.getPackageName(), "preview_status").text(text)), TIMEOUT)) {
+            UiObject2 actual = device.findObject(By.res(app.getPackageName(), "preview_status"));
+            fail("expected UI state " + text + ", got " + (actual == null ? "no app status" : actual.getText()));
+        }
     }
 
     private Uri fixture(String name) throws Exception {

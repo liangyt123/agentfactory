@@ -70,7 +70,8 @@ public final class EditorActivity extends Activity {
 
     private void chooseSubtitle(int request) {
         Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-        open.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildRootUri("com.android.providers.downloads.documents", "downloads"));
+        open.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"));
         status.setText(request == PICK_SRT ? "请选择 SRT 字幕" : "请选择配套转录 JSON");
         startActivityForResult(open, request);
     }
