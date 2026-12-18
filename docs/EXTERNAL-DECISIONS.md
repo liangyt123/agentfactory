@@ -351,3 +351,46 @@ legacy results when only the inferred Go type shape is absent, records that
 fact and always reruns the current typed validator. New or changed task data
 and constraints do not silently match an old request. This can require a new
 model call and does not establish independent verification.
+
+## WorkBuddy Open API (opt-in text-only candidate)
+
+Use the existing `-decision-mcp` configuration input with:
+
+```json
+{"Transport":"workbuddy-openapi","Parallel":1}
+```
+
+Supply a fresh user OAuth access token in the trusted caller's
+`AF_WORKBUDDY_ACCESS_TOKEN` environment. The registered application and user
+grant must cover `user.task.invokable` and `user.task.readable`. Do not place
+tokens in route JSON, the repository, CI, or logs. This adapter does not
+register an application, perform OAuth, renew credentials, or request more
+privileges. With the option absent, it makes no WorkBuddy requests.
+
+The adapter sends the real prompt in one creation request. The official sample
+can already be working after creation, so the adapter never resends the prompt
+through ACP or creates again after a timeout. It checks the created task ID on
+status reads, waits for `completed`, then tries the official sandbox
+`overview` artifact retrieval documented in the
+[Open API reference](https://open.workbuddy.cn/docs/openapi). It accepts only
+one same-session overview whose text is a decision JSON object. The doc's
+`https://<sandbox>.ap-guangzhou.agentos-run.net/acp` example determines the
+allowed exact sandbox-link shape. A gateway `/sessions/{id}` response does
+not establish a compatible artifact route and is rejected. Neither a completed
+task nor a successful GET implies a valid result. The existing StepHarbor
+decision caller applies its typed and domain checks. No attachment, ACP file
+operation, media, or ASR is supported by this route.
+
+Open API user credentials and sandbox tickets are kept separate. Neither follows
+redirects. Transport errors are sanitized. A timeout or a failed result lookup
+does not cancel the remote task; if a task ID is known the error identifies that
+task so it can be inspected without resubmitting. Pending or missing results,
+invalid envelopes and unauthorized or expired credentials are errors. The
+existing one-repair option for rejected decisions is disabled for this route.
+
+A local TLS fixture verifies request/credential boundaries, polling, status and
+session binds, and failure paths. A StepHarbor registry test verifies the typed
+node output and domain rejection; these are not a live WorkBuddy integration
+receipt. Whether an authorized production tenant delivers the initial answer
+as a JSON overview for text-only tasks, and which sandbox-link shape it returns,
+remain to be tested with a legitimate account. No cloud agent is launched by CI.

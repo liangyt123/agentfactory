@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/liangyt123/agentfactory/internal/acpreview"
+	"github.com/liangyt123/agentfactory/internal/workbuddy"
 	"github.com/liangyt123/agentfactory/mcpclient"
 	"github.com/liangyt123/stepharbor/plugins/workflow"
 	"github.com/liangyt123/stepharbor/src/dag"
@@ -20,6 +21,7 @@ type decisionBridge struct {
 	stageTurns          int
 	slots               chan struct{}
 	acpOnly             bool
+	workBuddy           bool
 	supportsVideo       bool
 	supportsImage       bool
 	supportsAudio       bool
@@ -30,6 +32,9 @@ type decisionBridge struct {
 func (b *decisionBridge) routeName() string {
 	if b == nil {
 		return "host_file_handoff"
+	}
+	if b.workBuddy {
+		return "workbuddy_openapi_text"
 	}
 	if b.acpOnly {
 		return "acp_only"
@@ -86,6 +91,21 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 		return nil, err
 	}
 	b := &decisionBridge{slots: make(chan struct{}, cfg.Parallel), configDigest: digest(settings)}
+	if cfg.Transport == "workbuddy-openapi" {
+		if cfg.Parallel != 1 || cfg.ACP != nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" ||
+			cfg.AudioTool != "" || len(cfg.Args) != 0 || cfg.SupportsVideo || cfg.SupportsMixedMedia {
+			return nil, errors.New("WorkBuddy text-only bridge requires parallel 1 and no ACP or MCP fields")
+		}
+		client, err := workbuddy.New(os.Getenv("AF_WORKBUDDY_ACCESS_TOKEN"), min(p.wait, 5*time.Minute))
+		if err != nil {
+			return nil, err
+		}
+		b.text = workBuddyDecisionCall(client.Run)
+		b.workBuddy = true
+		p.bridge = b
+		p.singleAttempt = true
+		return func() error { return nil }, nil
+	}
 	if cfg.ACP != nil {
 		b.stageTurns = cfg.ACP.StageTurns
 		if b.stageTurns == 0 {
@@ -171,6 +191,9 @@ func (b *decisionBridge) checkMixedMedia() error {
 }
 
 func (b *decisionBridge) dispatch(ctx context.Context, path, hash string, media []decisionAttachment) error {
+	if b.workBuddy && len(media) != 0 {
+		return errors.New("WorkBuddy Open API accepts text-only decisions")
+	}
 	call := b.review
 	hasAudio, hasOther := false, false
 	for _, a := range media {
