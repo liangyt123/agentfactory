@@ -64,14 +64,14 @@ func TestAudioWindowRiskSignals(t *testing.T) {
 	}
 }
 
-func TestSkipCaptionAudioReviewRejectsConflictingModes(t *testing.T) {
+func TestCaptionAudioSkipFlagWasRemoved(t *testing.T) {
 	cases := [][]string{
 		{"-source", "source.mp4", "-model-dir", "model", "-output", "out", "-execute", "-cuts", "pauses", "-template", "ref.mp4", "-skip-caption-audio-review"},
 		{"-source", "source.mp4", "-model-dir", "model", "-output", "out", "-execute", "-cuts", "autonomous", "-template", "ref.mp4", "-skip-caption-audio-review", "-caption-audit-only"},
 	}
 	for _, args := range cases {
 		err := runVideoProduce(args)
-		if err == nil || !strings.Contains(err.Error(), "skip-caption-audio-review") {
+		if err == nil || !strings.Contains(err.Error(), "flag provided but not defined: -skip-caption-audio-review") {
 			t.Fatalf("args %v: %v", args, err)
 		}
 	}

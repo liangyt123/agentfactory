@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -78,21 +79,30 @@ func validateCaptionPreflight(record hfPlanRecord, h captionHypotheses, e captio
 	if err := validateCaptionTextVerdicts(record.Plan.Captions, 0, e.Draft); err != nil {
 		return err
 	}
-	for i, p := range e.Probes {
+	return validateCaptionASRWindows(windows, e.Probes)
+}
+
+func validateCaptionASRWindows(windows []asrWindow, probes []asrHypothesis) error {
+	if len(windows) != len(probes) {
+		return errors.New("caption focus coverage mismatch")
+	}
+	for i, p := range probes {
 		w := windows[i]
 		if p.Window != w {
 			return errors.New("caption focus window differs")
 		}
 		last := float64(w.StartMS) / 1000
 		for _, s := range p.Alternative {
-			if s.Start < last || s.End <= s.Start || s.End*1000 > float64(w.EndMS)+.001 {
+			if math.IsNaN(s.Start) || math.IsNaN(s.End) || s.Start < last || s.End <= s.Start || s.End*1000 > float64(w.EndMS)+.001 {
 				return errors.New("caption focus segment outside measured window")
 			}
 			last = s.End
+			wordEnd := s.Start
 			for _, word := range s.Words {
-				if word.Start*1000 < float64(w.StartMS)-.001 || word.End*1000 > float64(w.EndMS)+.001 || word.End <= word.Start {
+				if math.IsNaN(word.Start) || math.IsNaN(word.End) || word.Start+0.001 < wordEnd || word.End > s.End+0.001 || word.Start*1000 < float64(w.StartMS)-.001 || word.End*1000 > float64(w.EndMS)+.001 || word.End <= word.Start {
 					return errors.New("caption focus word outside measured window")
 				}
+				wordEnd = word.End
 			}
 		}
 	}

@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/liangyt123/agentfactory/finevisual"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
@@ -141,14 +140,18 @@ func validMotionStudy(study *templateMotionStudy) bool {
 
 // Retained for other review paths that explicitly require continuous MP4.
 func extractMotionClip(ctx context.Context, path string, start, end int64) ([]byte, error) {
-	if start < 0 || end <= start || end-start > 930 {
+	return extractPhonePlayback(ctx, path, start, end, 930, 600)
+}
+
+func extractPhonePlayback(ctx context.Context, path string, start, end, limit int64, maxRate int) ([]byte, error) {
+	if start < 0 || end <= start || end-start > limit {
 		return nil, errors.New("invalid motion review interval")
 	}
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-xerror", "-nostdin", "-protocol_whitelist", "file,pipe",
 		"-ss", fmt.Sprintf("%.6f", float64(start)/30), "-i", path,
 		"-t", fmt.Sprintf("%.6f", float64(end-start)/30), "-map", "0:v:0", "-map", "0:a:0",
 		"-vf", "scale=360:640:force_original_aspect_ratio=decrease,pad=360:640:(ow-iw)/2:(oh-ih)/2,fps=30",
-		"-c:v", "libx264", "-preset", "veryfast", "-threads", "1", "-crf", "26", "-maxrate", "600k", "-bufsize", "800k",
+		"-c:v", "libx264", "-preset", "veryfast", "-threads", "1", "-crf", "26", "-maxrate", fmt.Sprintf("%dk", maxRate), "-bufsize", "800k",
 		"-c:a", "aac", "-b:a", "80k", "-ar", "48000", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1")
 	raw, err := cmd.Output()
 	if err != nil || len(raw) < 1000 || len(raw) > 4<<20 {
@@ -394,7 +397,11 @@ func verifyTemplateAcceptance(ctx context.Context, store artifact.Store, receipt
 		return errors.New("template acceptance does not bind actual render")
 	}
 	profile, err := artifact.ReadJSON[templateReference](ctx, store, reference, maxArtifact)
-	if err != nil || profile.Motion == nil || profile.Motion.SourceSHA != profile.Rhythm.SourceSHA || !validMotionStudy(profile.Motion) {
+	if rel := runtimeRelease(ctx); rel != nil {
+		if err != nil || reference != rel.active.profileRef() || !sameRecipeJSON(profile, rel.active.profile()) {
+			return errors.New("accepted render is not bound to its frozen style projection")
+		}
+	} else if err != nil || profile.Motion == nil || profile.Motion.SourceSHA != profile.Rhythm.SourceSHA || !validMotionStudy(profile.Motion) {
 		return errors.New("reference motion acceptance missing")
 	}
 	record, err := artifact.ReadJSON[hfPlanRecord](ctx, store, render.Plan, maxArtifact)
@@ -403,9 +410,17 @@ func verifyTemplateAcceptance(ctx context.Context, store artifact.Store, receipt
 	}
 	a, err := artifact.ReadJSON[templateFineAttempt](ctx, store, r.Development, maxArtifact)
 	n := len(record.Plan.SceneProgram.Scenes)
-	if err != nil || a.Plan != render.Plan || a.Render != renderRef || a.Rhythm.SourceSHA != r.VideoSHA ||
-		a.Visual.VideoSHA != r.VideoSHA || !a.Visual.Passed || !finevisual.RhythmScreen(profile.Rhythm, a.Rhythm) ||
-		!visualVerdictsPassed(a.Editorial, n) || !visualVerdictsPassed(r.Editorial, n) {
+	policy := templateCadenceFor(record)
+	if policy == cadenceDiagnostic {
+		rule, err := readRuleResolution(ctx, store, *record.TemplateRule)
+		if err != nil || rule.Profile != reference {
+			return errors.New("director cadence policy lacks its exact registered reference")
+		}
+	}
+	if err != nil || a.EditorialStatus == editorialNotRunObjectiveFailure || a.Plan != render.Plan || a.Render != renderRef || a.Rhythm.SourceSHA != r.VideoSHA ||
+		a.Visual.VideoSHA != r.VideoSHA || a.Visual.SourceSHA != record.Plan.SourceSHA256 || !a.Visual.Passed ||
+		!policy.check(profile.Rhythm, a.Rhythm, r.VideoSHA).Passed ||
+		!policy.editorialPassed(a.Editorial, n) || !policy.editorialPassed(r.Editorial, n) {
 		return errors.New("template quality gates not all passed")
 	}
 	return nil

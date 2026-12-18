@@ -13,13 +13,13 @@ import (
 )
 
 // A completed planning checkpoint is reusable only for the exact independently
-// reverified roughcut and its audio-reviewed subtitles. The old scene evidence
+// reverified roughcut and automatically verified subtitles. The old scene evidence
 // is replayed under its original policy. Only deterministic, source-timed
 // classification scenes are replaced; no old render or acceptance is reused.
 func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resources productionResources, priorRef artifact.Ref, inputs productionValues, title, layout string) (artifact.Ref, error) {
 	var empty artifact.Ref
-	if resources.TemplateProfile == nil || resources.SkipCaptionAudioReview {
-		return empty, errors.New("editing resume requires a verified template and audio-reviewed captions")
+	if resources.TemplateProfile == nil {
+		return empty, errors.New("editing resume requires a verified template and automatically verified captions")
 	}
 	prior, err := artifact.ReadJSON[hfPlanRecord](ctx, store, priorRef, maxArtifact)
 	if err != nil {
@@ -27,7 +27,7 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 	}
 	if prior.SchemaVersion != "agentfactory.hyperframes-plan/v1" || prior.Media == nil || prior.CaptionEvidence == nil ||
 		prior.CaptionTextEvidence != nil || prior.SceneEvidence == nil || prior.Plan.SceneProgram == nil {
-		return empty, errors.New("editing checkpoint lacks audio-reviewed, rendered-media-bound planning evidence")
+		return empty, errors.New("editing checkpoint lacks automated, rendered-media-bound planning evidence")
 	}
 	skill := resources.TemplateModel != nil && resources.TemplateModel.directorSkill
 	if err := checkEditingResumeSkillPolicy(resources, prior, skill); err != nil {
@@ -52,9 +52,14 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 	if err != nil {
 		return empty, err
 	}
+	receipt, err := artifact.ReadJSON[captionDecisionEvidence](ctx, store, *prior.CaptionEvidence, maxArtifact)
+	if err != nil || (resources.SourceOnlyCaptions && (receipt.Schema != sourceCaptionProjectionSchema || receipt.OriginalProjection == nil || resources.SourceCaptionRef == nil || receipt.OriginalProjection.SourceEvidence != *resources.SourceCaptionRef)) ||
+		(!resources.SourceOnlyCaptions && (receipt.Schema != captionAutomationSchema || receipt.Automation == nil)) {
+		return empty, errors.New("editing resume requires automatic caption evidence; resume from the exact accepted roughcut to regenerate it")
+	}
 	base, err = replayCaptionDecision(ctx, store, base, *prior.CaptionEvidence)
 	if err != nil || !sameRecipeJSON(base.Plan.Captions, prior.Plan.Captions) {
-		return empty, errors.New("editing checkpoint captions differ from exact audio-reviewed evidence")
+		return empty, errors.New("editing checkpoint captions differ from exact automated caption evidence")
 	}
 	if skill {
 		// Verify the old full binding before discarding its storyboard. The
@@ -86,7 +91,7 @@ func resumeEditingCheckpoint(ctx context.Context, store artifact.Store, resource
 		if err != nil {
 			return empty, err
 		}
-		base, err = buildTemplateScenes(ctx, store, base, *resources.TemplateProfile, resources.TemplateModel)
+		base, err = storyboardFromPreparedAssets(ctx, store, base, resources)
 		if err != nil {
 			return empty, err
 		}

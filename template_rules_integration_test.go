@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"os"
@@ -75,6 +76,84 @@ func TestTemplateRuleRegistrationAndProductionResolve(t *testing.T) {
 	if err != nil || got.Selection.Digest != resolved.Selection.Digest {
 		t.Fatalf("read persisted resolve result: %+v %v", got, err)
 	}
+	t.Run("frozen library separates learning and production", func(t *testing.T) {
+		targetRoot := t.TempDir()
+		prodDB := filepath.Join(targetRoot, "transfer.sqlite")
+		var output bytes.Buffer
+		if err := runTemplateFreeze([]string{"-db", db, "-artifacts", cas, "-out", prodDB, "-rules", "demo@1"}, &output); err != nil {
+			t.Fatal(err)
+		}
+		var lease struct {
+			Pin string `json:"release_sha256"`
+		}
+		if err := json.Unmarshal(output.Bytes(), &lease); err != nil {
+			t.Fatal(err)
+		}
+		active, err := bindFrozenTemplate(ctx, prodDB, lease.Pin, "demo@1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := artifact.NewFilesystem(filepath.Join(targetRoot, "empty-cas"), maxArtifact)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, got, err := resolveTemplateRuleProduction(active, target, prodDB, "demo@1")
+		if err != nil || got.Selection.Digest != resolved.Selection.Digest {
+			t.Fatalf("native DAG did not resolve from empty target CAS: %v", err)
+		}
+		p, err := artifact.ReadJSON[templateReference](ctx, target, got.Profile, maxArtifact)
+		if err != nil || p.Rhythm.Samples != 19 || p.ShotFrames != 80 || p.Visual != nil || p.Motion != nil || p.LearningWiki != nil || len(p.ShotCadence)+len(p.Rhythm.Windows) != 0 || string(p.Cuts.Observation) != "null" {
+			t.Fatalf("wrong bounded production profile: %+v %v", p, err)
+		}
+		if _, err = readRuleResolution(ctx, target, token); err == nil {
+			t.Fatal("frozen receipt trusted without its external release pin")
+		}
+		if _, err = bindFrozenTemplate(ctx, prodDB, strings.Repeat("1", 64), "demo@1"); err == nil {
+			t.Fatal("wrong release accepted")
+		}
+		if _, err = bindFrozenTemplate(ctx, prodDB, lease.Pin, "demo@2"); err == nil {
+			t.Fatal("unfrozen version accepted")
+		}
+		before := m1Must(os.ReadFile(prodDB))(t)
+		projectAlias := filepath.Join(targetRoot, "alias.sqlite")
+		if err := os.Link(prodDB, projectAlias); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{prodDB, projectAlias} {
+			if err := runHyperFrames("hyperframes-inspect", []string{
+				"-artifacts", filepath.Join(targetRoot, "empty-cas"), "-template-rule-db", prodDB,
+				"-template-rule", "demo@1", "-frozen-template-sha256", lease.Pin, "-project-db", p,
+			}); err == nil || !strings.Contains(err.Error(), "separate regular file") {
+				t.Fatalf("replay accepted the release as its project DB: %v", err)
+			}
+		}
+		s := templaterules.Selection{Name: "target", Version: "1"}
+		if _, err := templaterules.RegisterProjectYAML(ctx, prodDB, s, []byte("example: target\n")); err == nil || !strings.Contains(err.Error(), "release is read-only") {
+			t.Fatalf("SQLite writer accepted project in a sealed library: %v", err)
+		}
+		if after := m1Must(os.ReadFile(prodDB))(t); !bytes.Equal(before, after) {
+			t.Fatal("rejected mutation changed the frozen file")
+		}
+		conn, err := sql.Open("sqlite", prodDB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		var body []byte
+		if err = conn.QueryRow("SELECT body FROM template_release_yaml").Scan(&body); err != nil {
+			t.Fatal(err)
+		}
+		bad := bytes.Replace(body, []byte(`"sample_count": 19`), []byte(`"sample_count": 20`), 1)
+		if bytes.Equal(body, bad) {
+			t.Fatal("mutation did not alter the aggregate")
+		}
+		if _, err = conn.Exec("UPDATE template_release_yaml SET body=?,sha256=?", bad, digest(bad)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = bindFrozenTemplate(ctx, prodDB, lease.Pin, "demo@1"); err == nil {
+			t.Fatal("tampered aggregate and recomputed row hash accepted")
+		}
+	})
 	rule := resolved.Selection.Rule
 	if len(rule.QualityChecks) != 1 || rule.QualityChecks[0] != templaterules.QualityFactImageSpokenAnchor {
 		t.Fatalf("reviewed explanatory graphics did not register a closed SQLite quality check: %+v", rule.QualityChecks)
@@ -366,7 +445,7 @@ func TestFixedRuleSurvivesActualRenderPreflightAndRejectsSubstitution(t *testing
 	for _, h := range handlers {
 		if h.Descriptor.ID == "hyperframes_render" {
 			invoke = h.Execute
-			if h.Descriptor.Version != "v4" {
+			if h.Descriptor.Version != "v16" {
 				t.Fatal("wrong render contract version")
 			}
 		}

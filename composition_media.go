@@ -179,6 +179,21 @@ func verifyCompositionMedia(ctx context.Context, store artifact.Store, root, sou
 	scope := "exact_asr_agreement_and_retained_audio"
 	textAgrees := review.Status == "retained_text_agrees_with_output_asr"
 	passed := retention.Passed && textAgrees
+	if speech.Provider == projectionProvider {
+		target, err := videoingest.RoughCutSource(ctx, video, tools)
+		if err != nil {
+			return nil, err
+		}
+		projected, err := projectedOriginalSpeech(ctx, store, plan, approval, target, nil)
+		if err != nil || !sameRecipeJSON(projected, speech) {
+			return nil, errors.New("stored roughcut speech is not the EDL projection of the original transcript")
+		}
+		review.Scope = "projected_original_word_identity_not_independent_asr"
+		if textAgrees {
+			review.Status = "retained_text_matches_original_projection"
+		}
+		scope = "original_word_projection_and_verified_audio_retention"
+	}
 	if attemptRef != nil {
 		// The autonomous cycle has independently audited the actual ASR for
 		// retakes. Physical retention is not equivalent to spelling agreement.
@@ -189,7 +204,11 @@ func verifyCompositionMedia(ctx context.Context, store artifact.Store, root, sou
 		if plan.SourceReview == nil {
 			return nil, errors.New("scoped audio acceptance requires original source review")
 		}
-		scope = "reviewed_retakes_and_original_audio_retention_not_caption_accuracy"
+		if speech.Provider != projectionProvider {
+			scope = "reviewed_retakes_and_original_audio_retention_not_caption_accuracy"
+		} else {
+			scope = "projected_retakes_and_verified_original_audio_retention_not_independent_asr"
+		}
 		passed = retention.Passed
 	}
 	for _, seam := range seams {

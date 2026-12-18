@@ -107,6 +107,28 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 		return nil, err
 	}
 	var obs []fineassets.Observation
+	states, err := p.TableStates()
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range states {
+		if s.Asset == 0 {
+			continue
+		}
+		raw, err := s.ReferenceJPEG(ctx, ffmpeg)
+		if err != nil {
+			return nil, err
+		}
+		a := p.Assets[s.Asset-1]
+		a.JPEG, a.SHA, a.Start, a.End = raw, fineassets.Digest(raw), s.Start, s.End
+		a.Motion = false
+		box := s.Box()
+		measured, err := fineassets.MeasureRect(ctx, ffmpeg, video, []fineassets.Placement{a}, box.X, box.Y, box.W, box.H)
+		if err != nil {
+			return nil, err
+		}
+		obs = append(obs, measured...)
+	}
 	for _, group := range groups {
 		c := group.crop
 		measurements, err := fineassets.MeasureRect(ctx, ffmpeg, video, group.placements, c.x, c.y, c.w, c.h)
@@ -153,6 +175,9 @@ func editingAssetMeasurementGroups(p EditingPlan) ([]editingAssetMeasurementGrou
 			if count > fineassets.MaxPlacements || l.Asset < 1 || l.Asset > len(p.Assets) {
 				return nil, errors.New("invalid scene-bound image verification request")
 			}
+			if p.IsTableAsset(l.Asset) {
+				continue
+			}
 			c := editingAssetCrop{l.Box.X, l.Box.Y, l.Box.W, l.Box.H}
 			at, ok := byCrop[c]
 			if !ok {
@@ -162,8 +187,15 @@ func editingAssetMeasurementGroups(p EditingPlan) ([]editingAssetMeasurementGrou
 			}
 			a := p.Assets[l.Asset-1]
 			a.Start, a.End = s.StartFrame+int64(l.Delay), s.StartFrame+sceneLayerEnd(l, s.EndFrame-s.StartFrame)
+			if e := privateImageRangeAt(p, l.Asset, a.Start, a.End).EvidenceScene; e != nil {
+				a.SHA, a.JPEG = e.CropSHA, e.Crop
+			}
 			if d := privateChapterDocumentAt(p, l.Asset, a.Start, a.End); d != nil {
-				if l.Box != PrivateChapterDocumentBox() || !fineassets.ValidChapterDocumentJPEG(d.SHA256, d.JPEG) {
+				box := PrivateChapterDocumentBox()
+				if privateImageRangeAt(p, l.Asset, a.Start, a.End).Comparison {
+					box, _ = PrivateDocumentaryComparisonBoxes()
+				}
+				if l.Box != box || !fineassets.ValidChapterDocumentJPEG(d.SHA256, d.JPEG) {
 					return nil, errors.New("invalid chapter document measurement request")
 				}
 				a.SHA, a.JPEG = d.SHA256, d.JPEG

@@ -115,6 +115,16 @@ func videoTemplatePlanningRunID(database string, proposal recipeProposal, inputs
 	identity["fine_assets"] = resources.FineAssets
 	identity["caption_preflight"] = resources.CaptionPreflight
 	identity["caption_resolution"] = resources.CaptionResolution
+	if resources.ProjectAuthor != nil {
+		identity["native_project_author"] = resources.ProjectAuthor
+		identity["native_project_author_skill"] = digest([]byte(nativeDirectorYAMLSkill + "\x00" + filmCoverageSkill))
+		if resources.ProjectDB != "" {
+			identity["native_project_database"] = resources.ProjectDB
+		}
+	}
+	if resources.ProjectCoverage != nil {
+		identity["independent_project_coverage"] = resources.ProjectCoverage
+	}
 	identity["asr_model_dir"] = resources.ASRModel
 	identity["asr_python"] = resources.ASRPython
 	if resources.TemplateRule != nil && resources.ReplicaApproval == nil && resources.ObservedReveal == nil {

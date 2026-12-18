@@ -11,7 +11,7 @@ func TestProductionCarryReplacesOnlyInteriorCutPoints(t *testing.T) {
 	slots := []sceneSlot{{StartFrame: 0, EndFrame: 40}, {StartFrame: 40, EndFrame: 50}, {StartFrame: 50, EndFrame: 75}, {StartFrame: 75, EndFrame: 100}}
 	cues := []videoingest.EditingCaption{{StartFrame: 5, EndFrame: 42, Text: "总额"}, {StartFrame: 50, EndFrame: 74, Text: "公众持有"}}
 	w := []privateCarryWindow{{Asset: 1, Start: 26, End: 59, BaseEnd: 42}, {Asset: 2, Start: 59, End: 74, BaseEnd: 74}}
-	got, reserved, ranges, err := reservePrivateCarry(slots, cues, w)
+	got, reserved, ranges, err := reservePrivateCarry(slots, cues, w, nil)
 	if err != nil || len(got) != 5 || len(reserved) != 2 || got[3].StartFrame != 74 || got[4].StartFrame != 75 {
 		t.Fatalf("unexpected coverage: %#v %#v %v", got, reserved, err)
 	}
@@ -38,7 +38,7 @@ func TestProductionCarryReplacesOnlyInteriorCutPoints(t *testing.T) {
 		t.Fatal("incorrect state passed the carry boundary")
 	}
 	w[1].Start = 58
-	if _, _, _, err = reservePrivateCarry(slots, cues, w); err == nil {
+	if _, _, _, err = reservePrivateCarry(slots, cues, w, nil); err == nil {
 		t.Fatal("overlapping disclosures accepted")
 	}
 }

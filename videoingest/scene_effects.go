@@ -113,7 +113,7 @@ func compileSceneFlash(b, js *strings.Builder, i int, s Scene) {
 	fmt.Fprintf(js, "tl.fromTo('#%s',{x:-720,opacity:0.65},{x:720,opacity:0.1,duration:%s,ease:'none',immediateRender:false},%s);", id, hfSeconds(int64(s.FlashFrames)), gsapFrameTime(s.StartFrame))
 }
 
-func compileSceneLayerBody(b *strings.Builder, l SceneLayer) {
+func compileSceneLayerBody(b *strings.Builder, l SceneLayer, synthetic bool) {
 	if l.Shadow {
 		b.WriteString("filter:drop-shadow(0 12px 8px #0009);")
 	}
@@ -128,7 +128,11 @@ func compileSceneLayerBody(b *strings.Builder, l SceneLayer) {
 	case "document":
 		fmt.Fprintf(b, "background:#f1f5f9;color:%s;padding:16px;box-sizing:border-box;font-size:28px;font-weight:700;border:2px solid #9ca3af;overflow:hidden\"><div>%s</div><div style=\"height:4px;background:#9ca3af;margin-top:12px\"></div><div style=\"height:4px;background:#cbd5e1;margin-top:10px;width:70%%\"></div><small style=\"font-size:20px\">示意</small></div></div>", l.Color, html.EscapeString(l.Text))
 	case "image":
-		fmt.Fprintf(b, "overflow:hidden\"><img src=\"assets/%s\" style=\"width:100%%;height:100%%;object-fit:cover\" alt=\"示意图\"><small style=\"position:absolute;bottom:2px;right:4px;background:#101722;color:white\">示意图</small></div></div>", editingAssetFilename(l.Asset-1))
+		fmt.Fprintf(b, "overflow:hidden\"><img src=\"assets/%s\" style=\"width:100%%;height:100%%;object-fit:cover\" alt=\"\">", editingAssetFilename(l.Asset-1))
+		if synthetic {
+			b.WriteString(`<small style="position:absolute;bottom:2px;right:4px;padding:2px 6px;background:#101722;color:white;font-size:24px;line-height:1.1">示意图</small>`)
+		}
+		b.WriteString("</div></div>")
 	case "infographic":
 		viewport := "0 0 1000 1000"
 		if l.AssetRole == "subject-evidence" {

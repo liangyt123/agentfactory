@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/liangyt123/agentfactory/fineassets"
+	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 
 	"github.com/liangyt123/agentfactory/videoingest"
@@ -56,9 +57,36 @@ func TestEditorialDiagramSupplyAndReplay(t *testing.T) {
 	pin := func(v string) artifact.Ref {
 		return artifact.Ref{SHA256: strings.Repeat(v, 64), Size: 10, MediaType: "application/json"}
 	}
-	rule, caption := pin("b"), pin("c")
-	base := hfPlanRecord{Plan: plan, TemplateRule: &rule, CaptionEvidence: &caption, Transcript: speech}
-	script := paragraphVisualPlan{Beats: []paragraphVisualBeat{{ImageSlots: []paragraphImageSlot{{Cue: 0, Purpose: "show a seed absorbing water", MinHold: 24}}}}}
+	profile, err := saveJSON(ctx, store, map[string]string{"fixture": "preparation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel, err := templaterules.Register(ctx, filepath.Join(t.TempDir(), "styles.sqlite"), templaterules.Version{
+		Name: "editorial-fixture", Version: "1", TemplateSHA256: strings.Repeat("b", 64),
+		Evidence: templaterules.Ref{SHA256: profile.SHA256, Size: profile.Size, MediaType: profile.MediaType},
+		Rule: templaterules.Rule{Policy: templaterules.Policy, MedianShotFrames: 90,
+			Mechanisms: []templaterules.Mechanism{{Role: "explain", Structure: "presenter-with-graphic", Progression: "reveal-when-supported"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, err := saveJSON(ctx, store, ruleEvidence{Profile: profile, Selection: sel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caption := pin("c")
+	clockSHA, err := captionClockSHA(plan.Captions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := paragraphVisualPlan{Schema: paragraphEditorialSchema, SourceSHA: plan.SourceSHA256, RuleSHA: sel.Digest, CaptionSHA: clockSHA,
+		Beats: []paragraphVisualBeat{{FirstCue: 0, LastCue: 0, Goal: "Show the seed absorbing water", Reason: "Illustrate the change in the shell",
+			Visual: "required_images", ImageSlots: []paragraphImageSlot{{Cue: 0, Purpose: "show a seed absorbing water", MinHold: 24, Use: "explanation"}}}}}
+	ref, err := saveJSON(ctx, store, script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := hfPlanRecord{Media: &caption, Plan: plan, DirectorPolicy: audienceSkillStoryboardPolicy, TemplateRule: &rule, ParagraphEvidence: &ref, CaptionEvidence: &caption, Transcript: speech}
 	for _, rejected := range []bool{false, true} {
 		p, err := newDecisionProvider("external", 2*time.Second)
 		if err != nil {
@@ -167,6 +195,90 @@ func TestEditorialDiagramSupplyAndReplay(t *testing.T) {
 		limits, err := bindAssetRevealLimits(a, result, clock, e)
 		if err != nil || limits[1] != 27 {
 			t.Fatalf("reviewed image lacks exact audible start: %v %v", limits, err)
+		}
+		if _, err := lockEditorialAssets(ctx, store, base, ""); err == nil {
+			t.Fatal("required cue locked without its asset")
+		}
+		locked, err := lockEditorialAssets(ctx, store, result, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := verifyEditorialAssetLock(ctx, store, locked); err != nil {
+			t.Fatal(err)
+		}
+		lock, err := artifact.ReadJSON[editorialAssetLock](ctx, store, *locked.AssetLock, maxArtifact)
+		if err != nil || len(lock.Slots) != 1 || lock.Slots[0].Start != 27 {
+			t.Fatalf("lock did not bind required placement: %#v %v", lock, err)
+		}
+		image, speaker := videoingest.PrivateScenePhotoBoxes()
+		if lock.Slots[0].Type != "illustration" || lock.Slots[0].Image != image || lock.Slots[0].Presenter != speaker {
+			t.Fatal("lock did not bind the illustration's explicit type and geometry")
+		}
+		filled := lock.Slots[0]
+		for _, substitute := range []editorialLockedSlot{
+			{AssetSHA: filled.AssetSHA, Start: filled.Start, End: filled.End},
+			{AssetSHA: filled.AssetSHA, Type: "documentary_comparison", Start: filled.Start, End: filled.End, Image: image, Presenter: speaker},
+		} {
+			lock.Slots[0] = substitute
+			forged, err := saveJSON(ctx, store, lock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			candidate := locked
+			candidate.AssetLock = &forged
+			if _, err := storyboardFromPreparedAssets(ctx, store, candidate, productionResources{TemplateRule: &rule}); err == nil || !strings.Contains(err.Error(), "changed after locking") {
+				t.Fatalf("storyboard admitted missing or false filled asset parameters: %v", err)
+			}
+		}
+		// Register a real second version pointing at the same template. Our
+		// first lock still verifies internally; it must not serve this request.
+		alt, err := templaterules.Register(ctx, filepath.Join(t.TempDir(), "styles.sqlite"), templaterules.Version{
+			Name: "editorial-fixture", Version: "2", TemplateSHA256: sel.TemplateSHA256,
+			Evidence: sel.Evidence, Rule: sel.Rule,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := saveJSON(ctx, store, ruleEvidence{Profile: profile, Selection: alt})
+		if err != nil || rule == other {
+			t.Fatalf("missing independently registered rule version: %v", err)
+		}
+		lockedRef, err := saveJSON(ctx, store, locked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		renderInput, err := capabilityOutput("editing_plan", lockedRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wrong := productionResources{TemplateRule: &other, TemplateModel: &decisionProvider{directorSkill: true},
+			TemplateProfile: &profile, Source: "must-not-be-read.mp4", OutputRoot: t.TempDir(), HFExecutable: "must-not-run"}
+		if _, err := storyboardFromPreparedAssets(ctx, store, locked, wrong); err == nil || !strings.Contains(err.Error(), "requested template rule") {
+			t.Fatalf("storyboard failed to reject another rule's genuine lock: %v", err)
+		}
+		renderChecked := false
+		for _, handler := range applicationProductionCatalog(store, wrong) {
+			if handler.Descriptor.ID == "hyperframes_render" {
+				if _, err := handler.Execute(ctx, renderInput); err == nil || !strings.Contains(err.Error(), "requested template rule") {
+					t.Fatalf("renderer failed to reject another rule's genuine lock: %v", err)
+				}
+				renderChecked = true
+			}
+		}
+		if !renderChecked {
+			t.Fatal("no production render handler")
+		}
+		wrong.TemplateRule, wrong.ParagraphPlan = &rule, &other
+		if err := requireRequestedAssetLock(locked, wrong); err == nil || !strings.Contains(err.Error(), "requested paragraph plan") {
+			t.Fatalf("accepted a lock for a different explicitly pinned paragraph: %v", err)
+		}
+		locked.Plan.Title = "changed after preparation"
+		if err := verifyEditorialAssetLock(ctx, store, locked); err == nil || !strings.Contains(err.Error(), "changed after locking") {
+			t.Fatalf("changed plan accepted the old lock: %v", err)
+		}
+		locked.AssetLock = nil
+		if _, err := storyboardFromPreparedAssets(ctx, store, locked, productionResources{}); err == nil {
+			t.Fatal("storyboard accepted an unlocked plan")
 		}
 	}
 }

@@ -25,6 +25,8 @@ func (s videoASRPublication) valid(sourceSHA string, attempt artifact.Ref) bool 
 		return false
 	}
 	switch s.Status {
+	case "source_words_reviewed":
+		return s.Review != nil && s.Review.Validate() == nil
 	case "reviewed":
 		// A successful ASR check with no suspicious windows has no review artifact.
 		return s.Review == nil || s.Review.Validate() == nil
@@ -67,14 +69,9 @@ func restoreVideoASRPublication(report *localVideoRun, prior, sourceSHA string, 
 // path can publish final.mp4. Later checks cannot upgrade a candidate-only ASR
 // run, even when they pass on the rendered audio.
 func applyVideoPublicationHold(report *localVideoRun) bool {
-	if report.ASRReviewStatus != "" && report.ASRReviewStatus != "reviewed" {
+	if report.ASRReviewStatus != "" && report.ASRReviewStatus != "reviewed" && report.ASRReviewStatus != "source_words_reviewed" {
 		report.Status = "candidate_source_asr_unverified"
 		setLocalVideoStage(report, "source_asr_review_pending")
-		return true
-	}
-	if report.CaptionAudioReviewSkipped {
-		report.Status = "candidate_caption_audio_review_skipped"
-		setLocalVideoStage(report, "caption_review_pending")
 		return true
 	}
 	return false

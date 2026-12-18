@@ -34,8 +34,9 @@ type privateCarryApproval struct {
 }
 
 type privateCarryFamily struct {
-	ID      string               `json:"id"`
-	Reveals []privateCarryReveal `json:"reveals"`
+	ID          string               `json:"id"`
+	Reveals     []privateCarryReveal `json:"reveals"`
+	CaptionTail *documentaryField    `json:"reviewed_caption_tail,omitempty"`
 }
 
 type privateCarryReveal struct {
@@ -50,14 +51,20 @@ type privateCarryReveal struct {
 }
 
 type privateCarryWindow struct {
-	Family      string `json:"family"`
-	Asset       int    `json:"asset_index"`
-	AssetSHA    string `json:"asset_sha256"`
-	Cue         int    `json:"cue"`
-	Start       int64  `json:"start_frame_30fps"`
-	End         int64  `json:"end_exclusive_30fps"`
-	BaseEnd     int64  `json:"normal_caption_end_exclusive_30fps"`
-	FullGraphic bool   `json:"full_graphic,omitempty"`
+	Photo          *videoingest.LicensedPhoto        `json:"licensed_photo,omitempty"`
+	SourceEvidence *videoingest.SourceEvidenceScene  `json:"source_evidence,omitempty"`
+	Timing         *videoingest.PrivateExhibitTiming `json:"exhibit_timing,omitempty"`
+	ExhibitInset   bool                              `json:"exhibit_inset,omitempty"`
+	ExhibitGroup   string                            `json:"exhibit_group,omitempty"`
+	CaptionTail    *documentaryField                 `json:"reviewed_caption_tail,omitempty"`
+	Family         string                            `json:"family"`
+	Asset          int                               `json:"asset_index"`
+	AssetSHA       string                            `json:"asset_sha256"`
+	Cue            int                               `json:"cue"`
+	Start          int64                             `json:"start_frame_30fps"`
+	End            int64                             `json:"end_exclusive_30fps"`
+	BaseEnd        int64                             `json:"normal_caption_end_exclusive_30fps"`
+	FullGraphic    bool                              `json:"full_graphic,omitempty"`
 }
 
 var privateCarryID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
@@ -72,8 +79,12 @@ func captionClockSHA(cues []videoingest.EditingCaption) (string, error) {
 
 // Compile only explicit authorizations. The media/staged library have already
 // passed the normal source-bound asset and caption checks before this adapter.
-func compilePrivateCarry(a privateCarryApproval, r hfPlanRecord, clock directorClock, lib fineassets.Library, ruleSHA string, library artifact.Ref) ([]privateCarryWindow, error) {
+func compilePrivateCarry(a privateCarryApproval, r hfPlanRecord, clock directorClock, lib fineassets.Library, ruleSHA string, library artifact.Ref, planned ...[]cueVisualIntent) ([]privateCarryWindow, error) {
 	p := r.Plan
+	var intents []cueVisualIntent
+	if len(planned) > 0 {
+		intents = planned[0]
+	}
 	bad := errors.New("private carry approval does not match the exact rule, target, captions and staged assets")
 	capSHA, err := captionClockSHA(p.Captions)
 	if err != nil || a.Schema != privateCarrySchema || a.Approved != "same-family-continuity" ||
@@ -110,8 +121,8 @@ func compilePrivateCarry(a privateCarryApproval, r hfPlanRecord, clock directorC
 		}
 		families[family.ID] = true
 		for i, reveal := range family.Reveals {
-			if reveal.Cue <= lastCue || reveal.Cue >= len(p.Captions) || i > 0 && reveal.Cue != lastCue+1 || usedAssets[reveal.ID] {
-				return nil, errors.New("carry requires adjacent ordered cues and one use of each approved asset")
+			if reveal.Cue <= lastCue || reveal.Cue >= len(p.Captions) || i > 0 && !authorizedCueGap(lastCue, reveal.Cue, intents) || usedAssets[reveal.ID] {
+				return nil, errors.New("carry requires ordered same-subject cues, verified continuation gaps and one use of each approved asset")
 			}
 			idx, ok := staged[reveal.ID]
 			cue := p.Captions[reveal.Cue]
@@ -133,6 +144,17 @@ func compilePrivateCarry(a privateCarryApproval, r hfPlanRecord, clock directorC
 				Start: reveal.Frame, End: cue.EndFrame, BaseEnd: cue.EndFrame})
 			lastCue = reveal.Cue
 			usedAssets[reveal.ID] = true
+		}
+		if tail := family.CaptionTail; tail != nil {
+			if tail.Cue != lastCue+1 || tail.Cue >= len(p.Captions) ||
+				!exactBriefAnchor(p.Captions[tail.Cue].Text, tail.Excerpt) ||
+				p.Captions[lastCue].EndFrame != p.Captions[tail.Cue].StartFrame {
+				return nil, errors.New("caption-only exhibit tail must bind the next contiguous reviewed cue")
+			}
+			end := &out[len(out)-1]
+			end.End = p.Captions[tail.Cue].EndFrame
+			end.CaptionTail = tail
+			lastCue = tail.Cue
 		}
 	}
 	return out, nil

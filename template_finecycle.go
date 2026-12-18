@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/liangyt123/agentfactory/internal/frameproof"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +19,7 @@ import (
 )
 
 type templateFineAttempt struct {
+	Frames          *frameproof.Report   `json:"frame_observations,omitempty"`
 	Plan            artifact.Ref         `json:"plan"`
 	Render          artifact.Ref         `json:"render"`
 	Rhythm          finevisual.Rhythm    `json:"rhythm"`
@@ -29,24 +32,38 @@ type templateFineAttempt struct {
 
 const editorialNotRunObjectiveFailure = "not_run_objective_failure"
 
-func (a templateFineAttempt) screenCases(ref finevisual.Rhythm, sceneCount int) ([]productioncycle.CaseResult, bool) {
-	rhythmOK, pixelsOK := finevisual.RhythmScreen(ref, a.Rhythm), a.Visual.Passed
-	skipped := !rhythmOK || !pixelsOK
-	return []productioncycle.CaseResult{
-		{ID: "rhythm_screen", Passed: rhythmOK},
-		{ID: "sampled_visual", Passed: pixelsOK},
-		{ID: "editorial_av", Passed: !skipped && visualVerdictsPassed(a.Editorial, sceneCount)},
-	}, skipped
+func (a templateFineAttempt) screenCases(ref finevisual.Rhythm, sceneCount int, policy templateCadencePolicy) ([]productioncycle.CaseResult, bool) {
+	rhythm := policy.check(ref, a.Rhythm, a.Visual.VideoSHA)
+	skipped := !rhythm.Passed || !a.Visual.Passed
+	if a.Frames != nil && !a.Frames.Passed {
+		skipped = true
+	}
+	cases := []productioncycle.CaseResult{
+		rhythm,
+		{ID: "sampled_visual", Passed: a.Visual.Passed},
+		{ID: "editorial_av", Passed: !skipped && policy.editorialPassed(a.Editorial, sceneCount)},
+	}
+	if a.Frames != nil {
+		cases = append(cases, productioncycle.CaseResult{ID: "locked_frame_behavior", Passed: a.Frames.Passed})
+	}
+	return cases, skipped
 }
 
 // Select scene batches using actual measured failed windows or pixel
 // observations. Do not replace unrelated scene data or raw speech.
-func templateRepairTargets(p videoingest.SceneProgram, attempt templateFineAttempt, ref finevisual.Rhythm) map[int]bool {
+func templateRepairTargets(p videoingest.SceneProgram, attempt templateFineAttempt, ref finevisual.Rhythm, policy templateCadencePolicy) map[int]bool {
 	out := map[int]bool{}
 	mark := func(start, end int64) {
 		for i, s := range p.Scenes {
 			if s.StartFrame < end && s.EndFrame > start {
 				out[i] = true
+			}
+		}
+	}
+	if attempt.Frames != nil {
+		for _, o := range attempt.Frames.Cases {
+			if !o.Passed {
+				mark(int64(o.Start), int64(o.End))
 			}
 		}
 	}
@@ -65,7 +82,7 @@ func templateRepairTargets(p videoingest.SceneProgram, attempt templateFineAttem
 			mark(o.Frame, o.Frame+1)
 		}
 	}
-	if !finevisual.RhythmScreen(ref, attempt.Rhythm) {
+	if policy == cadenceGate && !finevisual.RhythmScreen(ref, attempt.Rhythm) {
 		windows := append([]finevisual.RhythmWindow{}, attempt.Rhythm.Windows...)
 		sort.SliceStable(windows, func(i, j int) bool { return windows[i].LowPermille > windows[j].LowPermille })
 		for _, w := range windows[:min(4, len(windows))] {
@@ -90,6 +107,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 	if err != nil || original.SceneEvidence == nil || original.Plan.SceneProgram == nil || original.Media == nil {
 		return nil, artifact.Ref{}, errors.New("template cycle requires a source-bound initial program")
 	}
+	policy := templateCadenceFor(original)
 	base, err := sceneBaseDigest(original)
 	if err != nil {
 		return nil, artifact.Ref{}, err
@@ -122,7 +140,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 	if renderer.Execute == nil {
 		return nil, artifact.Ref{}, errors.New("trusted HyperFrames capability unavailable")
 	}
-	dev, err := saveJSON(ctx, store, map[string]any{"scope": "template-rhythm-and-sampled-pixels", "base": base, "reference": *resources.TemplateProfile})
+	dev, err := saveJSON(ctx, store, map[string]any{"scope": "template-rhythm-and-sampled-pixels", "base": base, "reference": *resources.TemplateProfile, "cadence_policy": policy})
 	if err != nil {
 		return nil, artifact.Ref{}, err
 	}
@@ -135,7 +153,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 	var selectedEvidence artifact.Ref
 	opt := productioncycle.Options{
 		Initial: initial, MaxRepairs: repairs, PhaseTimeout: 45 * time.Minute, Journal: journal,
-		Development: productioncycle.Suite{Ref: dev, CaseIDs: []string{"rhythm_screen", "sampled_visual", "editorial_av"}},
+		Development: productioncycle.Suite{Ref: dev, CaseIDs: []string{policy.caseID(), "sampled_visual", "editorial_av"}},
 		Holdout:     productioncycle.Suite{Ref: hold, CaseIDs: []string{"actual_render_identity", "editorial_holdout_av"}},
 		CheckCandidate: func(ctx context.Context, r artifact.Ref) error {
 			_, err := load(ctx, r)
@@ -145,6 +163,9 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			_, err := load(ctx, b)
 			return err
 		},
+	}
+	if resources.FrameAcceptance != nil {
+		opt.Development.CaseIDs = append(opt.Development.CaseIDs, "locked_frame_behavior")
 	}
 	opt.Verify = func(ctx context.Context, candidate, suite artifact.Ref) (productioncycle.Verification, error) {
 		v := productioncycle.Verification{Candidate: candidate, Suite: suite}
@@ -168,7 +189,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			if err := verifyHFOutputBinding(ctx, store, candidate, record, r); err != nil {
 				return v, err
 			}
-			path, err := containedMediaPath(resources.OutputRoot, filepath.Join(filepath.FromSlash(r.Directory), "final.mp4"))
+			path, err := containedMediaPath(resources.renderRoot(), filepath.Join(filepath.FromSlash(r.Directory), "final.mp4"))
 			if err != nil {
 				return v, err
 			}
@@ -176,21 +197,35 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			if err != nil {
 				return v, err
 			}
-			passed := identity.SHA256 == r.Receipt.VideoSHA256 && identity.SHA256 == a.Rhythm.SourceSHA
+			if l := resources.FrameAcceptance; l != nil && (a.Frames == nil || a.Frames.Contract != l.Digest() || a.Frames.Video != r.Receipt.VideoSHA256 || !a.Frames.Passed) {
+				return v, errors.New("no bound prelocked frame observations")
+			}
+			development, _ := a.screenCases(ref, len(record.Plan.SceneProgram.Scenes), policy)
+			for _, gate := range development {
+				if !gate.Passed {
+					return v, errors.New("independent verification lacks accepted development evidence")
+				}
+			}
+			passed := identity.SHA256 == r.Receipt.VideoSHA256 && identity.SHA256 == a.Rhythm.SourceSHA && a.Visual.VideoSHA == identity.SHA256
 			editorial, err := editorialPlanForReplay(ctx, store, record)
 			if err != nil {
 				return v, err
 			}
-			items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, true, editorial)
+			items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, true, editorial, policy)
 			if err != nil {
 				return v, err
 			}
-			editorialPassed := visualVerdictsPassed(items, len(record.Plan.SceneProgram.Scenes))
+			editorialPassed := policy.editorialPassed(items, len(record.Plan.SceneProgram.Scenes))
 			v.Receipt, err = saveJSON(ctx, store, templateAcceptance{Reference: *resources.TemplateProfile, Development: evidence, Candidate: candidate, VideoSHA: r.Receipt.VideoSHA256, Editorial: items})
 			if err != nil {
 				return v, err
 			}
 			v.Cases = []productioncycle.CaseResult{{ID: "actual_render_identity", Passed: passed}, {ID: "editorial_holdout_av", Passed: editorialPassed}}
+			if policy == cadenceDiagnostic && passed && !editorialPassed && adjudicatedEditorialRejection(items) {
+				if err := writeTemplateEditorialRejection(resources.OutputRoot, "holdout", candidate, a.Render, r.Receipt.VideoSHA256, v.Receipt); err != nil {
+					return v, err
+				}
+			}
 			if passed && editorialPassed {
 				selected, err = capabilityOutput("render", a.Render)
 				selectedEvidence = v.Receipt
@@ -200,29 +235,65 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		if suite != dev {
 			return v, errors.New("unknown template evaluation suite")
 		}
-		p, _ := json.Marshal(candidate)
-		out, err := renderer.Execute(ctx, productionValues{"editing_plan": p})
-		if err != nil {
-			return v, err
-		}
-		rref, err := capabilityRef(out, "render")
-		if err != nil {
-			return v, err
+		var rref artifact.Ref
+		prior := resources.ReviewRender
+		if prior != nil && candidate == initial {
+			if prior.Plan != candidate || len(record.Plan.SourceTables) == 0 {
+				return v, errors.New("rendered-candidate resume does not match this exact initial source-table plan")
+			}
+			rref = prior.Render
+		} else {
+			p, _ := json.Marshal(candidate)
+			out, err := renderer.Execute(ctx, productionValues{"editing_plan": p})
+			if err != nil {
+				return v, err
+			}
+			rref, err = capabilityRef(out, "render")
+			if err != nil {
+				return v, err
+			}
 		}
 		r, err := artifact.ReadJSON[hfRenderRecord](ctx, store, rref, maxArtifact)
-		if err != nil || r.Plan != candidate {
+		if err != nil || r.Plan != candidate || r.Receipt.Status != "rendered_structural_checks_passed" {
 			return v, errors.New("render differs from scene candidate")
 		}
 		if err := verifyHFOutputBinding(ctx, store, candidate, record, r); err != nil {
 			return v, err
 		}
-		path, err := containedMediaPath(resources.OutputRoot, filepath.Join(filepath.FromSlash(r.Directory), "final.mp4"))
+		path, err := containedMediaPath(resources.renderRoot(), filepath.Join(filepath.FromSlash(r.Directory), "final.mp4"))
 		if err != nil {
 			return v, err
 		}
 		_, source, _, _, err := loadCompositionMediaFromRoots(ctx, store, resources.mediaRoots(), *record.Media)
 		if err != nil {
 			return v, err
+		}
+		if prior != nil && candidate == initial {
+			if prior.Video != r.Receipt.VideoSHA256 {
+				return v, errors.New("rendered-candidate resume video differs from recorded production receipt")
+			}
+			rechecked, verifyErr := videoingest.RoughCutSource(ctx, path, videoingest.FFmpegToolchain{})
+			if verifyErr != nil || rechecked.SHA256 != prior.Video {
+				return v, errors.New("rendered-candidate resume could not verify actual MP4 identity")
+			}
+			if err := afterRenderEditorialHook(ctx, store, record, path); err != nil {
+				return v, err
+			}
+			fmt.Fprintf(os.Stderr, "Reviewing exact previously rendered candidate without re-encoding: %s\n", prior.Video)
+		}
+		if resources.BGM != nil {
+			rref, err = attachBGMMix(ctx, store, resources, rref)
+			if err != nil {
+				return v, err
+			}
+			r, err = artifact.ReadJSON[hfRenderRecord](ctx, store, rref, maxArtifact)
+			if err != nil || r.Receipt.Music == nil {
+				return v, errors.New("required mixed development candidate missing")
+			}
+			path, err = containedMediaPath(resources.renderRoot(), filepath.Join(filepath.FromSlash(r.Directory), "final.mp4"))
+			if err != nil {
+				return v, err
+			}
 		}
 		rhythm, err := finevisual.MeasureRhythm(ctx, path)
 		if err != nil || rhythm.SourceSHA != r.Receipt.VideoSHA256 {
@@ -244,7 +315,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			for i, verdict := range captions.Verdicts {
 				if verdict.Status != "retain" || verdict.Before != verdict.After {
 					cue := record.Plan.Captions[i]
-					screen.Risks = append(screen.Risks, videoRisk{max(0, cue.StartFrame*1000/int64(record.Plan.FPS)-1000), min(record.Plan.Frames*1000/int64(record.Plan.FPS), cue.EndFrame*1000/int64(record.Plan.FPS)+1000), "caption_disagreement", "Caption review produced a correction or uncertainty"})
+					screen.Risks = append(screen.Risks, videoRisk{max(0, cue.StartFrame*1000/int64(record.Plan.FPS)-1000), min(record.Plan.Frames*1000/int64(record.Plan.FPS), cue.EndFrame*1000/int64(record.Plan.FPS)+1000), "caption_disagreement", "Caption reconciliation changed displayed wording"})
 				}
 			}
 		}
@@ -260,24 +331,30 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			for i, verdict := range resolution.Verdicts {
 				if verdict.Status != "retain" || verdict.Before != verdict.After {
 					cue := record.Plan.Captions[i]
-					screen.Risks = append(screen.Risks, videoRisk{max(0, cue.StartFrame*1000/int64(record.Plan.FPS)-1000), min(record.Plan.Frames*1000/int64(record.Plan.FPS), cue.EndFrame*1000/int64(record.Plan.FPS)+1000), "caption_disagreement", "LLM text review produced a correction or uncertainty; audio review was skipped"})
+					screen.Risks = append(screen.Risks, videoRisk{max(0, cue.StartFrame*1000/int64(record.Plan.FPS)-1000), min(record.Plan.Frames*1000/int64(record.Plan.FPS), cue.EndFrame*1000/int64(record.Plan.FPS)+1000), "caption_disagreement", "Archived text-only caption candidate contains a correction or uncertainty"})
 				}
 			}
 		}
 		// Keep the measured failed attempt and its repair evidence before any
 		// external review. A skipped review cannot approve the candidate.
 		a := templateFineAttempt{Plan: candidate, Render: rref, Rhythm: rhythm, Visual: visual}
+		if l := resources.FrameAcceptance; l != nil {
+			obs, err := l.Verify(ctx, path)
+			if err != nil {
+				return v, err
+			}
+			if obs.Video != r.Receipt.VideoSHA256 {
+				return v, errors.New("frame observation candidate changed")
+			}
+			a.Frames = &obs
+		}
 		sceneCount := len(record.Plan.SceneProgram.Scenes)
-		cases, skipped := a.screenCases(ref, sceneCount)
-		checkpoint := struct {
-			Schema       string       `json:"schema"`
-			Plan         artifact.Ref `json:"plan"`
-			Render       artifact.Ref `json:"render"`
-			VideoSHA     string       `json:"video_sha256"`
-			RhythmPassed bool         `json:"rhythm_passed"`
-			VisualPassed bool         `json:"visual_passed"`
-			Status       string       `json:"status"`
-		}{"agentfactory.template-candidate-checkpoint/v1", candidate, rref, r.Receipt.VideoSHA256, finevisual.RhythmScreen(ref, rhythm), visual.Passed, "candidate_not_editorially_verified"}
+		cases, skipped := a.screenCases(ref, sceneCount, policy)
+		rhythmWithinBand, visualPassed := finevisual.RhythmScreen(ref, rhythm), visual.Passed
+		checkpoint := templateCandidateQualityCheckpoint{
+			Schema: "agentfactory.template-candidate-checkpoint/v1", Plan: candidate, Render: rref, Video: r.Receipt.VideoSHA256,
+			Rhythm: &rhythmWithinBand, Evidence: &rhythm, Cadence: policy, Visual: &visualPassed, Status: "candidate_not_editorially_verified",
+		}
 		if err := writeDecision(filepath.Join(resources.OutputRoot, "candidate-"+rref.SHA256+".json"), checkpoint); err != nil {
 			return v, err
 		}
@@ -331,7 +408,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		if err != nil {
 			return v, err
 		}
-		items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, false, editorial)
+		items, err := reviewTemplateScenes(ctx, store, resources.TemplateModel, profile, record.Plan, path, r.Receipt.VideoSHA256, false, editorial, policy)
 		if err != nil {
 			return v, err
 		}
@@ -341,7 +418,12 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			return v, err
 		}
 		attempts[candidate] = v.Receipt
-		v.Cases, _ = a.screenCases(ref, sceneCount)
+		v.Cases, _ = a.screenCases(ref, sceneCount, policy)
+		if policy == cadenceDiagnostic && !policy.editorialPassed(items, sceneCount) && adjudicatedEditorialRejection(items) {
+			if err := writeTemplateEditorialRejection(resources.OutputRoot, "development", candidate, rref, r.Receipt.VideoSHA256, v.Receipt); err != nil {
+				return v, err
+			}
+		}
 		return v, nil
 	}
 	opt.Repair = func(ctx context.Context, candidate, suite artifact.Ref, last productioncycle.Verification) (artifact.Ref, error) {
@@ -354,23 +436,27 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			return artifact.Ref{}, errors.New("repair requires actual candidate evidence")
 		}
 		for _, v := range a.Editorial {
+			if v.StoryStatus == "uncertain" {
+				return artifact.Ref{}, fmt.Errorf("full normal-speed phone playback not established; keep rendered candidate pending review: %s", v.Reason)
+			}
+			if v.StoryStatus == "repair" {
+				return artifact.Ref{}, errors.New("actual full-story playback found a defect; route the saved editorial evidence to Skill feedback before retry")
+			}
 			if v.Sound != "pass" {
 				return artifact.Ref{}, fmt.Errorf("scene %d requires audio capability or review: %s", v.Scene, v.Reason)
 			}
 		}
-		if resources.TemplateRule != nil && resources.TemplateModel != nil && resources.TemplateModel.directorSkill &&
-			(!finevisual.RhythmScreen(ref, a.Rhythm) || !a.Visual.Passed) {
-			// Do not silently generate another storyboard under the same Skill
-			// after objective rejection. The terminal production hook saves the
-			// digest-bound case and activates the configured optimization path.
-			return artifact.Ref{}, errors.New("fixed-rule render failed objective quality; route to Skill feedback before retry")
+		if policy == cadenceDiagnostic && (a.Frames == nil || a.Frames.Passed) {
+			// Numeric cadence does not open this repair path. A real hard-gate
+			// rejection must not silently retry the same Skill.
+			return artifact.Ref{}, errors.New("fixed-rule render failed required quality review; route to Skill feedback before retry")
 		}
-		targets := templateRepairTargets(*record.Plan.SceneProgram, a, ref)
+		targets := templateRepairTargets(*record.Plan.SceneProgram, a, ref, policy)
 		if len(targets) == 0 {
 			return artifact.Ref{}, errors.New("no actionable scene interval")
 		}
 		updated, err := reviseTemplateScenes(ctx, store, record, *resources.TemplateProfile, resources.TemplateModel, targets,
-			map[string]any{"rhythm": a.Rhythm, "visual": a.Visual, "editorial": a.Editorial})
+			map[string]any{"rhythm": a.Rhythm, "visual": a.Visual, "editorial": a.Editorial, "frame_defects": repairFrameDefects(a.Frames)})
 		if err != nil {
 			return artifact.Ref{}, err
 		}

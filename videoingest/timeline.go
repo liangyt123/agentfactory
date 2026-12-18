@@ -38,6 +38,7 @@ type SpeechSegment struct {
 }
 
 type Speech struct {
+	ClockOrigin   *artifact.Ref   `json:"parent_word_clock_origin,omitempty"`
 	SchemaVersion string          `json:"schema_version"`
 	SourceSHA256  string          `json:"source_sha256"`
 	Provider      string          `json:"provider"`

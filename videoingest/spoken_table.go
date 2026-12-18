@@ -1,0 +1,247 @@
+package videoingest
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"html"
+	"os/exec"
+	"strings"
+	"unicode"
+)
+
+// Each row references an existing independently bound SourceEvidenceScene.
+// Original source pixels remain evidence; they are not the product artwork.
+type SourceTable struct {
+	Title   string              `json:"title"`
+	Opening *SourceOpeningTitle `json:"opening_title,omitempty"`
+	Open    int64               `json:"open_frame"`
+	Rows    []SourceTableRow    `json:"rows"`
+	Context *SourceTableContext `json:"context,omitempty"`
+}
+type SourceOpeningTitle struct {
+	Text  string `json:"text"`
+	Start int64  `json:"start_frame"`
+	Clear int64  `json:"clear_frame"`
+}
+type SourceTableContext struct {
+	PublisherFrame int64  `json:"publisher_frame"`
+	PeriodFrame    *int64 `json:"period_frame,omitempty"`
+	Period         string `json:"spoken_period,omitempty"`
+}
+type SourceTableRow struct {
+	Asset  int   `json:"asset"`
+	Reveal int64 `json:"reveal_frame"`
+	Until  int64 `json:"authorized_until"`
+}
+type TableState struct {
+	Start, End int64
+	Asset      int
+	Context    string
+	SVG        string
+}
+
+func SourceTableBox() SceneBox { return SceneBox{X: 48, Y: 42, W: 624, H: 325} }
+func (s TableState) Box() SceneBox {
+	b := SourceTableBox()
+	if s.Context == "opening_title" {
+		b.W, b.H = 288, 72
+		return b
+	}
+	if s.Asset == 0 {
+		b.H = 104
+		if s.Context != "" {
+			b.H = 208
+		}
+	}
+	return b
+}
+func (p EditingPlan) IsTableAsset(k int) bool {
+	for _, t := range p.SourceTables {
+		for _, r := range t.Rows {
+			if r.Asset == k {
+				return true
+			}
+		}
+	}
+	return false
+}
+func (p EditingPlan) TableStates() ([]TableState, error) {
+	if len(p.SourceTables) == 0 {
+		return nil, nil
+	}
+	if len(p.SourceTables) > 16 {
+		return nil, errors.New("too many source tables")
+	}
+	var states []TableState
+	seen := map[int]bool{}
+	prior := int64(0)
+	for _, t := range p.SourceTables {
+		if t.Open < prior || !evidenceText(t.Title, 14) || len(t.Rows) < 1 || len(t.Rows) > 3 {
+			return nil, errors.New("invalid table interval, title or size")
+		}
+		if o := t.Opening; o != nil {
+			if !evidenceText(o.Text, 14) || o.Start < prior || o.Clear <= o.Start || o.Clear >= t.Open {
+				return nil, errors.New("opening title must clear before the data layer and not overlap a previous exhibit")
+			}
+			states = append(states, TableState{Start: o.Start, End: o.Clear, Context: "opening_title", SVG: openingTitleSVG(o.Text)})
+		}
+		var docs []*SourceEvidenceScene
+		start := t.Open
+		asset := 0
+		for _, r := range t.Rows {
+			w := privateImageRangeAt(p, r.Asset, r.Reveal, r.Until)
+			if seen[r.Asset] || w.EvidenceScene == nil || w.EvidenceScene.Validate() != nil || w.ExhibitInset || r.Asset < 1 || r.Asset > len(p.Assets) || r.Reveal < start || r.Until <= r.Reveal || r.Until > p.Frames {
+				return nil, errors.New("table row needs exact verified source scene and cue range")
+			}
+			if len(docs) == 0 && t.Context != nil {
+				lead := t.Context
+				at := lead.PublisherFrame
+				if at < start || at+18 > r.Reveal || lead.PeriodFrame == nil && lead.Period != "" {
+					return nil, errors.New("invalid spoken table context window")
+				}
+				if at > start {
+					states = append(states, TableState{Start: start, End: at, SVG: tableSVG(t.Title, len(t.Rows), nil, "", "")})
+				}
+				if lead.PeriodFrame != nil {
+					date := *lead.PeriodFrame
+					if date < at+18 || date+24 > r.Reveal || !evidenceText(lead.Period, 24) {
+						return nil, errors.New("invalid spoken table period window")
+					}
+					states = append(states, TableState{Start: at, End: date, Context: "publisher", SVG: tableSVG(t.Title, len(t.Rows), nil, w.EvidenceScene.Source, "")})
+					at = date
+				}
+				stage := "publisher"
+				if lead.Period != "" {
+					stage = "period"
+				}
+				states = append(states, TableState{Start: at, End: r.Reveal, Context: stage, SVG: tableSVG(t.Title, len(t.Rows), nil, w.EvidenceScene.Source, lead.Period)})
+			} else if r.Reveal > start {
+				states = append(states, TableState{Start: start, End: r.Reveal, Asset: asset, SVG: tableSVG(t.Title, len(t.Rows), docs, "", "")})
+			}
+			start, asset = r.Reveal, r.Asset
+			seen[asset] = true
+			docs = append(docs, w.EvidenceScene)
+		}
+		prior = t.Rows[len(t.Rows)-1].Until
+		states = append(states, TableState{Start: start, End: prior, Asset: asset, SVG: tableSVG(t.Title, len(t.Rows), docs, "", "")})
+	}
+	for _, w := range p.PrivateImageRanges {
+		if w.EvidenceScene != nil && !seen[w.Asset] {
+			return nil, errors.New("uncovered source evidence would render a screenshot")
+		}
+	}
+	return states, nil
+}
+
+// 576×300 is the existing reference-pixel inspection geometry. A panel is
+// vector at playback resolution; the JPEG below is only an offline QA oracle.
+func openingTitleSVG(text string) string {
+	// A self-contained topic tag, not an empty ledger: no rows, data headings,
+	// hidden figures or inherited background panel survive its exit.
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="288" height="72" viewBox="0 0 288 72"><rect x="0" y="4" width="288" height="64" rx="12" fill="#113536"/><path d="M8 19v34" stroke="#82edbd" stroke-width="5"/><text x="24" y="48" font-family="Noto Sans CJK SC,sans-serif" font-size="%d" font-weight="700" fill="#eaf9ef">%s</text></svg>`, min(35, 245/len([]rune(text))), html.EscapeString(text))
+}
+
+func tableSVG(title string, n int, docs []*SourceEvidenceScene, publisher, period string) string {
+	var b strings.Builder
+	height := 300
+	if len(docs) == 0 {
+		height = 96
+		if publisher != "" {
+			height = 192
+		}
+	}
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="576" height="%[1]d" viewBox="0 0 576 %[1]d" font-family="Noto Sans CJK SC,sans-serif"><rect width="576" height="%[1]d" fill="#112d30"/><path d="M0 0h576v4H0z" fill="#77e8c0"/><path d="M470 0l106 96V0z" fill="#17393a"/>`, height)
+	label := func(x, y, sz, weight int, color, s string, w int) {
+		var px float64
+		for _, r := range s {
+			if unicode.Is(unicode.Han, r) {
+				px += float64(sz)
+			} else {
+				px += 0.61 * float64(sz)
+			}
+		}
+		length := ""
+		if px > float64(w) {
+			length = fmt.Sprintf(` textLength="%d" lengthAdjust="spacingAndGlyphs"`, w)
+		}
+		fmt.Fprintf(&b, `<text x="%d" y="%d" font-size="%d" font-weight="%d" fill="%s"%s>%s</text>`, x, y, sz, weight, color, length, html.EscapeString(s))
+	}
+	label(22, 41, 32, 700, "#f3f9ed", title, 400)
+	label(465, 39, 18, 500, "#a3c9bd", "口播账本", 91)
+	label(22, 75, 18, 500, "#b9d2c6", "项目", 140)
+	label(278, 75, 18, 500, "#b9d2c6", "数据 / 口径", 240)
+	if len(docs) == 0 {
+		b.WriteString(`<path d="M22 86h532" stroke="#42615c"/>`)
+		if publisher != "" {
+			label(22, 123, 30, 700, "#9df5cb", publisher, 532)
+			if period != "" {
+				label(22, 169, 28, 700, "#e3f5e7", period, 530)
+			}
+		}
+		b.WriteString("</svg>")
+		return b.String()
+	}
+	for i := 0; i < n; i++ {
+		y := 86 + i*46
+		fmt.Fprintf(&b, `<path d="M22 %dh532" stroke="#42615c"/>`, y)
+		if i >= len(docs) {
+			fmt.Fprintf(&b, `<path d="M24 %dh63m191 0h88" stroke="#38524d" stroke-width="3" stroke-linecap="round"/>`, y+22)
+			continue
+		}
+		d := docs[i]
+		fg := "#c1d2c6"
+		if i == len(docs)-1 {
+			fg = "#9df5cb"
+			fmt.Fprintf(&b, `<path d="M8 %dv28" stroke="#82edbd" stroke-width="4"/>`, y+7)
+		}
+		label(22, y+35, 29, 600, "#e1ece1", d.Title, 239)
+		val := d.Value
+		if d.Job != EvidenceCompare && (d.Metric == "美元" || d.Metric == "元" || d.Metric == "人民币") && !strings.Contains(val, d.Metric) {
+			val += d.Metric
+		}
+		if d.Job == EvidenceCompare {
+			val = sourceEvidenceAmount(d.PriorTenths) + " → " + sourceEvidenceAmount(d.CurrentTenths) + " (" + d.ComparisonChange() + ")"
+		}
+		label(278, y+35, 36, 700, fg, val, 275)
+	}
+	d := docs[len(docs)-1]
+	meta := d.Period + " · " + d.Metric + " · " + d.Context
+	if d.Job == EvidenceCompare {
+		meta = d.PriorPeriod + " → " + meta
+	}
+	label(22, 249, 19, 500, "#c9dacf", meta, 535)
+	label(22, 281, 19, 400, "#bccfc7", "来源："+d.Source, 530)
+	b.WriteString("</svg>")
+	return b.String()
+}
+
+func compileSourceTables(b, js *strings.Builder, p EditingPlan) {
+	states, _ := p.TableStates() // verified by EditingPlan.Validate before compilation
+	for i, s := range states {
+		box := s.Box()
+		fmt.Fprintf(b, `<img id="source-table-%d" class="clip" src="data:image/svg+xml;base64,%s" alt="口播数据表" data-start="%s" data-duration="%s" data-track-index="34" data-layout-allow-overlap="true" style="left:%dpx;top:%dpx;width:%dpx;height:%dpx;z-index:25;border-radius:14px">`, i, base64.StdEncoding.EncodeToString([]byte(s.SVG)), hfSeconds(s.Start), hfSeconds(s.End-s.Start), box.X, box.Y, box.W, box.H)
+		if s.Asset != 0 {
+			// Animate the trim, not the factual text. Values are solid on the
+			// spoken frame; scanning time is never consumed by a fade or wipe.
+			fmt.Fprintf(b, `<span id="table-accent-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="35" data-layout-allow-overlap="true" style="left:%dpx;top:%dpx;width:80px;height:4px;z-index:26;background:#c9ffe0;border-radius:2px;transform-origin:left center"></span>`, i, hfSeconds(s.Start), hfSeconds(min(8, s.End-s.Start)), box.X+16, box.Y-6)
+			fmt.Fprintf(js, "tl.fromTo('#table-accent-%d',{scaleX:.12},{scaleX:1,duration:%s,ease:'power2.out',immediateRender:false},%s);", i, hfSeconds(min(8, s.End-s.Start)), gsapFrameTime(s.Start))
+		}
+	}
+}
+
+func (s TableState) ReferenceJPEG(ctx context.Context, ffmpeg string) ([]byte, error) {
+	// librsvg decodes only the host's generated SVG. No files, URLs or model
+	// markup are accepted. Keep the reference text and CJK font identical.
+	cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-protocol_whitelist", "pipe", "-f", "image2pipe", "-c:v", "librsvg", "-frame_size", fmt.Sprint(len(s.SVG)), "-i", "pipe:0", "-frames:v", "1", "-threads", "1", "-q:v", "2", "-f", "mjpeg", "pipe:1")
+	cmd.Stdin = strings.NewReader(s.SVG)
+	var log bytes.Buffer
+	cmd.Stderr = &log
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("native table reference: %w: %.300s", err, log.String())
+	}
+	return out, nil
+}

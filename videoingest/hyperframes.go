@@ -78,6 +78,7 @@ type EditingPlan struct {
 	Assets                []fineassets.Placement `json:"assets,omitempty"`
 	SceneImagesOnly       bool                   `json:"scene_images_only,omitempty"`
 	SceneAssetQueryPolicy string                 `json:"scene_asset_query_policy,omitempty"`
+	SourceTables          []SourceTable          `json:"source_tables,omitempty"`
 	PrivateImageRanges    []PrivateImageRange    `json:"private_image_ranges,omitempty"`
 	SceneProgram          *SceneProgram          `json:"scene_program,omitempty"`
 }
@@ -181,6 +182,9 @@ func (p EditingPlan) RenderedQuoteCards() []EditingCard {
 }
 
 func (p EditingPlan) Validate() error {
+	if len(p.SourceTables) > 0 && (!p.SceneImagesOnly || p.SceneProgram == nil) {
+		return errors.New("table rendering requires verified private scene images")
+	}
 	if err := p.ChapterPreview.validate(p); err != nil {
 		return err
 	}
@@ -597,6 +601,7 @@ type HyperFramesReceipt struct {
 	Check         json.RawMessage            `json:"check"`
 	Limitations   []string                   `json:"limitations"`
 
+	Music     *MusicMixReceipt         `json:"background_music,omitempty"`
 	Narration *NarrationReceipt        `json:"narration,omitempty"`
 	Assets    []fineassets.Observation `json:"assets,omitempty"`
 }
@@ -697,8 +702,16 @@ func InspectEditingSource(ctx context.Context, path string, tools FFmpegToolchai
 	return source, frames, nil
 }
 
-func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain, p EditingPlan, source, output string) (HyperFramesReceipt, error) {
-	var out HyperFramesReceipt
+// Preview and export use the same compiler, immutable source, assets, font and runtime.
+type preparedHF struct{ output, page, font string }
+
+func PrepareHyperFramesPreview(ctx context.Context, h HyperFrames, tools FFmpegToolchain, p EditingPlan, source, output string) error {
+	_, err := prepareHyperFramesProject(ctx, h, tools, p, source, output)
+	return err
+}
+
+func prepareHyperFramesProject(ctx context.Context, h HyperFrames, tools FFmpegToolchain, p EditingPlan, source, output string) (preparedHF, error) {
+	var out preparedHF
 	page, err := CompileHyperFrames(p)
 	if err != nil {
 		return out, err
@@ -760,6 +773,18 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	if err := os.WriteFile(pagePath, []byte(page), 0600); err != nil {
 		return out, err
 	}
+	return preparedHF{output: output, page: page, font: fontHash}, nil
+}
+func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain, p EditingPlan, source, output string) (HyperFramesReceipt, error) {
+	var out HyperFramesReceipt
+	project, err := prepareHyperFramesProject(ctx, h, tools, p, source, output)
+	if err != nil {
+		return out, err
+	}
+	output = project.output
+	assets := filepath.Join(output, "assets")
+	copyPath := filepath.Join(assets, "presenter.mp4")
+	pagePath := filepath.Join(output, "index.html")
 	lint, err := h.run(ctx, output, "lint", ".", "--json")
 	if err != nil {
 		return out, err
@@ -818,11 +843,11 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	asec, _ := parseSeconds(a.Duration)
 	after, _, err := hashSource(source, defaultMaxSource)
 	copyAfter, _, copyErr := hashSource(copyPath, defaultMaxSource)
-	if err != nil || copyErr != nil || after != identity.SHA256 || copyAfter != identity.SHA256 {
+	if err != nil || copyErr != nil || after != p.SourceSHA256 || copyAfter != p.SourceSHA256 {
 		return out, errors.New("source changed during render")
 	}
 	fontAfter, _, err := hashSource(filepath.Join(assets, "caption-font.ttc"), 64<<20)
-	if err != nil || fontAfter != fontHash {
+	if err != nil || fontAfter != project.font {
 		return out, errors.New("staged font changed during render")
 	}
 	pageHash, _, err := hashSource(pagePath, 8<<20)
@@ -830,7 +855,7 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 		return out, err
 	}
 	actualPage, err := os.ReadFile(pagePath)
-	if err != nil || string(actualPage) != page {
+	if err != nil || string(actualPage) != project.page {
 		return out, errors.New("compiled project changed during render")
 	}
 	var assetObservations []fineassets.Observation
@@ -856,7 +881,7 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	out = HyperFramesReceipt{SchemaVersion: "agentfactory.hyperframes-render/v1", Version: HyperFramesVersion,
 		Narration: &narration,
 		Assets:    assetObservations,
-		Status:    "rendered_structural_checks_passed", SourceSHA256: identity.SHA256, HTMLSHA256: pageHash, FontSHA256: fontHash,
+		Status:    "rendered_structural_checks_passed", SourceSHA256: p.SourceSHA256, HTMLSHA256: pageHash, FontSHA256: project.font,
 		Runtime:     hyperFramesRuntimeEvidence(renderOutput, videoEncoder),
 		VideoSHA256: rendered.SHA256, VideoFrames: count, VideoMS: int64(math.Round(vsec * 1000)),
 		AudioMS: int64(math.Round(asec * 1000)), Lint: lint, Check: check,

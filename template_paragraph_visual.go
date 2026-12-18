@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
@@ -16,25 +17,35 @@ const paragraphEditorialSchema = "agentfactory.paragraph-visual-plan/v2"
 // display media. The existing private carry, exact captions and word proofs
 // determine what the renderer may show.
 type paragraphVisualPlan struct {
-	Schema     string                `json:"schema"`
-	SourceSHA  string                `json:"source_sha256"`
-	CaptionSHA string                `json:"caption_clock_sha256"`
-	RuleSHA    string                `json:"resolved_rule_sha256"`
-	Beats      []paragraphVisualBeat `json:"beats"`
-	Joins      []paragraphJoin       `json:"joins,omitempty"`
+	SourcePresentation string                    `json:"source_presentation,omitempty"`
+	SpokenTables       []projectSpokenTable      `json:"spoken_tables,omitempty"`
+	CoverageInventory  *artifact.Ref             `json:"film_coverage_inventory,omitempty"`
+	ProjectEntry       *templaterules.YAMLRecord `json:"project_sqlite_row,omitempty"`
+	Project            *artifact.Ref             `json:"project_yaml,omitempty"`
+	EvidenceStudy      *artifact.Ref             `json:"evidence_study_rule,omitempty"`
+	Schema             string                    `json:"schema"`
+	SourceSHA          string                    `json:"source_sha256"`
+	CaptionSHA         string                    `json:"caption_clock_sha256"`
+	RuleSHA            string                    `json:"resolved_rule_sha256"`
+	CueActions         []cueVisualAction         `json:"cue_actions,omitempty"`
+	Beats              []paragraphVisualBeat     `json:"beats"`
+	Joins              []paragraphJoin           `json:"joins,omitempty"`
 }
 
 type paragraphVisualBeat struct {
-	FirstCue    int                  `json:"first_cue"`
-	LastCue     int                  `json:"last_cue"`
-	Goal        string               `json:"goal"`
-	Reason      string               `json:"visual_reason,omitempty"`
-	ImageSlots  []paragraphImageSlot `json:"image_slots,omitempty"`
-	Visual      string               `json:"visual"`
-	Family      string               `json:"family,omitempty"`
-	RevealCues  []int                `json:"reveal_cues,omitempty"`
-	MinHold     int64                `json:"min_hold_frames,omitempty"`
-	FullGraphic bool                 `json:"full_graphic,omitempty"`
+	Transitions  []editorialTransition `json:"progression_transitions,omitempty"`
+	Audience     *paragraphAudience    `json:"audience,omitempty"`
+	FirstCue     int                   `json:"first_cue"`
+	LastCue      int                   `json:"last_cue"`
+	Goal         string                `json:"goal"`
+	Reason       string                `json:"visual_reason,omitempty"`
+	ImageSlots   []paragraphImageSlot  `json:"image_slots,omitempty"`
+	Visual       string                `json:"visual"`
+	Family       string                `json:"family,omitempty"`
+	RevealCues   []int                 `json:"reveal_cues,omitempty"`
+	MinHold      int64                 `json:"min_hold_frames,omitempty"`
+	FullGraphic  bool                  `json:"full_graphic,omitempty"`
+	ExhibitInset bool                  `json:"exhibit_inset_progression,omitempty"`
 }
 
 func readParagraphVisualPlan(ctx context.Context, store artifact.Store, r hfPlanRecord, rule *ruleEvidence) (*paragraphVisualPlan, error) {
@@ -54,6 +65,38 @@ func readParagraphVisualPlan(ctx context.Context, store artifact.Store, r hfPlan
 	}
 	if err = validateParagraphVisualPlan(p, r.Plan, rule.Selection.Digest); err != nil {
 		return nil, err
+	}
+	if p.EvidenceStudy != nil || p.Project != nil {
+		if _, err := bindYAMLParagraph(ctx, store, p, rule.Selection.Name+"@"+rule.Selection.Version.Version); err != nil {
+			return nil, err
+		}
+		if _, _, err := verifyParagraphCoverage(ctx, store, r, p); err != nil {
+			return nil, err
+		}
+	}
+	if p.EvidenceStudy != nil {
+		layout, err := readRuleResolution(ctx, store, *p.EvidenceStudy)
+		if err != nil || layout.Selection.TemplateSHA256 != rule.Selection.TemplateSHA256 ||
+			layout.Selection.Rule.EvidenceStudy == nil {
+			return nil, errors.New("paragraph evidence layout is absent or belongs to another original template")
+		}
+		// Require the exact witnessed derivative; the narration keeps its
+		// original resolved rule, source and caption identity.
+		q := layout.Selection.Rule.EvidenceStudy
+		if rel := runtimeRelease(ctx); rel != nil {
+			rr := rel.rules[layout.Selection.Name+"@"+layout.Selection.Version.Version]
+			t := rule.Selection.Rule.ExhibitTiming
+			if t == nil || rr.entry.TimingBasis != t.Evidence.SHA256 {
+				return nil, errors.New("frozen layout witness does not corroborate the active timing basis")
+			}
+		} else {
+			observed, err := replaySourceEvidenceStudy(ctx, store, q.Witness, rule.Selection.TemplateSHA256)
+			t := rule.Selection.Rule.ExhibitTiming
+			study, receiptErr := readPrivateCarryJSON[sourceEvidenceStudy](ctx, store, narrativeArtifact(q.Witness), 4096)
+			if err != nil || receiptErr != nil || !sameRecipeJSON(observed, q) || t == nil || study.Timing != narrativeArtifact(t.Evidence) {
+				return nil, errors.New("paragraph evidence layout does not reproduce the production template's exact observed timing basis")
+			}
+		}
 	}
 	if err := requireFullGraphicTemplate(p, rule.Selection.Rule); err != nil {
 		return nil, err
@@ -103,7 +146,16 @@ func checkRequiredParagraphWindows(p *paragraphVisualPlan, cues []videoingest.Ed
 		ws := byFamily[b.Family]
 		prefix := fmt.Sprintf("required paragraph visual for cues %d–%d (%s)", b.FirstCue, b.LastCue, b.Family)
 		if len(ws) != len(b.RevealCues) {
-			return fmt.Errorf("%s: approvals missing for one or more exhibit stages; stop before scene planning", prefix)
+			if len(ws) > len(b.RevealCues) {
+				return fmt.Errorf("%s: too many approved stages", prefix)
+			}
+			var missing []int
+			for _, cue := range b.RevealCues {
+				if !slices.ContainsFunc(ws, func(w privateCarryWindow) bool { return w.Cue == cue }) {
+					missing = append(missing, cue)
+				}
+			}
+			return &missingEditorialAssets{missing}
 		}
 		for i, w := range ws {
 			if w.Cue != b.RevealCues[i] || w.Start < cues[w.Cue].StartFrame ||
@@ -114,7 +166,16 @@ func checkRequiredParagraphWindows(p *paragraphVisualPlan, cues []videoingest.Ed
 				return fmt.Errorf("%s: approved stage at cue %d is too short to read", prefix, w.Cue)
 			}
 		}
-		if end := ws[len(ws)-1].End; end != cues[b.LastCue].EndFrame {
+		last := ws[len(ws)-1]
+		var tail *documentaryField
+		if audienceHasCaptionTail(b) {
+			x := b.Audience.Moments[len(b.Audience.Moments)-1]
+			tail = &documentaryField{Cue: x.Cue, Excerpt: x.Anchor}
+		}
+		if !sameRecipeJSON(tail, last.CaptionTail) {
+			return fmt.Errorf("%s: caption-only tail lacks matching independent approval", prefix)
+		}
+		if end := last.End; end != cues[b.LastCue].EndFrame {
 			return fmt.Errorf("%s: approved exhibit does not hold through the exact closing cue", prefix)
 		}
 	}

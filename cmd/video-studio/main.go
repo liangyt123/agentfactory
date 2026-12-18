@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/liangyt123/agentfactory/internal/studioengine"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
 //go:embed web/*
@@ -229,6 +230,12 @@ func (s *studio) download(w http.ResponseWriter, r *http.Request, owner string) 
 	id := r.PathValue("id")
 	if !idRE.MatchString(id) || s.db.QueryRowContext(r.Context(), `SELECT d.sha,d.bytes FROM studio_deliveries d JOIN studio_projects p ON p.id=d.project_id JOIN studio_jobs j ON j.project_id=p.id WHERE p.id=? AND p.owner=? AND p.kind='render' AND j.status='completed'`, id, owner).Scan(&sha, &size) != nil {
 		problem(w, 404, "not_found")
+		return
+	}
+	var proof artifact.Ref
+	proof.MediaType = "application/json"
+	if s.db.QueryRowContext(r.Context(), "SELECT receipt_sha,receipt_bytes FROM studio_playback_approvals WHERE project_id=?", id).Scan(&proof.SHA256, &proof.Size) != nil || !studioengine.VerifyPublishedPlayback(r.Context(), s.space(owner), proof, sha) {
+		problem(w, 409, "quality_not_accepted")
 		return
 	}
 	f, n, err := s.film(r.Context(), owner, id, sha)

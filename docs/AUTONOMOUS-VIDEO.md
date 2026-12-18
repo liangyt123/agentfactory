@@ -25,6 +25,13 @@ ASR cues. Corrections preserve cue timing and numeric tokens; uncertain
 corrections block production. The original ASR remains immutable, and
 rendering replays the caption, asset and scene evidence in order.
 
+For fixed-rule director production, the measured reference rhythm and the
+candidate's source-bound rhythm observations are required evidence, and the
+reference-band comparison is reported as a diagnostic. The number alone
+neither rejects the candidate nor approves it. Composition, legibility,
+editorial motion/continuity, required visual pixels, and independently checked
+speech still decide delivery; inadequate review evidence blocks it.
+
 The existing StepHarbor productioncycle drives actual roughcut re-ASR and
 repairs, then a second scene screening/repair cycle. Decode-based and per-scene editorial still review failures
 identify scene intervals; the model can revise affected scene data but the

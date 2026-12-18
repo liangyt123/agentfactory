@@ -275,6 +275,9 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 		if result.RuleSHA256 != req.RuleSHA256 || result.SkillSHA256 != req.SkillSHA256 {
 			return s.stop(id, "blocked", "template_changed")
 		}
+		if !studioengine.VerifyPublishedPlayback(ctx, s.space(owner), result.Playback, result.FinalSHA256) {
+			return s.stop(id, "blocked", "quality_not_accepted")
+		}
 		file, n, e := s.film(ctx, owner, id, result.FinalSHA256)
 		if e != nil {
 			return s.stop(id, "blocked", "quality_not_accepted")
@@ -304,6 +307,9 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 		}
 	} else {
 		_, e = tx.ExecContext(ctx, "INSERT INTO studio_deliveries VALUES(?,?,?,?)", id, result.FinalSHA256, bytes, now)
+		if e == nil {
+			_, e = tx.ExecContext(ctx, "INSERT INTO studio_playback_approvals VALUES(?,?,?)", id, result.Playback.SHA256, result.Playback.Size)
+		}
 	}
 	if e != nil {
 		return "", e

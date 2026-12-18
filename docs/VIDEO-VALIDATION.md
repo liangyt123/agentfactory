@@ -137,15 +137,15 @@ an integration test on source media with a test caption and selected interval.
 It did not produce a candidate video, establish semantic accuracy, verify
 quality, or test automatic full-video acceptance.
 
-## Candidate without audio caption review
+## Automated source-bound captions
 
-The optional `video-produce -skip-caption-audio-review` switch runs LLM text correction and focused ASR resolution, then skips audio caption review. It is
-only valid for autonomous template execution. It cannot be combined with
-caption-only modes. Existing source-bound preflight and resolution evidence can be reused.
+Production compares output ASR with original words projected through the exact
+accepted cut. A caption edit is a proposal: the host preserves the cue clock
+and checks numbers, units, polarity and independently supported wording.
+Disputed cues get bounded offline focused ASR. Reusing text candidates
+requires the same source and clock.
 
-If a candidate reaches the end of rendering, the run reports
-`candidate_caption_audio_review_skipped`, retains its candidate path and does not
-publish or certify a final video. The run report records
-`caption_audio_review_skipped: true` even if an earlier stage fails. Template motion
-study and existing editorial checks are unchanged and may still require an
-audio/video-capable reviewer. LLM-reviewed text and timecodes remain unverified against audio.
+If evidence still conflicts, `caption_automation_unresolved` records affected
+cue IDs and stops before rendering without requesting a human listener.
+A passing `agentfactory.caption-automation/v1` receipt never claims anyone
+listened. Template motion and final audio/visual acceptance stay independent.

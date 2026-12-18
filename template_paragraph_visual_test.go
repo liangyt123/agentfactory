@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,21 +50,27 @@ func TestRequiredParagraphVisuals(t *testing.T) {
 	}
 	tests := []struct {
 		name, needle string
+		missing      []int
 		alter        func([]privateCarryWindow) []privateCarryWindow
 	}{
-		{"no staged exhibit", "approvals missing", func(_ []privateCarryWindow) []privateCarryWindow { return nil }},
-		{"only two states", "approvals missing", func(a []privateCarryWindow) []privateCarryWindow { return a[:2] }},
-		{"one frame hole", "continuous exhibit", func(a []privateCarryWindow) []privateCarryWindow { a[0].End--; return a }},
-		{"unrelated exhibit", "approvals missing", func(a []privateCarryWindow) []privateCarryWindow { a[1].Family = "different"; return a }},
-		{"premature release", "exact closing cue", func(a []privateCarryWindow) []privateCarryWindow { a[2].End--; return a }},
-		{"late release", "exact closing cue", func(a []privateCarryWindow) []privateCarryWindow { a[2].End++; return a }},
-		{"not readable", "too short", func(a []privateCarryWindow) []privateCarryWindow { a[2].Start = 132; a[1].End = 132; return a }},
+		{"no staged exhibit", "", []int{1, 2, 3}, func(_ []privateCarryWindow) []privateCarryWindow { return nil }},
+		{"only two states", "", []int{3}, func(a []privateCarryWindow) []privateCarryWindow { return a[:2] }},
+		{"one frame hole", "continuous exhibit", nil, func(a []privateCarryWindow) []privateCarryWindow { a[0].End--; return a }},
+		{"unrelated exhibit", "", []int{2}, func(a []privateCarryWindow) []privateCarryWindow { a[1].Family = "different"; return a }},
+		{"premature release", "exact closing cue", nil, func(a []privateCarryWindow) []privateCarryWindow { a[2].End--; return a }},
+		{"late release", "exact closing cue", nil, func(a []privateCarryWindow) []privateCarryWindow { a[2].End++; return a }},
+		{"not readable", "too short", nil, func(a []privateCarryWindow) []privateCarryWindow { a[2].Start = 132; a[1].End = 132; return a }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := checkRequiredParagraphWindows(&plan, p.Captions, tc.alter(append([]privateCarryWindow(nil), ws...)))
-			if got == nil || !strings.Contains(got.Error(), tc.needle) {
-				t.Fatalf("expected %q, got %v", tc.needle, got)
+			var pending *missingEditorialAssets
+			if tc.missing != nil {
+				if !errors.As(got, &pending) || !slices.Equal(pending.cues, tc.missing) {
+					t.Fatalf("expected precisely the remaining cues %v, got %v", tc.missing, got)
+				}
+			} else if got == nil || errors.As(got, &pending) || !strings.Contains(got.Error(), tc.needle) {
+				t.Fatalf("expected hard rejection %q, got %v", tc.needle, got)
 			}
 		})
 	}
@@ -107,7 +115,8 @@ func TestMandatoryParagraphGateBeforeStoryboardWithoutAssets(t *testing.T) {
 	}
 	bind(paragraphVisualBeat{FirstCue: 0, LastCue: 1, Goal: "Explain the flow", Reason: "Show consecutive flow states", Visual: "required_progression", Family: "flow", RevealCues: []int{0, 1}, MinHold: 24})
 	slots := []sceneSlot{{StartFrame: 0, EndFrame: 90}}
-	if _, _, err := productionCarry(ctx, store, &r, directorClock{Cues: cues}, &rule, slots); err == nil || !strings.Contains(err.Error(), "approvals missing") {
+	var pending *missingEditorialAssets
+	if _, _, err := productionCarry(ctx, store, &r, directorClock{Cues: cues}, &rule, slots); !errors.As(err, &pending) || !slices.Equal(pending.cues, []int{0, 1}) {
 		t.Fatalf("missing assets did not stop planning: %v", err)
 	}
 	required, err := sceneBaseDigest(r)

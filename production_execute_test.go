@@ -143,3 +143,19 @@ func TestProductionDomainSelectionFailsClosed(t *testing.T) {
 		t.Fatal("unknown domain selected")
 	}
 }
+
+func TestVideoProductionWorkerGetsBoundedMediaBudget(t *testing.T) {
+	field := []recipeField{{Name: "value", Type: "integer", Required: true, Description: "input"}}
+	step := recipeStep{ID: "render", Name: "render", Purpose: "observe native worker deadline", Owner: "plugin", Execution: "tool", CapabilityID: "test-render", Inputs: field, Outputs: field, Bindings: []recipeBinding{{Input: "value", Source: "request", Output: "value"}}}
+	h := productionHandler{Descriptor: productionCapabilityDescriptor{Domain: "video", ID: "test-render", Version: "v1", Inputs: field, Outputs: field}, Execute: func(ctx context.Context, in productionValues) (productionValues, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) < 44*time.Minute || time.Until(deadline) > 45*time.Minute {
+			return nil, errors.New("missing bounded media processing budget for no-template production")
+		}
+		return in, nil
+	}}
+	_, _, err := executeVideoProductionGraph(context.Background(), recipeProposal{Inputs: field, Steps: []recipeStep{step}}, productionValues{"value": json.RawMessage("7")}, []productionHandler{h})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

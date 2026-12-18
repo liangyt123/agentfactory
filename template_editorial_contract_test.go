@@ -26,7 +26,7 @@ func TestEditorialRecipeBlocksMissingPictureAndJoin(t *testing.T) {
 	p := paragraphVisualPlan{Schema: paragraphEditorialSchema, SourceSHA: edit.SourceSHA256, RuleSHA: strings.Repeat("b", 64), CaptionSHA: clock,
 		Beats: []paragraphVisualBeat{
 			{FirstCue: 0, LastCue: 0, Goal: "Pose the question", Reason: "Let the presenter ask it directly", Visual: "presenter"},
-			{FirstCue: 1, LastCue: 1, Goal: "Make the first connection visible", Reason: "The direction must be seen to be understood", Visual: "required_images", ImageSlots: []paragraphImageSlot{{Cue: 1, Purpose: "Show intake directing flow to the filter", MinHold: 24}}},
+			{FirstCue: 1, LastCue: 1, Goal: "Make the first connection visible", Reason: "The direction must be seen to be understood", Visual: "required_images", ImageSlots: []paragraphImageSlot{{Cue: 1, Purpose: "Show intake directing flow to the filter", MinHold: 24, Use: "explanation"}}},
 			{FirstCue: 2, LastCue: 2, Goal: "Return to the presenter for the takeaway", Reason: "The conclusion is a spoken recap", Visual: "presenter"},
 		}, Joins: []paragraphJoin{{NextCue: 1, Kind: "reveal_exhibit", Reason: "Release the diagram at the spoken direction"}, {NextCue: 2, Kind: "cut", Reason: "Return to the presenter for the takeaway"}}}
 	if err := validateParagraphVisualPlan(p, edit, p.RuleSHA); err != nil {
@@ -57,7 +57,7 @@ func TestEditorialRecipeBlocksMissingPictureAndJoin(t *testing.T) {
 		t.Fatal("unrequested approved family entered")
 	}
 	slots := editorialCutSlots([]sceneSlot{{StartFrame: 0, EndFrame: 180}}, &p, edit.Captions)
-	got, res, rr, err := reservePrivateCarry(slots, edit.Captions, windows)
+	got, res, rr, err := reservePrivateCarry(slots, edit.Captions, windows, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,11 +98,11 @@ func TestEditorialPixelsRejectSixObscuredFlashFrames(t *testing.T) {
 	size := editorialPixelW * editorialPixelH * 3
 	rgb := bytes.Repeat([]byte{41}, size)
 	x := []videoingest.PrivateImageRange{{Asset: 1, Start: 1281, End: 1310}}
-	if err := checkEditorialDecodedFrames(bytes.NewReader(bytes.Repeat(rgb, 29)), x, [][]byte{rgb}); err != nil {
+	if err := checkEditorialDecodedFrames(bytes.NewReader(bytes.Repeat(rgb, 29)), x, [][]byte{rgb}, false); err != nil {
 		t.Fatal(err)
 	}
 	obscured := append(bytes.Repeat([]byte{233}, size*6), bytes.Repeat(rgb, 23)...)
-	if err := checkEditorialDecodedFrames(bytes.NewReader(obscured), x, [][]byte{rgb}); err == nil || !strings.Contains(err.Error(), "1281") {
+	if err := checkEditorialDecodedFrames(bytes.NewReader(obscured), x, [][]byte{rgb}, false); err == nil || !strings.Contains(err.Error(), "1281") {
 		t.Fatal("lost visual passed", err)
 	}
 }

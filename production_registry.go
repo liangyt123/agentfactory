@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/liangyt123/agentfactory/internal/frameproof"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,29 +23,46 @@ func isArtifactContract(kind string) bool {
 }
 
 type productionResources struct {
-	Source                 string
-	OutputRoot             string
-	MediaRoots             []string
-	RuntimeCatalog         string
-	GameImage              string
-	ASRPython              string
-	ASRModel               string
-	HFExecutable           string
-	HFEntry                string
-	hfRenderer             hfRenderer
-	ReplicaApproval        *artifact.Ref
-	FineAssets             *fineAssetConfig
-	ParagraphPlan          *artifact.Ref
-	RetakeGate             bool
-	TemplateProfile        *artifact.Ref
-	TemplateRuleDB         string
-	TemplateRule           *artifact.Ref
-	TemplateModel          *decisionProvider
-	ExperienceRoot         string
-	CaptionPreflight       *artifact.Ref
-	CaptionResolution      *artifact.Ref
-	SkipCaptionAudioReview bool
-	ObservedReveal         *observedRevealExperiment
+	BGM                *backgroundMusic
+	FrameAcceptance    *frameproof.Locked
+	Source             string
+	OutputRoot         string
+	RenderRoot         string
+	MediaRoots         []string
+	RuntimeCatalog     string
+	GameImage          string
+	ASRPython          string
+	ASRModel           string
+	HFExecutable       string
+	HFEntry            string
+	hfRenderer         hfRenderer
+	ReplicaApproval    *artifact.Ref
+	FineAssets         *fineAssetConfig
+	ParagraphPlan      *artifact.Ref
+	ProjectAuthor      *directorProjectAuthor
+	ProjectDB          string
+	AuthorSourceTables bool
+	ReviewRender       *templateCandidateQualityCheckpoint
+	ReadingRepair      *templaterules.YAMLRecord
+	ProjectCoverage    *artifact.Ref
+	RetakeGate         bool
+	TemplateProfile    *artifact.Ref
+	TemplateRuleDB     string
+	TemplateRule       *artifact.Ref
+	TemplateModel      *decisionProvider
+	ExperienceRoot     string
+	SourceOnlyCaptions bool
+	SourceCaptionRef   *artifact.Ref
+	CaptionPreflight   *artifact.Ref
+	CaptionResolution  *artifact.Ref
+	ObservedReveal     *observedRevealExperiment
+}
+
+func (r productionResources) renderRoot() string {
+	if r.RenderRoot != "" {
+		return r.RenderRoot
+	}
+	return r.OutputRoot
 }
 
 func (r productionResources) mediaRoots() []string {
@@ -324,7 +343,17 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				}
 				return verifyCompositionMediaFromRoots(ctx, store, resources.mediaRoots(), resources.Source, m, s, nil)
 			})
-		if resources.ASRModel != "" && resources.ASRPython != "" {
+		if resources.SourceOnlyCaptions {
+			add("video", "roughcut_project_original", "Project retained original words through the verified rendered EDL without ASR",
+				[]recipeField{contractField("media", "artifact-rendered-media")}, []recipeField{contractField("transcript", "artifact-speech")}, false, false,
+				func(ctx context.Context, in productionValues) (productionValues, error) {
+					media, err := capabilityRef(in, "media")
+					if err != nil {
+						return nil, err
+					}
+					return projectCompositionMedia(ctx, store, resources, media)
+				})
+		} else if resources.ASRModel != "" && resources.ASRPython != "" {
 			addVersion("v2", "video", "roughcut_reasr", "Transcribe the rendered video using the explicitly configured offline ASR and preserve execution diagnostics",
 				[]recipeField{contractField("media", "artifact-rendered-media")}, []recipeField{contractField("transcript", "artifact-speech")}, false, false,
 				func(ctx context.Context, in productionValues) (productionValues, error) {
@@ -386,7 +415,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				if err != nil {
 					return nil, err
 				}
-				evidence, err := verifyRegisteredTemplate(ctx, store, rule)
+				evidence, err := prepareProductionTemplate(ctx, store, rule)
 				if err != nil {
 					return nil, err
 				}
@@ -428,19 +457,28 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				}
 			}
 
+			if resources.SourceOnlyCaptions {
+				if resources.SourceCaptionRef == nil {
+					return hfPlanRecord{}, errors.New("missing bound original caption review")
+				}
+				b := sourceCaptionBinding{Media: media, Plan: export.Plan, Approval: export.Approval, SourceEvidence: *resources.SourceCaptionRef}
+				record, err := compileHFPlan(ctx, store, source, transcript, &media, title, layout)
+				if err != nil {
+					return hfPlanRecord{}, err
+				}
+				return buildSourceCaptionDecision(ctx, store, record, b)
+			}
 			record, err := compileHFPlan(ctx, store, source, transcript, &media, title, layout)
 			if err == nil && resources.TemplateProfile != nil && resources.ObservedReveal == nil {
 				hypotheses, measureErr := measureCaptionHypotheses(ctx, store, record, export)
 				if measureErr != nil {
 					return hfPlanRecord{}, measureErr
 				}
-				var draft captionPreflight
 				var preflightRef artifact.Ref
 				if resources.CaptionPreflight != nil {
 					preflightRef = *resources.CaptionPreflight
-					draft, err = loadCaptionPreflight(ctx, store, record, hypotheses, preflightRef)
 				} else {
-					draft, preflightRef, err = buildCaptionPreflight(ctx, store, resources.TemplateModel, record, hypotheses, source, resources.OutputRoot, resources.ASRPython, resources.ASRModel)
+					_, preflightRef, err = buildCaptionPreflight(ctx, store, resources.TemplateModel, record, hypotheses, source, resources.OutputRoot, resources.ASRPython, resources.ASRModel)
 				}
 				if err == nil {
 					var ref artifact.Ref
@@ -450,15 +488,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 						ref, err = resolveCaptionPreflight(ctx, store, resources.TemplateModel, record, hypotheses, preflightRef, resources.OutputRoot)
 					}
 					if err == nil {
-						resolved, loadErr := loadCaptionResolution(ctx, store, record.Plan, draft, preflightRef, ref)
-						if loadErr != nil {
-							return hfPlanRecord{}, loadErr
-						}
-						if resources.SkipCaptionAudioReview {
-							record, err = applyCaptionTextDecision(ctx, store, record, preflightRef, ref)
-						} else {
-							record, err = buildCaptionDecisionWithPreflight(ctx, store, record, resources.TemplateModel, source, hypotheses, &draft, &resolved)
-						}
+						record, err = buildAutomatedCaptionDecision(ctx, store, record, hypotheses, preflightRef, ref, source, resources.OutputRoot, resources.ASRPython, resources.ASRModel)
 					}
 				}
 			}
@@ -539,27 +569,42 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					}
 					return capabilityOutput(paragraphOut.Name, ref)
 				})
-			add("video", "video_storyboard_from_paragraph", "Bind approved assets to the paragraph recipe and plan source-bound storyboard",
-				[]recipeField{paragraphOut}, []recipeField{contractField("editing_plan", "artifact-editing-plan")}, false, false,
-				func(ctx context.Context, in productionValues) (productionValues, error) {
-					base, err := readPlanningStage(ctx, store, in, paragraphOut.Name)
-					if err != nil {
-						return nil, err
-					}
-					record, err := storyboardFromParagraph(ctx, store, base, resources)
-					if err != nil {
-						return nil, err
-					}
-					ref, err := saveJSON(ctx, store, record)
-					if err != nil {
-						return nil, err
-					}
-					return capabilityOutput("editing_plan", ref)
+			preparedOut := contractField("prepared_assets", "artifact-prepared-editorial-assets")
+			lockedOut := contractField("locked_assets", "artifact-locked-editorial-assets")
+			editorialStage := func(id, title string, input, output recipeField, stage func(context.Context, hfPlanRecord) (hfPlanRecord, error)) {
+				add("video", id, title, []recipeField{input}, []recipeField{output}, false, false,
+					func(ctx context.Context, in productionValues) (productionValues, error) {
+						record, err := readPlanningStage(ctx, store, in, input.Name)
+						if err != nil {
+							return nil, err
+						}
+						record, err = stage(ctx, record)
+						if err != nil {
+							return nil, err
+						}
+						ref, err := saveJSON(ctx, store, record)
+						if err != nil {
+							return nil, err
+						}
+						return capabilityOutput(output.Name, ref)
+					})
+			}
+			editorialStage("video_editorial_assets_prepare", "Stage required visuals against the approved paragraph plan", paragraphOut, preparedOut,
+				func(ctx context.Context, base hfPlanRecord) (hfPlanRecord, error) {
+					return prepareStoryboardAssets(ctx, store, base, resources)
+				})
+			editorialStage("video_editorial_assets_lock", "Verify required placements and lock the exact visual inputs", preparedOut, lockedOut,
+				func(ctx context.Context, base hfPlanRecord) (hfPlanRecord, error) {
+					return lockPreparedStoryboard(ctx, store, base, resources)
+				})
+			editorialStage("video_storyboard_from_prepared_assets", "Plan the source-bound storyboard from locked visual inputs", lockedOut, contractField("editing_plan", "artifact-editing-plan"),
+				func(ctx context.Context, base hfPlanRecord) (hfPlanRecord, error) {
+					return storyboardFromPreparedAssets(ctx, store, base, resources)
 				})
 		}
 
 		if resources.HFExecutable != "" {
-			addVersion("v4", "video", "hyperframes_render", "Render source-bound HyperFrames compositions with single-caption template overlays and inspect the actual MP4",
+			addVersion("v16", "video", "hyperframes_render", "Render source-bound HyperFrames compositions with single-caption template overlays and inspect the actual MP4",
 				[]recipeField{contractField("editing_plan", "artifact-editing-plan")},
 				[]recipeField{contractField("render", "artifact-hyperframes-render")}, false, false,
 				func(ctx context.Context, in productionValues) (productionValues, error) {
@@ -570,6 +615,11 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					record, err := artifact.ReadJSON[hfPlanRecord](ctx, store, plan, maxArtifact)
 					if err != nil || record.Media == nil {
 						return nil, errors.New("composition requires an editing plan bound to rendered media")
+					}
+					if paragraphStageRequired(resources) {
+						if err := requireRequestedAssetLock(record, resources); err != nil {
+							return nil, err
+						}
 					}
 					if resources.ObservedReveal != nil && record.ReplicaApproval == nil {
 						return nil, errors.New("observed experiment renderer missing its source-bound reveal approval")
@@ -582,7 +632,7 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					if err != nil {
 						return nil, err
 					}
-					dir, err := os.MkdirTemp(resources.OutputRoot, "hyperframes-")
+					dir, err := os.MkdirTemp(resources.renderRoot(), "hyperframes-")
 					if err != nil {
 						return nil, err
 					}
@@ -620,6 +670,13 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 					return nil, err
 				}
 				return capabilityOutput("measurement", ref)
+			})
+	}
+	if resources.BGM != nil {
+		add("video", bgmCapability, "Verify approved instrumental and produce a bounded voice-safe mix before release",
+			[]recipeField{contractField("dry_film", "artifact-dry-film")}, []recipeField{contractField("music_mix", "artifact-approved-background-mix")}, false, false,
+			func(ctx context.Context, in productionValues) (productionValues, error) {
+				return executeBGMNode(ctx, store, resources, in)
 			})
 	}
 	return out

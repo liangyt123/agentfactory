@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/liangyt123/agentfactory/internal/strictyaml"
 	_ "modernc.org/sqlite"
 )
 
@@ -76,6 +77,8 @@ type Detail struct {
 }
 
 type Rule struct {
+	EvidenceStudy    *EvidenceStudy    `json:"evidence_study,omitempty"`
+	ExhibitTiming    *ExhibitTiming    `json:"exhibit_timing,omitempty"`
 	Narrative        *NarrativeGroup   `json:"narrative_group,omitempty"`
 	Policy           string            `json:"policy"`
 	MedianShotFrames int64             `json:"median_shot_frames"`
@@ -111,6 +114,9 @@ func (v Version) validate(sel Selection) error {
 	if r := v.ContinuityTrialEvidence; r != nil && (!shaFormat.MatchString(r.SHA256) || r.Size < 1 || r.Size > 2<<20 || r.MediaType != "application/json") {
 		return errors.New("invalid continuity trial evidence")
 	}
+	if err := v.Rule.EvidenceStudy.Validate(); err != nil {
+		return err
+	}
 	if v.Rule.Policy != Policy || v.Rule.MedianShotFrames < 12 || v.Rule.MedianShotFrames > 240 || len(v.Rule.Mechanisms) < 1 || len(v.Rule.Mechanisms) > 8 {
 		return errors.New("invalid rule policy or bounded cadence")
 	}
@@ -138,6 +144,9 @@ func (v Version) validate(sel Selection) error {
 		}
 	}
 	if err := v.Rule.Narrative.validate(); err != nil {
+		return err
+	}
+	if err := v.Rule.ExhibitTiming.validate(); err != nil {
 		return err
 	}
 	if err := v.Rule.Style.validate(); err != nil {
@@ -305,46 +314,22 @@ func Register(ctx context.Context, path string, v Version) (Resolved, error) {
 	if err := v.validate(s); err != nil {
 		return Resolved{}, err
 	}
-	b, err := json.Marshal(v)
+	raw, err := strictyaml.Encode(v)
 	if err != nil {
 		return Resolved{}, err
 	}
-	if len(b) > 16<<10 {
-		return Resolved{}, errors.New("template rule row exceeds bounded payload")
-	}
-	sum := hash(b)
-	db, err := open(path, true)
+	want, err := decodeYAMLRule(raw, s)
 	if err != nil {
 		return Resolved{}, err
 	}
-	defer db.Close()
-	// A reserved write lock serializes even two first-time registrations.
-	conn, err := db.Conn(ctx)
-	if err != nil {
+	original, err := json.Marshal(v)
+	if err != nil || want.Digest != hash(original) {
+		return Resolved{}, errors.New("template YAML does not reproduce the exact typed rule")
+	}
+	if _, err = writeYAMLRecord(ctx, path, yamlRuleTable, s, raw, maxYAMLRuleBytes); err != nil {
 		return Resolved{}, err
 	}
-	defer conn.Close()
-	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return Resolved{}, err
-	}
-	defer conn.ExecContext(context.Background(), "ROLLBACK")
-	if err = schema(ctx, conn, true); err != nil {
-		return Resolved{}, err
-	}
-	if _, err = conn.ExecContext(ctx, `INSERT INTO template_rules(name,version,payload,sha256) VALUES(?,?,?,?) ON CONFLICT(name,version) DO NOTHING`, s.Name, s.Version, b, sum); err != nil {
-		return Resolved{}, err
-	}
-	got, err := lookup(ctx, conn, s)
-	if err != nil {
-		return Resolved{}, err
-	}
-	if got.Digest != sum {
-		return Resolved{}, ErrConflict
-	}
-	if _, err = conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return Resolved{}, err
-	}
-	return got, nil
+	return want, nil
 }
 
 func Resolve(ctx context.Context, path string, s Selection) (Resolved, error) {
@@ -359,6 +344,15 @@ func Resolve(ctx context.Context, path string, s Selection) (Resolved, error) {
 	if err = schema(ctx, db, false); err != nil {
 		return Resolved{}, err
 	}
+	raw, _, err := lookupYAMLRecord(ctx, db, yamlRuleTable, s, maxYAMLRuleBytes)
+	if err == nil {
+		return decodeYAMLRule(raw, s)
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return Resolved{}, err
+	}
+	// Exact legacy JSON versions remain readable, but no production YAML
+	// project can resolve its required rule or evidence study this way.
 	return lookup(ctx, db, s)
 }
 

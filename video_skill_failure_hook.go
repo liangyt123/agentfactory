@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/liangyt123/agentfactory/finevisual"
+
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
@@ -120,13 +122,18 @@ func videoSkillFailureCases(root, stage string) ([]videoSkillFailureCase, error)
 		if entry.Observation != "" {
 			out = append(out, entry)
 		}
+		editorial, err := editorialVideoSkillFailures(file)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, editorial...)
 	}
 	return out, nil
 }
 
 func skillFailurePurpose(purpose string) bool {
 	switch purpose {
-	case "paragraph-visual-plan", "editorial-diagram-author", "editorial-diagram-review", "scene-planning":
+	case "film-coverage-planning", "paragraph-visual-plan", "director-project-yaml", "editorial-diagram-author", "editorial-diagram-review", "scene-planning":
 		return true
 	}
 	return false
@@ -178,36 +185,117 @@ func skillFailureObservation(purpose, feedback string) string {
 	return "decision_rejected"
 }
 
-func objectiveVideoSkillFailure(file string) (videoSkillFailureCase, error) {
+type templateCandidateQualityCheckpoint struct {
+	Schema   string                `json:"schema"`
+	Plan     artifact.Ref          `json:"plan"`
+	Render   artifact.Ref          `json:"render"`
+	Video    string                `json:"video_sha256"`
+	Rhythm   *bool                 `json:"rhythm_passed"`
+	Evidence *finevisual.Rhythm    `json:"rhythm_diagnostics,omitempty"`
+	Cadence  templateCadencePolicy `json:"cadence_policy,omitempty"`
+	Visual   *bool                 `json:"visual_passed"`
+	Status   string                `json:"status"`
+}
+
+func readTemplateCandidateQualityCheckpoint(file string) (templateCandidateQualityCheckpoint, []byte, error) {
+	var c templateCandidateQualityCheckpoint
 	raw, err := readDecision(file)
 	if err != nil {
-		return videoSkillFailureCase{}, err
-	}
-	var c struct {
-		Schema string       `json:"schema"`
-		Plan   artifact.Ref `json:"plan"`
-		Render artifact.Ref `json:"render"`
-		Video  string       `json:"video_sha256"`
-		Rhythm *bool        `json:"rhythm_passed"`
-		Visual *bool        `json:"visual_passed"`
-		Status string       `json:"status"`
+		return c, nil, err
 	}
 	if decodeDecision(raw, &c) != nil || c.Schema != "agentfactory.template-candidate-checkpoint/v1" ||
 		!canonicalEditorialHash(c.Plan.SHA256) || !canonicalEditorialHash(c.Render.SHA256) || !canonicalEditorialHash(c.Video) ||
-		c.Rhythm == nil || c.Visual == nil || c.Status != "candidate_not_editorially_verified" || filepath.Base(file) != "candidate-"+c.Render.SHA256+".json" {
-		return videoSkillFailureCase{}, errors.New("invalid candidate checkpoint for Skill optimization")
+		c.Rhythm == nil || c.Visual == nil || c.Status != "candidate_not_editorially_verified" || filepath.Base(file) != "candidate-"+c.Render.SHA256+".json" ||
+		(c.Cadence != "" && c.Cadence != cadenceGate && c.Cadence != cadenceDiagnostic) ||
+		(c.Cadence == cadenceDiagnostic && (c.Evidence == nil || c.Evidence.SourceSHA != c.Video || c.Evidence.Samples < 4)) {
+		return c, nil, errors.New("invalid candidate checkpoint for Skill optimization")
 	}
+	return c, raw, nil
+}
+
+func objectiveVideoSkillFailure(file string) (videoSkillFailureCase, error) {
+	c, raw, err := readTemplateCandidateQualityCheckpoint(file)
+	if err != nil {
+		return videoSkillFailureCase{}, err
+	}
+	rhythmRejected := c.Cadence != cadenceDiagnostic && !*c.Rhythm
 	observation := ""
-	if !*c.Rhythm {
+	if rhythmRejected {
 		observation = "rhythm_gate_rejected"
 	}
 	if !*c.Visual {
 		observation = "visual_gate_rejected"
-		if !*c.Rhythm {
+		if rhythmRejected {
 			observation = "rhythm_and_visual_gates_rejected"
 		}
 	}
 	return videoSkillFailureCase{Phase: "rendered-quality", Observation: observation, EvidenceSHA: digest(raw), InputSHA: c.Plan.SHA256}, nil
+}
+
+type templateEditorialRejection struct {
+	Schema string       `json:"schema"`
+	Stage  string       `json:"stage"`
+	Plan   artifact.Ref `json:"plan"`
+	Render artifact.Ref `json:"render"`
+	Video  string       `json:"video_sha256"`
+	Review artifact.Ref `json:"review_receipt"`
+}
+
+func adjudicatedEditorialRejection(items []sceneVisualVerdict) bool {
+	for _, v := range items {
+		if !v.hasBoundReviewSamples() {
+			continue
+		}
+		for _, dim := range []string{v.Composition, v.Relevance, v.Legibility, v.Style, v.Motion, v.Sound, v.Continuity} {
+			if dim == "repair" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func templateEditorialRejectionPath(dir, stage, renderSHA string) string {
+	return filepath.Join(dir, "editorial-rejected-"+renderSHA+"-"+stage+".json")
+}
+
+func writeTemplateEditorialRejection(dir, stage string, plan, render artifact.Ref, video string, review artifact.Ref) error {
+	row := templateEditorialRejection{"agentfactory.template-editorial-rejection/v1", stage, plan, render, video, review}
+	path := templateEditorialRejectionPath(dir, stage, render.SHA256)
+	if raw, err := readDecision(path); err == nil {
+		var prior templateEditorialRejection
+		if decodeDecision(raw, &prior) != nil || prior != row {
+			return errors.New("existing editorial rejection differs from reviewed candidate")
+		}
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return writeDecision(path, row)
+}
+
+func editorialVideoSkillFailures(file string) ([]videoSkillFailureCase, error) {
+	c, _, err := readTemplateCandidateQualityCheckpoint(file)
+	if err != nil || c.Cadence != cadenceDiagnostic {
+		return nil, err
+	}
+	var cases []videoSkillFailureCase
+	for _, stage := range []string{"development", "holdout"} {
+		raw, err := readDecision(templateEditorialRejectionPath(filepath.Dir(file), stage, c.Render.SHA256))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var r templateEditorialRejection
+		if decodeDecision(raw, &r) != nil || r.Schema != "agentfactory.template-editorial-rejection/v1" || r.Stage != stage ||
+			r.Plan != c.Plan || r.Render != c.Render || r.Video != c.Video || !*c.Visual || r.Review.Validate() != nil || r.Review.MediaType != "application/json" {
+			return nil, errors.New("independent editorial rejection does not bind actual candidate evidence")
+		}
+		cases = append(cases, videoSkillFailureCase{Phase: "rendered-quality", Observation: "independent_editorial_rejected", EvidenceSHA: digest(raw), InputSHA: c.Plan.SHA256})
+	}
+	return cases, nil
 }
 
 // A rejected editorial run is not an interruption checkpoint. In particular,

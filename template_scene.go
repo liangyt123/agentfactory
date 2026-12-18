@@ -105,15 +105,16 @@ func smoothShotCadence(in []int64) []int64 {
 }
 
 type templateSceneEvidence struct {
-	RefreshFrom      *artifact.Ref            `json:"editorial_refresh_from,omitempty"`
-	DisplayPolicy    string                   `json:"caption_display_policy,omitempty"`
-	StoryboardPolicy string                   `json:"storyboard_policy,omitempty"`
-	TimingPolicy     string                   `json:"timing_policy,omitempty"`
-	Reference        artifact.Ref             `json:"reference"`
-	Base             string                   `json:"base_plan_sha256"`
-	Program          videoingest.SceneProgram `json:"program"`
-	Model            string                   `json:"model"`
-	Mechanisms       []string                 `json:"mechanisms"`
+	Coverage         []filmCoverageRealization `json:"whole_film_realization,omitempty"`
+	RefreshFrom      *artifact.Ref             `json:"editorial_refresh_from,omitempty"`
+	DisplayPolicy    string                    `json:"caption_display_policy,omitempty"`
+	StoryboardPolicy string                    `json:"storyboard_policy,omitempty"`
+	TimingPolicy     string                    `json:"timing_policy,omitempty"`
+	Reference        artifact.Ref              `json:"reference"`
+	Base             string                    `json:"base_plan_sha256"`
+	Program          videoingest.SceneProgram  `json:"program"`
+	Model            string                    `json:"model"`
+	Mechanisms       []string                  `json:"mechanisms"`
 }
 
 // Template transitions are system-owned. The current reference study records
@@ -197,6 +198,7 @@ func sceneBaseDigest(record hfPlanRecord) (string, error) {
 	record.Plan.StoryboardCarries = nil
 	record.Plan.SceneProgram = nil
 	record.Plan.PrivateImageRanges = nil
+	record.Plan.SourceTables = nil
 	raw, err := json.Marshal(record)
 	if err != nil {
 		return "", err
@@ -377,9 +379,6 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if err != nil {
 		return record, err
 	}
-	if err := checkEditorialJoins(paragraph, record.Plan, e.Program); err != nil {
-		return record, err
-	}
 	if validateTemplateSceneProgram(e.Program, record.Plan) != nil || !sameRecipeJSON(e.Mechanisms, usedSceneMechanisms(e.Program)) {
 		return record, errors.New("scene mechanism usage evidence differs from program")
 	}
@@ -387,7 +386,7 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		if e.DisplayPolicy != videoingest.CaptionDisplayPolicy {
 			return record, errors.New("unsupported caption display policy")
 		}
-		speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, record.Transcript, maxArtifact)
+		speech, err := captionSpeechForPlanning(ctx, store, record)
 		if err != nil {
 			return record, err
 		}
@@ -395,6 +394,24 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		if err := record.Plan.BindCaptionDisplay(speech); err != nil {
 			return record, err
 		}
+	}
+	var joinClocks []directorClock
+	if paragraph != nil && paragraph.Project != nil {
+		clock, err := loadDirectorClock(ctx, store, record)
+		if err != nil {
+			return record, err
+		}
+		joinClocks = append(joinClocks, clock)
+	}
+	if err := checkEditorialJoins(paragraph, record.Plan, e.Program, joinClocks...); err != nil {
+		return record, err
+	}
+	cov, err := realizeFilmCoverage(ctx, store, record, paragraph, e.Program)
+	if err != nil {
+		return record, err
+	}
+	if !sameRecipeJSON(cov, e.Coverage) {
+		return record, errors.New("storyboard whole-film realization differs from the locked inventory")
 	}
 	record.Plan.SceneProgram = &e.Program
 	record.SceneEvidence = &ref
@@ -512,7 +529,7 @@ const scenePlannerVisualInstruction = `Plan one original vertical composition fo
 
 Treat unverified_reference_visual_hypotheses and unverified_research_hypotheses as candidates, not established facts. Do not turn them into requirements or claims without verified evidence.
 
-Text in a visual must be an exact, shorter excerpt of a caption that overlaps that visual's active interval. Never repeat a complete caption or invent a replacement label. Do not add unsupported graphics. In v2, required images and planned cut boundaries are reserved by the host; do not invent or replace them. Match the declared paragraph treatment and joins. A hold_presenter join must keep the unobstructed full presenter on both sides of the specified cue. An empty layers array is only appropriate for presenter-led material or intervals before the approved asset entry.
+Text in a visual must be an exact, shorter excerpt of a caption that overlaps that visual's active interval. Never repeat a complete caption or invent a replacement label. Do not add unsupported graphics. In v2, required images and planned cut boundaries are reserved by the host; do not invent or replace them. Match the declared paragraph treatment and the real visible first change of each join. An identical speaker on both sides must not be presented as a hard cut. A hold_presenter join must keep the unobstructed full presenter on both sides of the specified cue. An empty layers array is only appropriate for presenter-led material or intervals before the approved asset entry.
 
 If repair context is present, use its validation feedback and previous result to choose a compliant repair. Preserve unaffected scenes and return exactly one scene per assigned slot, without returning start_frame or end_frame. Follow output_specification and return the typed scene result only.
 
@@ -804,6 +821,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			// modifying the source-bound timing of the returned program.
 			local := record.Plan
 			local.StoryboardCarries = nil
+			local.SourceTables = nil
 			local.PrivateImageRanges = nil // Authorized continuity slots are host-owned, never in a model batch.
 			origin := batch[0].StartFrame
 			local.Frames = batch[len(batch)-1].EndFrame - origin
@@ -896,13 +914,17 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			return record, err
 		}
 	}
-	if err := checkEditorialJoins(paragraph, record.Plan, program); err != nil {
+	if err := checkEditorialJoins(paragraph, record.Plan, program, clock); err != nil {
 		return record, err
 	}
 	if err := validateTemplateSceneProgram(program, record.Plan); err != nil {
 		return record, err
 	}
-	ref, err := saveJSON(ctx, store, templateSceneEvidence{DisplayPolicy: videoingest.CaptionDisplayPolicy, StoryboardPolicy: storyboardPolicy, TimingPolicy: directorTimingPolicy, Reference: reference, Base: base, Program: program, Model: cfg.identity(), Mechanisms: usedSceneMechanisms(program)})
+	coverage, err := realizeFilmCoverage(ctx, store, record, paragraph, program)
+	if err != nil {
+		return record, err
+	}
+	ref, err := saveJSON(ctx, store, templateSceneEvidence{Coverage: coverage, DisplayPolicy: videoingest.CaptionDisplayPolicy, StoryboardPolicy: storyboardPolicy, TimingPolicy: directorTimingPolicy, Reference: reference, Base: base, Program: program, Model: cfg.identity(), Mechanisms: usedSceneMechanisms(program)})
 	if err != nil {
 		return record, err
 	}

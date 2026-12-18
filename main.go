@@ -316,6 +316,12 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == "video-skill-verify" {
 		return runVideoSkillVerify(args[1:])
 	}
+	if len(args) > 0 && args[0] == "document-comparison-stage" {
+		return runDocumentaryComparisonStage(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "decision-next" {
+		return runDecisionNext(args[1:], os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "decision-submit" {
 		return runDecisionSubmit(args[1:], os.Stdin)
 	}
@@ -397,6 +403,12 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == verifiedAssetCommand {
 		return runFirstOfficialCard(args[1:], os.Stdout)
 	}
+	if len(args) > 0 && args[0] == "template-rule-add-evidence-study" {
+		return runEvidenceStudy(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "template-rule-add-exhibit-timing" {
+		return runTemplateExhibitTiming(args[1:], os.Stdout)
+	}
 	if len(args) > 0 && (args[0] == "template-rule-inspect" || args[0] == "template-workflow-skill" || args[0] == "template-rule-add-observations") {
 		return runObservedRuleStore(args[0], args[1:], os.Stdout)
 	}
@@ -409,8 +421,17 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == "template-continuity-trial-register" {
 		return runTemplateContinuityTrialRegister(args[1:])
 	}
+	if len(args) > 0 && args[0] == "template-rule-freeze" {
+		return runTemplateFreeze(args[1:], os.Stdout)
+	}
 	if len(args) > 0 && (args[0] == "template-rule-analyze" || args[0] == "template-rule-register") {
 		return runTemplateRules(args[0], args[1:])
+	}
+	if len(args) > 0 && (args[0] == "video-project-register" || args[0] == "template-rule-migrate-yaml") {
+		return runVideoProjectStore(args[0], args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "video-frame-proof" {
+		return runFrameProof(args[1:], os.Stdout)
 	}
 	if len(args) > 0 && args[0] == "video-produce" {
 		if !containsHelpFlag(args[1:]) {
@@ -419,6 +440,9 @@ func runArgs(args []string) error {
 			}
 		}
 		return runVideoProduce(args[1:])
+	}
+	if len(args) > 0 && args[0] == "video-bgm-review" {
+		return runVideoBGMReview(args[1:], os.Stdout)
 	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "hyperframes-") {
 		return runHyperFrames(args[0], args[1:])
@@ -437,6 +461,9 @@ func runArgs(args []string) error {
 	}
 	if len(args) > 0 && (args[0] == "roughcut-feedback" || args[0] == "roughcut-preference-evaluate") {
 		return runRoughCutFeedback(args[0], args[1:])
+	}
+	if len(args) > 0 && args[0] == "roughcut-prepare-window" {
+		return runPrepareSourceWindow(args[1:])
 	}
 	if len(args) > 0 && args[0] == "roughcut-verify-attempt" {
 		return runRoughcutAttemptVerify(args[1:])

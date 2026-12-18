@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -53,10 +56,51 @@ func runDecisionSubmit(args []string, input io.Reader) error {
 	if err != nil || digest(current) != *requestSHA {
 		return errors.New("decision request changed during submission")
 	}
-	return writeDecision(filepath.Join(filepath.Dir(*requestPath), "response.json"), decisionResponse{
+	responsePath := filepath.Join(filepath.Dir(*requestPath), "response.json")
+	response := decisionResponse{
 		Schema: "agentfactory.external-decision-response/v1", RequestSHA256: *requestSHA,
 		Reviewer: *reviewer, Result: payload,
-	})
+	}
+	if req.PullDeadline == nil {
+		return writeDecision(responsePath, response)
+	}
+	root := filepath.Dir(filepath.Dir(filepath.Dir(*requestPath)))
+	if err := checkAgentPullRun(root); err != nil {
+		return err
+	}
+	// An exact replay is safe even after the live consumer has moved on.
+	if prior, err := readDecision(responsePath); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return err
+		}
+		var accepted decisionResponse
+		if err := decodeDecision(prior, &accepted); err != nil {
+			return err
+		}
+		var oldJSON, newJSON bytes.Buffer
+		if accepted.Schema == response.Schema && accepted.RequestSHA256 == response.RequestSHA256 &&
+			accepted.Reviewer == response.Reviewer && json.Compact(&oldJSON, accepted.Result) == nil &&
+			json.Compact(&newJSON, response.Result) == nil && bytes.Equal(oldJSON.Bytes(), newJSON.Bytes()) {
+			return nil
+		}
+		return errors.New("a different response already exists")
+	}
+	if !time.Now().Before(*req.PullDeadline) {
+		return errors.New("local agent decision has expired")
+	}
+	if ended, err := agentPullEnded(root); err != nil {
+		return err
+	} else if req.Purpose == localSkillTriagePurpose {
+		if ended.Status != "ended" {
+			return errors.New("Skill triage requires a terminal run")
+		}
+		if err := validateLocalSkillTriage(root, req, payload); err != nil {
+			return err
+		}
+	} else if ended.Status != "" {
+		return errors.New("local agent run has ended")
+	}
+	return writeDecision(responsePath, response)
 }
 
 func validateDecisionSubmission(spec *decisionOutputSpecification, raw []byte) error {

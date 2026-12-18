@@ -71,7 +71,7 @@ func TestLibraryTamperAndForeignDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("UPDATE template_rules SET payload=?", []byte("{}")); err != nil {
+	if _, err = db.Exec("UPDATE template_rules_yaml SET body=?", []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

@@ -189,15 +189,6 @@ func captionSpecification(ids []int) decisionSpecification {
 	}
 }
 
-func captionAudioReviewSpecification(ids []int) decisionSpecification {
-	spec := captionSpecification(ids)
-	spec.RequiredInputFields = []string{"offset", "cues", "audio_start_frame", "context"}
-	constraints := spec.Constraints.(map[string]any)
-	constraints["uncertain_preserves_reviewed_text"] = true
-	constraints["uncertain_may_keep_best_text_candidate"] = false
-	return spec
-}
-
 func captionPreflightSpecification(ids []int) decisionSpecification {
 	spec := captionSpecification(ids)
 	spec.OutputKind = "caption_text_preflight"

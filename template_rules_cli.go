@@ -122,8 +122,9 @@ func templateStructuralDetails(findings []visualFinding) ([]templaterules.Detail
 }
 
 type ruleEvidence struct {
-	Profile   artifact.Ref           `json:"template_profile"`
-	Selection templaterules.Resolved `json:"template_rule"`
+	FrozenRelease string                 `json:"frozen_release_sha256,omitempty"`
+	Profile       artifact.Ref           `json:"template_profile"`
+	Selection     templaterules.Resolved `json:"template_rule"`
 }
 
 func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selection templaterules.Resolved) (ruleEvidence, error) {
@@ -167,6 +168,18 @@ func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selecti
 		}
 	}
 
+	if err == nil && selection.Rule.ExhibitTiming != nil {
+		projected.Rule.ExhibitTiming, err = replayExhibitTiming(ctx, store, selection.Rule.ExhibitTiming.Evidence, selection.TemplateSHA256)
+		if err != nil {
+			return out, fmt.Errorf("registered exhibit timing evidence: %w", err)
+		}
+	}
+	if err == nil && selection.Rule.EvidenceStudy != nil {
+		projected.Rule.EvidenceStudy, err = replaySourceEvidenceStudy(ctx, store, selection.Rule.EvidenceStudy.Witness, selection.TemplateSHA256)
+		if err != nil {
+			return out, err
+		}
+	}
 	// An immutable version written before quality checks carries no selector.
 	// Reproduce its original projection, without changing its digest or adding
 	// new policy at read time. Registration still opts new eligible versions in.
@@ -477,6 +490,16 @@ func readRuleResolution(ctx context.Context, store artifact.Store, ref artifact.
 	}
 	if err = out.Selection.Verify(); err != nil {
 		return out, err
+	}
+	if rel := runtimeRelease(ctx); rel != nil || out.FrozenRelease != "" {
+		if rel == nil || out.FrozenRelease != rel.pin {
+			return out, errors.New("cached template is not bound to this frozen release")
+		}
+		rr, ok := rel.rules[out.Selection.Name+"@"+out.Selection.Version.Version]
+		if !ok || !sameRecipeJSON(rr.rule, out.Selection) || rr.profileRef() != out.Profile {
+			return out, errors.New("cached frozen rule or aggregate differs")
+		}
+		return out, nil
 	}
 	e := out.Selection.Evidence
 	if out.Profile.SHA256 != e.SHA256 || out.Profile.Size != e.Size || out.Profile.MediaType != e.MediaType {

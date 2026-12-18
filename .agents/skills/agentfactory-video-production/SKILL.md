@@ -5,13 +5,15 @@ description: Produce or independently review a video from an authorized original
 
 Use the [production runbook](../../../docs/AUTONOMOUS-VIDEO.md) for actual invocation flags. These workflows are instructions for the operator or agent; the runtime embeds the selected audience contract in fixed-rule scene requests, not these operator workflows. A compiled template route is a capability, not proof that an editorial beat selected it. A reused storyboard render does not exercise earlier Skills. Do not silently change providers, create another production task, or expose private material.
 
+For a local Agent pulling decisions without a model API, follow the [local pull contract](../../../docs/EXTERNAL-DECISIONS.md#local-agent-pull-no-model-api-or-mcp). Read the current request, use the permitted evidence, and submit only its declared task result. Do not assume a successful submission is acceptance.
+
 ## Route by the first unmet requirement
 
 | What is missing | Read only this workflow next | Evidence needed to advance |
 | --- | --- | --- |
 | A verified, reusable reference rule | [Learn and register the template](references/template-learning.md) | Immutable rule version, measured observations, approved mechanism scope, and matching SQLite/CAS. |
 | Approved wording, cuts or clock | [Prepare the target](references/target-preparation.md) | Verified target speech, captions and exact clock. |
-| Narrative order and audience goals | [Plan the explanation](../agentfactory-video-planning/SKILL.md) | Reviewed cue-bound handoff: viewer goal and presenter, required image, or required progression decision for every span. |
+| Narrative order and audience goals | [Plan the explanation](../agentfactory-video-planning/SKILL.md) | For evidence-directed work: authored YAML or its pinned SQLite row. Downstream storyboard consumes only the compiled, locked handoff. |
 | Pacing and continuity | [Plan the editorial rhythm](../agentfactory-video-rhythm/SKILL.md) | Verified entry, readable same-exhibit hold, and release windows. |
 | Approved material for a planned span | [Prepare visual assets](../agentfactory-video-assets/SKILL.md) | Pinned evidence, actual asset contents, and authorized display windows. |
 | Typed shots ready for assigned slots | [Build the storyboard](../agentfactory-video-storyboard/SKILL.md) | Validated slot designs and required paragraph coverage. |

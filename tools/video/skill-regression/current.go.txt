@@ -1,0 +1,16 @@
+package main
+
+import "github.com/liangyt123/agentfactory/videoingest"
+
+func skillAdditionalShortReading(m audienceMoment, e videoingest.SourceEvidenceScene, d []videoingest.DisplayCaption) error {
+	return validateSourceReading(m, e, d)
+}
+func skillRunJoin(p *paragraphVisualPlan, e videoingest.EditingPlan, s videoingest.SceneProgram, c directorClock) error {
+	return checkEditorialJoins(p, e, s, c)
+}
+func skillMissingPlayback() skillRegressionObservation {
+	v := []sceneVisualVerdict{cadencePassSceneFixture()}
+	limitFixedSceneReviewEvidence(v, []videoingest.Scene{{StartFrame: 0, EndFrame: 60}}, false)
+	limitTransitionPlayback(v, map[int]bool{0: true}, nil)
+	return skillPendingFromVerdict(v[0])
+}

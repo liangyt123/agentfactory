@@ -260,6 +260,7 @@ PRODUCTION_PHASES = {
     ("editorial-diagram-review", "independent_diagram_review_rejected"): ("asset_quality", "Separate source/fit deficiencies from reviewer or artwork instructions before changing a Skill."),
     ("scene-planning", "decision_rejected"): ("storyboard_skill", "Requires a storyboard Skill candidate, not the paragraph planning Skill."),
     ("rendered-quality", "rhythm_gate_rejected"): ("rhythm_root_cause", "Locate a verified rhythm mismatch in planning, compilation or playback before changing a Skill."),
+    ("rendered-quality", "independent_editorial_rejected"): ("editorial_root_cause", "Locate the observed composition, readability, sound, or continuity defect from independent scene review before changing a Skill."),
     ("rendered-quality", "visual_gate_rejected"): ("visual_root_cause", "Locate the visual mismatch in planning, asset fit, compilation or pixels before changing a Skill."),
     ("rendered-quality", "rhythm_and_visual_gates_rejected"): ("rhythm_and_visual_root_cause", "Localize both failed quality gates before changing a Skill."),
 }

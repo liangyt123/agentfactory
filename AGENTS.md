@@ -37,6 +37,8 @@ The production task is complete only when the actual requested artifact passes i
 
 For autonomous video production, External Agent is the default decision provider. Do not introduce a mandatory local LLM or API credential. Keep the existing StepHarbor lifecycle, use source-bound decision requests, validate every response, and distinguish live host handoff from durable process resume. Local model execution is explicit opt-in only. See docs/EXTERNAL-DECISIONS.md.
 
+For a local agent driving a fixed-rule video run, start with `tools/video/start-local-pull.sh` to check known inputs before launching, then use `decision-next` and `decision-submit` as documented in [External decisions](docs/EXTERNAL-DECISIONS.md). Never hand-edit the workflow state or bypass domain verifiers.
+
 ## External LLM output contracts
 
 - Specify the complete response shape in the actual prompt, including envelope identity fields and exactly where the typed task result belongs. Apply the same contract to text-only and multimodal calls.

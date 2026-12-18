@@ -33,8 +33,9 @@ type sourceOnset struct {
 	Text  string
 }
 type directorClock struct {
-	Cues  []videoingest.EditingCaption
-	Words []sourceOnset
+	tableOnsets map[int]spokenRowOnset
+	Cues        []videoingest.EditingCaption
+	Words       []sourceOnset
 }
 type directorWindow struct {
 	Cue   int    `json:"cue_id"`
@@ -46,7 +47,7 @@ type directorWindow struct {
 }
 
 func loadDirectorClock(ctx context.Context, store artifact.Store, r hfPlanRecord) (directorClock, error) {
-	speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, r.Transcript, maxArtifact)
+	speech, err := captionSpeechForPlanning(ctx, store, r)
 	if err != nil {
 		return directorClock{}, err
 	}

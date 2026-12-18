@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,7 +20,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/liangyt123/agentfactory/internal/storyplayback"
 	"github.com/liangyt123/agentfactory/internal/studioengine"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
 // The fake never enters the production build. Exercise the actual HTTP,
@@ -63,6 +66,26 @@ func (f *signedTestEngine) Run(ctx context.Context, q studioengine.Request, stag
 		return out, e
 	}
 	out.FinalSHA256 = fmt.Sprintf("%x", sha256.Sum256(b))
+	// Test-only local CAS fixture. The real engine produces this from actual media.
+	clip := strings.Repeat("d", 64)
+	v := storyplayback.Receipt{Schema: storyplayback.Schema, Video: out.FinalSHA256, Frames: 30, Holdout: true, Beats: []storyplayback.Beat{{Cue: 0, Start: 0, End: 30}}, Clips: []storyplayback.Clip{{Start: 0, End: 30, SHA: clip}}, Verdict: storyplayback.Verdict{Access: "continuous_av", Status: "pass", Reason: "Simulated test observation.", Media: []string{clip}, Observations: []storyplayback.Observation{{Frame: 5, Reason: "Synthetic timed result."}}}}
+	if f.mode == "stale" {
+		v.Video = strings.Repeat("c", 64)
+	}
+	if f.mode == "uncertain" {
+		v.Verdict.Status = "uncertain"
+	}
+	if f.mode != "missing" {
+		store, e := artifact.NewFilesystem(filepath.Join(q.Workspace, "rule-cas"), 64<<20)
+		if e != nil {
+			return out, e
+		}
+		raw, _ := json.Marshal(v)
+		out.Playback, e = store.Put(ctx, bytes.NewReader(raw), "application/json")
+		if e != nil {
+			return out, e
+		}
+	}
 	switch f.mode {
 	case "negative":
 		return out, &studioengine.Blocked{Code: "quality_not_accepted"}
@@ -180,7 +203,23 @@ func (c apiClient) wait(id, status string) project {
 }
 func TestStudioLearnRenderIsolatedPersistent(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "private")
-	f := new(signedTestEngine)
+	// Two real, different MP4s, padded with legal "free" atoms to equal byte
+	// size, so content and receipt identity, not a length check, must reject the swap.
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Fatal(err)
+		}
+	}
+	good, bad := coloredMovie(t, "green"), coloredMovie(t, "yellow")
+	length := max(len(good), len(bad)) + 8
+	pad := func(b []byte) []byte {
+		extra := make([]byte, length-len(b))
+		binary.BigEndian.PutUint32(extra, uint32(len(extra)))
+		copy(extra[4:8], "free")
+		return append(b, extra...)
+	}
+	good, bad = pad(good), pad(bad)
+	f := &signedTestEngine{output: good}
 	s, c, close1 := setup(t, dir, f)
 	closed := false
 	defer func() {
@@ -231,29 +270,48 @@ func TestStudioLearnRenderIsolatedPersistent(t *testing.T) {
 	c2.c = c.c
 	c2.wait(rid, "completed")
 	path := "/api/jobs/" + rid + "/film"
-	if b := c2.get(path+"?download=1", 200); string(b) != "signed video bytes" {
+	if b := c2.get(path+"?download=1", 200); !bytes.Equal(b, good) {
 		t.Fatal("bad bytes")
 	}
 	req, _ := http.NewRequest("GET", c2.base+path, nil)
 	req.Header.Set("Range", "bytes=0-5")
-	if string(c2.do(req, 206)) != "signed" {
+	if !bytes.Equal(c2.do(req, 206), good[:6]) {
 		t.Fatal("range")
 	}
 	var owner string
 	if e := s2.db.QueryRow("SELECT owner FROM studio_projects WHERE id=?", rid).Scan(&owner); e != nil {
 		t.Fatal(e)
 	}
-	if e := os.WriteFile(filepath.Join(s2.output(owner, rid), "final.mp4"), []byte("altered"), 0600); e != nil {
+	var oldRef string
+	if e := s2.db.QueryRow("SELECT receipt_sha FROM studio_playback_approvals WHERE project_id=?", rid).Scan(&oldRef); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s2.db.Exec("UPDATE studio_playback_approvals SET receipt_sha=? WHERE project_id=?", strings.Repeat("f", 64), rid); e != nil {
 		t.Fatal(e)
 	}
 	c2.get(path, 409)
+	if _, e := s2.db.Exec("UPDATE studio_playback_approvals SET receipt_sha=? WHERE project_id=?", oldRef, rid); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(s2.output(owner, rid), "final.mp4"), bad, 0600); e != nil {
+		t.Fatal(e)
+	}
+	c2.get(path, 409) // unchanged authentic receipt + substituted movie, same length
+	req, _ = http.NewRequest("GET", c2.base+path, nil)
+	req.Header.Set("Range", "bytes=0-5")
+	c2.do(req, 409)
+	// Even a new download row with the correct new file SHA cannot reuse the good film's approval.
+	if _, e := s2.db.Exec("UPDATE studio_deliveries SET sha=? WHERE project_id=?", fmt.Sprintf("%x", sha256.Sum256(bad)), rid); e != nil {
+		t.Fatal(e)
+	}
+	c2.get(path+"?download=1", 409)
 	if f.calls.Load() != 2 {
 		t.Fatal("replayed committed jobs")
 	}
 }
 func TestStudioRejectsUnacceptedFilm(t *testing.T) {
 	b := movie(t)
-	for _, mode := range []string{"negative", "changed", "digest"} {
+	for _, mode := range []string{"negative", "changed", "digest", "missing", "uncertain", "stale"} {
 		t.Run(mode, func(t *testing.T) {
 			_, c, close1 := setup(t, filepath.Join(t.TempDir(), "store"), &signedTestEngine{mode: mode})
 			defer close1()

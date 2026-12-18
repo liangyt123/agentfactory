@@ -15,7 +15,6 @@ param(
     [string]$ResumeFrom = "",
     [ValidateSet("external","local")][string]$DecisionProvider = "external",
     [ValidateRange(1,15)][int]$DecisionWaitMinutes = 15,
-    [switch]$SkipCaptionAudioReview,
     [switch]$AllowUnverifiedASRCandidate,
     [switch]$AutoAssets,
     [switch]$AssetMotion,
@@ -94,7 +93,6 @@ else {
     $arguments += @("-hf-executable", $node, "-hf-entry", $entry, "-execute")
     $arguments += @("-decision-provider", $DecisionProvider, "-decision-wait", "${DecisionWaitMinutes}m")
     if ($ACPConfig) { $arguments += @("-decision-mcp", (Resolve-Path -LiteralPath $ACPConfig).Path) }
-    if ($SkipCaptionAudioReview) { $arguments += "-skip-caption-audio-review" }
     if ($AllowUnverifiedASRCandidate) { $arguments += "-allow-unverified-asr-candidate" }
 }
 

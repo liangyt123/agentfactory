@@ -33,6 +33,7 @@ type decisionProvider struct {
 	pending                atomic.Int64
 	singleAttempt          bool
 	directorSkill          bool
+	agentPull              bool
 	paragraphSkill         string
 	paragraphSkillAccepted atomic.Bool
 }
@@ -79,7 +80,13 @@ func (p *decisionProvider) bind(root string) error {
 		return nil
 	}
 	p.root = filepath.Join(root, "decisions")
-	return os.Mkdir(p.root, 0700)
+	if err := os.Mkdir(p.root, 0700); err != nil {
+		return err
+	}
+	if p.agentPull {
+		return writeDecision(filepath.Join(root, agentPullMarker), agentPullMode{Schema: "agentfactory.agent-pull/v1"})
+	}
+	return nil
 }
 
 type decisionRequest struct {
@@ -87,6 +94,7 @@ type decisionRequest struct {
 	ID                  string                       `json:"id"`
 	Purpose             string                       `json:"purpose"`
 	Prompt              string                       `json:"prompt"`
+	PullDeadline        *time.Time                   `json:"pull_deadline,omitempty"`
 	Attachments         []decisionAttachment         `json:"attachments,omitempty"`
 	OutputSpecification *decisionOutputSpecification `json:"output_specification,omitempty"`
 	Context             *decisionContext             `json:"context,omitempty"`
@@ -121,18 +129,18 @@ func writeDecision(path string, value any) error {
 	if err != nil || len(raw) > decisionLimit {
 		return errors.New("decision packet exceeds bounds")
 	}
-	f, err := os.OpenFile(path+".tmp", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	// A previous process can die before linking. Unique temporaries avoid
+	// wedging this immutable output without deleting another writer's file.
+	f, err := os.CreateTemp(filepath.Dir(path), ".decision-*")
 	if err != nil {
 		return err
 	}
+	defer os.Remove(f.Name())
 	_, writeErr := f.Write(raw)
 	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err := os.Link(path+".tmp", path); err != nil {
-		return err
-	}
-	return os.Remove(path + ".tmp")
+	return os.Link(f.Name(), path)
 }
 
 func readDecision(path string) ([]byte, error) {
@@ -236,6 +244,13 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 			return out, errors.New("decision repair context lost during request enrichment")
 		}
 	}
+	if p.agentPull {
+		deadline := time.Now().UTC().Add(p.wait)
+		if parent, ok := ctx.Deadline(); ok && parent.Before(deadline) {
+			deadline = parent.UTC()
+		}
+		packet.PullDeadline = &deadline
+	}
 	if err := writeDecision(request, packet); err != nil {
 		return out, err
 	}
@@ -248,12 +263,20 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 	defer p.pending.Add(-1)
 	waitStarted := time.Now()
 	route := "host_file_handoff"
+	if p.agentPull {
+		route = "local_agent_pull"
+	}
 	if p.bridge != nil {
 		route = p.bridge.routeName()
 	}
 	fmt.Fprintf(os.Stderr, "External decision waiting: id=%s purpose=%s route=%s attachments=%d wait_limit=%s request=%s response=%s\n",
 		id, purpose, route, len(attachments), p.wait, request, response)
-	ctx, cancel := context.WithTimeout(ctx, p.wait)
+	var cancel context.CancelFunc
+	if packet.PullDeadline != nil {
+		ctx, cancel = context.WithDeadline(ctx, *packet.PullDeadline)
+	} else {
+		ctx, cancel = context.WithTimeout(ctx, p.wait)
+	}
 	defer cancel()
 	nextProgress := waitStarted.Add(15 * time.Second)
 	replayed := false

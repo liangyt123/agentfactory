@@ -16,15 +16,29 @@ import (
 )
 
 type paragraphJoin struct {
-	NextCue int    `json:"next_cue"`
-	Kind    string `json:"kind"`
-	Reason  string `json:"reason"`
+	Transition *editorialTransition `json:"transition,omitempty"`
+	NextCue    int                  `json:"next_cue"`
+	Kind       string               `json:"kind"`
+	Reason     string               `json:"reason"`
 }
 
-type paragraphImageSlot struct {
+type documentaryField struct {
 	Cue     int    `json:"cue"`
-	Purpose string `json:"purpose"`
-	MinHold int64  `json:"min_hold_frames"`
+	Excerpt string `json:"excerpt"`
+}
+
+const exhibitThenInset = "exhibit_then_inset"
+const exhibitDissolve = "exhibit_then_inset_dissolve"
+
+type paragraphImageSlot struct {
+	EvidenceJob  string             `json:"evidence_job,omitempty"`
+	HoldThrough  *int               `json:"hold_through_cue,omitempty"`
+	Presentation string             `json:"presentation,omitempty"`
+	Use          string             `json:"use"`
+	Fields       []documentaryField `json:"fields,omitempty"`
+	Cue          int                `json:"cue"`
+	Purpose      string             `json:"purpose"`
+	MinHold      int64              `json:"min_hold_frames"`
 }
 
 func editorialReason(s string, max int) bool {
@@ -38,12 +52,22 @@ func validateEditorialParagraphStructure(p paragraphVisualPlan, cues []videoinge
 	}
 	next, total := 0, 0
 	families := map[string]bool{}
+	var intents []cueVisualIntent
+	for _, a := range p.CueActions {
+		intents = append(intents, a.cueVisualIntent)
+	}
 	for i, b := range p.Beats {
 		if b.FirstCue != next || b.LastCue < next || b.LastCue >= len(cues) ||
 			!editorialReason(b.Goal, 160) || !editorialReason(b.Reason, 160) {
 			return fmt.Errorf("paragraph %d must cover the next cues and explain its viewer goal and visual decision", i+1)
 		}
 		next = b.LastCue + 1
+		if err := validateParagraphAudience(p.EvidenceStudy != nil, b, cues); err != nil {
+			return fmt.Errorf("director brief cues %d–%d: %w", b.FirstCue, b.LastCue, err)
+		}
+		if b.ExhibitInset && (b.Visual != "required_progression" || b.FullGraphic) {
+			return errors.New("exhibit inset progression needs an exclusive required visual family")
+		}
 		if b.FullGraphic && b.Visual != "required_progression" {
 			return errors.New("full_graphic is only available for a required progression")
 		}
@@ -58,28 +82,60 @@ func validateEditorialParagraphStructure(p paragraphVisualPlan, cues []videoinge
 			}
 			last := b.FirstCue - 1
 			for _, x := range b.ImageSlots {
-				if x.Cue <= last || x.Cue > b.LastCue || !editorialReason(x.Purpose, 160) ||
-					x.MinHold < 24 || x.MinHold > 180 || cues[x.Cue].EndFrame-cues[x.Cue].StartFrame < x.MinHold {
+				if x.Use == standaloneDiagramUse && (p.EvidenceStudy == nil || p.CoverageInventory == nil || x.HoldThrough != nil || x.EvidenceJob != "" || len(x.Fields) != 0) {
+					return fmt.Errorf("cue %d: standalone diagram requires a locked single-cue inventory and no documentary or hold fields", x.Cue)
+				}
+				if x.Use == licensedPhoto && (p.CoverageInventory == nil || x.HoldThrough != nil || x.EvidenceJob != "" || len(x.Fields) != 0 || x.Presentation != "") {
+					return fmt.Errorf("cue %d: photo must be a coverage-bound standalone example without borrowed facts, carry or exhibit timing", x.Cue)
+				}
+				if p.EvidenceStudy != nil && x.Use != "source_evidence" && x.Use != standaloneDiagramUse && x.Use != licensedPhoto {
+					return fmt.Errorf("source evidence cue %d: evidence-study plan requires an explicit source job rather than an old card", x.Cue)
+				}
+				if x.Use == "source_evidence" {
+					if p.EvidenceStudy == nil || !videoingest.IsSourceEvidenceJob(x.EvidenceJob) || len(x.Fields) != 0 || x.Presentation == exhibitDissolve {
+						return fmt.Errorf("source evidence cue %d: missing approved layout or incompatible source job", x.Cue)
+					}
+				} else if x.EvidenceJob != "" {
+					return fmt.Errorf("source evidence cue %d: evidence job cannot be hidden in an explanation slot", x.Cue)
+				}
+				if x.Cue <= last || x.Cue > b.LastCue {
+					return fmt.Errorf("image at cue %d is outside its ordered paragraph", x.Cue)
+				}
+				lastCue := x.Cue
+				if x.HoldThrough != nil {
+					lastCue = *x.HoldThrough
+					if lastCue <= x.Cue || lastCue > min(x.Cue+2, b.LastCue) || x.Presentation == "" && !staticSpokenTableHold(p, x) {
+						return fmt.Errorf("exhibit at cue %d cannot hold across another subject", x.Cue)
+					}
+				}
+				if !editorialReason(x.Purpose, 160) || x.MinHold < 24 || x.MinHold > 180 ||
+					cues[lastCue].EndFrame-cues[x.Cue].StartFrame < x.MinHold {
 					return fmt.Errorf("required image slot at cue %d must name what viewers see and fit its minimum reading time", x.Cue)
 				}
-				last = x.Cue
+				if x.Presentation != "" && x.Presentation != exhibitThenInset && x.Presentation != exhibitDissolve {
+					return fmt.Errorf("unsupported required image presentation at cue %d", x.Cue)
+				}
+				if err := validateDocumentaryFields(x, cues); err != nil {
+					return fmt.Errorf("required image slot at cue %d: %w", x.Cue, err)
+				}
+				last = lastCue
 			}
 			total += len(b.ImageSlots)
 		case "required_progression":
 			if !privateCarryID.MatchString(b.Family) || families[b.Family] || len(b.RevealCues) < 2 ||
 				len(b.RevealCues) > 8 || len(b.ImageSlots) != 0 || b.MinHold < 24 || b.MinHold > 180 ||
-				b.RevealCues[len(b.RevealCues)-1] != b.LastCue {
+				b.RevealCues[len(b.RevealCues)-1] != b.LastCue && !audienceHasCaptionTail(b) {
 				return errors.New("required progression needs a unique family, 2–8 adjacent reveals and its closing cue")
 			}
 			families[b.Family] = true
 			last := b.FirstCue - 1
 			for j, q := range b.RevealCues {
-				if q <= last || q > b.LastCue || j > 0 && q != last+1 {
-					return fmt.Errorf("required progression %s cannot skip a cue", b.Family)
+				if q <= last || q > b.LastCue || j > 0 && !authorizedCueGap(last, q, intents) {
+					return fmt.Errorf("required progression %s cannot skip an unapproved continuation cue", b.Family)
 				}
 				last = q
 			}
-			if cues[b.LastCue].EndFrame-cues[b.LastCue].StartFrame < b.MinHold {
+			if cues[b.LastCue].EndFrame-cues[last].StartFrame < b.MinHold {
 				return errors.New("last progression cue is shorter than its minimum visual hold")
 			}
 			total += len(b.RevealCues)
@@ -130,7 +186,17 @@ func requireEditorialVisualFloor(p paragraphVisualPlan, rule templaterules.Rule)
 
 // Compile everything selected; reject independently approved but unrequested
 // carry. An asset purpose is an editorial need, never an authorization.
-func compileEditorialWindows(p paragraphVisualPlan, plan videoingest.EditingPlan, carry []privateCarryWindow, reveals map[int]int64) ([]privateCarryWindow, error) {
+type exhibitScope struct {
+	rule  *templaterules.ExhibitTiming
+	holds map[int]int
+}
+
+func compileEditorialWindows(p paragraphVisualPlan, plan videoingest.EditingPlan, carry []privateCarryWindow, reveals map[int]int64, scopes ...exhibitScope) ([]privateCarryWindow, error) {
+	var scope exhibitScope
+	if len(scopes) > 0 {
+		scope = scopes[0]
+	}
+
 	if err := checkRequiredParagraphWindows(&p, plan.Captions, carry); err != nil {
 		return nil, err
 	}
@@ -153,18 +219,66 @@ func compileEditorialWindows(p paragraphVisualPlan, plan videoingest.EditingPlan
 			}
 		}
 		w.FullGraphic = b.FullGraphic
+		if b.ExhibitInset {
+			if w.Asset < 1 || w.Asset > len(plan.Assets) || !plan.Assets[w.Asset-1].Synthetic {
+				return nil, errors.New("measured exhibit progression needs independently staged illustration states")
+			}
+			w.ExhibitInset = true
+			w.ExhibitGroup = w.Family
+			if w.Cue == b.RevealCues[0] {
+				end := plan.Captions[b.LastCue].EndFrame
+				d, e, h, _, err := scope.rule.Fit(end-w.Start, b.MinHold, false)
+				if err != nil {
+					return nil, fmt.Errorf("exhibit progression %s: %w", b.Family, err)
+				}
+				w.Timing = &videoingest.PrivateExhibitTiming{Dwell: d, Enter: e, Stable: h}
+			}
+		}
 		out = append(out, w)
 	}
 	for _, b := range p.Beats {
 		for _, want := range b.ImageSlots {
 			cue := plan.Captions[want.Cue]
+			end := cue.EndFrame
+			if want.HoldThrough != nil {
+				if q := *want.HoldThrough; q <= want.Cue || q > min(want.Cue+2, b.LastCue) || q >= len(plan.Captions) {
+					return nil, errors.New("exhibit hold would cross the approved subject")
+				}
+				if want.Presentation == "" && !staticSpokenTableHold(p, want) {
+					return nil, errors.New("effect-free cross-cue hold needs a scoped same-subject spoken-table row")
+				}
+				end = plan.Captions[*want.HoldThrough].EndFrame
+				// If the last caption has only a rounding frame after it,
+				// don't introduce a misleading one-frame presenter flash.
+				if *want.HoldThrough == len(plan.Captions)-1 && plan.Frames-end == 1 {
+					end = plan.Frames
+				}
+			}
 			var slots []privateCarryWindow
 			for i, a := range plan.Assets {
 				start, verified := reveals[i+1]
-				if verified && start >= cue.StartFrame && a.Start == cue.StartFrame && a.End == cue.EndFrame && a.Text == cue.Text &&
-					!a.Motion && cue.EndFrame-start >= want.MinHold {
-					slots = append(slots, privateCarryWindow{Asset: i + 1, AssetSHA: a.SHA, Cue: want.Cue, Start: start, End: cue.EndFrame, BaseEnd: cue.EndFrame})
+				q, extended := scope.holds[i+1]
+				pause := extended && q == want.Cue && (want.Use == "source_evidence" || want.Use == licensedPhoto) && want.HoldThrough == nil && q+1 < len(plan.Captions)
+				slotEnd := end
+				if pause {
+					slotEnd = plan.Captions[q+1].StartFrame
 				}
+				if !verified || start < cue.StartFrame || a.Start != cue.StartFrame || a.End != cue.EndFrame || a.Text != cue.Text || a.Motion || slotEnd-start < want.MinHold {
+					continue
+				}
+				if want.HoldThrough != nil && (!extended || q != *want.HoldThrough) || want.HoldThrough == nil && extended && !pause {
+					return nil, fmt.Errorf("exhibit hold at cue %d lacks matching independent approval", want.Cue)
+				}
+				z := privateCarryWindow{Asset: i + 1, AssetSHA: a.SHA, Cue: want.Cue, Start: start, End: slotEnd, BaseEnd: cue.EndFrame}
+				if want.Presentation != "" {
+					d, e, h, x, err := scope.rule.Fit(slotEnd-start, want.MinHold, want.Presentation == exhibitDissolve)
+					if err != nil {
+						return nil, fmt.Errorf("exhibit cue %d: %w", want.Cue, err)
+					}
+					z.ExhibitInset = true
+					z.Timing = &videoingest.PrivateExhibitTiming{Dwell: d, Enter: e, Stable: h, Exit: x}
+				}
+				slots = append(slots, z)
 			}
 			if len(slots) != 1 {
 				return nil, fmt.Errorf("required visual slot at cue %d needs exactly one approved image with adequate on-screen time", want.Cue)
@@ -173,10 +287,15 @@ func compileEditorialWindows(p paragraphVisualPlan, plan videoingest.EditingPlan
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
+	for i := 1; i < len(out); i++ {
+		if out[i].Start < out[i-1].End {
+			return nil, errors.New("approved visual windows must not overlap")
+		}
+	}
 	return out, nil
 }
 
-func editorialCutSlots(slots []sceneSlot, p *paragraphVisualPlan, cues []videoingest.EditingCaption) []sceneSlot {
+func editorialCutSlots(slots []sceneSlot, p *paragraphVisualPlan, cues []videoingest.EditingCaption, clocks ...directorClock) []sceneSlot {
 	if p == nil {
 		return slots
 	}
@@ -184,6 +303,16 @@ func editorialCutSlots(slots []sceneSlot, p *paragraphVisualPlan, cues []videoin
 	for _, j := range p.Joins {
 		if j.Kind == "cut" {
 			cuts[cues[j.NextCue].StartFrame] = true
+		}
+	}
+	// Explicit presenter returns reserve the authored boundary before scene decisions.
+	if len(clocks) == 1 {
+		for _, a := range p.CueActions {
+			if a.Kind == cueScene && a.In == nil {
+				if f, err := cueActionFrame(a, clocks[0]); err == nil && f > 0 {
+					cuts[f] = true
+				}
+			}
 		}
 	}
 	var out []sceneSlot
@@ -215,7 +344,7 @@ func editorialCutSlots(slots []sceneSlot, p *paragraphVisualPlan, cues []videoin
 	return out
 }
 
-func checkEditorialJoins(p *paragraphVisualPlan, plan videoingest.EditingPlan, program videoingest.SceneProgram) error {
+func checkEditorialJoins(p *paragraphVisualPlan, plan videoingest.EditingPlan, program videoingest.SceneProgram, clocks ...directorClock) error {
 	if p == nil {
 		return nil
 	}
@@ -277,6 +406,17 @@ func checkEditorialJoins(p *paragraphVisualPlan, plan videoingest.EditingPlan, p
 			}
 		}
 	}
+	if p.Project != nil {
+		if len(clocks) != 1 {
+			return errors.New("source-bound editorial transitions require an approved caption and word clock")
+		}
+		if err := checkCompiledCueActions(p, plan, program, clocks[0]); err != nil {
+			return err
+		}
+		if err := checkCompiledTransitions(p, plan, program, clocks[0]); err != nil {
+			return err
+		}
+	}
 	// Intentional presenter passages allow existing source emphasis cards but
 	// reject still-image or diagram layers that were never selected.
 	for _, b := range p.Beats {
@@ -322,22 +462,26 @@ func editorialPlanForReplay(ctx context.Context, store artifact.Store, r hfPlanR
 	return readParagraphVisualPlan(ctx, store, r, &rule)
 }
 
+type editorialAssetNeed struct {
+	FirstCue   int                  `json:"first_cue"`
+	LastCue    int                  `json:"last_cue"`
+	Purpose    string               `json:"purpose"`
+	Family     string               `json:"family,omitempty"`
+	RevealCues []int                `json:"reveal_cues,omitempty"`
+	ImageSlots []paragraphImageSlot `json:"image_slots,omitempty"`
+	Channel    string               `json:"channel,omitempty"`
+	Anchor     string               `json:"spoken_anchor,omitempty"`
+}
+
 func writeEditorialAssetNeeds(root string, p *paragraphVisualPlan) error {
 	if root == "" {
 		return nil
 	}
-	type need struct {
-		FirstCue   int                  `json:"first_cue"`
-		LastCue    int                  `json:"last_cue"`
-		Purpose    string               `json:"purpose"`
-		Family     string               `json:"family,omitempty"`
-		RevealCues []int                `json:"reveal_cues,omitempty"`
-		ImageSlots []paragraphImageSlot `json:"image_slots,omitempty"`
-	}
-	var n []need
+
+	var n []editorialAssetNeed
 	for _, b := range p.Beats {
 		if b.Visual != "presenter" {
-			n = append(n, need{b.FirstCue, b.LastCue, b.Goal, b.Family, b.RevealCues, b.ImageSlots})
+			n = append(n, editorialAssetNeed{FirstCue: b.FirstCue, LastCue: b.LastCue, Purpose: b.Goal, Family: b.Family, RevealCues: b.RevealCues, ImageSlots: b.ImageSlots})
 		}
 	}
 	return writeLocalVideoJSON(filepath.Join(root, "editorial-asset-needs.json"), map[string]any{

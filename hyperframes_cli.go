@@ -22,7 +22,9 @@ type hfPlanRecord struct {
 
 	CaptionTextEvidence *artifact.Ref `json:"caption_text_evidence,omitempty"`
 	CaptionEvidence     *artifact.Ref `json:"caption_evidence,omitempty"`
+	CoverageInventory   *artifact.Ref `json:"film_coverage_inventory,omitempty"`
 	ParagraphEvidence   *artifact.Ref `json:"paragraph_visual_plan,omitempty"`
+	AssetLock           *artifact.Ref `json:"asset_preparation_lock,omitempty"`
 	AssetEvidence       *artifact.Ref `json:"asset_evidence,omitempty"`
 	SceneEvidence       *artifact.Ref `json:"scene_evidence,omitempty"`
 	TemplateRule        *artifact.Ref `json:"template_rule,omitempty"`
@@ -93,7 +95,12 @@ func verifyAndBindHFPlanForRender(ctx context.Context, store artifact.Store, rec
 		return empty, errors.New("invalid source-bound director policy")
 	}
 	rebuilt.DirectorPolicy = record.DirectorPolicy
+	rebuilt.CoverageInventory = record.CoverageInventory
 	rebuilt.ParagraphEvidence = record.ParagraphEvidence
+	rebuilt.AssetLock = record.AssetLock
+	if err := verifyEditorialAssetLock(ctx, store, rebuilt); err != nil {
+		return empty, err
+	}
 	rebuilt.ReplicaApproval = record.ReplicaApproval
 	if record.SceneEvidence != nil {
 		rebuilt, err = replayTemplateScenes(ctx, store, rebuilt, *record.SceneEvidence)
@@ -116,6 +123,7 @@ func replayRenderAssets(ctx context.Context, store artifact.Store, base, record 
 		}
 		base.TemplateRule = record.TemplateRule
 		base.DirectorPolicy = record.DirectorPolicy
+		base.CoverageInventory = record.CoverageInventory
 		base.ParagraphEvidence = record.ParagraphEvidence
 	}
 	return replayFineAssets(ctx, store, base, *record.AssetEvidence)
@@ -160,6 +168,10 @@ func runHyperFrames(command string, args []string) error {
 	output := fs.String("output", "", "new local project directory")
 	executable := fs.String("hf-executable", "", "absolute trusted CLI or Node executable")
 	entry := fs.String("hf-entry", "", "absolute installed HyperFrames CLI .mjs entry")
+	ruleDB := fs.String("template-rule-db", "", "SQLite template library (frozen replay uses a separate project database)")
+	projectDB := fs.String("project-db", "", "target SQLite library for an authored frozen YAML project")
+	releasePin := fs.String("frozen-template-sha256", "", "pinned release for isolated fixed-rule replay")
+	activeRule := fs.String("template-rule", "", "exact frozen active selector for isolated replay")
 	dir := fs.String("artifacts", "data/artifacts", "private artifact store")
 	execute := fs.Bool("execute", false, "explicitly authorize local HyperFrames execution")
 	if err := fs.Parse(args); err != nil {
@@ -184,6 +196,26 @@ func runHyperFrames(command string, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(ref)
 	}
+	targetDB := *ruleDB
+	if *releasePin != "" || *activeRule != "" {
+		if (command != "hyperframes-render" && command != "hyperframes-inspect") || *ruleDB == "" || *activeRule == "" {
+			return errors.New("frozen replay requires render/inspect, release database, exact rule and pin")
+		}
+		ctx, err = bindFrozenTemplate(ctx, *ruleDB, *releasePin, *activeRule)
+		if err != nil {
+			return err
+		}
+		targetDB = ""
+		if *projectDB != "" {
+			targetDB, err = separateProjectDB(*ruleDB, *projectDB)
+			if err != nil {
+				return err
+			}
+		}
+	} else if *projectDB != "" {
+		return errors.New("explicit -project-db requires a pinned frozen template release")
+	}
+	ctx = videoProjectContext(ctx, targetDB)
 	provider := videoingest.HyperFrames{Executable: *executable, Entry: *entry}
 	switch command {
 	case "hyperframes-compile":
@@ -222,6 +254,9 @@ func runHyperFrames(command string, args []string) error {
 			return errors.New("invalid editing plan artifact")
 		}
 		if command == "hyperframes-inspect" {
+			if err := verifyPreviewProjectEvidence(ctx, store, record); err != nil {
+				return err
+			}
 			if *execute {
 				return errors.New("inspection does not execute renderer")
 			}
@@ -246,4 +281,29 @@ func runHyperFrames(command string, args []string) error {
 	default:
 		return errors.New("unknown HyperFrames command")
 	}
+}
+
+func verifyPreviewProjectEvidence(ctx context.Context, store artifact.Store, record hfPlanRecord) error {
+	if record.DirectorPolicy == audienceSkillStoryboardPolicy || record.ParagraphEvidence != nil || record.AssetLock != nil {
+		if err := verifyEditorialAssetLock(ctx, store, record); err != nil {
+			return err
+		}
+		if record.SceneEvidence == nil {
+			return errors.New("preview requires the recorded source-bound storyboard")
+		}
+		replayed, err := replayTemplateScenes(ctx, store, record, *record.SceneEvidence)
+		if err != nil {
+			return fmt.Errorf("preview storyboard replay: %w", err)
+		}
+		if !sameRecipeJSON(replayed, record) {
+			return errors.New("preview storyboard differs from its recorded scene evidence")
+		}
+		return nil
+	}
+	for _, w := range record.Plan.PrivateImageRanges {
+		if w.EvidenceScene != nil {
+			return errors.New("preview cannot consume an evidence scene without its validated project and lock")
+		}
+	}
+	return nil
 }

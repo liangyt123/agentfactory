@@ -1,0 +1,160 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/liangyt123/agentfactory/templaterules"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+func skillLockedProject(t *testing.T, c skillRegressionCase, x skillRegressionInputs, root string) skillRegressionObservation {
+	t.Helper()
+	if root == "" {
+		t.Fatal("private suite requires an explicit fixture root")
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cas := prepareRegressionCAS(t, root, x.CAS, x.CASIndex)
+	source := lockRegressionFile(t, root, x.Roughcut)
+	pFile := lockRegressionFile(t, root, x.Project)
+	coverage := lockRegressionFile(t, root, x.Coverage)
+	oldDB := lockRegressionFile(t, root, x.DB)
+	ctx := context.Background()
+	store, err := artifact.NewFilesystem(cas, maxArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(cas, x.CaptionPlan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var accepted hfPlanRecord
+	if err = json.Unmarshal(raw, &accepted); err != nil {
+		t.Fatal(err)
+	}
+	if accepted.CaptionEvidence == nil || accepted.CaptionEvidence.SHA256 != x.CaptionApproval || accepted.Plan.SourceSHA256 != x.Roughcut.SHA {
+		t.Fatal("approved caption evidence/source mismatch")
+	}
+	b, err := compileHFPlan(ctx, store, source, accepted.Transcript, accepted.Media, accepted.Plan.Title, accepted.Plan.Layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err = replayCaptionDecision(ctx, store, b, *accepted.CaptionEvidence)
+	if err != nil || !sameRecipeJSON(b, accepted) {
+		t.Fatalf("recomputed roughcut/caption plan differs from approval: %v", err)
+	}
+	pin, err := parseRecipeArtifactRef(coverage)
+	if err != nil || pin == nil || pin.SHA256 != x.CoverageYAML {
+		t.Fatalf("independent inventory not pinned: %v", err)
+	}
+	b.CoverageInventory = pin
+	if inventory, err := readFilmCoverage(ctx, store, b); err != nil || len(inventory.Items) == 0 {
+		t.Fatalf("invalid coverage inventory: %v", err)
+	}
+	raw, err = os.ReadFile(pFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := decodeVideoProject(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbOld, err := os.ReadFile(oldDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	db := filepath.Join(out, "rules.sqlite")
+	if err = os.WriteFile(db, dbOld, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx = videoProjectContext(ctx, db)
+	if err = verifyProjectRules(ctx, store, db, project); err != nil {
+		t.Fatal(err)
+	}
+	var registered strings.Builder
+	if err = runVideoProjectStore("video-project-register", []string{"-db", db, "-artifacts", cas, "-project", "skill-regression-replay@1", "-project-yaml", pFile, "-coverage-inventory", coverage}, &registered); err != nil {
+		t.Fatal(err)
+	}
+	var entry templaterules.YAMLRecord
+	if err = json.Unmarshal([]byte(registered.String()), &entry); err != nil {
+		t.Fatal(err)
+	}
+	pRef, err := store.Put(ctx, strings.NewReader(string(raw)), videoProjectMedia)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := project.Paragraph
+	p.Project, p.ProjectEntry = &pRef, &entry
+	ref, err := saveJSON(ctx, store, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel, err := templaterules.Parse(project.Template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, _, err := templaterules.ResolveYAMLRule(ctx, db, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := verifyRegisteredTemplate(ctx, store, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, err := saveJSON(ctx, store, resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.TemplateRule, b.ParagraphEvidence, b.DirectorPolicy = &rule, &ref, audienceSkillStoryboardPolicy
+	if _, err = readParagraphVisualPlan(ctx, store, b, &resolved); err != nil {
+		t.Fatal(err)
+	}
+	cfg := fineAssetConfig{Library: project.Library, RevealApproval: &project.Reveal, CarryApproval: project.Carry, SceneOnly: true, SceneCueCoverage: true}
+	b, err = buildFineAssetPlan(ctx, store, b, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reveal, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, project.Reveal, 32<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, i := range reveal.Images {
+		found = found || i.Cue == c.Cue && i.SHA == c.Asset && i.SourceEvidence != nil
+	}
+	if !found {
+		t.Fatal("case does not match the approved cue and asset")
+	}
+	b, err = lockEditorialAssets(ctx, store, b, out)
+	if b.SceneEvidence != nil || b.Plan.SceneProgram != nil {
+		t.Fatal("test must stop at asset lock")
+	}
+	if err != nil {
+		if b.AssetLock != nil {
+			t.Fatal("failed preparation emitted a lock")
+		}
+		return observedLockedReading(t, c, err)
+	}
+	if b.AssetLock == nil {
+		t.Fatal("allowed baseline did not lock actual assets")
+	}
+	locked, err := readPrivateCarryJSON[editorialAssetLock](ctx, store, *b.AssetLock, 128<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, shot := range locked.Slots {
+		if shot.AssetSHA == c.Asset && shot.Start == c.Start && shot.End == c.End && shot.Type == "source_evidence" {
+			return skillRegressionObservation{skillRegressionExpect{"allowed", "lock_editorial_assets", "asset_locked", shot.End - shot.Start, 0}, "Native asset-lock accepted exact archived source, caption, SQLite rules and the original full documentary slot; no render called."}
+		}
+	}
+	t.Fatal("native preflight did not bind the exact original source window")
+	return skillRegressionObservation{}
+}

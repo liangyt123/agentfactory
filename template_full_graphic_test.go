@@ -45,7 +45,7 @@ func TestFullGraphicNeedsExactRuleAndRevealProof(t *testing.T) {
 	if err != nil || !w[0].FullGraphic || !w[1].FullGraphic || carry[0].FullGraphic {
 		t.Fatalf("takeover does not preserve the original approval: %v %v", w, err)
 	}
-	_, scenes, ranges, err := reservePrivateCarry([]sceneSlot{{StartFrame: 0, EndFrame: 100}}, cues, w)
+	_, scenes, ranges, err := reservePrivateCarry([]sceneSlot{{StartFrame: 0, EndFrame: 100}}, cues, w, nil)
 	if err != nil || len(scenes) != 2 || len(ranges) != 2 {
 		t.Fatalf("takeover projection failed: %v", err)
 	}
@@ -75,12 +75,12 @@ func TestFullGraphicEditorialPixelChecksUseBothExactCrops(t *testing.T) {
 		if len(g.pred) != 1 || g.pred[0] != want || len(g.refs) != 1 || len(g.ranges) != 1 {
 			t.Fatalf("different half-open proof: %+v", g.pred)
 		}
-		if err := checkEditorialDecodedFrames(bytes.NewReader(bytes.Repeat(g.refs[0], 3)), g.ranges, g.refs); err != nil {
+		if err := checkEditorialDecodedFrames(bytes.NewReader(bytes.Repeat(g.refs[0], 3)), g.ranges, g.refs, false); err != nil {
 			t.Fatal(err)
 		}
 		failed := bytes.Repeat(g.refs[0], 3)
 		copy(failed[len(g.refs[0]):], bytes.Repeat([]byte{255}, len(g.refs[0])))
-		if checkEditorialDecodedFrames(bytes.NewReader(failed), g.ranges, g.refs) == nil {
+		if checkEditorialDecodedFrames(bytes.NewReader(failed), g.ranges, g.refs, false) == nil {
 			t.Fatal("middle-frame obstruction accepted")
 		}
 	}

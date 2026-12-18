@@ -150,14 +150,14 @@ is unavailable.
 Produce or resume from a prior durable run (always choose a fresh output):
 
 ```powershell
-.\tools\video\produce.ps1 -NodePath "E:\agentfactory-win-hf\node-v22.19.0-win-x64\node.exe" -Source "D:\videos\raw.mp4" -Template "D:\videos\template.mp4" -Output "data\outputs\video-r1" -Title "财经解说" -Layout explain-semantic -Cuts autonomous -DecisionProvider external -ACPConfig "C:\path\to\acp.json" -SkipCaptionAudioReview -AllowUnverifiedASRCandidate
-.\tools\video\produce.ps1 -NodePath "E:\agentfactory-win-hf\node-v22.19.0-win-x64\node.exe" -Source "D:\videos\raw.mp4" -Template "D:\videos\template.mp4" -Output "data\outputs\video-r2" -Title "财经解说" -Layout explain-semantic -Cuts keep -DecisionProvider external -ACPConfig "C:\path\to\acp.json" -ResumeFrom "data\outputs\video-r1" -SkipCaptionAudioReview -AllowUnverifiedASRCandidate
+.\tools\video\produce.ps1 -NodePath "E:\agentfactory-win-hf\node-v22.19.0-win-x64\node.exe" -Source "D:\videos\raw.mp4" -Template "D:\videos\template.mp4" -Output "data\outputs\video-r1" -Title "财经解说" -Layout explain-semantic -Cuts autonomous -DecisionProvider external -ACPConfig "C:\path\to\acp.json" -AllowUnverifiedASRCandidate
+.\tools\video\produce.ps1 -NodePath "E:\agentfactory-win-hf\node-v22.19.0-win-x64\node.exe" -Source "D:\videos\raw.mp4" -Template "D:\videos\template.mp4" -Output "data\outputs\video-r2" -Title "财经解说" -Layout explain-semantic -Cuts keep -DecisionProvider external -ACPConfig "C:\path\to\acp.json" -ResumeFrom "data\outputs\video-r1" -AllowUnverifiedASRCandidate
 ```
 
 Add `-FFmpegPath "C:\tools\ffmpeg\bin"` to either production command when
 the selected FFmpeg is not already the one on `PATH`.
 
-`-SkipCaptionAudioReview` and `-AllowUnverifiedASRCandidate` keep the result
+`-AllowUnverifiedASRCandidate` keeps the result
 candidate-only. The setup script checks only that the ACP config path exists;
 it never prints or copies its contents. The GitHub runtime bundles are
 Linux-targeted, short-lived CI artifacts and do not contain private ACP

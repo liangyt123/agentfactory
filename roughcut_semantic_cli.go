@@ -108,6 +108,11 @@ func (e *localCutEmbedder) embed(ctx context.Context, model string, texts []stri
 // Rebuild the acoustic base from the original source and the semantic
 // extension from the immutable vector ledger. No model call during render.
 func rebuildRoughCutPlan(ctx context.Context, store artifact.Store, source string, tools videoingest.FFmpegToolchain, speech videoingest.Speech, plan videoingest.RoughCutPlan) (videoingest.RoughCutPlan, error) {
+	if speech.ClockOrigin != nil || speech.Provider == rawWindowProvider {
+		if err := verifyScopedSourceClock(ctx, store, plan.Source, speech); err != nil {
+			return videoingest.RoughCutPlan{}, err
+		}
+	}
 	if plan.Tail != nil {
 		basePlan := plan
 		basePlan.Tail = nil

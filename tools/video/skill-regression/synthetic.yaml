@@ -1,0 +1,25 @@
+schema: agentfactory.skill-regression/v1
+go_version: go1.25.11
+baseline_tree: 4305159787ee6eebf952b4a58e5a1d8615b1db1b
+current_tree: 1ac9e1ebe6b3ea4061bab5fcfdb0932105384186
+cases:
+  - id: readable_short_document
+    probe: short_document
+    baseline: {outcome: allowed, stage: short_document_reading, code: fits, stable_frames: 36}
+    current: {outcome: allowed, stage: short_document_reading, code: fits, stable_frames: 36}
+  - id: repeated_visual_same_bytes
+    probe: same_bytes_cut
+    baseline: {outcome: allowed, stage: compiled_join, code: duplicate_cut_accepted}
+    current: {outcome: rejected, stage: compiled_join, code: duplicate_cut_rejected}
+  - id: repeated_visual_reencoded
+    probe: reencoded_cut
+    baseline: {outcome: unsupported, stage: compiled_join, code: pixel_equivalence_not_checked}
+    current: {outcome: rejected, stage: compiled_join, code: duplicate_cut_rejected}
+  - id: genuine_visual_change
+    probe: distinct_cut
+    baseline: {outcome: allowed, stage: compiled_join, code: actual_cut}
+    current: {outcome: allowed, stage: compiled_join, code: actual_cut}
+  - id: no_continuous_playback
+    probe: unwatched_cut
+    baseline: {outcome: pending, stage: playback_requirement, code: missing_clip_not_clamped}
+    current: {outcome: pending, stage: playback_requirement, code: missing_clip_clamped}

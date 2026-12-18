@@ -97,13 +97,11 @@ func TestDirectorSkillResumeRejectsCaptionBypassBeforeOpeningTools(t *testing.T)
 		}
 	}
 	common := []string{"-director-skill", "-template-rule", "test@1", "-template-rule-db", "missing-private-db", "-source", "unused.mp4", "-output", filepath.Join(dir, "new"), "-model-dir", "unused", "-hf-entry", "/unused", "-execute", "-cuts", "autonomous", "-resume-from", dir}
-	for _, mode := range []string{"-skip-caption-audio-review", "-allow-unverified-asr-candidate"} {
-		err := runVideoProduce(append(append([]string(nil), common...), mode))
-		if err == nil || !strings.Contains(err.Error(), "publication gates cannot be skipped") {
-			t.Fatal(mode, err)
-		}
+	err := runVideoProduce(append(append([]string(nil), common...), "-allow-unverified-asr-candidate"))
+	if err == nil || !strings.Contains(err.Error(), "publication gates cannot be skipped") {
+		t.Fatal("caption bypass was not rejected", err)
 	}
-	err := runVideoProduce(common)
+	err = runVideoProduce(common)
 	if err == nil || strings.Contains(err.Error(), "publication gates cannot be skipped") || strings.Contains(err.Error(), "requires fresh fixed-rule scene planning") {
 		t.Fatal("valid exact resume shape did not reach artifact verification", err)
 	}

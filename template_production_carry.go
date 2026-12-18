@@ -15,6 +15,7 @@ import (
 // Placement remains the retrieval proof; continuity never mutates its cue.
 func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord, c directorClock, rule *ruleEvidence, slots []sceneSlot) ([]sceneSlot, map[int]reservedStoryboardShot, error) {
 	r.Plan.PrivateImageRanges = nil
+	r.Plan.SourceTables = nil
 	var e fineAssetEvidence
 	if r.AssetEvidence != nil {
 		var err error
@@ -27,7 +28,7 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 	if err != nil {
 		return nil, nil, err
 	}
-	slots = editorialCutSlots(slots, paragraph, c.Cues)
+	slots = editorialCutSlots(slots, paragraph, c.Cues, c)
 	if e.CarryApproval == nil && paragraph == nil {
 		return slots, nil, nil
 	}
@@ -49,7 +50,15 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 				return nil, nil, err
 			}
 		}
-		windows, err = compilePrivateCarry(a, *r, c, lib, rule.Selection.Digest, e.Library)
+		var intents []cueVisualIntent
+		if paragraph != nil && len(paragraph.CueActions) > 0 {
+			inv, err := readFilmCoverage(ctx, store, *r)
+			if err != nil {
+				return nil, nil, err
+			}
+			intents = inv.CueIntents
+		}
+		windows, err = compilePrivateCarry(a, *r, c, lib, rule.Selection.Digest, e.Library, intents)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -63,7 +72,16 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 			}
 		}
 	}
-	mins, err := assetRevealLimits(ctx, store, *r, c)
+	comparisons, err := verifyDocumentaryComparisons(ctx, store, paragraph, r.Plan, e.RevealApproval)
+	if err != nil {
+		return nil, nil, err
+	}
+	evidence, err := verifySourceEvidenceScenes(ctx, store, paragraph, r.Plan, e.RevealApproval)
+	if err != nil {
+		return nil, nil, err
+	}
+	holds := map[int]int{}
+	mins, err := assetRevealLimits(ctx, store, *r, c, holds)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -73,15 +91,50 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		}
 	}
 	if paragraph != nil {
-		windows, err = compileEditorialWindows(*paragraph, r.Plan, windows, mins)
+		windows, err = compileEditorialWindows(*paragraph, r.Plan, windows, mins, exhibitScope{rule.Selection.Rule.ExhibitTiming, holds})
 		if err != nil {
 			return nil, nil, err
 		}
 	}
+	if e.RevealApproval != nil {
+		a, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, *e.RevealApproval, 32<<10)
+		if err != nil {
+			return nil, nil, err
+		}
+		attachPhotoWindows(windows, a)
+	}
+	for i := range windows {
+		windows[i].SourceEvidence = evidence[windows[i].Asset]
+	}
+	if err := validateRenderedBriefWindows(paragraph, c.Cues, windows); err != nil {
+		return nil, nil, err
+	}
+	if err := checkProjectRenderWindows(ctx, store, paragraph, e, r.Plan, windows); err != nil {
+		return nil, nil, err
+	}
+	if paragraph != nil && paragraph.SourcePresentation != "" {
+		if e.RevealApproval == nil {
+			return nil, nil, errors.New("spoken tables require verified source approval")
+		}
+		reveal, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, *e.RevealApproval, 32<<10)
+		if err != nil {
+			return nil, nil, err
+		}
+		r.Plan.SourceTables, err = bindSpokenTables(*paragraph, r.Plan, reveal, windows, c)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if paragraph != nil {
+		c = withSpokenTableClock(c, *paragraph, r.Plan, r.Plan.SourceTables)
+	}
+	if err := compileCueActions(paragraph, r.Plan, c, windows); err != nil {
+		return nil, nil, err
+	}
 	if len(windows) == 0 {
 		return slots, nil, nil
 	}
-	slots, reserved, ranges, err := reservePrivateCarry(slots, c.Cues, windows)
+	slots, reserved, ranges, err := reservePrivateCarry(slots, c.Cues, windows, comparisons)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -89,7 +142,7 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 	return slots, reserved, nil
 }
 
-func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, windows []privateCarryWindow) ([]sceneSlot, map[int]reservedStoryboardShot, []videoingest.PrivateImageRange, error) {
+func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, windows []privateCarryWindow, comparisons map[int]*videoingest.PrivateChapterDocument) ([]sceneSlot, map[int]reservedStoryboardShot, []videoingest.PrivateImageRange, error) {
 	if len(slots) == 0 || len(windows) == 0 {
 		return nil, nil, nil, errors.New("image continuity has no source coverage")
 	}
@@ -117,7 +170,7 @@ func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, w
 		}
 		last = w.End
 		edges = append(edges, w.Start, w.End)
-		ranges = append(ranges, videoingest.PrivateImageRange{Asset: w.Asset, Start: w.Start, End: w.End, FullGraphic: w.FullGraphic})
+		ranges = append(ranges, videoingest.PrivateImageRange{Photo: w.Photo, Asset: w.Asset, Start: w.Start, End: w.End, FullGraphic: w.FullGraphic, Document: comparisons[w.Asset], Comparison: comparisons[w.Asset] != nil, ExhibitInset: w.ExhibitInset, ExhibitTiming: w.Timing, ExhibitGroup: w.ExhibitGroup, EvidenceScene: w.SourceEvidence})
 		byStart[w.Start] = w
 	}
 	sort.Slice(edges, func(i, j int) bool { return edges[i] < edges[j] })
@@ -145,8 +198,14 @@ func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, w
 				return nil, nil, nil, errors.New("image continuity window was fragmented")
 			}
 			image, presenter := videoingest.PrivateScenePhotoBoxes()
-			if w.FullGraphic {
+			if w.SourceEvidence != nil {
+				image, presenter = videoingest.SourceEvidenceBoxes(w.ExhibitInset)
+			} else if w.ExhibitInset {
+				image, presenter = videoingest.PrivateExhibitInsetBoxes(comparisons[w.Asset] != nil)
+			} else if w.FullGraphic {
 				image, presenter = videoingest.PrivateFullGraphicBox(), videoingest.FullScenePresenter()
+			} else if comparisons[w.Asset] != nil {
+				image, presenter = videoingest.PrivateDocumentaryComparisonBoxes()
 			}
 			reserved[len(out)] = reservedStoryboardShot{Scene: videoingest.Scene{StartFrame: a, EndFrame: b, Presenter: presenter, Background: "#101722", Layers: []videoingest.SceneLayer{{Kind: "image", Box: image, Color: "#FFFFFF", Asset: w.Asset}}}}
 		}

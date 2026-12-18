@@ -195,3 +195,37 @@ replace the baseline automatically. Even when independent checks pass,
 a required original failed-case replay that is not yet wired stays at
 `awaiting_failed_case_recheck`. Neither a candidate nor its receipts
 turn a rejected order into an accepted delivery.
+
+## Frozen native before/after regression (no rendering)
+
+This is an opt-in Go comparison of two actual AgentFactory source trees. It
+complements the plan-inspection helpers above and does not run SkillOpt. Use
+the Go version pinned in the suite file, a populated local module cache, and
+local Git revisions. The M1 suite pins the earlier `35ed090` product tree
+and the product tree after the M1 material handoff and decoded-pixel guard.
+The YAML gives the exact trees. An offline Git replay with identical trees
+is accepted, and its actual commit IDs are recorded in the report.
+
+```sh
+bash tools/video/skill-regression.sh BASELINE_REV CURRENT_REV \
+  CASE_YAML FIXTURE_ROOT NEW_REPORT_JSON
+```
+
+For a non-private run use `tools/video/skill-regression/synthetic.yaml` and
+`.` as the fixture root. For the real chip run use its private case YAML and
+restored local input root; do not put the manifest, media, or populated CAS in
+Git. The suite pins the Go version, both Git trees, the exact project/SQLite/
+roughcut/coverage reference bytes, caption and coverage CAS objects, and a
+digest of the sorted CAS filenames (each stored object is also verified).
+Every run compiles a detached archive of each tree with the same test-only
+probe and a small adapter for the two native versions. It stages verified
+private data into temporary copies and invokes neither ASR, providers, nor
+an encoder. Go dependencies are resolved offline.
+
+The exit code checks whether the declared outcomes were reproduced, **not**
+whether the edited video passed. The report preserves expected and actual
+evidence, with `pending` for absent playback and `unsupported` for identical
+decoded pixels after lossless re-encoding in the historical baseline.
+The M1 product gate must reject this fixture. A compiled positive cut is only
+a program check, not proof of edit quality at normal playback. Do not use this
+historical suite as a holdout or to promote a Skill.

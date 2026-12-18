@@ -265,7 +265,7 @@ func reviewScreenSamples(ctx context.Context, store artifact.Store, p *decisionP
 	if len(screen.Samples) == 0 {
 		return zero, nil
 	}
-	if p == nil || p.kind != "external" || p.bridge == nil || p.bridge.text == nil {
+	if p == nil || p.kind != "external" || (!p.agentPull && (p.bridge == nil || p.bridge.text == nil)) {
 		return zero, errors.New("image reviewer unavailable")
 	}
 	media := make([]decisionMedia, 0, len(screen.Samples))

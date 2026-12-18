@@ -206,6 +206,9 @@ func (s editorialSearchCache) Search(ctx context.Context, q string, maxResults i
 // original schematic imagery from approved words, with independent pixel
 // review and the same replayable reveal/continuity gate as pinned imagery.
 func supplyEditorialDiagrams(ctx context.Context, store artifact.Store, base hfPlanRecord, r productionResources, p *paragraphVisualPlan) (*fineAssetConfig, error) {
+	if needsDocumentaryComparison(p) {
+		return nil, errors.New("a documentary comparison cannot use model-authored artwork")
+	}
 	if r.TemplateModel == nil || r.TemplateModel.kind != "external" || !r.TemplateModel.bridge.supportsAttachment("image/jpeg") {
 		return nil, errors.New("automatic editorial artwork needs the authorized media-capable review route")
 	}

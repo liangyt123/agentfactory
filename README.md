@@ -422,3 +422,23 @@ Use [the Resource2Skill integration guide](docs/RESOURCE2SKILL.md) for the pinne
 original skill wiki audit/inspection adapter and offline external media research.
 No nested agent harness, Docker or separate model API is required for external
 research; upstream model-driven distillation is a separate optional capability.
+
+
+#### Supplying late editorial assets
+
+With the fixed-rule local pull launcher (`tools/video/start-local-pull.sh`), a
+run may exit with `status: waiting_for_editorial_assets`. This is neither an
+error nor a completed video. Its output directory contains
+`editorial-asset-wait.json` (immutable plan/source identities and missing cues)
+and `editorial-asset-needs.json` (planned visuals and required sources). No
+storyboard or render starts until every required asset is verified.
+
+As approved sources become available, run the same launcher with the same
+source, template and CAS; add `-resume-from <absolute initial waiting directory>`
+and a fresh `-output`. Submit the cumulative approved material using
+`-asset-scene-cues -asset-library <library-ref.json> -asset-reveal-approval <review.json>
+-asset-reveal-sha256 <review JSON SHA-256>`, plus the existing pinned continuity
+approval flags when applicable. The library and approvals identify immutable
+CAS objects; a partial submission remains waiting. A complete submission is
+locked once at the original workflow checkpoint. Resume does not need a
+resident process, repeated polling, or a second caption/director plan.

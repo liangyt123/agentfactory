@@ -24,6 +24,50 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 	if err != nil {
 		return err
 	}
+	states, err := plan.TableStates()
+	if err != nil {
+		return err
+	}
+	type pixelKey struct {
+		box    videoingest.SceneBox
+		absent bool
+	}
+	tableGroups := map[pixelKey]*editorialPixelCheck{}
+	for i, s := range states {
+		raw, err := s.ReferenceJPEG(ctx, "ffmpeg")
+		if err != nil {
+			return err
+		}
+		ref, err := editorialReferenceRGB(raw)
+		if err != nil {
+			return err
+		}
+		add := func(start, end int64, absent bool) {
+			key := pixelKey{s.Box(), absent}
+			g := tableGroups[key]
+			if g == nil {
+				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0, absent: absent, foreground: s.Context == "opening_title"}
+				tableGroups[key] = g
+			}
+			g.refs = append(g.refs, ref)
+			g.ranges = append(g.ranges, videoingest.PrivateImageRange{Start: start, End: end, Asset: s.Asset})
+			g.pred = append(g.pred, fmt.Sprintf("between(n,%d,%d)", start, end-1))
+		}
+		add(s.Start, s.End, false)
+		// During the presenter gap neither the title nor the returning ledger
+		// may remain visible. Check the actual rendered crop on EVERY gap frame.
+		if s.Context == "opening_title" && i+1 < len(states) {
+			add(s.End, states[i+1].Start, true)
+		}
+		if i > 0 && states[i-1].Context == "opening_title" {
+			add(states[i-1].End, s.Start, true)
+		}
+	}
+	for _, g := range tableGroups {
+		if err := verifyEditorialPixelCrop(ctx, path, *g); err != nil {
+			return fmt.Errorf("spoken table: %w", err)
+		}
+	}
 	for _, g := range groups {
 		if len(g.ranges) == 0 {
 			continue
@@ -36,32 +80,52 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 }
 
 type editorialPixelCheck struct {
-	box    videoingest.SceneBox
-	ranges []videoingest.PrivateImageRange
-	pred   []string
-	refs   [][]byte
+	absent, foreground bool
+	verifyTableRows    bool
+	box                videoingest.SceneBox
+	ranges             []videoingest.PrivateImageRange
+	pred               []string
+	refs               [][]byte
 }
 
-func editorialPixelChecks(plan videoingest.EditingPlan) ([2]editorialPixelCheck, error) {
-	var groups [2]editorialPixelCheck
+func editorialPixelChecks(plan videoingest.EditingPlan) ([5]editorialPixelCheck, error) {
+	var groups [5]editorialPixelCheck
 	if len(plan.PrivateImageRanges) > 96 {
 		return groups, errors.New("editorial pixel verification exceeds budget")
 	}
 	groups[0].box, _ = videoingest.PrivateScenePhotoBoxes()
 	groups[1].box = videoingest.PrivateFullGraphicBox()
+	groups[2].box, _ = videoingest.PrivateDocumentaryComparisonBoxes()
+	groups[3].box, _ = videoingest.PrivateExhibitInsetBoxes(false)
+	groups[4].box, _ = videoingest.SourceEvidenceBoxes(false)
 	var priorEnd int64
 	for _, r := range plan.PrivateImageRanges {
-		if r.Start < priorEnd || r.End <= r.Start || r.End > plan.Frames || r.Asset < 1 || r.Asset > len(plan.Assets) || r.Hero || r.Document != nil {
+		if r.Start < priorEnd || r.End <= r.Start || r.End > plan.Frames || r.Asset < 1 || r.Asset > len(plan.Assets) || r.Hero || (r.Document != nil) != r.Comparison {
 			return groups, errors.New("required visual has invalid or unsupported pixel bounds")
 		}
 		priorEnd = r.End
-		g := &groups[0]
-		if r.FullGraphic {
-			g = &groups[1]
+		if plan.IsTableAsset(r.Asset) {
+			continue
 		}
-		ref, err := editorialReferenceRGB(plan.Assets[r.Asset-1].JPEG)
+		g := &groups[0]
+		raw := plan.Assets[r.Asset-1].JPEG
+		if r.EvidenceScene != nil {
+			g, raw = &groups[4], r.EvidenceScene.Crop
+		} else if r.FullGraphic {
+			g = &groups[1]
+		} else if r.Comparison {
+			g, raw = &groups[2], r.Document.JPEG
+		} else if r.ExhibitInset {
+			g = &groups[3]
+		}
+		ref, err := editorialReferenceRGB(raw)
 		if err != nil {
 			return groups, err
+		}
+		// Compare unchanged source pixels through the last opaque frame.
+		// The independently measured dissolve deliberately changes the crop.
+		if r.ExhibitTiming != nil {
+			r.End -= r.ExhibitTiming.Exit
 		}
 		g.ranges = append(g.ranges, r)
 		g.refs = append(g.refs, ref)
@@ -83,7 +147,7 @@ func verifyEditorialPixelCrop(ctx context.Context, path string, check editorialP
 	if err = cmd.Start(); err != nil {
 		return err
 	}
-	err = checkEditorialDecodedFrames(stdout, check.ranges, check.refs)
+	err = check.decodedFrames(stdout)
 	if err != nil {
 		_ = cmd.Process.Kill()
 	}
@@ -94,22 +158,42 @@ func verifyEditorialPixelCrop(ctx context.Context, path string, check editorialP
 	return wait
 }
 
-func checkEditorialDecodedFrames(in io.Reader, ranges []videoingest.PrivateImageRange, refs [][]byte) error {
+func checkEditorialDecodedFrames(in io.Reader, ranges []videoingest.PrivateImageRange, refs [][]byte, tableRows bool) error {
+	return (editorialPixelCheck{ranges: ranges, refs: refs, verifyTableRows: tableRows}).decodedFrames(in)
+}
+func (c editorialPixelCheck) decodedFrames(in io.Reader) error {
+	ranges, refs, tableRows := c.ranges, c.refs, c.verifyTableRows
 	pixels := make([]byte, editorialPixelW*editorialPixelH*3)
 	for i, r := range ranges {
 		for frame := r.Start; frame < r.End; frame++ {
 			if _, err := io.ReadFull(in, pixels); err != nil {
 				return fmt.Errorf("missing rendered frame %d in required image %d: %w", frame, r.Asset, err)
 			}
-			var delta int
+			var delta, channels int
 			for j, b := range pixels {
+				// Antialiased transparent padding is intentionally backed by live
+				// presenter pixels. Compare the solid title face, including text.
+				if c.foreground {
+					x, y := (j/3)%editorialPixelW, (j/3)/editorialPixelW
+					if x < 5 || x >= editorialPixelW-5 || y < 8 || y >= editorialPixelH-8 {
+						continue
+					}
+				}
+				channels++
 				d := int(b) - int(refs[i][j])
 				if d < 0 {
 					d = -d
 				}
 				delta += d
 			}
-			if delta > 12*len(pixels) {
+			visible := delta <= 12*channels
+			if c.absent {
+				if visible {
+					return fmt.Errorf("removed component remains visible at rendered frame %d", frame)
+				}
+				continue
+			}
+			if !visible || (tableRows && !tableCellsVisible(pixels, refs[i])) {
 				return fmt.Errorf("required image %d not visible as approved at rendered frame %d", r.Asset, frame)
 			}
 		}
@@ -119,6 +203,36 @@ func checkEditorialDecodedFrames(in io.Reader, ranges []videoingest.PrivateImage
 		return errors.New("decoded image intervals differ from verified frame count")
 	}
 	return nil
+}
+
+// The whole-panel distance is deliberately tolerant of antialiasing. Also
+// measure high-contrast ink in each native row's label and value separately:
+// a missing amount (or a future amount leaking into an empty cell) occupies
+// little of the whole frame, but must still fail the release gate.
+func tableCellsVisible(actual, expected []byte) bool {
+	for row := 0; row < 3; row++ {
+		y := (86+46*row)/4 + 1
+		for _, bounds := range [][2]int{{5, 66}, {69, 138}} {
+			ink := func(rgb []byte) int {
+				total := 0
+				for yy := y; yy < y+9; yy++ {
+					for x := bounds[0]; x < bounds[1]; x++ {
+						k := 3 * (yy*editorialPixelW + x)
+						luma := (int(rgb[k]) + 2*int(rgb[k+1]) + int(rgb[k+2])) / 4
+						total += max(0, luma-82)
+					}
+				}
+				return total
+			}
+			a, e := ink(actual), ink(expected)
+			// RGB transfer, nearest timestamp sampling and font antialiasing differ
+			// across actual encoders. A few subpixel dots are not readable content.
+			if 2*a+400 < e || a > 2*e+400 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func editorialReferenceRGB(raw []byte) ([]byte, error) {

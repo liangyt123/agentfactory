@@ -1,0 +1,34 @@
+schema: agentfactory.frame-contract/v1
+source_sha256: "1111111111111111111111111111111111111111111111111111111111111111"
+rule_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+frames: 90
+fps: 30
+cases:
+  - id: title_present
+    check: visible
+    start: 0
+    end: 10
+    roi: [4, 4, 12, 12]
+    witness: 020ed1b4db88a2c653cc17971eb0a58435704c74a0ce4f2834fbaa1bcaaa1117
+    min_frames: 10
+  - id: title_clears
+    check: absent
+    start: 10
+    end: 90
+    roi: [4, 4, 12, 12]
+    witness: 020ed1b4db88a2c653cc17971eb0a58435704c74a0ce4f2834fbaa1bcaaa1117
+  - id: data_readable
+    check: visible
+    start: 20
+    end: 50
+    roi: [44, 58, 20, 12]
+    witness: 32dbe6072768cea44bae69ddcc6c5b84265428f72282a813cec403011e6adc10
+    min_frames: 24
+  - id: state_animates
+    check: motion
+    start: 52
+    end: 67
+    roi: [80, 100, 38, 12]
+    witness: fe23a3ce9465d27a776a18f37f863baf16d538e200ea4db2a0f95e9a627d70cb
+    end_witness: 72686491d5ad7137f9082fde3ebd2756c0585ecf4b789b052f382b571d8810c9
+    min_frames: 10

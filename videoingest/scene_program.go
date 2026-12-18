@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -254,6 +255,11 @@ var privatePhotoPresenter = SceneBox{X: 207, Y: 72, W: 306, H: 544}
 // geometry stays parallel to, and clear of, the independent lower caption.
 func PrivateFullGraphicBox() SceneBox { return SceneBox{X: 24, Y: 464, W: 672, H: 350} }
 
+// Stacked source crops use the caption-independent lower graphic area.
+func PrivateDocumentaryComparisonBoxes() (image, presenter SceneBox) {
+	return SceneBox{X: 60, Y: 350, W: 600, H: 600}, SceneBox{X: 279, Y: 20, W: 162, H: 288}
+}
+
 var privateChapterDocumentImage = SceneBox{X: 58, Y: 250, W: 600, H: 600}
 var privateChapterHeroImage = SceneBox{X: 24, Y: 84, W: 672, H: 350}
 var privateChapterHeroPresenter = SceneBox{X: 243, Y: 468, W: 234, H: 416}
@@ -347,14 +353,20 @@ func PrivateScenePresenterClear(s Scene) bool {
 
 func scenePrivateImageFits(s Scene, l SceneLayer, r PrivateImageRange) bool {
 	image, presenter := PrivateScenePhotoBoxes()
-	if r.FullGraphic {
+	if r.EvidenceScene != nil {
+		image, presenter = SourceEvidenceBoxes(r.ExhibitInset)
+	} else if r.ExhibitInset {
+		image, presenter = PrivateExhibitInsetBoxes(r.Comparison)
+	} else if r.FullGraphic {
 		image, presenter = PrivateFullGraphicBox(), FullScenePresenter()
 	} else if r.Hero {
 		image, presenter = PrivateChapterHeroBoxes()
+	} else if r.Comparison {
+		image, presenter = PrivateDocumentaryComparisonBoxes()
 	} else if r.Document != nil {
 		image, presenter = PrivateChapterDocumentBox(), FullScenePresenter()
 	}
-	if (r.FullGraphic || r.Hero || r.Document != nil) && (s.BackdropBlur != 0 || l.Depth != 0 || s.PrivatePresenterDuringVisual) {
+	if (r.ExhibitInset || r.EvidenceScene != nil || r.FullGraphic || r.Hero || r.Document != nil) && (s.BackdropBlur != 0 || l.Depth != 0 || s.PrivatePresenterDuringVisual) {
 		return false
 	}
 	return l.Box == image && l.MoveX == 0 && l.MoveY == 0 &&
@@ -376,12 +388,18 @@ func PrivateScenePhotoEnd(plan EditingPlan, a fineassets.Placement) int64 {
 // PrivateImageRange is a render projection, not an authorization. The
 // production entry point reconstructs it from pinned evidence before rendering.
 type PrivateImageRange struct {
-	Asset       int                     `json:"asset_index"`
-	Start       int64                   `json:"start_frame"`
-	End         int64                   `json:"end_exclusive"`
-	Hero        bool                    `json:"hero,omitempty"`
-	FullGraphic bool                    `json:"full_graphic,omitempty"`
-	Document    *PrivateChapterDocument `json:"document,omitempty"`
+	Photo         *LicensedPhoto          `json:"licensed_photo,omitempty"`
+	EvidenceScene *SourceEvidenceScene    `json:"source_evidence,omitempty"`
+	ExhibitTiming *PrivateExhibitTiming   `json:"exhibit_timing,omitempty"`
+	ExhibitGroup  string                  `json:"exhibit_group,omitempty"`
+	ExhibitInset  bool                    `json:"exhibit_inset,omitempty"`
+	Asset         int                     `json:"asset_index"`
+	Start         int64                   `json:"start_frame"`
+	End           int64                   `json:"end_exclusive"`
+	Hero          bool                    `json:"hero,omitempty"`
+	FullGraphic   bool                    `json:"full_graphic,omitempty"`
+	Comparison    bool                    `json:"documentary_comparison,omitempty"`
+	Document      *PrivateChapterDocument `json:"document,omitempty"`
 }
 
 // PrivateChapterDocument is an independently approved, separately staged
@@ -412,9 +430,15 @@ func privateImageRangeScene(p EditingPlan, s Scene) PrivateImageRange {
 }
 
 func (p SceneProgram) Validate(plan EditingPlan) error {
+	if _, err := plan.TableStates(); err != nil {
+		return err
+	}
 	ranges := map[int]PrivateImageRange{}
 	usedRanges := map[int]bool{}
 	var lastRange int64
+	if err := validateExhibitProgressions(plan); err != nil {
+		return err
+	}
 	for _, r := range plan.PrivateImageRanges {
 		if !plan.SceneImagesOnly || plan.SceneAssetQueryPolicy != fineassets.SceneCaptionRanker ||
 			r.Asset < 1 || r.Asset > len(plan.Assets) || ranges[r.Asset].Asset != 0 ||
@@ -424,12 +448,27 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 		if r.Document != nil && (r.Hero || !fineassets.ValidChapterDocumentJPEG(r.Document.SHA256, r.Document.JPEG)) {
 			return errors.New("private document requires exclusive mode and a verified square JPEG")
 		}
+		if r.ExhibitInset && (r.FullGraphic || r.Hero || r.Document != nil && !r.Comparison || r.ExhibitGroup == "" && !r.ExhibitTiming.valid(r.End-r.Start)) {
+			return errors.New("exhibit inset requires an exclusive cue and a readable hold")
+		}
+		if !r.ExhibitInset && r.ExhibitTiming != nil {
+			return errors.New("timing not attached to an approved exhibit")
+		}
 		if r.FullGraphic && (r.Hero || r.Document != nil) {
 			return errors.New("full graphic cannot share a range with chapter hero or document")
 		}
 		a := plan.Assets[r.Asset-1]
-		if r.FullGraphic && !fineassets.ValidImage(a.SHA, a.JPEG) {
-			return errors.New("full graphic requires the exact staged 576×300 image")
+		if r.EvidenceScene != nil && (r.EvidenceScene.Validate() != nil || a.Synthetic || r.Document != nil || r.Hero || r.FullGraphic || r.ExhibitGroup != "" || r.ExhibitTiming != nil && r.ExhibitTiming.Exit != 0) {
+			return errors.New("evidence scene must use verified original pixels, a standalone scene and a hard return")
+		}
+		if r.Photo != nil && (r.Photo.Validate() != nil || a.Synthetic || r.EvidenceScene != nil || r.Document != nil || r.Comparison || r.Hero || r.FullGraphic || r.ExhibitInset || r.ExhibitGroup != "") {
+			return errors.New("licensed photo must retain exact credit on its standalone view")
+		}
+		if r.Comparison && (r.Document == nil || a.Synthetic) {
+			return errors.New("documentary comparison needs a verified non-synthetic source projection")
+		}
+		if (r.FullGraphic || r.ExhibitInset) && !fineassets.ValidImage(a.SHA, a.JPEG) {
+			return errors.New("immersive exhibit requires the exact staged 576×300 image")
 		}
 		if a.Motion || r.Start < a.Start || r.Start >= PrivateScenePhotoEnd(plan, a) || r.End < a.End {
 			return errors.New("private image range differs from its source placement")
@@ -590,10 +629,14 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 	var js strings.Builder
 	js.WriteString("const tl=gsap.timeline({paused:true});")
 	compileSceneBackdrop(b, &js, p)
-	fit := false
+	fit, exhibitInset := false, false
+	for _, r := range p.PrivateImageRanges {
+		exhibitInset = exhibitInset || r.ExhibitInset
+	}
 	for _, s := range p.SceneProgram.Scenes {
 		fit = fit || s.PresenterContinuity != nil || s.StylePresenterFit
 	}
+	groupEnds := exhibitProgressionEnds(p.PrivateImageRanges)
 	for i, s := range p.SceneProgram.Scenes {
 		t := gsapFrameTime(s.StartFrame)
 		box := s.Presenter
@@ -602,7 +645,25 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			fmt.Fprintf(&js, "tl.set('#presenter-wrap',{left:%d,top:%d,width:%d,height:%d,borderRadius:%d,x:0,y:0,z:0,rotationX:0,rotationY:0,rotation:0,scale:1,opacity:1},%s);", b.X, b.Y, b.W, b.H, b.Radius, gsapFrameTime(at))
 		}
 		visual := privateImageRangeScene(p, s)
-		if visual.FullGraphic || visual.Document != nil {
+		if p.IsTableAsset(visual.Asset) {
+			setPresenter(FullScenePresenter(), s.StartFrame)
+		} else if visual.EvidenceScene != nil {
+			compileSourceEvidenceScene(b, visual, i)
+			if visual.ExhibitInset {
+				setPresenter(box, s.StartFrame)
+				compilePrivateExhibitInset(b, &js, visual, i)
+			} else {
+				fmt.Fprintf(&js, "tl.set('#presenter-wrap',{opacity:0},%s);", t)
+			}
+		} else if visual.ExhibitInset {
+			if visual.ExhibitTiming != nil {
+				setPresenter(box, s.StartFrame)
+				if visual.ExhibitGroup != "" {
+					visual.End = groupEnds[visual.ExhibitGroup]
+				}
+				compilePrivateExhibitInset(b, &js, visual, i)
+			}
+		} else if visual.FullGraphic || visual.Document != nil && !visual.Comparison {
 			// Hide only the visual wrapper. The one continuous presenter
 			// clip and its narration still own the source clock.
 			fmt.Fprintf(&js, "tl.set('#presenter-wrap',{opacity:0},%s);", t)
@@ -624,12 +685,22 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			fmt.Fprintf(&js, "tl.fromTo('#presenter-wrap',{rotation:%d,scale:0.8},{rotation:0,scale:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
 				box.Rotation, hfSeconds(int64(box.Entry)), t)
 		}
-		if fit {
-			compilePresenterContinuity(&js, s)
+		if !visual.ExhibitInset {
+			if exhibitInset {
+				fmt.Fprintf(&js, "tl.set('#presenter',{objectPosition:'50%% 50%%'},%s);", t)
+			}
+			if fit {
+				compilePresenterContinuity(&js, s)
+			} else if exhibitInset {
+				fmt.Fprintf(&js, "tl.set('#presenter-wrap',{backgroundColor:'transparent'},%s);", t)
+			}
 		}
 		compileSceneKeys(&js, "presenter-wrap", s.StartFrame, s.PresenterMotion)
 		compileSceneFlash(b, &js, i, s)
 		for j, l := range s.Layers {
+			if p.IsTableAsset(l.Asset) {
+				continue
+			}
 			id := fmt.Sprintf("scene-%03d-layer-%02d", i, j)
 			start := s.StartFrame + int64(l.Delay)
 			box := l.Box
@@ -640,10 +711,16 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			}
 			fmt.Fprintf(b, "<div id=\"%s\" class=\"clip\"%s style=\"left:%dpx;top:%dpx;width:%dpx;height:%dpx;z-index:%d;perspective:800px\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"%d\" data-layout-allow-overlap=\"true\"><div id=\"%s-inner\" style=\"width:100%%;height:100%%;border-radius:%dpx;transform-origin:center;transform-style:preserve-3d;",
 				id, roleAttr, box.X, box.Y, box.W, box.H, 20+l.Depth, hfSeconds(start), hfSeconds(end-start), j+5, id, box.Radius)
-			if visual.Document != nil {
+			if visual.EvidenceScene != nil {
+				compileSourceEvidencePixels(b, visual.EvidenceScene)
+			} else if visual.Photo != nil {
+				fmt.Fprintf(b, `overflow:visible"><img src="assets/%s" style="width:100%%;height:100%%;object-fit:contain" alt="%s">%s</div></div>`, editingAssetFilename(l.Asset-1), html.EscapeString(visual.Photo.Subject), visual.Photo.credit())
+			} else if visual.Comparison {
+				fmt.Fprintf(b, "overflow:visible\"><span data-documentary-comparison=\"true\" style=\"position:absolute;top:-30px;left:16px;color:#fff;font-size:26px;line-height:30px;white-space:nowrap\">资料对照</span><img src=\"assets/%s\" style=\"width:100%%;height:100%%;object-fit:contain\" alt=\"资料对照\"></div></div>", editingDocumentFilename(l.Asset-1))
+			} else if visual.Document != nil {
 				fmt.Fprintf(b, "overflow:hidden\"><img src=\"assets/%s\" style=\"width:100%%;height:100%%;object-fit:cover\" alt=\"资料图\"></div></div>", editingDocumentFilename(l.Asset-1))
 			} else {
-				compileSceneLayerBody(b, l)
+				compileSceneLayerBody(b, l, l.Kind == "image" && p.Assets[l.Asset-1].Synthetic)
 			}
 			if box.Entry > 0 {
 				fmt.Fprintf(&js, "tl.fromTo('#%s-inner',{x:%d,y:%d,rotation:%d,opacity:0},{x:0,y:0,rotation:0,opacity:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
@@ -652,5 +729,6 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			compileSceneKeys(&js, id+"-inner", start, l.Keyframes)
 		}
 	}
+	compileSourceTables(b, &js, p)
 	fmt.Fprintf(b, "<script src=\"assets/gsap.min.js\"></script><script>window.__timelines=window.__timelines||{};%swindow.__timelines.root=tl;</script>", js.String())
 }

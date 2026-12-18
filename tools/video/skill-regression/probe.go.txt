@@ -1,0 +1,394 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/liangyt123/agentfactory/fineassets"
+	"github.com/liangyt123/agentfactory/internal/strictyaml"
+	"github.com/liangyt123/agentfactory/videoingest"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
+)
+
+type skillRegressionExpect struct {
+	Outcome string `json:"outcome"`
+	Stage   string `json:"stage"`
+	Code    string `json:"code"`
+	Frames  int64  `json:"stable_frames,omitempty"`
+	Need    int64  `json:"required_frames,omitempty"`
+}
+type skillRegressionCase struct {
+	ID     string                `json:"id"`
+	Probe  string                `json:"probe"`
+	Cue    int                   `json:"cue,omitempty"`
+	Start  int64                 `json:"start_frame,omitempty"`
+	End    int64                 `json:"end_frame,omitempty"`
+	Asset  string                `json:"asset_sha256,omitempty"`
+	Before skillRegressionExpect `json:"baseline"`
+	After  skillRegressionExpect `json:"current"`
+}
+type skillRegressionFile struct {
+	Path string `json:"path"`
+	SHA  string `json:"sha256"`
+}
+type skillRegressionInputs struct {
+	Project         skillRegressionFile `json:"project"`
+	DB              skillRegressionFile `json:"rules_db"`
+	Roughcut        skillRegressionFile `json:"roughcut"`
+	Coverage        skillRegressionFile `json:"coverage_ref"`
+	CAS             string              `json:"cas_directory"`
+	CASIndex        string              `json:"cas_index_sha256"`
+	CaptionPlan     string              `json:"caption_plan_sha256"`
+	CaptionApproval string              `json:"caption_approval_sha256"`
+	CoverageYAML    string              `json:"coverage_yaml_sha256"`
+}
+
+type skillRegressionSuite struct {
+	Schema     string                 `json:"schema"`
+	Go         string                 `json:"go_version"`
+	BeforeTree string                 `json:"baseline_tree"`
+	AfterTree  string                 `json:"current_tree"`
+	Inputs     *skillRegressionInputs `json:"inputs,omitempty"`
+	Cases      []skillRegressionCase  `json:"cases"`
+}
+type skillRegressionObservation struct {
+	skillRegressionExpect
+	Detail string `json:"detail"`
+}
+type skillRegressionRecord struct {
+	ID       string                     `json:"id"`
+	Expected skillRegressionExpect      `json:"expected"`
+	Actual   skillRegressionObservation `json:"actual"`
+	Matches  bool                       `json:"matches_expected"`
+}
+
+func decodeSkillRegression(raw []byte) (skillRegressionSuite, error) {
+	var s skillRegressionSuite
+	if len(bytes.TrimSpace(raw)) == 0 || bytes.TrimSpace(raw)[0] == '{' {
+		return s, fmt.Errorf("regression suite requires a YAML mapping")
+	}
+	if err := strictyaml.Decode(raw, 64<<10, &s); err != nil {
+		return s, err
+	}
+	if s.Schema != "agentfactory.skill-regression/v1" || !regexp.MustCompile("^go1\\.[0-9]+\\.[0-9]+$").MatchString(s.Go) ||
+		!regexp.MustCompile("^[0-9a-f]{40}$").MatchString(s.BeforeTree) || !regexp.MustCompile("^[0-9a-f]{40}$").MatchString(s.AfterTree) ||
+		s.BeforeTree == s.AfterTree || len(s.Cases) == 0 || len(s.Cases) > 24 {
+		return s, fmt.Errorf("unsupported scope, missing distinct revision pins or invalid suite size")
+	}
+	if x := s.Inputs; x != nil {
+		for _, f := range []skillRegressionFile{x.Project, x.DB, x.Roughcut, x.Coverage, {x.CAS, x.CASIndex}} {
+			if !filepath.IsLocal(f.Path) || filepath.Clean(f.Path) == "." || !canonicalEditorialHash(f.SHA) {
+				return s, fmt.Errorf("invalid private input path or SHA256")
+			}
+		}
+		for _, h := range []string{x.CaptionPlan, x.CaptionApproval, x.CoverageYAML} {
+			if !canonicalEditorialHash(h) {
+				return s, fmt.Errorf("invalid private CAS pin")
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, c := range s.Cases {
+		if !regexp.MustCompile("^[a-z][a-z0-9_]{2,47}$").MatchString(c.ID) || seen[c.ID] {
+			return s, fmt.Errorf("invalid or duplicate case ID %q", c.ID)
+		}
+		seen[c.ID] = true
+		switch c.Probe {
+		case "locked_project":
+			if s.Inputs == nil || c.Cue < 0 || c.Start < 0 || c.End <= c.Start || !canonicalEditorialHash(c.Asset) {
+				return s, fmt.Errorf("%s: locked project needs exact cue, span and asset", c.ID)
+			}
+		case "short_document", "same_bytes_cut", "reencoded_cut", "distinct_cut", "unwatched_cut":
+			if c.Cue != 0 || c.Start != 0 || c.End != 0 || c.Asset != "" {
+				return s, fmt.Errorf("%s: unexpected private fixture fields", c.ID)
+			}
+		default:
+			return s, fmt.Errorf("%s: unknown probe %q", c.ID, c.Probe)
+		}
+		for _, e := range []skillRegressionExpect{c.Before, c.After} {
+			switch e.Outcome {
+			case "allowed", "rejected", "pending", "unsupported":
+			default:
+				return s, fmt.Errorf("%s: invalid expected outcome", c.ID)
+			}
+			switch e.Stage {
+			case "lock_editorial_assets", "short_document_reading", "compiled_join", "playback_requirement":
+			default:
+				return s, fmt.Errorf("%s: unknown expected stage", c.ID)
+			}
+			switch e.Code {
+			case "asset_locked", "insufficient_stable_time", "fits", "duplicate_cut_accepted", "duplicate_cut_rejected", "pixel_equivalence_not_checked", "actual_cut", "missing_clip_not_clamped", "missing_clip_clamped":
+			default:
+				return s, fmt.Errorf("%s: unknown evidence code", c.ID)
+			}
+			if e.Frames < 0 || e.Need < 0 || (e.Need != 0 && e.Code != "insufficient_stable_time") {
+				return s, fmt.Errorf("%s: invalid evidence frame counts", c.ID)
+			}
+		}
+	}
+	return s, nil
+}
+
+func TestVideoSkillRegression(t *testing.T) {
+	caseFile := os.Getenv("AF_REGRESSION_CASE")
+	raw, err := os.ReadFile(caseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := decodeSkillRegression(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Check dependency parser behavior on each real checkout, not a mock.
+	for _, malformed := range [][]byte{append(append([]byte{}, raw...), []byte("\nschema: bogus\n")...), []byte(strings.Replace(string(raw), "schema:", "typo:", 1)), append(append([]byte{}, raw...), []byte("\n---\nx: 1\n")...), []byte("{\"schema\":\"agentfactory.skill-regression/v1\"}")} {
+		if _, err := decodeSkillRegression(malformed); err == nil {
+			t.Fatal("malformed or alternate suite encoding accepted")
+		}
+	}
+	phase := os.Getenv("AF_REGRESSION_PHASE")
+	tree := s.AfterTree
+	if phase == "baseline" {
+		tree = s.BeforeTree
+	}
+	if (phase != "baseline" && phase != "current") || os.Getenv("AF_REGRESSION_TREE") != tree || runtime.Version() != s.Go {
+		t.Fatal("source tree or Go toolchain does not match frozen suite")
+	}
+	results := []skillRegressionRecord{}
+	for _, c := range s.Cases {
+		expected := c.After
+		if phase == "baseline" {
+			expected = c.Before
+		}
+		t.Run(c.ID, func(t *testing.T) {
+			obs := skillRegressionObservation{}
+			switch c.Probe {
+			case "locked_project":
+				obs = skillLockedProject(t, c, *s.Inputs, os.Getenv("AF_REGRESSION_FIXTURES"))
+			case "short_document":
+				obs = skillShortDocument(t)
+			case "unwatched_cut":
+				obs = skillMissingPlayback()
+			default:
+				obs = skillCompiledCut(t, c.Probe)
+			}
+			match := expected == obs.skillRegressionExpect
+			results = append(results, skillRegressionRecord{c.ID, expected, obs, match})
+			if !match {
+				t.Errorf("expect %+v; got %+v (%s)", expected, obs.skillRegressionExpect, obs.Detail)
+			}
+		})
+	}
+	report := map[string]any{"schema": "agentfactory.skill-regression-run/v1", "phase": phase, "revision": os.Getenv("AF_REGRESSION_REV"), "tree": tree, "go": runtime.Version(), "case_sha256": digest(raw), "cases": results, "case_count": len(s.Cases), "private_input_pins": s.Inputs, "rendered": false, "subjective_av_review": false}
+	out, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(os.Getenv("AF_REGRESSION_RESULT"), append(out, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func skillShortDocument(t *testing.T) skillRegressionObservation {
+	a, b := int64(10), int64(46)
+	h := strings.Repeat("a", 64)
+	m := audienceMoment{Treatment: "evidence", Readable: "8",
+		ProjectProof: &projectMomentProof{Window: &projectReadingWindow{Open: &a, Ready: &a, Until: &b, Close: &b, Exit: "hard_cut", Clock: "cue"}}}
+	w := privateCarryWindow{Start: a, End: b, AssetSHA: h}
+	e := videoingest.SourceEvidenceScene{Job: videoingest.EvidenceActual, Title: "出货", Source: "公告", Period: "Q2", Metric: "吨", Context: "估算", Value: "8"}
+	captions := []videoingest.DisplayCaption{{EditingCaption: videoingest.EditingCaption{StartFrame: a, EndFrame: b, Text: "Q2 出货 8 吨"}}}
+	if err := verifyProjectShot(m, w, assetRevealImage{SHA: h, Mode: "no_timed_claim"}, nil, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := skillAdditionalShortReading(m, e, captions); err != nil {
+		t.Fatal(err)
+	}
+	return skillRegressionObservation{skillRegressionExpect{Outcome: "allowed", Stage: "short_document_reading", Code: "fits", Frames: b - a}, "Synthetic compact source display and overlapping caption; native shot gate in both revisions, full source reading gate where available"}
+}
+
+func skillCompiledCut(t *testing.T, probe string) skillRegressionObservation {
+	img := image.NewNRGBA(image.Rect(0, 0, 24, 24))
+	for y := 0; y < 24; y++ {
+		for x := 0; x < 24; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 6), G: 70, B: 140, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	a := append([]byte{}, buf.Bytes()...)
+	buf.Reset()
+	if probe == "distinct_cut" {
+		img.SetNRGBA(5, 5, color.NRGBA{R: 220, G: 90, B: 60, A: 255})
+	}
+	if probe == "same_bytes_cut" {
+		buf.Write(a)
+	} else if err := (&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	b := buf.Bytes()
+	first, err := png.Decode(bytes.NewReader(a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	samePixels := first.Bounds() == second.Bounds()
+	for y := 0; samePixels && y < first.Bounds().Dy(); y++ {
+		for x := 0; samePixels && x < first.Bounds().Dx(); x++ {
+			r, g, b, a := first.At(x, y).RGBA()
+			u, v, w, z := second.At(x, y).RGBA()
+			samePixels = r == u && g == v && b == w && a == z
+		}
+	}
+	if samePixels != (probe != "distinct_cut") || (digest(a) == digest(b)) != (probe == "same_bytes_cut") {
+		t.Fatal("fixture identity is not discriminating")
+	}
+	caption := []videoingest.EditingCaption{{StartFrame: 0, EndFrame: 60, Text: "第一话题"}, {StartFrame: 60, EndFrame: 120, Text: "第二话题"}}
+	plan := videoingest.EditingPlan{Frames: 120, Captions: caption, Assets: []fineassets.Placement{{SHA: digest(a), JPEG: a}, {SHA: digest(b), JPEG: b}}}
+	p := paragraphVisualPlan{Project: &artifact.Ref{}, Beats: []paragraphVisualBeat{{FirstCue: 0, LastCue: 0, Visual: "required_images"}, {FirstCue: 1, LastCue: 1, Visual: "required_images"}}}
+	// The added proof is from the same test fixture on both trees; the old typed join
+	// only has kind/next_cue/reason, so cannot validate that additional witness.
+	p.Joins = make([]paragraphJoin, 1)
+	if err := json.Unmarshal([]byte(`{"next_cue":1,"kind":"cut","reason":"转到第二话题","transition":{"trigger_cue":1,"spoken_anchor":"第二话题","anchor_clock":"cue","keep":"none","first_visual_change":"new_composition","change_frame":60,"clear_frame":60}}`), &p.Joins[0]); err != nil {
+		t.Fatal(err)
+	}
+	speaker := videoingest.FullScenePresenter()
+	x := videoingest.SceneLayer{Kind: "image", Asset: 1, Box: videoingest.SceneBox{W: 400, H: 240}}
+	y := x
+	y.Asset = 2
+	program := videoingest.SceneProgram{Scenes: []videoingest.Scene{{StartFrame: 0, EndFrame: 60, Presenter: speaker, Layers: []videoingest.SceneLayer{x}}, {StartFrame: 60, EndFrame: 120, Presenter: speaker, Layers: []videoingest.SceneLayer{y}}}}
+	err = skillRunJoin(&p, plan, program, directorClock{Cues: caption})
+	o := skillRegressionExpect{Stage: "compiled_join"}
+	d := "Exact decoded PNG pixel equality tested independently; native gate judges compiled spans, not MP4 frames."
+	switch {
+	case err != nil:
+		if !strings.Contains(err.Error(), "did not realize cut") {
+			t.Fatal(err)
+		}
+		o.Outcome, o.Code = "rejected", "duplicate_cut_rejected"
+		d = err.Error()
+	case probe == "reencoded_cut":
+		o.Outcome, o.Code = "unsupported", "pixel_equivalence_not_checked"
+		d = "Identical decoded PNG pixels with different file hashes; native join accepted. No visual equivalence claim."
+	case probe == "same_bytes_cut":
+		o.Outcome, o.Code = "allowed", "duplicate_cut_accepted"
+	default:
+		o.Outcome, o.Code = "allowed", "actual_cut"
+	}
+	return skillRegressionObservation{o, d}
+}
+
+func lockRegressionFile(t *testing.T, root string, f skillRegressionFile) string {
+	t.Helper()
+	path, err := filepath.EvalSymlinks(filepath.Join(root, f.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		t.Fatal("fixture path leaves private root")
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	st, err := in.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		t.Fatal("fixture is not a regular file")
+	}
+	hasher := sha256.New()
+	_, err = io.Copy(hasher, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hex.EncodeToString(hasher.Sum(nil)) != f.SHA {
+		t.Fatalf("fixture digest changed: %s", f.Path)
+	}
+	return path
+}
+
+func prepareRegressionCAS(t *testing.T, root, rel, index string) string {
+	t.Helper()
+	source, err := filepath.EvalSymlinks(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := filepath.Rel(root, source)
+	if err != nil || !filepath.IsLocal(path) {
+		t.Fatal("CAS leaves private fixture root")
+	}
+	entries, err := os.ReadDir(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !canonicalEditorialHash(e.Name()) {
+			t.Fatal("unexpected private CAS member")
+		}
+		names = append(names, e.Name())
+	}
+	if digest([]byte(strings.Join(names, "\n")+"\n")) != index {
+		t.Fatal("CAS object set differs from locked index")
+	}
+	dest := t.TempDir()
+	for _, n := range names {
+		b, err := os.ReadFile(filepath.Join(source, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if digest(b) != n {
+			t.Fatal("CAS bytes differ from pinned object")
+		}
+		if err = os.WriteFile(filepath.Join(dest, n), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dest
+}
+
+var skillReadingFailure = regexp.MustCompile(`cue ([0-9]+) YAML: locked reported_result needs ([0-9]+) stable frames \([^)]*\); got ([0-9]+) at \[([0-9]+),([0-9]+)\)`)
+
+func observedLockedReading(t *testing.T, c skillRegressionCase, err error) skillRegressionObservation {
+	t.Helper()
+	for _, m := range skillReadingFailure.FindAllStringSubmatch(err.Error(), -1) {
+		n := func(i int) int64 { v, _ := strconv.ParseInt(m[i], 10, 64); return v }
+		if n(1) == int64(c.Cue) && n(4) == c.Start && n(5) == c.End && n(3) == c.End-c.Start {
+			return skillRegressionObservation{skillRegressionExpect{"rejected", "lock_editorial_assets", "insufficient_stable_time", n(3), n(2)}, m[0]}
+		}
+	}
+	t.Fatalf("unexpected native lock error: %v", err)
+	return skillRegressionObservation{}
+}
+
+func skillPendingFromVerdict(v sceneVisualVerdict) skillRegressionObservation {
+	o := skillRegressionExpect{Outcome: "pending", Stage: "playback_requirement"}
+	d := "No clip played. Hypothetical reviewer verdict passed to the native evidence limiter only."
+	switch {
+	case v.Motion == "uncertain" && v.Continuity == "uncertain" && !v.passed():
+		o.Code = "missing_clip_clamped"
+	case v.passed():
+		o.Code = "missing_clip_not_clamped"
+	default:
+		o.Code = "unexpected_limiter_result"
+	}
+	return skillRegressionObservation{o, d}
+}

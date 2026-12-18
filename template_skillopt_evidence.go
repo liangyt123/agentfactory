@@ -111,7 +111,8 @@ func writeSkillOptEvidence(ctx context.Context, store artifact.Store, r producti
 	if err != nil {
 		return err
 	}
-	if attempt.Plan != result.Candidate || attempt.Rhythm.SourceSHA != attempt.Visual.VideoSHA || !canonicalEditorialHash(attempt.Visual.VideoSHA) {
+	if attempt.Plan != result.Candidate || attempt.EditorialStatus == editorialNotRunObjectiveFailure || len(attempt.Editorial) == 0 ||
+		attempt.Rhythm.SourceSHA != attempt.Visual.VideoSHA || !canonicalEditorialHash(attempt.Visual.VideoSHA) {
 		return nil
 	}
 	record, err := artifact.ReadJSON[hfPlanRecord](ctx, store, attempt.Plan, maxArtifact)
@@ -152,5 +153,12 @@ func latestEditorialFailure(report productioncycle.Report) (productioncycle.Veri
 		passed[check.ID] = check.Passed
 	}
 	editorial, reviewed := passed["editorial_av"]
-	return latest, passed["rhythm_screen"] && passed["sampled_visual"] && reviewed && !editorial
+	// Legacy reports used the numeric gate. Current fixed-rule reports use
+	// the evidence case; either requires that independent review ran.
+	measured, usesEvidence := passed["rhythm_evidence"]
+	legacy, usesScreen := passed["rhythm_screen"]
+	if usesEvidence == usesScreen {
+		return latest, false
+	}
+	return latest, (measured || legacy) && passed["sampled_visual"] && reviewed && !editorial
 }

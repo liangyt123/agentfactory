@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/liangyt123/agentfactory/finevisual"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
@@ -121,5 +122,45 @@ func TestVideoSkillFailedOrderCannotResumeButInterruptionCan(t *testing.T) {
 	}
 	if err := blockVideoSkillRetry(blocked); err == nil {
 		t.Fatal("missing optimization evidence allowed a transparent retry")
+	}
+}
+
+func TestDiagnosticCadenceDoesNotCreateSkillObligationButIndependentRejectionDoes(t *testing.T) {
+	root := t.TempDir()
+	run := testSkillFailureRun()
+	run.Stage = "template_finecut_cycle"
+	sha, video := strings.Repeat("2", 64), strings.Repeat("3", 64)
+	render := artifact.Ref{SHA256: sha, Size: 22, MediaType: "application/json"}
+	receipt := artifact.Ref{SHA256: strings.Repeat("4", 64), Size: 30, MediaType: "application/json"}
+	inBand, pixelsOK := false, true
+	if err := writeDecision(filepath.Join(root, "candidate-"+sha+".json"), templateCandidateQualityCheckpoint{
+		Schema: "agentfactory.template-candidate-checkpoint/v1", Plan: *run.TemplateRule, Render: render, Video: video,
+		Rhythm: &inBand, Evidence: &finevisual.Rhythm{SourceSHA: video, Samples: 100, LowPermille: 422}, Cadence: cadenceDiagnostic,
+		Visual: &pixelsOK, Status: "candidate_not_editorially_verified",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := videoSkillFailureHook(root, &run, "exact skill", errors.New("review temporarily unavailable")); err != nil || run.SkillFeedbackStatus != "" {
+		t.Fatalf("cadence mismatch alone created a Skill or retry blocker: %+v, %v", run, err)
+	}
+	v := cadencePassSceneFixture()
+	v.Motion = "uncertain"
+	if adjudicatedEditorialRejection([]sceneVisualVerdict{v}) {
+		t.Fatal("missing inter-frame evidence isn't observed motion rejection")
+	}
+	v.Composition = "repair"
+	if !adjudicatedEditorialRejection([]sceneVisualVerdict{v}) {
+		t.Fatal("observed independent composition failure must remain actionable")
+	}
+	if err := writeTemplateEditorialRejection(root, "development", *run.TemplateRule, render, video, receipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := videoSkillFailureHook(root, &run, "exact skill", errors.New("review rejected composition")); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := readDecision(filepath.Join(root, videoSkillFailureFile))
+	var got videoSkillFailure
+	if err != nil || decodeDecision(raw, &got) != nil || len(got.Cases) != 1 || got.Cases[0].Observation != "independent_editorial_rejected" || run.SkillFeedbackStatus != "optimization_pending" {
+		t.Fatalf("actual editorial failure disappeared from durable feedback: %+v %v", got, err)
 	}
 }

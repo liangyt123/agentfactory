@@ -18,7 +18,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/liangyt123/agentfactory/internal/storyplayback"
 	"github.com/liangyt123/agentfactory/templaterules"
+	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
@@ -31,6 +33,7 @@ type Request struct {
 }
 type Result struct {
 	RuleSHA256, SkillSHA256, FinalSHA256 string
+	Playback                             artifact.Ref
 	TemplateSummary                      *TemplateSummary
 }
 type Blocked struct{ Code string }
@@ -88,8 +91,12 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	if check, err := fileSHA(ctx, r.SourcePath); err != nil || check != r.SourceSHA256 {
 		return empty, blocked("source_changed")
 	}
-	rules := filepath.Join(r.Workspace, "rules.sqlite")
+	rules := filepath.Join(r.Workspace, "frozen-rules", r.RuleSHA256, "rules.sqlite")
 	cas := filepath.Join(r.Workspace, "rule-cas")
+	if r.Kind == "learn" {
+		rules = filepath.Join(r.Workspace, "rules.sqlite")
+		cas = filepath.Join(r.Workspace, "learning-cas")
+	}
 	store, err := artifact.NewFilesystem(cas, 64<<20)
 	if err != nil {
 		return empty, blocked("storage_unavailable")
@@ -117,8 +124,10 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	if err != nil || v.Rule.Style == nil || r.Kind == "learn" && v.TemplateSHA256 != r.SourceSHA256 {
 		return empty, blocked("template_unavailable")
 	}
-	if _, err = verifiedBlob(ctx, store, artifact.Ref{SHA256: v.Evidence.SHA256, Size: v.Evidence.Size, MediaType: v.Evidence.MediaType}); err != nil {
-		return empty, blocked("template_unavailable")
+	if r.Kind == "learn" {
+		if _, err = verifiedBlob(ctx, store, artifact.Ref{SHA256: v.Evidence.SHA256, Size: v.Evidence.Size, MediaType: v.Evidence.MediaType}); err != nil {
+			return empty, blocked("template_unavailable")
+		}
 	}
 	skill, err := templateSkill(v)
 	if err != nil {
@@ -131,7 +140,14 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	}
 	result := Result{RuleSHA256: v.Digest, SkillSHA256: hex.EncodeToString(skillBytes[:]), TemplateSummary: summary}
 	if r.Kind == "learn" {
-		ref, err := store.Put(ctx, bytes.NewReader(skill), "application/json")
+		if err = e.publishFrozen(ctx, r, v, rules, cas, stage); err != nil {
+			return empty, blocked("template_freeze_failed")
+		}
+		production, err := artifact.NewFilesystem(filepath.Join(r.Workspace, "rule-cas"), 64<<20)
+		if err != nil {
+			return empty, blocked("storage_unavailable")
+		}
+		ref, err := production.Put(ctx, bytes.NewReader(skill), "application/json")
 		if err != nil || ref.SHA256 != result.SkillSHA256 {
 			return empty, blocked("storage_unavailable")
 		}
@@ -147,18 +163,35 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	if err = stage("transcribe"); err != nil {
 		return empty, err
 	}
-	args := append([]string{"video-produce", "-source", r.SourcePath, "-output", r.OutputDir,
+	fp, err := frozenProof(ctx, filepath.Dir(rules), v)
+	if err != nil {
+		return empty, blocked("template_release_unavailable")
+	}
+	locked, spec, err := frameBenchmark(os.Getenv("AF_STUDIO_FRAME_CONTRACTS"), r.Workspace, r.SourceSHA256, v.Digest)
+	if err != nil {
+		return empty, blocked("frame_contract_unavailable")
+	}
+	args := append([]string{"video-produce", "-frozen-template-sha256", fp.Pin, "-expected-template-rule-sha256", v.Digest, "-source", r.SourcePath, "-output", r.OutputDir,
 		"-template-rule", r.Selection, "-template-rule-db", rules, "-model-dir", e.model, "-python", e.python,
 		"-execute", "-cuts", "autonomous", "-layout", "explain-semantic", "-director-skill"}, hf...)
+	if locked != nil {
+		args = append(args, "-frame-acceptance", spec, "-frame-acceptance-sha256", locked.Digest())
+	}
 	if err = e.run(ctx, r.Workspace, r.OutputDir, args, stage); err != nil {
 		return empty, err
 	}
 	if err = stage("verify"); err != nil {
 		return empty, err
 	}
-	result.FinalSHA256, err = verifyFinal(ctx, store, r.OutputDir, v)
+	result.FinalSHA256, err = verifyFinalBound(ctx, store, r.OutputDir, v, "", "", &result.Playback, fp)
 	if err != nil {
 		return empty, blocked("quality_not_accepted")
+	}
+	if locked != nil {
+		proof, err := locked.Verify(ctx, filepath.Join(r.OutputDir, "final.mp4"))
+		if err != nil || !proof.Passed || proof.Video != result.FinalSHA256 {
+			return empty, blocked("frame_contract_failed")
+		}
 	}
 	return result, nil
 }
@@ -234,7 +267,11 @@ func fileSHA(ctx context.Context, path string) (string, error) {
 }
 
 func verifiedBlob(ctx context.Context, store artifact.Store, ref artifact.Ref) ([]byte, error) {
-	if ref.Validate() != nil || ref.Size <= 0 || ref.Size > receiptLimit {
+	return verifiedBlobUpTo(ctx, store, ref, receiptLimit)
+}
+
+func verifiedBlobUpTo(ctx context.Context, store artifact.Store, ref artifact.Ref, limit int64) ([]byte, error) {
+	if ref.Validate() != nil || ref.Size <= 0 || ref.Size > limit {
 		return nil, errors.New("invalid receipt reference")
 	}
 	f, err := store.Open(ctx, ref)
@@ -264,13 +301,14 @@ type finalReport struct {
 	Failure              string                  `json:"failure"`
 	SkipAudio            bool                    `json:"caption_audio_review_skipped"`
 	TemplateCheck        artifact.Ref            `json:"template_check"`
+	RoughReview          artifact.Ref            `json:"roughcut_review"`
 	FinalReview          artifact.Ref            `json:"final_review"`
 	Rule                 artifact.Ref            `json:"resolved_template_rule"`
 	Steps                map[string]artifact.Ref `json:"step_outputs"`
 }
 
 func verifyFinal(ctx context.Context, store artifact.Store, output string, v templaterules.Resolved) (string, error) {
-	return verifyFinalBound(ctx, store, output, v, "", "")
+	return verifyFinalBound(ctx, store, output, v, "", "", nil)
 }
 
 // VerifyCandidateVideo uses the same delivery gate as Studio, with additional
@@ -279,10 +317,10 @@ func VerifyCandidateVideo(ctx context.Context, store artifact.Store, output stri
 	if !hashPattern.MatchString(sourceSHA) || !hashPattern.MatchString(skillSHA) || sourceSHA == v.TemplateSHA256 {
 		return "", errors.New("candidate verification requires an independent source and exact Skill digest")
 	}
-	return verifyFinalBound(ctx, store, output, v, sourceSHA, skillSHA)
+	return verifyFinalBound(ctx, store, output, v, sourceSHA, skillSHA, nil)
 }
 
-func verifyFinalBound(ctx context.Context, store artifact.Store, output string, v templaterules.Resolved, sourceSHA, skillSHA string) (string, error) {
+func verifyFinalBound(ctx context.Context, store artifact.Store, output string, v templaterules.Resolved, sourceSHA, skillSHA string, release *artifact.Ref, frozen ...FrozenProof) (string, error) {
 	bad := errors.New("missing, mismatched or unaccepted production receipt")
 	var r finalReport
 	f, err := os.Open(filepath.Join(output, "run.json"))
@@ -302,11 +340,15 @@ func verifyFinalBound(ctx context.Context, store artifact.Store, output string, 
 	}
 
 	var selected struct {
-		Rule templaterules.Resolved `json:"template_rule"`
+		Rule    templaterules.Resolved `json:"template_rule"`
+		Profile artifact.Ref           `json:"template_profile"`
 	}
 	b, err = verifiedBlob(ctx, store, r.Rule)
 	if err != nil || json.Unmarshal(b, &selected) != nil || selected.Rule.Verify() != nil || selected.Rule.Digest != v.Digest {
 		return "", bad
+	}
+	if err := VerifyFixedVideoHandoff(ctx, store, r.Steps, r.SourceSHA256, r.Rule, r.RoughReview, frozen...); err != nil {
+		return "", err
 	}
 	var step struct {
 		Render artifact.Ref `json:"render"`
@@ -318,8 +360,11 @@ func verifyFinalBound(ctx context.Context, store artifact.Store, output string, 
 	var record struct {
 		Plan    artifact.Ref `json:"plan"`
 		Receipt struct {
-			Status      string `json:"status"`
-			VideoSHA256 string `json:"video_sha256"`
+			Status      string                        `json:"status"`
+			VideoSHA256 string                        `json:"video_sha256"`
+			SourceSHA   string                        `json:"source_sha256"`
+			Music       *videoingest.MusicMixReceipt  `json:"background_music,omitempty"`
+			Narration   *videoingest.NarrationReceipt `json:"narration,omitempty"`
 		} `json:"receipt"`
 	}
 	b, err = verifiedBlob(ctx, store, step.Render)
@@ -327,34 +372,120 @@ func verifyFinalBound(ctx context.Context, store artifact.Store, output string, 
 		return "", bad
 	}
 	var editorial struct {
-		Reference artifact.Ref `json:"reference"`
-		Candidate artifact.Ref `json:"candidate"`
-		VideoSHA  string       `json:"video_sha256"`
+		Reference   artifact.Ref      `json:"reference"`
+		Candidate   artifact.Ref      `json:"candidate"`
+		VideoSHA    string            `json:"video_sha256"`
+		Development artifact.Ref      `json:"development"`
+		Scenes      []deliveryVerdict `json:"editorial"`
 	}
 	b, err = verifiedBlob(ctx, store, r.TemplateCheck)
 	expectedReference := artifact.Ref{SHA256: v.Evidence.SHA256, Size: v.Evidence.Size, MediaType: v.Evidence.MediaType}
+	if len(frozen) == 1 {
+		expectedReference = selected.Profile
+	}
 	if err != nil || json.Unmarshal(b, &editorial) != nil || editorial.Reference != expectedReference ||
 		record.Plan.Validate() != nil || editorial.Candidate != record.Plan || editorial.VideoSHA != record.Receipt.VideoSHA256 {
 		return "", bad
 	}
+	var edit stageEditingHandoff
+	var development struct {
+		Plan   artifact.Ref      `json:"plan"`
+		Render artifact.Ref      `json:"render"`
+		Scenes []deliveryVerdict `json:"editorial"`
+		Visual struct {
+			Passed   bool   `json:"passed"`
+			VideoSHA string `json:"video_sha256"`
+		} `json:"visual"`
+	}
+	if !readHandoff(ctx, store, record.Plan, &edit) || edit.Plan.SceneProgram == nil ||
+		!readHandoff(ctx, store, editorial.Development, &development) || development.Plan != record.Plan ||
+		development.Render != step.Render || !development.Visual.Passed || development.Visual.VideoSHA != editorial.VideoSHA {
+		return "", bad
+	}
+	if m := record.Receipt.Music; m != nil && (!m.Validate(editorial.VideoSHA, edit.Plan.Frames) || record.Receipt.Narration == nil || *record.Receipt.Narration != m.Narration) {
+		return "", bad
+	}
+	count := len(edit.Plan.SceneProgram.Scenes)
+	if !verifiedDeliveryVerdicts(development.Scenes, count) || !verifiedDeliveryVerdicts(editorial.Scenes, count) {
+		return "", bad
+	}
+	var pg struct {
+		Beats []struct {
+			First int `json:"first_cue"`
+			Last  int `json:"last_cue"`
+		} `json:"beats"`
+	}
+	if edit.Paragraph == nil || !readHandoff(ctx, store, *edit.Paragraph, &pg) {
+		return "", bad
+	}
+	var beats []storyplayback.Beat
+	next := 0
+	for _, b := range pg.Beats {
+		if b.First != next || b.Last < b.First || b.Last >= len(edit.Plan.Captions) {
+			return "", bad
+		}
+		beats = append(beats, storyplayback.Beat{Cue: b.First, Start: edit.Plan.Captions[b.First].StartFrame, End: edit.Plan.Captions[b.Last].EndFrame})
+		next = b.Last + 1
+	}
+	if next != len(edit.Plan.Captions) || len(beats) == 0 {
+		return "", bad
+	}
+	var accepted artifact.Ref
+	for i, scenes := range [][]deliveryVerdict{development.Scenes, editorial.Scenes} {
+		ref := scenes[0].Story
+		for _, scene := range scenes {
+			if scene.Story != ref || scene.StoryStatus != "pass" {
+				return "", bad
+			}
+		}
+		var story storyplayback.Receipt
+		if !readHandoff(ctx, store, ref, &story) || !story.Accepted(editorial.VideoSHA, edit.Plan.Frames, i == 1) || !story.MatchesBeats(beats) {
+			return "", bad
+		}
+		accepted = ref
+	}
 	var speech struct {
-		Render artifact.Ref `json:"render"`
-		Review struct {
-			Status string `json:"status"`
-		} `json:"review"`
+		Render     artifact.Ref                     `json:"render"`
+		Transcript artifact.Ref                     `json:"transcript"`
+		Review     videoingest.ExactNarrationReview `json:"review"`
 	}
 	b, err = verifiedBlob(ctx, store, r.FinalReview)
-	if err != nil || json.Unmarshal(b, &speech) != nil || speech.Render != step.Render || speech.Review.Status != "retained_text_agrees_with_output_asr" {
+	if err != nil || json.Unmarshal(b, &speech) != nil || speech.Render != step.Render {
+		return "", bad
+	}
+	var measuredSpeech struct {
+		SourceSHA string `json:"source_sha256"`
+	}
+	if !readHandoff(ctx, store, speech.Transcript, &measuredSpeech) {
+		return "", bad
+	}
+	switch speech.Review.Status {
+	case "retained_text_agrees_with_output_asr":
+		if measuredSpeech.SourceSHA != editorial.VideoSHA {
+			return "", bad
+		}
+	case videoingest.ExactNarrationStatus:
+		proof := speech.Review.Proof
+		if speech.Transcript != edit.Speech || measuredSpeech.SourceSHA != edit.Plan.SourceSHA256 || speech.Review.SourceSHA != measuredSpeech.SourceSHA || record.Receipt.SourceSHA != measuredSpeech.SourceSHA || speech.Review.VideoSHA != editorial.VideoSHA || record.Receipt.Narration == nil || *record.Receipt.Narration != proof || proof.Mode != "exact_aac_copy" || proof.Packets <= 0 || proof.TimeBase == "" || !hashPattern.MatchString(proof.PCMHash) {
+			return "", bad
+		}
+	default:
 		return "", bad
 	}
 	sum, err := fileSHA(ctx, final)
 	if err != nil || sum != record.Receipt.VideoSHA256 {
 		return "", bad
 	}
+	if release != nil {
+		*release = accepted
+	}
 	return sum, nil
 }
 
 func (e engine) run(ctx context.Context, dir, out string, args []string, stage func(string) error) error {
+	return e.runOutput(ctx, dir, out, args, stage, io.Discard)
+}
+func (e engine) runOutput(ctx context.Context, dir, out string, args []string, stage func(string) error, stdout io.Writer) error {
 	// Keep bounded private operator diagnostics outside the fresh output
 	// directory. They are never exposed through the Studio HTTP API.
 	path := filepath.Join(filepath.Dir(out), filepath.Base(out)+"."+args[0]+".stderr")
@@ -371,14 +502,14 @@ func (e engine) run(ctx context.Context, dir, out string, args []string, stage f
 	cmd.Dir = dir
 	cmd.WaitDelay = 3 * time.Second
 	for _, v := range os.Environ() {
-		if strings.HasPrefix(v, "AF_DECISION_REPLAY_") || strings.HasPrefix(v, "AF_RESOURCE2SKILL_") {
+		if strings.HasPrefix(v, "AF_STUDIO_FRAME_CONTRACTS=") || strings.HasPrefix(v, "AF_DECISION_REPLAY_") || strings.HasPrefix(v, "AF_RESOURCE2SKILL_") {
 			continue
 		}
 		cmd.Env = append(cmd.Env, v)
 	}
 	writer := &progressWriter{stage: stage, diagnostic: diagnostic, budget: 512 << 10, cancel: cancel}
 	cmd.Stderr = writer
-	cmd.Stdout = io.Discard
+	cmd.Stdout = stdout
 	if err := cmd.Run(); err != nil {
 		if writer.err != nil {
 			return writer.err
@@ -460,4 +591,15 @@ func (p *progressWriter) parse(line string) {
 		p.err = p.stage(customer)
 		p.last = customer
 	}
+}
+
+// VerifyPublishedPlayback rechecks the immutable review on every client read;
+// cached completed rows from before the policy cannot authorize a download.
+func VerifyPublishedPlayback(ctx context.Context, workspace string, ref artifact.Ref, sha string) bool {
+	if ref.Validate() != nil || !hashPattern.MatchString(sha) {
+		return false
+	}
+	store, err := artifact.NewFilesystem(filepath.Join(workspace, "rule-cas"), 64<<20)
+	var receipt storyplayback.Receipt
+	return err == nil && readHandoff(ctx, store, ref, &receipt) && receipt.Accepted(sha, receipt.Frames, true)
 }

@@ -60,3 +60,10 @@ WHEN NOT EXISTS (
   AND v.rule_sha=NEW.rule_sha AND v.skill_sha=NEW.skill_sha
 )
 BEGIN SELECT RAISE(ABORT,'template summary digest mismatch'); END;
+
+-- A completed record without exact-render continuous A/V approval is not downloadable.
+CREATE TABLE IF NOT EXISTS studio_playback_approvals (
+ project_id TEXT PRIMARY KEY REFERENCES studio_deliveries(project_id),
+ receipt_sha TEXT NOT NULL CHECK(length(receipt_sha)=64),
+ receipt_bytes INTEGER NOT NULL CHECK(receipt_bytes>0)
+);

@@ -12,20 +12,19 @@ import (
 
 func TestVideoPublicationHoldsUnverifiedASR(t *testing.T) {
 	for _, tc := range []struct {
-		status             string
-		skipAudio, blocked bool
-		want               string
+		status  string
+		blocked bool
+		want    string
 	}{
-		{"unverified_candidate_only", false, true, "candidate_source_asr_unverified"},
-		{"not_run_candidate_only_all_source_content_retained", false, true, "candidate_source_asr_unverified"},
-		{"legacy_asr_provenance_unverified", false, true, "candidate_source_asr_unverified"},
-		{"reviewed", true, true, "candidate_caption_audio_review_skipped"},
-		{"reviewed", false, false, ""},
-		{"", false, false, ""},
+		{"unverified_candidate_only", true, "candidate_source_asr_unverified"},
+		{"not_run_candidate_only_all_source_content_retained", true, "candidate_source_asr_unverified"},
+		{"legacy_asr_provenance_unverified", true, "candidate_source_asr_unverified"},
+		{"reviewed", false, ""},
+		{"", false, ""},
 	} {
-		report := localVideoRun{ASRReviewStatus: tc.status, CaptionAudioReviewSkipped: tc.skipAudio}
+		report := localVideoRun{ASRReviewStatus: tc.status}
 		if got := applyVideoPublicationHold(&report); got != tc.blocked || report.Status != tc.want || report.Final != "" {
-			t.Errorf("ASR status %q, skip %t: got %t, %+v", tc.status, tc.skipAudio, got, report)
+			t.Errorf("ASR status %q: got %t, %+v", tc.status, got, report)
 		}
 	}
 }

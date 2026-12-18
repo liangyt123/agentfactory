@@ -10,3 +10,12 @@ For a rhythm review, inspect continuous playback at the original speed if availa
 For the opt-in AgentFactory director, the runtime loads the referenced contract before scene selection in the existing request; return only the existing typed scene designs. Do not add a separate model call, invent clock data, or emit an extra response object.
 
 Use the [narrative enhancement Skill](../agentfactory-video-story/SKILL.md) to judge why each visual choice matters to the intended viewer.
+
+Same question: preserve an identifiable subject and composition, then add or
+change the one element that expresses the next spoken idea. Specify the
+approved cue/word that triggers the change and the end-exclusive frame when
+the old layer clears. Change of subject: a deliberate hard cut or clear
+presenter beat is often better than an unrelated carry. Change of caption
+alone does not justify a new frame or a claimed hard cut. Check real
+normal-speed phone playback around both sides; stills establish selected
+states, not the quality or continuity of the handoff.
