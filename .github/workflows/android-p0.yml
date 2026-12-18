@@ -1,0 +1,58 @@
+name: Android P0 emulator
+on:
+  push:
+    branches: [feat/android-app]
+    paths: ['android/**', '.github/workflows/android-p0.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-p0-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  emulator:
+    if: github.ref == 'refs/heads/feat/android-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
+        with:
+          gradle-version: '8.9'
+      - name: Build APKs with a generated 3-second test-only fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/src/androidTest/assets android/results
+          command -v ffmpeg || { sudo apt-get -q update && sudo apt-get -q install -y ffmpeg; }
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x240:rate=15 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 3 -c:v libx264 -preset veryfast -profile:v baseline -bf 0 -g 15 -pix_fmt yuv420p -c:a aac -avoid_negative_ts make_zero -movflags +faststart android/app/src/androidTest/assets/p0-source.mp4
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --console=plain 2>&1 | tee android/results/build.log
+      - name: Enable KVM on the hosted runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run complete Android UI round-trip on API 30
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: bash android/ci/emulator-p0.sh
+      - name: Preserve real results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-p0-${{ github.run_id }}-${{ github.run_attempt }}
+          path: android/results/
+          if-no-files-found: warn
+          retention-days: 14

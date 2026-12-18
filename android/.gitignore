@@ -1,0 +1,4 @@
+.gradle/
+**/build/
+local.properties
+app/src/androidTest/assets/p0-source.mp4
