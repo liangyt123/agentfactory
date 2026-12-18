@@ -22,7 +22,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      - name: Verify the runner's installed SDK command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p android/results
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          { ls -l "$manager" && "$manager" --version; } 2>&1 | tee android/results/sdk.log
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
       - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
         with:
           gradle-version: '8.9'
@@ -33,7 +40,7 @@ jobs:
           mkdir -p android/app/src/androidTest/assets android/results
           command -v ffmpeg || { sudo apt-get -q update && sudo apt-get -q install -y ffmpeg; }
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x240:rate=15 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 3 -c:v libx264 -preset veryfast -profile:v baseline -bf 0 -g 15 -pix_fmt yuv420p -c:a aac -avoid_negative_ts make_zero -movflags +faststart android/app/src/androidTest/assets/p0-source.mp4
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 2>&1 | tee -a android/results/sdk.log
           gradle -p android :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --console=plain 2>&1 | tee android/results/build.log
       - name: Enable KVM on the hosted runner
         run: |
