@@ -3,6 +3,11 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
     namespace 'io.agentfactory.mobile'
     compileSdk 35
+    sourceSets.main.jniLibs.srcDir rootProject.file('generated-native')
+    packaging.jniLibs {
+        useLegacyPackaging = true
+        keepDebugSymbols += ['**/libagentfactory.so']
+    }
     defaultConfig {
         applicationId 'io.agentfactory.mobile'
         minSdk 29

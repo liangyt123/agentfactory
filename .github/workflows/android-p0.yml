@@ -2,7 +2,7 @@ name: Android P0 emulator
 on:
   push:
     branches: [feat/android-app]
-    paths: ['android/**', '.github/workflows/android-p0.yml']
+    paths: ['android/**', '**.go', 'go.mod', 'go.sum', '.github/workflows/android-p0.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,6 +33,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
         with:
           gradle-version: '8.9'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Cross-compile AgentFactory's own Android executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'ndk;28.2.13676358' 2>&1 | tee -a android/results/sdk.log
+          bash android/ci/build-native.sh "$ANDROID_HOME/ndk/28.2.13676358" 2>&1 | tee android/results/native-build.log
       - name: Build APKs with a generated 3-second test-only fixture
         shell: bash
         run: |
@@ -42,6 +52,11 @@ jobs:
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x240:rate=15 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 3 -c:v libx264 -preset veryfast -profile:v baseline -bf 0 -g 15 -pix_fmt yuv420p -c:a aac -avoid_negative_ts make_zero -movflags +faststart android/app/src/androidTest/assets/p0-source.mp4
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 2>&1 | tee -a android/results/sdk.log
           gradle -p android :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --console=plain 2>&1 | tee android/results/build.log
+      - name: Record the actual installed-code APK entries
+        run: |
+          set -euo pipefail
+          cp android/app/build/outputs/apk/debug/app-debug.apk android/results/agentfactory-debug.apk
+          python3 android/ci/verify-native.py android/results/agentfactory-debug.apk android/generated-native | tee android/results/apk-native.json
       - name: Enable KVM on the hosted runner
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

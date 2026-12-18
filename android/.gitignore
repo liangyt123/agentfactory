@@ -2,3 +2,5 @@
 **/build/
 local.properties
 app/src/androidTest/assets/p0-source.mp4
+generated-native/
+results/

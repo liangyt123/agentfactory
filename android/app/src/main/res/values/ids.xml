@@ -3,4 +3,5 @@
     <item type="id" name="export_video"/>
     <item type="id" name="reopen_video"/>
     <item type="id" name="preview_status"/>
+    <item type="id" name="import_subtitles"/>
 </resources>

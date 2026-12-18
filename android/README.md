@@ -7,3 +7,9 @@
 入口：`.github/workflows/android-p0.yml`。使用 JDK 17、Gradle 8.9、Android Gradle Plugin 8.7.3、Android SDK 35。GitHub Actions 制作测试样本与 APK 后在模拟器执行 `bash android/ci/emulator-p0.sh`。分支推送自动触发，使用只读仓库权限。仅以对应 SHA 的真实模拟器运行作为结果；本文档不是验收证据。
 
 下载该 run 的 `android-p0-<run_id>-<attempt>`：成功时有 instrumentation.txt、device-receipt.json、host-verification.json 和导出 MP4；失败时已进行的步骤保留 build.log、设备日志和可获取的现场截图。缺少设备回执、输出文件、有效测试数或主机校验，均不能算 P0 通过。
+
+## APK 内置 AgentFactory：离线字幕摄取
+
+在 App 点「导入并校验字幕」，依次选择 UTF-8 SRT 和配套转录 JSON（与根 CLI `-srt ... -json ...` 相同的输入约束，各限 1 MiB）。Android 把两份输入放入临时私有目录，调用 APK 安装目录中的原生 AgentFactory 进程，采用 Go 工作流已有的字幕摄取：校验条数、内容、起止时点和对齐，生成源哈希及时间轴清单。仅在成功时写入 App 私有清单；错误显示根 CLI 返回的原因，不改写上一次成功清单。无需服务、网络权限、FFmpeg 或模型；不生成字幕，也不执行后续剪辑。
+
+CI 固定 NDK，将同一提交的完整 AgentFactory 根 CLI 交叉编译为 Android PIE（x86_64、arm64-v8a），按 APK 原生代码路径打包，未从可写目录加载或执行代码。仅 x86_64 在 API 30 模拟器实跑；arm64-v8a 本轮仅交叉构建及 APK 校验。用例关闭网络，真实 App 按钮运行两条字幕正例及一个时间不符反例；CI 校验 App 调用的原生文件 SHA-256 与 APK 条目一致。报告另含 APK、字幕清单、设备回执和校验结果。不要把本轮当作离线 Whisper 或 WorkBuddy 验收。

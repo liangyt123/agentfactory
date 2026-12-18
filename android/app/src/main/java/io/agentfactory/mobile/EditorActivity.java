@@ -17,14 +17,17 @@ import java.util.concurrent.Executors;
 
 public final class EditorActivity extends Activity {
     private static final int PICK_VIDEO = 1;
+    private static final int PICK_SRT = 2;
+    private static final int PICK_TRANSCRIPT = 3;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout controls;
     private FrameLayout screen;
     private TextView status;
-    private Button pick, export, reopen;
+    private Button pick, export, reopen, subtitles;
+    private Uri pendingSrt;
     private VideoView player;
     private Uri input, lastExport;
-    private boolean exporting;
+    private boolean exporting, ingesting;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -37,6 +40,13 @@ public final class EditorActivity extends Activity {
         });
         export = button(R.id.export_video, "导出到系统相册", this::export);
         reopen = button(R.id.reopen_video, "重新打开导出文件", () -> preview(lastExport, true));
+        subtitles = button(R.id.import_subtitles, "导入并校验字幕", () -> {
+            pendingSrt = null;
+            chooseSubtitle(PICK_SRT);
+        });
+        if (state != null && state.getString("pending_srt") != null) {
+            pendingSrt = Uri.parse(state.getString("pending_srt"));
+        }
         status = new TextView(this);
         status.setId(R.id.preview_status);
         controls.addView(status);
@@ -59,12 +69,65 @@ public final class EditorActivity extends Activity {
         return b;
     }
 
+    private void chooseSubtitle(int request) {
+        Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        open.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildRootUri("com.android.providers.downloads.documents", "downloads"));
+        status.setText(request == PICK_SRT ? "请选择 SRT 字幕" : "请选择配套转录 JSON");
+        startActivityForResult(open, request);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (pendingSrt != null) out.putString("pending_srt", pendingSrt.toString());
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == PICK_VIDEO && result == RESULT_OK && data != null && data.getData() != null) {
             input = data.getData();
             preview(input, false);
+        } else if (request == PICK_SRT || request == PICK_TRANSCRIPT) {
+            Uri selected = result == RESULT_OK && data != null ? data.getData() : null;
+            if (selected == null) {
+                pendingSrt = null;
+                status.setText("已取消字幕导入");
+            } else if (request == PICK_SRT) {
+                pendingSrt = selected;
+                chooseSubtitle(PICK_TRANSCRIPT);
+            } else if (pendingSrt != null) {
+                Uri srt = pendingSrt;
+                pendingSrt = null;
+                ingestSubtitles(srt, selected);
+            }
         }
+    }
+
+    private void ingestSubtitles(Uri srt, Uri transcript) {
+        ingesting = true;
+        subtitles.setEnabled(false);
+        pick.setEnabled(false);
+        export.setEnabled(false);
+        reopen.setEnabled(false);
+        status.setText("正在离线校验字幕");
+        worker.execute(() -> {
+            String message;
+            try {
+                int count = SubtitleInventory.run(getApplicationContext(), srt, transcript);
+                message = "字幕校验通过：" + count + " 条";
+            } catch (Exception e) {
+                message = "字幕校验失败：" + e.getMessage();
+            }
+            String result = message;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                ingesting = false;
+                subtitles.setEnabled(true);
+                pick.setEnabled(true);
+                export.setEnabled(input != null && !exporting && !ingesting);
+                reopen.setEnabled(lastExport != null);
+                status.setText(result);
+            });
+        });
     }
 
     private void preview(Uri uri, boolean exported) {
@@ -83,7 +146,7 @@ public final class EditorActivity extends Activity {
         current.setOnInfoListener((mp, what, extra) -> {
             if (current == player && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                 status.setText(exported ? "导出视频已出画" : "导入视频已出画");
-                export.setEnabled(input != null && !exporting);
+                export.setEnabled(input != null && !exporting && !ingesting);
             }
             return false;
         });
@@ -100,6 +163,7 @@ public final class EditorActivity extends Activity {
     private void export() {
         if (input == null || exporting) return;
         exporting = true;
+        subtitles.setEnabled(false);
         pick.setEnabled(false);
         export.setEnabled(false);
         reopen.setEnabled(false);
@@ -119,6 +183,7 @@ public final class EditorActivity extends Activity {
     private void finishExport(Uri saved, Exception error) {
         if (isDestroyed()) return;
         exporting = false;
+        subtitles.setEnabled(true);
         pick.setEnabled(true);
         export.setEnabled(input != null);
         if (saved != null) lastExport = saved;
