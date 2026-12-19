@@ -6,6 +6,7 @@ import (
 	"image/jpeg"
 	"io"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/liangyt123/agentfactory/fineassets"
@@ -68,7 +69,7 @@ func readNativeVisualSkillFixtures(t *testing.T) nativeVisualSkillFixtures {
 	if d.Decode(&extra) != io.EOF || s.Schema != "agentfactory.native-visual-skill-fixtures/v1" ||
 		s.Scope != "native_phone_presenter_and_document_layout" || !s.Dummy || !s.Witness.NeedsReal || s.Witness.Detection ||
 		s.Witness.Resolution.Width != 360 || s.Witness.Resolution.Height != 640 ||
-		s.Witness.Animations != "ordered_interval" || len(s.Witness.Checkpoints) != 6 {
+		s.Witness.Animations != "ordered_interval" || !slices.Equal(s.Witness.Checkpoints, []string{"lead_before", "lead_on", "row_before", "row_on", "stable_hold", "exit_after"}) {
 		t.Fatal("the director's machine fixtures no longer describe bounded native phone evidence")
 	}
 	return s
