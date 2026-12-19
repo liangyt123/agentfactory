@@ -41,3 +41,9 @@ cases:
     contract: exact two reviewed illustrations support a single native camera/scene; a stable left hierarchy and independently measured heading, destination and route must survive; no unresolved original content or state may survive the exclusive cut
     limit: approved labels and reviewed topology are scoped to the two source states, not autonomous schematic recognition
     regression: TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit
+  - id: physical-presence-not-neon
+    symptom: the first native route was continuous but still read as a flat control panel floating in empty space
+    cause: a centerline and largely uniform background do not establish object depth, surface contact, or a near layer
+    contract: bind a conceptual mounted hero group to a beveled deck under fixed key light and foreground occlusion; verify actual phone frames and reject a working path without the grounded stage
+    limit: decoded named material witnesses are not a formal aesthetic score or evidence of physical product footage
+    regressions: [TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit, TestNativeRouteStoryboardTextureContractUsesDecodedMaterialWitnesses]

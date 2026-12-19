@@ -216,6 +216,9 @@ func VerifyNativeRoutePixels(ctx context.Context, ffmpeg, path string, p Editing
 		if waitErr := cmd.Wait(); err != nil || waitErr != nil {
 			return nil, errors.Join(err, waitErr)
 		}
+		if err := verifyRouteTexture(ctx, ffmpeg, path, d); err != nil {
+			return nil, err
+		}
 		for _, q := range p.PrivateImageRanges[i : i+2] {
 			a := p.Assets[q.Asset-1]
 			obs = append(obs, fineassets.Observation{ID: a.ID, SHA: a.SHA, Frame: (q.Start + q.End) / 2, Passed: true})

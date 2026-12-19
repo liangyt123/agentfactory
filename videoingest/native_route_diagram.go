@@ -27,6 +27,21 @@ type NativeRouteSpec struct {
 	Inputs     [2]string        `json:"common_inputs" yaml:"common_inputs"`
 	Section    string           `json:"section" yaml:"section"`
 	Disclaimer string           `json:"disclaimer" yaml:"disclaimer"`
+	Texture    RouteTexture     `json:"texture" yaml:"texture"`
+}
+
+type RouteTexture struct {
+	Hero       string `json:"hero" yaml:"hero"`
+	Surface    string `json:"surface" yaml:"surface"`
+	Foreground string `json:"foreground" yaml:"foreground"`
+	Light      string `json:"light" yaml:"light"`
+}
+
+func SchematicExhibitTexture() RouteTexture {
+	return RouteTexture{
+		Hero: "schematic-mounted-ceramic-modules", Surface: "beveled-deck-on-shared-bench",
+		Foreground: "soft-foreground-occlusion", Light: "fixed-overhead-key",
+	}
 }
 
 type NativeRouteLabel struct {
@@ -47,7 +62,7 @@ type NativeRouteDiagram struct {
 
 func (s NativeRouteSpec) Validate() error {
 	okText := func(x string, n int) bool { return evidenceText(x, n) && !strings.ContainsAny(x, "<>&") }
-	if s.Schema != nativeRouteSchema || !nativeRouteSHA.MatchString(s.Roughcut) ||
+	if s.Schema != nativeRouteSchema || s.Texture != SchematicExhibitTexture() || !nativeRouteSHA.MatchString(s.Roughcut) ||
 		!evidenceText(s.Family, 48) || !okText(s.Section, 12) || !okText(s.Disclaimer, 28) ||
 		s.Inputs[0] == s.Inputs[1] || !okText(s.Inputs[0], 8) || !okText(s.Inputs[1], 8) ||
 		s.Before.ImageSHA == s.After.ImageSHA || s.Before.Heading == s.After.Heading || s.Before.Focus == s.After.Focus {
@@ -107,17 +122,18 @@ func diagramText(b *strings.Builder, x, y, size, weight int, color, text string)
 }
 
 func diagramSVGFrame(b *strings.Builder, w, h int, color string) {
-	fmt.Fprintf(b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %[1]d %[2]d" font-family="Noto Sans CJK SC,sans-serif"><rect width="100%%" height="100%%" fill="%s"/>`, w, h, color)
+	fmt.Fprintf(b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %[1]d %[2]d" font-family="Noto Sans CJK SC,sans-serif"><defs><linearGradient id="deck" x2="0" y2="1"><stop stop-color="#253741"/><stop offset=".53" stop-color="%s"/><stop offset="1" stop-color="#18262E"/></linearGradient><linearGradient id="porcelain" x2="0" y2="1"><stop stop-color="#8C9AA0"/><stop offset=".13" stop-color="#52646D"/><stop offset=".44" stop-color="#344751"/><stop offset="1" stop-color="#293940"/></linearGradient><linearGradient id="pin"><stop stop-color="#514637"/><stop offset=".47" stop-color="#DFCAA0"/><stop offset="1" stop-color="#645747"/></linearGradient><pattern id="textile" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 1h8M1 5h6" stroke="#A2B4BA" opacity=".075"/><path d="M0 3h8" stroke="#03080D" opacity=".20"/></pattern></defs><rect width="100%%" height="100%%" fill="url(#deck)"/><rect width="100%%" height="100%%" fill="url(#textile)"/>`, w, h, color)
 }
 
 func (d NativeRouteDiagram) leftSVG() string {
 	var b strings.Builder
 	diagramSVGFrame(&b, nativeRouteLeft.W, nativeRouteLeft.H, "#102A33")
-	b.WriteString(`<path d="M0 365h324M0 374h324M324 193h-70" fill="none" stroke="#2D515D" stroke-width="2"/><path d="M180 115h45l39 78-39 80h-45M265 193h59" fill="none" stroke="#73B2AF" stroke-width="5"/><path d="M275 146v94m14-82v70m14-55v40" stroke="#55A5A1" stroke-width="3"/>`)
+	b.WriteString(`<path d="M0 366h324m0 8H0" fill="none" stroke="#415965" stroke-width="2"/><path d="M176 115h49l39 78-39 80h-49m88-80h60" fill="none" stroke="#0C141B" stroke-width="15" stroke-linejoin="round"/><path d="M176 113h49l39 78-39 80h-49m88-80h60" fill="none" stroke="#8EABA8" stroke-width="4" stroke-linejoin="round"/><path d="M265 186h59" stroke="#B1C3BE" stroke-width="2" opacity=".4"/><path d="M277 146v94m13-82v70m13-55v40" stroke="#577D89" stroke-width="3"/><path d="M278 147v22m13-14v14m13-3v10" stroke="#A1B0B9" stroke-width="2"/>`)
 	for i, input := range d.Spec.Inputs {
 		y := 73 + 162*i
-		fmt.Fprintf(&b, `<path d="M14 %[1]dv57m-8-45h14m-14 16h14m-14 16h14m-14 16h14m171-57v57m-7-45h14m-14 16h14m-14 16h14m-14 16h14" fill="none" stroke="#578E90" stroke-width="2"/><rect x="21" y="%[1]d" width="157" height="76" rx="8" fill="#173A42" stroke="#7ECFC1" stroke-width="3"/><path d="M33 %[2]dh130" stroke="#477C7F" stroke-width="2"/>`, y, y+64)
-		diagramText(&b, 35, y+46, 27, 680, d.Palette.Primary, input)
+		fmt.Fprintf(&b, `<g transform="translate(20 %d)"><path d="M-4 20L12 13H159L171 26V85L161 99H16L0 86z" fill="#0A0E15" opacity=".7"/><path d="M-13 24h29m-29 16h29m-29 16h29m-29 16h29m142-48h29m-29 16h29m-29 16h29m-29 16h29" stroke="url(#pin)" stroke-width="6"/><path d="M0 9L10 0H158L172 14V85L162 95H9L0 84z" fill="#162029" stroke="#080E16" stroke-width="2"/><path d="M3 7L13 0H158L171 13V72L159 83H11L3 72z" fill="url(#porcelain)" stroke="#B9C5C8" stroke-width="2"/><path d="M10 14H159M15 75h140" stroke="#C6D5D6" opacity=".4"/><path d="M130 16h23m-9-4v14m-5-3h15" stroke="#B6D8D6" opacity=".35"/><circle cx="17" cy="15" r="4" fill="#273942" stroke="#C5C3A2"/>`, y)
+		diagramText(&b, 21, 50, 27, 690, d.Palette.Primary, input)
+		b.WriteString("</g>")
 	}
 	b.WriteString("</svg>")
 	return b.String()
@@ -126,7 +142,7 @@ func (d NativeRouteDiagram) leftSVG() string {
 func (d NativeRouteDiagram) rightSVG(after bool, step int64) string {
 	var b strings.Builder
 	diagramSVGFrame(&b, nativeRouteRight.W, nativeRouteRight.H, "#102A33")
-	b.WriteString(`<path d="M0 365h312M0 374h312" fill="none" stroke="#2D515D" stroke-width="2"/>`)
+	b.WriteString(`<path d="M0 366h312M0 374h312" fill="none" stroke="#415965" stroke-width="2"/><path d="M8 12l284 0 15 17v56l-14 12H9L0 85V27z" fill="#121E27" stroke="#84999D" stroke-width="2"/><path d="M10 15h278M9 90h281" stroke="#4B646C" stroke-width="2"/><path d="M4 267l285 0 15 17v68l-13 8H11L4 347z" fill="#132028" stroke="#607B80" stroke-width="2"/><path d="M15 272h274m-272 82h268" stroke="#334F58" stroke-width="2"/><path d="M2 186h62l17 9h40" fill="none" stroke="#9DAFB3" opacity=".14" stroke-width="5"/><circle cx="20" cy="25" r="3" fill="#768D95"/><circle cx="291" cy="84" r="3" fill="#7D9295"/>`)
 	label, color, lane := d.Spec.Before, diagramRouteBefore, "M0 193H49Q65 193 75 176L110 134H282"
 	w := 312
 	nodeY := 119
@@ -139,7 +155,7 @@ func (d NativeRouteDiagram) rightSVG(after bool, step int64) string {
 	}
 	// A real route geometry change, not an accent below an old card. The
 	// same native board clips the live path's visible extent for each frame.
-	fmt.Fprintf(&b, `<defs><clipPath id="path-reveal"><rect width="%d" height="400"/></clipPath></defs><path d="%s" clip-path="url(#path-reveal)" fill="none" stroke="%s" stroke-width="8" stroke-linecap="round"/><circle cx="283" cy="%d" r="11" fill="#102A33" stroke="%s" stroke-width="4"/>`, w, lane, color, nodeY+15, color)
+	fmt.Fprintf(&b, `<defs><clipPath id="path-reveal"><rect width="%d" height="400"/></clipPath></defs><path d="%s" fill="none" stroke="#0B161D" stroke-width="19" stroke-linecap="round"/><path d="%s" fill="none" stroke="#6B7D84" stroke-width="13" stroke-linecap="round" opacity=".58"/><path d="%s" clip-path="url(#path-reveal)" fill="none" stroke="%s" stroke-width="8" stroke-linecap="round"/><circle cx="283" cy="%d" r="15" fill="#142027" stroke="#A6BEC1" stroke-width="2"/><circle cx="283" cy="%[6]d" r="9" fill="#172E37" stroke="%s" stroke-width="4"/>`, w, lane, lane, lane, color, nodeY+15, color)
 	for i := 0; i < 3; i++ {
 		fmt.Fprintf(&b, `<path d="M%d %dh7" stroke="#2D515D" stroke-width="2"/>`, 250+13*i, 337)
 	}
@@ -152,11 +168,18 @@ func (d NativeRouteDiagram) rightSVG(after bool, step int64) string {
 	return b.String()
 }
 
+func (d NativeRouteDiagram) stageSVG() string {
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1280" width="720" height="1280" font-family="Noto Sans CJK SC,sans-serif"><defs><radialGradient id="stage-ambient" cx=".5" cy=".43" r=".71"><stop stop-color="#27404B"/><stop offset="1" stop-color="#101722"/></radialGradient><radialGradient id="stage-light"><stop stop-color="#B1D8D7" stop-opacity=".36"/><stop offset=".48" stop-color="#6C9AA9" stop-opacity=".16"/><stop offset="1" stop-color="#42566E" stop-opacity="0"/></radialGradient><linearGradient id="bench" x2="0" y2="1"><stop stop-color="#111B24"/><stop offset=".12" stop-color="#3B484D"/><stop offset=".29" stop-color="#223239"/><stop offset="1" stop-color="#111C26"/></linearGradient><linearGradient id="bevel" x2="0" y2="1"><stop stop-color="#91A6AA"/><stop offset=".16" stop-color="#465E68"/><stop offset=".49" stop-color="#243740"/><stop offset="1" stop-color="#17212B"/></linearGradient><filter id="distance-blur"><feGaussianBlur stdDeviation="9"/></filter><filter id="footprint"><feGaussianBlur stdDeviation="15"/></filter></defs><rect width="720" height="1280" fill="url(#stage-ambient)"/><g opacity=".67" filter="url(#distance-blur)"><path d="M-60 71h190v760H-60zM592 68h174v751H592z" fill="#131E2A"/><path d="M5 114h38v610H5zm59 0h14v552H64zm570 0h54v590h-54zm72 21h23v542h-23z" fill="#344855"/><path d="M172 120h376L669 770H73z" fill="#253744"/><path d="M277 54h166l22 38H252z" fill="#17212B"/><ellipse cx="360" cy="100" rx="100" ry="22" fill="#9ABCB8" opacity=".58"/></g><path d="M248 116H470L720 794H0z" fill="url(#stage-light)"/><path d="M0 670h720v353H0z" fill="url(#bench)"/><path d="M0 801h720M0 923h720M47 670l-116 340m646-340 127 340" stroke="#293D45" opacity=".74" fill="none"/><ellipse cx="365" cy="850" rx="357" ry="71" fill="#070D14" opacity=".88" filter="url(#footprint)"/><path d="M36 399h648l22 398-45 103H51L9 806z" fill="#121B25"/><path d="M41 398h638l18 394-37 86H54l-36-80z" fill="url(#bevel)" stroke="#ADBDC3" stroke-width="2"/><path d="M41 408h638l10 392-45 38H76l-45-42z" fill="#304750" stroke="#657D85" stroke-width="3"/><path d="M34 809l42 32h568l47-34-24 76-27 26H73l-28-27z" fill="url(#bevel)" stroke="#667C83" stroke-width="2"/><path d="M70 871h581m-574 26h565" stroke="#C1CAC4" opacity=".42" fill="none"/><path d="M51 410h614m-618 419h618" stroke="#ACC0BD" opacity=".7" fill="none"/><g fill="#738A94" stroke="#17212B"><circle cx="53" cy="408" r="6"/><circle cx="664" cy="411" r="6"/><circle cx="56" cy="823" r="6"/><circle cx="662" cy="824" r="6"/></g><g filter="url(#distance-blur)" opacity=".87"><path d="M-18 985l107-66 133 41v130H-18z" fill="#090F1A"/><path d="M741 971l-91-58-91 45 6 128h176z" fill="#0B1420"/><path d="M-15 979l104-49 114 34m542 8-94-47-74 32" fill="none" stroke="#557078" stroke-width="5" opacity=".63"/></g>`)
+	diagramText(&b, 53, 379, 35, 700, d.Palette.Primary, d.Spec.Section)
+	diagramText(&b, 45, 885, 24, 540, d.Palette.Body, d.Spec.Disclaimer)
+	b.WriteString("</svg>")
+	return b.String()
+}
+
 func compileNativeRouteDiagram(b *strings.Builder, d NativeRouteDiagram) {
-	fmt.Fprintf(b, `<div id="native-route-stage" class="clip" data-start="%s" data-duration="%s" data-track-index="43" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:1;background:radial-gradient(ellipse at 50%% 43%%,#27404B,#101722 71%%)"><svg viewBox="0 0 720 1280" width="720" height="1280" font-family="Noto Sans CJK SC,sans-serif"><path d="M0 843h720v169H0z" fill="#121E2B"/><path d="M40 400h640v432H40z" fill="#102A33" stroke="#517579" stroke-width="2"/><path d="M40 832h640l34 61H6z" fill="#133441" stroke="#41636A" stroke-width="2"/><path d="M6 893h708l-22 30H29z" fill="#111F30"/><path d="M28 923h664M0 957h720M164 923l-78 74m470-74 78 74" stroke="#274451" fill="none"/><path d="M58 385h604M58 392h604" stroke="#405861" fill="none"/>`, hfSeconds(d.Start), hfSeconds(d.End-d.Start))
-	diagramText(b, 53, 379, 35, 700, d.Palette.Primary, d.Spec.Section)
-	diagramText(b, 45, 885, 24, 540, d.Palette.Body, d.Spec.Disclaimer)
-	b.WriteString("</svg></div>")
+	fmt.Fprintf(b, `<div id="native-route-stage" class="clip" data-start="%s" data-duration="%s" data-track-index="43" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:1">%s</div>`,
+		hfSeconds(d.Start), hfSeconds(d.End-d.Start), d.stageSVG())
 	clip := func(id, svg string, box SceneBox, start, end int64, track int) {
 		fmt.Fprintf(b, `<img id="%s" class="clip" aria-hidden="true" src="data:image/svg+xml;base64,%s" data-layout-allow-overlap="true" data-start="%s" data-duration="%s" data-track-index="%d" style="left:%dpx;top:%dpx;width:%dpx;height:%dpx;z-index:21">`,
 			id, base64.StdEncoding.EncodeToString([]byte(svg)), hfSeconds(start), hfSeconds(end-start), track, box.X, box.Y, box.W, box.H)

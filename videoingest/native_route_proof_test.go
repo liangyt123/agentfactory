@@ -8,13 +8,16 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/liangyt123/agentfactory/fineassets"
 	"github.com/liangyt123/agentfactory/templaterules"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit(t *testing.T) {
@@ -26,7 +29,7 @@ func TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit(t *testing.T
 	d := NativeRouteDiagram{
 		Spec: NativeRouteSpec{
 			Schema: nativeRouteSchema, Roughcut: strings.Repeat("a", 64), Family: "explanatory-route",
-			Section: "供给观测", Inputs: [2]string{"光学元件", "传感元件"}, Disclaimer: "概念示意·非实测数据",
+			Section: "供给观测", Inputs: [2]string{"光学元件", "传感元件"}, Disclaimer: "概念示意·非实测数据", Texture: SchematicExhibitTexture(),
 			Before: NativeRouteLabel{ImageSHA: strings.Repeat("b", 64), Heading: "集中供给", Focus: "需求增多", Note: "需求端解释"},
 			After:  NativeRouteLabel{ImageSHA: strings.Repeat("c", 64), Heading: "本地承接", Focus: "地区协同", Note: "仅示意方向"},
 		},
@@ -63,9 +66,13 @@ func TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit(t *testing.T
 		}
 		return im
 	}
-	paint := func(left, right image.Image) []byte {
+	ground := raster(d.stageSVG())
+	paint := func(left, right image.Image, texture bool) []byte {
 		frame := image.NewRGBA(image.Rect(0, 0, 720, 1280))
 		draw.Draw(frame, frame.Bounds(), image.NewUniform(color.RGBA{16, 23, 34, 255}), image.Point{}, draw.Src)
+		if texture {
+			draw.Draw(frame, frame.Bounds(), ground, image.Point{}, draw.Src)
+		}
 		for _, x := range []struct {
 			box SceneBox
 			im  image.Image
@@ -84,21 +91,23 @@ func TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit(t *testing.T
 		return b.Bytes()
 	}
 	left := raster(d.leftSVG())
-	clear := paint(nil, nil)
-	before := paint(left, raster(d.rightSVG(false, 0)))
+	clear := paint(nil, nil, false)
+	before := paint(left, raster(d.rightSVG(false, 0)), true)
 	var steps [][]byte
 	for i := int64(0); i <= d.Entry; i++ {
-		steps = append(steps, paint(left, raster(d.rightSVG(true, i))))
+		steps = append(steps, paint(left, raster(d.rightSVG(true, i)), true))
 	}
-	missingLeft := paint(nil, raster(d.rightSVG(true, d.Entry)))
-	firstNoFlow := paint(left, raster(d.rightSVG(true, 0)))
+	missingLeft := paint(nil, raster(d.rightSVG(true, d.Entry)), true)
+	firstNoFlow := paint(left, raster(d.rightSVG(true, 0)), true)
+	flatStage := paint(left, raster(d.rightSVG(false, 0)), false)
 	for _, tc := range []struct {
 		name, errorText string
 	}{{"unchanged camera, earned route and clear", ""},
 		{"before the spoken cue", "wrong spoken state"},
 		{"replace the whole card", "stable original object hierarchy"},
 		{"keep a fixed highlight instead of route growth", "physically advance"},
-		{"leak at first clean frame", "remains visible"}} {
+		{"leak at first clean frame", "remains visible"},
+		{"flat card and correct line without physical stage", "missing deck surface"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var parts []io.Reader
 			for n := int64(0); n < p.Frames; n++ {
@@ -116,6 +125,9 @@ func TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit(t *testing.T
 				}
 				if tc.name == "keep a fixed highlight instead of route growth" && n == d.Switch+2 {
 					b = firstNoFlow
+				}
+				if tc.name == "flat card and correct line without physical stage" && n == d.Start {
+					b = flatStage
 				}
 				if tc.name == "leak at first clean frame" && n == d.End {
 					b = steps[d.Entry]
@@ -138,5 +150,42 @@ func TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit(t *testing.T
 				t.Fatalf("expected substantive decoded failure %q, got %v", tc.errorText, err)
 			}
 		})
+	}
+}
+
+func TestNativeRouteStoryboardTextureContractUsesDecodedMaterialWitnesses(t *testing.T) {
+	raw, err := os.ReadFile("../.agents/skills/agentfactory-video-storyboard/references/native-route-texture-contract.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Schema    string
+		Scope     string
+		Authoring struct {
+			Texture    RouteTexture `yaml:"texture"`
+			Invariants []string     `yaml:"invariant_layers"`
+		}
+		Witnesses []string `yaml:"decoded_phone_witnesses"`
+		Review    struct {
+			CheckAt  []string `yaml:"check_at"`
+			Negative string
+		} `yaml:"reference_review"`
+	}
+	if err := yaml.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Schema != "agentfactory.storyboard-route-texture/v1" || c.Scope != "approved_conceptual_native_route" ||
+		c.Authoring.Texture != SchematicExhibitTexture() ||
+		!slices.Equal(c.Authoring.Invariants, []string{"camera", "hero", "surface", "foreground", "far_wall", "key_light"}) ||
+		!slices.Equal(c.Review.CheckAt, []string{"establishment", "keyword_change", "first_clear_frame"}) ||
+		c.Review.Negative != "flat_card_and_correct_line_without_physical_stage" {
+		t.Fatal("storyboard must require a source-grounded physical object, not a shape-only score")
+	}
+	probes := make([]string, 0, len(routeTextureProbes))
+	for _, probe := range routeTextureProbes {
+		probes = append(probes, probe.name)
+	}
+	if !slices.Equal(c.Witnesses, probes) {
+		t.Fatal("authored texture contract does not match the actual decoder acceptance checks")
 	}
 }
