@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -12,22 +13,11 @@ import (
 // Check the actual kernel namespace and FDs; neither an environmental flag
 // nor a missing PID 1 link is accepted as evidence on its own.
 func isolatedReviewNetwork() bool {
-	devs, err := net.Interfaces()
-	if err != nil || len(devs) != 1 || devs[0].Flags&net.FlagLoopback == 0 {
+	if !reviewInterfacesIsolated() {
 		return false
-	}
-	addresses, err := devs[0].Addrs()
-	if err != nil {
-		return false
-	}
-	for _, addr := range addresses {
-		ip, _, err := net.ParseCIDR(addr.String())
-		if err != nil || !ip.IsLoopback() {
-			return false
-		}
 	}
 	routes, err := os.ReadFile("/proc/net/route")
-	if err != nil || len(strings.Split(strings.TrimSpace(string(routes)), "\n")) != 1 {
+	if err != nil || !noIPv4Route(string(routes)) {
 		return false
 	}
 	ipv6, err := os.ReadFile("/proc/net/ipv6_route")
@@ -64,6 +54,60 @@ func isolatedReviewNetwork() bool {
 	return reviewNetworkOwnedBySelfUserNS()
 }
 
+func reviewInterfacesIsolated() bool {
+	devs, err := net.Interfaces()
+	if err != nil {
+		// Some stricter hosts disable socket(AF_NETLINK), even for an
+		// owned private namespace. Require its nsfs identity independently
+		// before using the kernel's per-process procfs projections.
+		if !errors.Is(err, syscall.EACCES) && !errors.Is(err, syscall.EPERM) || !reviewNetworkOwnedBySelfUserNS() {
+			return false
+		}
+		device, e1 := os.ReadFile("/proc/self/net/dev")
+		fib, e2 := os.ReadFile("/proc/self/net/fib_trie")
+		ip6, e3 := os.ReadFile("/proc/self/net/if_inet6")
+		return e1 == nil && e2 == nil && (e3 == nil || os.IsNotExist(e3)) && freshProcNetwork(string(device), string(fib), string(ip6))
+	}
+	if len(devs) != 1 || devs[0].Flags&net.FlagLoopback == 0 {
+		return false
+	}
+	addresses, err := devs[0].Addrs()
+	if err != nil {
+		return false
+	}
+	for _, addr := range addresses {
+		ip, _, err := net.ParseCIDR(addr.String())
+		if err != nil || !ip.IsLoopback() {
+			return false
+		}
+	}
+	return true
+}
+
+func freshProcNetwork(dev, fib, ip6 string) bool {
+	lines := strings.Split(strings.TrimSpace(dev), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(strings.TrimSpace(lines[0]), "Inter-|") || !strings.HasPrefix(strings.TrimSpace(lines[1]), "face") {
+		return false
+	}
+	name, info, ok := strings.Cut(lines[2], ":")
+	if !ok || strings.TrimSpace(name) != "lo" || len(strings.Fields(info)) != 16 {
+		return false
+	}
+	// The restricted route is for a freshly created namespace; it does
+	// not try to interpret a configured or delegated shared IPv4 FIB.
+	routes := strings.Fields(fib)
+	if len(routes) != 0 && (len(routes) != 2 || routes[0] != "Main:" || routes[1] != "Local:") {
+		return false
+	}
+	for _, line := range strings.Split(ip6, "\n") {
+		f := strings.Fields(line)
+		if len(f) != 0 && (len(f) != 6 || f[0] != "00000000000000000000000000000001" || f[2] != "80" || f[5] != "lo") {
+			return false
+		}
+	}
+	return true
+}
+
 func reviewNetworkOwnedBySelfUserNS() bool {
 	for _, mapping := range []string{"uid_map", "gid_map"} {
 		raw, err := os.ReadFile("/proc/self/" + mapping)
@@ -87,6 +131,15 @@ func reviewNetworkOwnedBySelfUserNS() bool {
 	info, e1 := owner.Stat()
 	ours, e2 := os.Stat("/proc/self/ns/user")
 	return e1 == nil && e2 == nil && os.SameFile(info, ours)
+}
+
+func noIPv4Route(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return true
+	}
+	f := strings.Fields(raw)
+	return len(f) == 11 && f[0] == "Iface" && f[1] == "Destination" && f[2] == "Gateway"
 }
 
 func onlyLocalIPv6(raw string) bool {
