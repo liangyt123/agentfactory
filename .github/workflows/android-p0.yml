@@ -56,7 +56,7 @@ jobs:
           AF_ANDROID_SYNTHETIC_RELEASE_DIR="$PWD/android/app/src/androidTest/assets" go test -mod=readonly . -count=1 -run '^TestFrozenYAMLReleaseCatalogAndProductionResolution$' -v 2>&1 | tee android/results/frozen-reader-tests.log
           gofmt -d android_comparison_fixture_test.go videoingest/{comparison_raster,scene_effects,scene_program}.go | tee android/results/comparison-go-format.diff
           AF_ANDROID_COMPARISON_DIR="$PWD/android/app/src/androidTest/assets" go test -mod=readonly . -count=1 -run '^TestAndroidComparisonRenderFixture$' -v 2>&1 | tee android/results/comparison-plan-build.log
-          gradle -p android :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --console=plain 2>&1 | tee android/results/build.log
+          gradle -p android -Dorg.gradle.jvmargs='-Xmx2g -XX:MaxMetaspaceSize=768m' --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --console=plain 2>&1 | tee android/results/build.log
       - name: Record the actual installed-code APK entries
         run: |
           set -euo pipefail

@@ -49,7 +49,7 @@ public final class EmulatorFlowTest {
             Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
             assertNotNull("app has no launcher activity", launch);
             android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
-            android.app.Activity original = instrumentation.startActivitySync(
+            android.app.Activity initialActivity = instrumentation.startActivitySync(
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
             click("import_video");
             // Exercise the real system document picker, not a fake ActivityResult.
@@ -69,7 +69,7 @@ public final class EmulatorFlowTest {
             assertNotNull(relaunch);
             android.app.Activity restored = instrumentation.startActivitySync(
                     relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-            assertNotSame("the document must survive Activity recreation", original, restored);
+            assertNotSame("the document must survive Activity recreation", initialActivity, restored);
             instrumentation.waitForIdleSync();
             awaitStatus("导入视频已出画");
             assertTrue("recreated Activity never exposed the audio control",
