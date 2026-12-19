@@ -12,6 +12,7 @@ cleanup() {
   fi
 }
 trap 'cleanup $?' EXIT
+python3 ci/trace-comparison.py source app/src/androidTest/assets/comparison-input.mp4 results | tee results/comparison-source-clock.json
 adb shell getprop ro.build.fingerprint >results/device.txt
 adb shell wm dismiss-keyguard
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
@@ -58,7 +59,17 @@ python3 ci/verify-asr-audio.py --job app/src/androidTest/assets/p0-source.mp4 re
 
 # The renderer proof uses owned test input only; the ordinary P0 and relaunch
 # tests above are unchanged. adb only retrieves the real device's output.
-timeout 180 adb shell am instrument -w -r -e class "$pkg.ComparisonRenderTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee results/instrumentation-comparison.txt
+comparison_instrument_exit=0
+timeout 180 adb shell am instrument -w -r -e class "$pkg.ComparisonRenderTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee results/instrumentation-comparison.txt || comparison_instrument_exit=$?
+# Fetch and print the bounded trace before the original verdict, even when it failed.
+if adb exec-out run-as "$pkg" cat files/comparison-render-proof/device-trace.json >results/comparison-device-trace.json.tmp; then
+  mv results/comparison-device-trace.json.tmp results/comparison-device-trace.json
+  python3 ci/trace-comparison.py report results/comparison-device-trace.json results/comparison-source-clock.json | tee results/comparison-stage-clock.json
+else
+  rm -f results/comparison-device-trace.json.tmp
+  printf '%s\n' 'Comparison device trace was unavailable' >&2
+fi
+[[ "$comparison_instrument_exit" == 0 ]]
 grep -Exq 'OK \(1 test\)' results/instrumentation-comparison.txt
 grep -Fxq 'INSTRUMENTATION_CODE: -1' results/instrumentation-comparison.txt
 adb exec-out run-as "$pkg" cat files/comparison-render-proof/comparison-output.mp4 >results/comparison-output.mp4

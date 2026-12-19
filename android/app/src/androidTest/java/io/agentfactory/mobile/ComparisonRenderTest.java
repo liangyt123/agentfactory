@@ -9,6 +9,7 @@ import android.os.Process;
 import android.provider.Settings;
 
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.effect.DebugTraceUtil;
 import androidx.media3.transformer.ExportResult;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -69,7 +70,30 @@ public final class ComparisonRenderTest {
         assertFalse(forbidden.exists());
 
         File output = new File(root, "comparison-output.mp4");
-        ExportResult result = ComparisonRenderer.export(app, input, approved, proof.getString("raster_sha256"), output);
+        ExportResult result;
+        boolean traceWasEnabled = DebugTraceUtil.enableTracing;
+        Throwable renderFailure = null;
+        DebugTraceUtil.enableTracing = true;
+        try {
+            result = ComparisonRenderer.export(app, input, approved, proof.getString("raster_sha256"), output);
+        } catch (Exception | Error error) {
+            renderFailure = error;
+            throw error;
+        } finally {
+            try {
+                JSONObject trace = new JSONObject().put("scope", "owned-test-only")
+                        .put("source_sha256", proof.getString("source_sha256"))
+                        .put("raster_sha256", proof.getString("raster_sha256"))
+                        .put("media3", new JSONObject(DebugTraceUtil.generateTraceSummary()));
+                Files.write(new File(root, "device-trace.json").toPath(), trace.toString(2).getBytes(StandardCharsets.UTF_8));
+            } catch (Exception traceFailure) {
+                if (renderFailure == null) throw traceFailure;
+                renderFailure.addSuppressed(traceFailure);
+            } finally {
+                DebugTraceUtil.reset();
+                DebugTraceUtil.enableTracing = traceWasEnabled;
+            }
+        }
         assertTrue(output.length() > 0);
         assertEquals(192, result.videoFrameCount);
         assertEquals(ExportResult.CONVERSION_PROCESS_TRANSMUXED, result.audioConversionProcess);
