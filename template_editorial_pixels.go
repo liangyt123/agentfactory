@@ -98,8 +98,8 @@ type editorialPixelCheck struct {
 	refs               [][]byte
 }
 
-func editorialPixelChecks(plan videoingest.EditingPlan) ([5]editorialPixelCheck, error) {
-	var groups [5]editorialPixelCheck
+func editorialPixelChecks(plan videoingest.EditingPlan) ([6]editorialPixelCheck, error) {
+	var groups [6]editorialPixelCheck
 	if len(plan.PrivateImageRanges) > 96 {
 		return groups, errors.New("editorial pixel verification exceeds budget")
 	}
@@ -108,6 +108,7 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([5]editorialPixelCheck,
 	groups[2].box, _ = videoingest.PrivateDocumentaryComparisonBoxes()
 	groups[3].box, _ = videoingest.PrivateExhibitInsetBoxes(false)
 	groups[4].box, _ = videoingest.SourceEvidenceBoxes(false)
+	groups[5].box, _ = (videoingest.PhotoStage{}).Boxes()
 	var priorEnd int64
 	for _, r := range plan.PrivateImageRanges {
 		if r.Start < priorEnd || r.End <= r.Start || r.End > plan.Frames || r.Asset < 1 || r.Asset > len(plan.Assets) || r.Hero || (r.Document != nil) != r.Comparison {
@@ -119,7 +120,9 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([5]editorialPixelCheck,
 		}
 		g := &groups[0]
 		raw := plan.Assets[r.Asset-1].JPEG
-		if r.EvidenceScene != nil {
+		if r.Stage != nil {
+			g = &groups[5]
+		} else if r.EvidenceScene != nil {
 			g, raw = &groups[4], r.EvidenceScene.Crop
 		} else if r.FullGraphic {
 			g = &groups[1]

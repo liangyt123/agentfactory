@@ -63,6 +63,9 @@ func validateSemanticFocus(p EditingPlan) error {
 // A secondary rail, clear of both the presenter and the rights/closed-caption
 // areas. Each line is set at 16px on the 360px phone viewport.
 func (r PrivateImageRange) FocusBox() SceneBox {
+	if r.Stage != nil {
+		return SceneBox{X: 36, Y: 258, W: 168, H: 144}
+	}
 	if r.Photo != nil {
 		return SceneBox{X: 24, Y: 298, W: 168, H: 144}
 	}

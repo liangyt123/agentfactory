@@ -139,8 +139,17 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		return nil, nil, err
 	}
 	if paragraph != nil && paragraph.Project != nil {
-		if err := bindSemanticFocus(paragraph.CueActions, c, windows, ranges, rule.Selection.Rule); err != nil {
+		if err := bindSemanticFocus(paragraph.CueActions, c, windows, ranges, r.Plan, rule.Selection.Rule); err != nil {
 			return nil, nil, err
+		}
+		for k, shot := range reserved {
+			for _, view := range ranges {
+				if view.Stage != nil && shot.Scene.StartFrame == view.Start && shot.Scene.EndFrame == view.End && len(shot.Scene.Layers) == 1 && shot.Scene.Layers[0].Asset == view.Asset {
+					shot.Scene.Layers[0].Box, shot.Scene.Presenter = view.Stage.Boxes()
+					shot.Scene.Background = view.Stage.Base
+					reserved[k] = shot
+				}
+			}
 		}
 	}
 	r.Plan.PrivateImageRanges = ranges

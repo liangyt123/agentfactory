@@ -1,0 +1,58 @@
+package videoingest
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"strings"
+	"testing"
+
+	"github.com/liangyt123/agentfactory/fineassets"
+)
+
+func TestSpokenContrastSharesOneSetWithoutCroppingOrRepeatingThePresenter(t *testing.T) {
+	im := image.NewRGBA(image.Rect(0, 0, 48, 25))
+	for y := range 25 {
+		for x := range 48 {
+			im.Set(x, y, color.RGBA{R: 35, G: 67, B: 116, A: 255})
+		}
+	}
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, im, nil); err != nil {
+		t.Fatal(err)
+	}
+	light, err := MaterialEdgeColor(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := &PhotoStage{FirstAsset: 1, Treatment: "circle_and_subject", Light: light, Base: "#20232A"}
+	p := EditingPlan{Assets: []fineassets.Placement{{JPEG: b.Bytes()}, {JPEG: b.Bytes()}}, PrivateImageRanges: []PrivateImageRange{
+		{Asset: 1, Start: 0, End: 60, Photo: &LicensedPhoto{}, Stage: stage},
+		{Asset: 2, Start: 60, End: 150, Photo: &LicensedPhoto{}, Stage: stage, Focus: &SemanticFocus{}},
+	}}
+	if err := validatePhotoStages(p); err != nil {
+		t.Fatal(err)
+	}
+	box, speaker := stage.Boxes()
+	if speaker.W != speaker.H || 2*speaker.Radius != speaker.W || speaker.W < 300 || speaker.Y+speaker.H > box.Y ||
+		box.W*25 != box.H*48 || box.W < 600 || box.Y+box.H+100 > 1000 {
+		t.Fatalf("visually disjoint stage or unsafe source/credit/caption geometry: %+v %+v", box, speaker)
+	}
+	var html strings.Builder
+	compilePhotoStages(&html, p)
+	if strings.Count(html.String(), "material-set-") != 1 || !strings.Contains(html.String(), hfSeconds(150)) || strings.Contains(html.String(), ".jpg") {
+		t.Fatalf("set resets on swap, copies licensed backplate or has wrong duration: %s", &html)
+	}
+	bad := *stage
+	bad.Light = "#ffffff"
+	p.PrivateImageRanges[1].Stage = &bad
+	if err := validatePhotoStages(p); err == nil {
+		t.Fatal("changed backdrop during the comparison passed")
+	}
+	p.PrivateImageRanges[1].Stage = stage
+	p.PrivateImageRanges[1].Start++
+	if err := validatePhotoStages(p); err == nil {
+		t.Fatal("a hidden gap was treated as the same stage")
+	}
+}

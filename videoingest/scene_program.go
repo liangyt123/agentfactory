@@ -353,7 +353,9 @@ func PrivateScenePresenterClear(s Scene) bool {
 
 func scenePrivateImageFits(s Scene, l SceneLayer, r PrivateImageRange) bool {
 	image, presenter := PrivateScenePhotoBoxes()
-	if r.EvidenceScene != nil {
+	if r.Stage != nil {
+		image, presenter = r.Stage.Boxes()
+	} else if r.EvidenceScene != nil {
 		image, presenter = SourceEvidenceBoxes(r.ExhibitInset)
 	} else if r.ExhibitInset {
 		image, presenter = PrivateExhibitInsetBoxes(r.Comparison)
@@ -388,6 +390,8 @@ func PrivateScenePhotoEnd(plan EditingPlan, a fineassets.Placement) int64 {
 // PrivateImageRange is a render projection, not an authorization. The
 // production entry point reconstructs it from pinned evidence before rendering.
 type PrivateImageRange struct {
+	Stage *PhotoStage `json:"comparison_stage,omitempty"`
+
 	Focus *SemanticFocus `json:"semantic_focus,omitempty"`
 
 	Photo         *LicensedPhoto          `json:"licensed_photo,omitempty"`
@@ -438,6 +442,9 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 	ranges := map[int]PrivateImageRange{}
 	usedRanges := map[int]bool{}
 	var lastRange int64
+	if err := validatePhotoStages(plan); err != nil {
+		return err
+	}
 	if err := validateSemanticFocus(plan); err != nil {
 		return err
 	}
@@ -634,6 +641,7 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 	var js strings.Builder
 	js.WriteString("const tl=gsap.timeline({paused:true});")
 	compileSceneBackdrop(b, &js, p)
+	compilePhotoStages(b, p)
 	fit, exhibitInset := false, false
 	for _, r := range p.PrivateImageRanges {
 		exhibitInset = exhibitInset || r.ExhibitInset
@@ -652,6 +660,13 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 		visual := privateImageRangeScene(p, s)
 		if p.IsTableAsset(visual.Asset) {
 			setPresenter(FullScenePresenter(), s.StartFrame)
+		} else if visual.Stage != nil {
+			setPresenter(box, s.StartFrame)
+			if visual.Stage.Treatment == "subject_takeover" {
+				fmt.Fprintf(&js, "tl.set('#presenter-wrap',{opacity:0},%s);", t)
+			} else {
+				fmt.Fprintf(&js, "tl.set('#presenter',{objectFit:'cover',objectPosition:'50%% 48%%'},%s);", t)
+			}
 		} else if visual.EvidenceScene != nil {
 			compileSourceEvidenceScene(b, visual, i)
 			if visual.ExhibitInset {

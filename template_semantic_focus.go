@@ -11,7 +11,7 @@ import (
 // Never turn a replacement into an invented claim. Both labels must name
 // previously authorized consecutive visual states in the original narration.
 // Only the exact incoming word opens the new comparison; speech never moves.
-func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows []privateCarryWindow, ranges []videoingest.PrivateImageRange, rule templaterules.Rule) error {
+func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows []privateCarryWindow, ranges []videoingest.PrivateImageRange, edit videoingest.EditingPlan, rule templaterules.Rule) error {
 	if len(windows) != len(ranges) || len(clock.Cues) != len(actions) {
 		return fmt.Errorf("semantic focus requires all locked cues and material windows")
 	}
@@ -57,6 +57,39 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 		hold := max(action.MinStable, 24+2*(readingUnits(f.Before)+readingUnits(f.After)))
 		if w.End-start-enter < hold {
 			return fmt.Errorf("cue %d: focus needs %d stable frames after entry, has %d; shorten exact labels or extend only within authorized same-subject speech", i, hold, w.End-start-enter)
+		}
+		if action.Material == licensedPhoto {
+			structure := ""
+			switch f.Composition {
+			case "circle_and_subject":
+				structure = "presenter-with-graphic"
+			case "subject_takeover":
+				structure = "full-graphic"
+			default:
+				return fmt.Errorf("cue %d: choose one template-compatible shared comparison stage", i)
+			}
+			supported := false
+			for _, mechanism := range rule.Mechanisms {
+				supported = supported || mechanism.Structure == structure && (mechanism.Role == "compare" || mechanism.Role == "explain")
+			}
+			first := ranges[j-1].Asset
+			if prior := ranges[j-1].Stage; prior != nil {
+				if prior.Treatment != f.Composition {
+					return fmt.Errorf("cue %d cannot switch the shared scene mid-comparison", i)
+				}
+				first = prior.FirstAsset
+			}
+			if !supported || first < 1 || first > len(edit.Assets) || ranges[j].Photo == nil || ranges[j-1].Photo == nil {
+				return fmt.Errorf("cue %d comparison has no selected-template mechanism or verified photo pair", i)
+			}
+			light, err := videoingest.MaterialEdgeColor(edit.Assets[first-1].JPEG)
+			if err != nil {
+				return err
+			}
+			stage := &videoingest.PhotoStage{FirstAsset: first, Base: rule.Style.Palette.Background, Light: light, Treatment: f.Composition}
+			ranges[j-1].Stage, ranges[j].Stage = stage, stage
+		} else if f.Composition != "" {
+			return fmt.Errorf("cue %d: preserve the illustrated exhibit's own group rather than imposing a photo stage", i)
 		}
 		ranges[j].Focus = &videoingest.SemanticFocus{Palette: *rule.Style.Palette, Before: f.Before, After: f.After, Start: start, Enter: enter, Hold: hold}
 	}

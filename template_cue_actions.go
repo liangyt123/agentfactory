@@ -28,6 +28,8 @@ type cueLayerRef struct {
 	SHA string `json:"sha256"`
 }
 type cueFocusChange struct {
+	Composition string `json:"composition,omitempty"`
+
 	Before string `json:"before_spoken"`
 	After  string `json:"after_spoken"`
 	Style  string `json:"transition"`
