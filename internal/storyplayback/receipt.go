@@ -42,6 +42,7 @@ type Clip struct {
 	SHA   string `json:"sha256"`
 }
 type Receipt struct {
+	Local     *LocalEvidence `json:"local_split_evidence,omitempty"`
 	Reference *Reference `json:"template_reference,omitempty"`
 
 	Schema  string  `json:"schema"`
@@ -57,7 +58,14 @@ type Receipt struct {
 // a scene's claimed "pass". The host creates the manifest, never the reviewer.
 func (r Receipt) Accepted(video string, frames int64, holdout bool) bool {
 	v := r.Verdict
-	if r.Reference == nil || !r.Reference.Comparisons(v, frames) || r.Schema != Schema || r.Video != video || len(video) != 64 || frames <= 0 || r.Frames != frames || r.Holdout != holdout || v.Access != "continuous_av" || v.Status != "pass" || strings.TrimSpace(v.Reason) == "" || len(r.Beats) == 0 || len(r.Beats) != len(v.Observations) || len(r.Clips) == 0 || len(r.Clips) > 6 || len(r.Clips) != len(v.Media) {
+	if r.Reference == nil || !r.Reference.Comparisons(v, frames) || r.Video != video || len(video) != 64 || frames <= 0 || r.Frames != frames || r.Holdout != holdout || v.Status != "pass" || strings.TrimSpace(v.Reason) == "" || len(r.Beats) == 0 || len(r.Beats) != len(v.Observations) {
+		return false
+	}
+	if r.Schema == LocalSchema {
+		if len(r.Clips) != 0 || len(v.Media) != 0 || !r.localValid() {
+			return false
+		}
+	} else if r.Schema != Schema || r.Local != nil || v.Access != "continuous_av" || len(r.Clips) == 0 || len(r.Clips) > 6 || len(r.Clips) != len(v.Media) {
 		return false
 	}
 	last := int64(0)
@@ -68,7 +76,7 @@ func (r Receipt) Accepted(video string, frames int64, holdout bool) bool {
 		}
 		last = c.End
 	}
-	if last != frames {
+	if r.Schema == Schema && last != frames {
 		return false
 	}
 	last = 0

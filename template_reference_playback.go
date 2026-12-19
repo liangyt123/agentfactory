@@ -127,7 +127,14 @@ func enrollPrivateReference(ctx context.Context, r releasedRule, source, root, w
 // The operator is responsible for isolation of the trusted worker's IPC and
 // filesystem; a configurable command is not an attested model.
 func isolatedTemplateReview(p *decisionProvider) bool {
-	if p == nil || p.agentPull || p.replay != nil || p.bridge == nil || !p.bridge.privateTemplateReview || !p.bridge.supportsVideo || p.bridge.review == nil || runtime.GOOS != "linux" {
+	if p == nil || p.agentPull || p.replay != nil || p.bridge == nil || !p.bridge.privateTemplateReview || !p.bridge.supportsVideo || p.bridge.review == nil {
+		return false
+	}
+	return isolatedReviewNetwork()
+}
+
+func isolatedReviewNetwork() bool {
+	if runtime.GOOS != "linux" {
 		return false
 	}
 	devs, err := net.Interfaces()
