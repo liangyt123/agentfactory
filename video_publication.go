@@ -76,3 +76,14 @@ func applyVideoPublicationHold(report *localVideoRun) bool {
 	}
 	return false
 }
+
+// A study of an unregistered reference or a replica experiment can render
+// internal diagnostics but is never a verified release of a selected template.
+func holdTemplateStudy(report *localVideoRun, hasTemplate, fixedDirector bool) bool {
+	if !hasTemplate || fixedDirector {
+		return false
+	}
+	report.Status = "internal_template_study_not_deliverable"
+	setLocalVideoStage(report, "template_study_complete")
+	return true
+}

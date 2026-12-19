@@ -2045,7 +2045,7 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	report.Candidate = video
-	if applyVideoPublicationHold(&report) {
+	if holdTemplateStudy(&report, hasTemplate, *directorSkill) || applyVideoPublicationHold(&report) {
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	report.Status = "candidate_needs_review"

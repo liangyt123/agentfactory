@@ -111,3 +111,12 @@ func TestVideoPublicationVerifiedAndNoClobber(t *testing.T) {
 		t.Fatal("temp files leaked")
 	}
 }
+
+func TestUnregisteredReferenceStudyNeverBecomesConsumerDelivery(t *testing.T) {
+	for _, tc := range []struct{ template, fixed, held bool }{{true, false, true}, {true, true, false}, {false, false, false}} {
+		r := localVideoRun{ASRReviewStatus: "reviewed", Candidate: "private-render"}
+		if holdTemplateStudy(&r, tc.template, tc.fixed) != tc.held || r.Final != "" || r.Candidate != "private-render" || tc.held && r.Status != "internal_template_study_not_deliverable" {
+			t.Fatalf("unexpected result for %+v: %+v", tc, r)
+		}
+	}
+}
