@@ -54,9 +54,12 @@ public final class EditorActivity extends Activity {
         setContentView(controls);
         String saved = getPreferences(MODE_PRIVATE).getString("last_export", null);
         if (saved != null) lastExport = Uri.parse(saved);
+        String savedInput = getPreferences(MODE_PRIVATE).getString("input_video", null);
+        if (savedInput != null) input = Uri.parse(savedInput);
         export.setEnabled(false);
         reopen.setEnabled(lastExport != null);
         status.setText(pendingSrt == null ? "等待选择视频" : "SRT 已选，请选择配套转录 JSON");
+        if (input != null) preview(input, false);
     }
 
     private Button button(int id, String label, Runnable action) {
@@ -84,7 +87,23 @@ public final class EditorActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == PICK_VIDEO && result == RESULT_OK && data != null && data.getData() != null) {
-            input = data.getData();
+            Uri selected = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(selected, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException e) {
+                status.setText("无法保留视频读取权限，请重新选择文件");
+                return;
+            }
+            Uri previous = input;
+            input = selected;
+            getPreferences(MODE_PRIVATE).edit().putString("input_video", selected.toString()).apply();
+            if (previous != null && !previous.equals(selected)) {
+                try {
+                    getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (SecurityException ignored) {
+                    // A prior document may already have been revoked by its provider.
+                }
+            }
             preview(input, false);
         } else if (request == PICK_SRT || request == PICK_TRANSCRIPT) {
             Uri selected = result == RESULT_OK && data != null ? data.getData() : null;
