@@ -89,3 +89,23 @@ func TestFullGraphicEditorialPixelChecksUseBothExactCrops(t *testing.T) {
 		t.Fatal("hero still cannot bypass the editorial verifier")
 	}
 }
+
+func TestEditorialPhotoProofUsesTheExactSpatialPhotoCrop(t *testing.T) {
+	var raw bytes.Buffer
+	if err := jpeg.Encode(&raw, image.NewRGBA(image.Rect(0, 0, 576, 300)), nil); err != nil {
+		t.Fatal(err)
+	}
+	spatial := &videoingest.PhotoStage{Spatial: true}
+	legacy := &videoingest.PhotoStage{}
+	p := videoingest.EditingPlan{Frames: 20, Assets: []fineassets.Placement{{JPEG: raw.Bytes()}, {JPEG: raw.Bytes()}},
+		PrivateImageRanges: []videoingest.PrivateImageRange{
+			{Asset: 1, Start: 1, End: 4, Stage: spatial},
+			{Asset: 2, Start: 4, End: 7, Stage: legacy},
+		}}
+	groups, err := editorialPixelChecks(p)
+	full, _ := spatial.Boxes()
+	small, _ := legacy.Boxes()
+	if err != nil || len(groups) != 2 || groups[0].box != full || groups[1].box != small || full.W != 720 || full == small {
+		t.Fatalf("distinct verified projection crops required: %+v, %v", groups, err)
+	}
+}

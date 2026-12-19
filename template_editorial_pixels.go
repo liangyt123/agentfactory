@@ -109,51 +109,44 @@ type editorialPixelCheck struct {
 	refs               [][]byte
 }
 
-func editorialPixelChecks(plan videoingest.EditingPlan) ([7]editorialPixelCheck, error) {
-	var groups [7]editorialPixelCheck
+func editorialPixelChecks(plan videoingest.EditingPlan) ([]editorialPixelCheck, error) {
 	if len(plan.PrivateImageRanges) > 96 {
-		return groups, errors.New("editorial pixel verification exceeds budget")
+		return nil, errors.New("editorial pixel verification exceeds budget")
 	}
-	groups[0].box, _ = videoingest.PrivateScenePhotoBoxes()
-	groups[1].box = videoingest.PrivateFullGraphicBox()
-	groups[2].box, _ = videoingest.PrivateDocumentaryComparisonBoxes()
-	groups[3].box, _ = videoingest.PrivateExhibitInsetBoxes(false)
-	groups[4].box, _ = videoingest.SourceEvidenceBoxes(false)
-	groups[5].box, _ = (videoingest.PhotoStage{}).Boxes()
-	groups[6].box, _ = videoingest.CenteredExhibitBoxes()
+	var groups []editorialPixelCheck
+	byBox := map[videoingest.SceneBox]int{}
 	var priorEnd int64
 	for _, r := range plan.PrivateImageRanges {
 		if r.Start < priorEnd || r.End <= r.Start || r.End > plan.Frames || r.Asset < 1 || r.Asset > len(plan.Assets) || r.Hero || (r.Document != nil) != r.Comparison {
-			return groups, errors.New("required visual has invalid or unsupported pixel bounds")
+			return nil, errors.New("required visual has invalid or unsupported pixel bounds")
 		}
 		priorEnd = r.End
 		if plan.IsTableAsset(r.Asset) {
 			continue
 		}
-		g := &groups[0]
+		box, _ := r.LockedImageBoxes()
+		slot, ok := byBox[box]
+		if !ok {
+			slot = len(groups)
+			byBox[box] = slot
+			groups = append(groups, editorialPixelCheck{box: box})
+		}
 		raw := plan.Assets[r.Asset-1].JPEG
-		if r.Stage != nil {
-			g = &groups[5]
-		} else if r.EvidenceScene != nil {
-			g, raw = &groups[4], r.EvidenceScene.Crop
-		} else if r.FullGraphic {
-			g = &groups[1]
+		if r.EvidenceScene != nil {
+			raw = r.EvidenceScene.Crop
 		} else if r.Comparison {
-			g, raw = &groups[2], r.Document.JPEG
-		} else if r.CenteredExhibit {
-			g = &groups[6]
-		} else if r.ExhibitInset {
-			g = &groups[3]
+			raw = r.Document.JPEG
 		}
 		ref, err := editorialReferenceRGB(raw)
 		if err != nil {
-			return groups, err
+			return nil, err
 		}
 		// Compare unchanged source pixels through the last opaque frame.
 		// The independently measured dissolve deliberately changes the crop.
 		if r.ExhibitTiming != nil {
 			r.End -= r.ExhibitTiming.Exit
 		}
+		g := &groups[slot]
 		g.ranges = append(g.ranges, r)
 		g.refs = append(g.refs, ref)
 		g.pred = append(g.pred, fmt.Sprintf("between(n,%d,%d)", r.Start, r.End-1))
@@ -163,7 +156,7 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([7]editorialPixelCheck,
 
 func verifyEditorialPixelCrop(ctx context.Context, path string, check editorialPixelCheck) error {
 	box := check.box
-	filter := fmt.Sprintf("select='%s',crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W, box.H, box.X, box.Y, editorialPixelW, editorialPixelH)
+	filter := fmt.Sprintf("select='%s',crop=%d:%d:%d:%d:exact=1,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W, box.H, box.X, box.Y, editorialPixelW, editorialPixelH)
 	if check.phoneSize {
 		// A 350px ledger is exactly 175 pixels tall at phone scale.
 		// Preserve both boundaries on chroma-subsampled delivered video.

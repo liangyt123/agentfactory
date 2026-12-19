@@ -351,8 +351,10 @@ func PrivateScenePresenterClear(s Scene) bool {
 	return true
 }
 
-func scenePrivateImageFits(s Scene, l SceneLayer, r PrivateImageRange) bool {
-	image, presenter := PrivateScenePhotoBoxes()
+// LockedImageBoxes is the layout contract shared by scene acceptance and
+// decoded pixel verification. A styled material may not inherit a legacy crop.
+func (r PrivateImageRange) LockedImageBoxes() (image, presenter SceneBox) {
+	image, presenter = PrivateScenePhotoBoxes()
 	if r.Stage != nil {
 		image, presenter = r.Stage.Boxes()
 	} else if r.EvidenceScene != nil {
@@ -370,6 +372,11 @@ func scenePrivateImageFits(s Scene, l SceneLayer, r PrivateImageRange) bool {
 	} else if r.Document != nil {
 		image, presenter = PrivateChapterDocumentBox(), FullScenePresenter()
 	}
+	return image, presenter
+}
+
+func scenePrivateImageFits(s Scene, l SceneLayer, r PrivateImageRange) bool {
+	image, presenter := r.LockedImageBoxes()
 	if (r.ExhibitInset || r.EvidenceScene != nil || r.FullGraphic || r.Hero || r.Document != nil) && (s.BackdropBlur != 0 || l.Depth != 0 || s.PrivatePresenterDuringVisual) {
 		return false
 	}
