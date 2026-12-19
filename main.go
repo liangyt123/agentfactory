@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -378,6 +379,9 @@ func runArgs(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "template-narrative-render-preview" {
 		return runNarrativeRenderPreview(args[1:], os.Stdout)
+	}
+	if runtime.GOOS == "android" && len(args) > 0 && args[0] == "android-editing-plan" {
+		return runAndroidEditingPlan(args[1:], os.Stdout)
 	}
 	if len(args) > 0 && args[0] == "replica-comparison-bind" {
 		return runReplicaComparisonBind(args[1:], os.Stdout)

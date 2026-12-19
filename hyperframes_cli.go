@@ -40,12 +40,18 @@ type hfRenderRecord struct {
 }
 
 func compileHFPlan(ctx context.Context, store artifact.Store, source string, transcript artifact.Ref, media *artifact.Ref, title, layout string) (hfPlanRecord, error) {
+	return compileHFPlanWithSource(ctx, store, transcript, media, title, layout, func() (videoingest.Source, int64, error) {
+		return videoingest.InspectEditingSource(ctx, source, videoingest.FFmpegToolchain{})
+	})
+}
+
+func compileHFPlanWithSource(ctx context.Context, store artifact.Store, transcript artifact.Ref, media *artifact.Ref, title, layout string, inspect func() (videoingest.Source, int64, error)) (hfPlanRecord, error) {
 	out := hfPlanRecord{SchemaVersion: "agentfactory.hyperframes-plan/v1", Media: media, Transcript: transcript}
 	speech, err := artifact.ReadJSON[videoingest.Speech](ctx, store, transcript, maxArtifact)
 	if err != nil {
 		return out, err
 	}
-	identity, frames, err := videoingest.InspectEditingSource(ctx, source, videoingest.FFmpegToolchain{})
+	identity, frames, err := inspect()
 	if err != nil {
 		return out, err
 	}

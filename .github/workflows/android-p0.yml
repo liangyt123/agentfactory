@@ -54,7 +54,7 @@ jobs:
           ffmpeg -hide_banner -loglevel error -i android/app/src/androidTest/assets/p0-source.mp4 -f lavfi -i sine=frequency=440:sample_rate=48000 -f lavfi -i sine=frequency=880:sample_rate=48000 -filter_complex '[1:a][2:a]amerge=inputs=2[a]' -map 0:v:0 -map '[a]' -c:v copy -c:a aac -t 3 android/app/src/androidTest/assets/p0-stereo.mp4
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 2>&1 | tee -a android/results/sdk.log
           AF_ANDROID_SYNTHETIC_RELEASE_DIR="$PWD/android/app/src/androidTest/assets" go test -mod=readonly . -count=1 -run '^TestFrozenYAMLReleaseCatalogAndProductionResolution$' -v 2>&1 | tee android/results/frozen-reader-tests.log
-          gofmt -d android_comparison_fixture_test.go videoingest/{comparison_raster,scene_effects,scene_program}.go | tee android/results/comparison-go-format.diff
+          gofmt -d main.go hyperframes_cli.go android_editing_plan.go android_comparison_fixture_test.go videoingest/{device_editing_clock,device_editing_clock_test,comparison_raster,scene_effects,scene_program}.go | tee android/results/comparison-go-format.diff
           AF_ANDROID_COMPARISON_DIR="$PWD/android/app/src/androidTest/assets" go test -mod=readonly . -count=1 -run '^TestAndroidComparisonRenderFixture$' -v 2>&1 | tee android/results/comparison-plan-build.log
           gradle -p android -Dorg.gradle.jvmargs='-Xmx2g -XX:MaxMetaspaceSize=768m' --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --console=plain 2>&1 | tee android/results/build.log
       - name: Record the actual installed-code APK entries

@@ -76,3 +76,24 @@ adb exec-out run-as "$pkg" cat files/comparison-render-proof/comparison-output.m
 adb exec-out run-as "$pkg" cat files/comparison-render-proof/device-render.json >results/comparison-device-render.json
 cp app/src/androidTest/assets/comparison-plan{,-proof}.json results/
 python3 ci/verify-comparison.py app/src/androidTest/assets/comparison-input.mp4 results/comparison-output.mp4 results/comparison-plan.json results/comparison-plan-proof.json results/comparison-device-render.json | tee results/comparison-decoded-verification.json
+
+# Exercise the real packaged Go base planner only after preserving all prior
+# device regressions and the independently verified render proof.
+adb shell am force-stop "$pkg"
+timeout 180 adb shell am instrument -w -r \
+  -e class "$pkg.TemplatePlanningTest#makesAPlanWithRealOfflineGoOnlyForBoundTimedSpeech" \
+  "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee results/instrumentation-planning.txt
+grep -Exq 'OK \(1 test\)' results/instrumentation-planning.txt
+grep -Fxq 'INSTRUMENTATION_CODE: -1' results/instrumentation-planning.txt
+adb shell am force-stop "$pkg"
+timeout 120 adb shell am instrument -w -r \
+  -e class "$pkg.TemplatePlanningTest#restoresTheSamePlanAfterForceStop" \
+  "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee results/instrumentation-planning-relaunch.txt
+grep -Exq 'OK \(1 test\)' results/instrumentation-planning-relaunch.txt
+grep -Fxq 'INSTRUMENTATION_CODE: -1' results/instrumentation-planning-relaunch.txt
+adb exec-out run-as "$pkg" cat files/template-preflight.json | tee results/template-plan-receipt.json
+read -r plan_job plan_sha < <(python3 -c 'import json; r=json.load(open("results/template-plan-receipt.json")); print(r["job"], r["planning"]["plan_sha256"])')
+[[ $plan_job =~ ^job-[0-9]+$ && $plan_sha =~ ^[0-9a-f]{64}$ ]]
+adb exec-out run-as "$pkg" cat "files/template-preflights/$plan_job/cas/$plan_sha" >results/template-base-plan.json
+actual_plan=$(sha256sum results/template-base-plan.json | cut -d ' ' -f1)
+[[ $actual_plan == "$plan_sha" ]]

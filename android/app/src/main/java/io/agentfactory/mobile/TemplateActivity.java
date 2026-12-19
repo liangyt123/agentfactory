@@ -60,7 +60,7 @@ public final class TemplateActivity extends Activity {
         versions.setId(R.id.template_versions);
         layout.addView(versions);
         prepare = button(layout, R.id.prepare_template_job, "开始模板与音频准备", this::prepare);
-        resume = button(layout, R.id.resume_template_audio, "继续上次任务的音频准备", this::resumeAudio);
+        resume = button(layout, R.id.resume_template_audio, "继续上次任务的音频准备", this::resumeJob);
         cancel = button(layout, R.id.cancel_template_job, "取消当前准备", this::cancel);
         status = new TextView(this);
         status.setId(R.id.template_status);
@@ -151,11 +151,14 @@ public final class TemplateActivity extends Activity {
         });
     }
 
-    private void resumeAudio() {
-        if (checkpoint == null || !TemplatePreparation.TEMPLATE_VERIFIED.equals(checkpoint.optString("stage"))) return;
+    private void resumeJob() {
+        if (!TemplatePreparation.hasTimedSpeech(getApplicationContext(), checkpoint)) {
+            resumeAudio();
+            return;
+        }
         String job = checkpoint.optString("job");
-        begin("模板与口播已校验，正在提取同一原片的离线识别音频", gate -> {
-            JSONObject receipt = TemplatePreparation.prepareAudio(getApplicationContext(), job, gate);
+        begin("正在用同源转录生成本机基础计划", gate -> {
+            JSONObject receipt = TemplatePreparation.preparePlan(getApplicationContext(), job, gate);
             return () -> {
                 checkpoint = receipt;
                 status.setText(status(receipt));
@@ -163,10 +166,26 @@ public final class TemplateActivity extends Activity {
         });
     }
 
+    private void resumeAudio() {
+        if (checkpoint == null || !TemplatePreparation.TEMPLATE_VERIFIED.equals(checkpoint.optString("stage"))) return;
+        String job = checkpoint.optString("job");
+        begin("模板与口播已校验，正在提取同一原片的离线识别音频", gate -> {
+            JSONObject receipt = TemplatePreparation.prepareAudio(getApplicationContext(), job, gate);
+            return () -> {
+                checkpoint = receipt;
+                if (!stopAfterCommit && TemplatePreparation.hasTimedSpeech(getApplicationContext(), receipt)) resumeJob();
+                else status.setText(status(receipt));
+            };
+        });
+    }
+
     private static String status(JSONObject result) {
         String template = result.optString("template");
+        if (TemplatePreparation.PLAN_VERIFIED.equals(result.optString("stage"))) {
+            return "本机基础计划已就绪：" + template + "。尚未渲染，未生成成片。";
+        }
         if (TemplatePreparation.AUDIO_VERIFIED.equals(result.optString("stage"))) {
-            return "模板与口播的离线识别音频已就绪：" + template + "。尚未转写或渲染，未生成成片。";
+            return "模板与口播的离线识别音频已就绪：" + template + "。需要同源转录才能规划，未生成成片。";
         }
         return "模板与口播已校验：" + template + "。同一原片的离线识别音频尚未就绪。";
     }
@@ -220,8 +239,11 @@ public final class TemplateActivity extends Activity {
         importRelease.setEnabled(idle);
         versions.setEnabled(idle && library != null);
         prepare.setEnabled(idle && library != null && source != null);
-        resume.setVisibility(idle && checkpoint != null
-                && TemplatePreparation.TEMPLATE_VERIFIED.equals(checkpoint.optString("stage")) ? View.VISIBLE : View.GONE);
+        boolean readyToPlan = idle && TemplatePreparation.hasTimedSpeech(getApplicationContext(), checkpoint);
+        boolean needsAudio = idle && checkpoint != null
+                && TemplatePreparation.TEMPLATE_VERIFIED.equals(checkpoint.optString("stage"));
+        resume.setText(readyToPlan ? "生成本机基础计划" : "继续上次任务的音频准备");
+        resume.setVisibility(readyToPlan || needsAudio ? View.VISIBLE : View.GONE);
         cancel.setVisibility(idle ? View.GONE : View.VISIBLE);
     }
 

@@ -19,7 +19,7 @@ import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class TemplateRelaunchTest {
-    static final String READY = "模板与口播的离线识别音频已就绪：synthetic-fixture@1。尚未转写或渲染，未生成成片。";
+    static final String READY = "模板与口播的离线识别音频已就绪：synthetic-fixture@1。需要同源转录才能规划，未生成成片。";
 
     // Run in a second instrumentation process, after force-stop of the first.
     @Test public void restoresCompletedJobWithoutExternalSourceOrReencoding() throws Exception {

@@ -25,6 +25,9 @@ final class TemplatePreparation {
     static final String BLOCKED = "blocked_native_transcription_rendering";
     static final String TEMPLATE_VERIFIED = "template_and_source_verified";
     static final String AUDIO_VERIFIED = "source_pcm_verified";
+    static final String PLAN_VERIFIED = "base_editing_plan_verified";
+    private static final String SPEECH_FILE = "source-speech.json";
+    private static final long SPEECH_LIMIT = 1L << 20;
     private static final String AUDIO_FILE = "source-asr.wav";
     private static final long DB_LIMIT = 32L << 20;
     private static final long SOURCE_LIMIT = 512L << 20;
@@ -147,8 +150,9 @@ final class TemplatePreparation {
         String stage = result.getString("stage");
         if (!"agentfactory.android-template-preflight/v1".equals(result.getString("schema"))
                 || !BLOCKED.equals(result.getString("status"))
-                || !(TEMPLATE_VERIFIED.equals(stage) || AUDIO_VERIFIED.equals(stage))
-                || (TEMPLATE_VERIFIED.equals(stage) && result.has("source_audio"))) {
+                || !(TEMPLATE_VERIFIED.equals(stage) || AUDIO_VERIFIED.equals(stage) || PLAN_VERIFIED.equals(stage))
+                || (TEMPLATE_VERIFIED.equals(stage) && result.has("source_audio"))
+                || (PLAN_VERIFIED.equals(stage) != result.has("planning"))) {
             throw new IOException("预检记录无法恢复");
         }
         File folder = jobFolder(ctx, job);
@@ -157,7 +161,7 @@ final class TemplatePreparation {
                 || !profile.equals(hash(new File(new File(folder, "cas"), profile)))) {
             throw new IOException("已保存的预检证据缺失或被修改");
         }
-        if (AUDIO_VERIFIED.equals(stage)) {
+        if (AUDIO_VERIFIED.equals(stage) || PLAN_VERIFIED.equals(stage)) {
             try {
                 verifyAudio(folder, result);
             } catch (IOException | JSONException badAudio) {
@@ -165,10 +169,12 @@ final class TemplatePreparation {
                 // consumer may reuse the audio until this same job rebuilds it.
                 interrupted();
                 result.remove("source_audio");
+                result.remove("planning");
                 result.put("stage", TEMPLATE_VERIFIED);
                 write(state, result);
             }
         }
+        if (PLAN_VERIFIED.equals(result.getString("stage"))) verifyPlan(folder, result, result.getJSONObject("planning"));
         return result;
     }
 
@@ -178,7 +184,7 @@ final class TemplatePreparation {
         if (result == null || !job.equals(result.getString("job"))) {
             throw new IOException("本机任务已切换，请重新打开对应任务");
         }
-        if (AUDIO_VERIFIED.equals(result.getString("stage"))) return result;
+        if (AUDIO_VERIFIED.equals(result.getString("stage")) || PLAN_VERIFIED.equals(result.getString("stage"))) return result;
 
         File folder = jobFolder(ctx, job);
         File media = new File(folder, "source.mp4");
@@ -202,6 +208,107 @@ final class TemplatePreparation {
             return result;
         } finally {
             if (!committed) new AtomicFile(wave).delete();
+        }
+    }
+
+    static boolean hasTimedSpeech(Context ctx, JSONObject job) {
+        if (job == null || !AUDIO_VERIFIED.equals(job.optString("stage"))) return false;
+        try {
+            return new File(jobFolder(ctx, job.optString("job")), SPEECH_FILE).isFile();
+        } catch (IOException invalidJob) {
+            return false;
+        }
+    }
+
+    static synchronized JSONObject preparePlan(Context ctx, String job, CommitGate gate) throws Exception {
+        interrupted();
+        JSONObject receipt = last(ctx);
+        if (receipt == null || !job.equals(receipt.getString("job"))) throw new IOException("本机任务已切换");
+        if (PLAN_VERIFIED.equals(receipt.getString("stage"))) return receipt;
+        if (!hasTimedSpeech(ctx, receipt)) throw new IOException("缺少同一原片的可核验转录，尚未生成计划");
+
+        Catalog library = restoreRelease(ctx);
+        if (library == null || !library.pin.equals(receipt.getString("release_sha256"))) {
+            throw new IOException("请选择本任务已绑定的冻结模板发布版本");
+        }
+        File folder = jobFolder(ctx, job);
+        JSONObject audio = receipt.getJSONObject("source_audio");
+        JSONObject request = new JSONObject().put("schema", "agentfactory.android-plan-request/v1")
+                .put("pcm_sha256", audio.getString("sha256")).put("pcm_samples", audio.getLong("samples"))
+                .put("speech_sha256", hash(new File(folder, SPEECH_FILE), SPEECH_LIMIT))
+                .put("clock", sourceClock(new File(folder, "source.mp4")));
+        for (String key : PLAN_JOB_FIELDS) request.put(key, receipt.getString(key));
+        File in = Files.createTempFile(ctx.getCacheDir().toPath(), "af-plan-", ".json").toFile();
+        try {
+            Files.write(in.toPath(), request.toString().getBytes(StandardCharsets.UTF_8));
+            JSONObject plan = run(ctx, "android-editing-plan", "-job", folder.getPath(),
+                    "-release-db", library.db.getPath(), "-request", in.getPath());
+            verifyPlan(folder, receipt, plan);
+            receipt.put("planning", plan).put("stage", PLAN_VERIFIED);
+            gate.commit(state(ctx, "template-preflight.json"), receipt);
+            return receipt;
+        } finally {
+            Files.deleteIfExists(in.toPath());
+        }
+    }
+
+    private static final String[] PLAN_JOB_FIELDS = {
+            "job", "source_sha256", "release_sha256", "template", "rule_sha256", "profile_sha256", "skill_sha256"
+    };
+
+    private static void verifyPlan(File folder, JSONObject job, JSONObject plan) throws Exception {
+        for (String key : PLAN_JOB_FIELDS) {
+            if (!job.getString(key).equals(plan.getString(key))) throw new IOException("计划与本机任务证据不一致");
+        }
+        String planSHA = plan.getString("plan_sha256");
+        requireHash(planSHA);
+        if (!"agentfactory.android-base-plan/v1".equals(plan.getString("schema"))
+                || plan.getLong("frames") < 30 || plan.getInt("caption_count") < 1
+                || !plan.getString("pcm_sha256").equals(job.getJSONObject("source_audio").getString("sha256"))
+                || !plan.getString("speech_sha256").equals(hash(new File(folder, SPEECH_FILE), SPEECH_LIMIT))
+                || !planSHA.equals(hash(new File(new File(folder, "cas"), planSHA)))) {
+            throw new IOException("已保存的本机计划证据缺失、无效或被修改");
+        }
+    }
+
+    private static JSONObject sourceClock(File media) throws Exception {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(media.getPath());
+            if (extractor.getTrackCount() != 2) throw new IOException("本机规划需要一条视频轨和一条音轨");
+            int vi = -1;
+            MediaFormat video = null, audio = null;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat track = extractor.getTrackFormat(i);
+                String mime = track.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("video/")) {
+                    video = track;
+                    vi = i;
+                } else if (mime != null && mime.startsWith("audio/")) {
+                    audio = track;
+                }
+            }
+            if (video == null || audio == null || !video.containsKey(MediaFormat.KEY_DURATION)
+                    || !audio.containsKey(MediaFormat.KEY_DURATION)) {
+                throw new IOException("无法取得原片的音视频时钟");
+            }
+            extractor.selectTrack(vi);
+            JSONArray pts = new JSONArray();
+            while (extractor.getSampleTrackIndex() == vi) {
+                interrupted();
+                if (pts.length() >= 54_000) throw new IOException("本机规划超过可验证的时间轴范围");
+                pts.put(extractor.getSampleTime());
+                extractor.advance();
+            }
+            return new JSONObject().put("width", video.getInteger(MediaFormat.KEY_WIDTH))
+                    .put("height", video.getInteger(MediaFormat.KEY_HEIGHT))
+                    .put("rotation", video.containsKey(MediaFormat.KEY_ROTATION) ? video.getInteger(MediaFormat.KEY_ROTATION) : 0)
+                    .put("video_mime", video.getString(MediaFormat.KEY_MIME))
+                    .put("audio_mime", audio.getString(MediaFormat.KEY_MIME))
+                    .put("video_duration_us", video.getLong(MediaFormat.KEY_DURATION))
+                    .put("audio_duration_us", audio.getLong(MediaFormat.KEY_DURATION)).put("video_pts_us", pts);
+        } finally {
+            extractor.release();
         }
     }
 
@@ -262,7 +369,8 @@ final class TemplatePreparation {
                 if (detail.equals("frozen release differs from pinned digest")) {
                     throw new IOException("发布清单 SHA-256 不匹配");
                 }
-                throw new IOException("冻结模板没有通过验证（AgentFactory 退出码 " + child.exitValue() + "）");
+                String phase = "android-editing-plan".equals(args[0]) ? "本机计划" : "冻结模板";
+                throw new IOException(phase + "没有通过验证（AgentFactory 退出码 " + child.exitValue() + "）");
             }
             if (out.length() == 0 || out.length() > (1 << 20)) {
                 throw new IOException("AgentFactory 没有返回有效大小的模板结果");
