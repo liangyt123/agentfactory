@@ -207,3 +207,19 @@ func TestLocalCompactPublisherKeepsAllSourceSemantics(t *testing.T) {
 		t.Fatal("an unbound original title may not be removed")
 	}
 }
+
+func TestLocalExhibitTransitionUsesTheIndependentMaterialTrigger(t *testing.T) {
+	i := 1
+	layer := &cueLayerRef{ID: "second-state", SHA: strings.Repeat("b", 64)}
+	p := paragraphVisualPlan{LocalDirector: localDirectorPolicy, Beats: []paragraphVisualBeat{{Visual: "required_progression", Family: "example", RevealCues: []int{0, 1}}},
+		CueActions: []cueVisualAction{{}, {cueVisualIntent: cueVisualIntent{Cue: &i, Kind: cueReplace, Anchor: "Then", Material: "diagram"},
+			Keep: "exhibit_backdrop", Clock: "word", In: layer, MaterialTrigger: &assetRevealAnchor{Claim: "Then the example changes", Words: "example changes", Frame: 100}}}}
+	edit := videoingest.EditingPlan{PrivateImageRanges: []videoingest.PrivateImageRange{{Start: 100, End: 170, Asset: 1, ExhibitGroup: "example"}}}
+	_, photo, _ := fixturePhoto(t)
+	photo.ID, photo.SHA = layer.ID, layer.SHA
+	edit.Assets = append(edit.Assets, photo)
+	out, err := intendedTransitions(&p, &edit)
+	if err != nil || len(out) != 1 || out[0].Evidence.Anchor != "example changes" || *out[0].Evidence.Frame != 100 {
+		t.Fatalf("same-scene comparison lost the material's independent onset: %+v (%v)", out, err)
+	}
+}

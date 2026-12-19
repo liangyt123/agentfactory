@@ -111,8 +111,11 @@ func intendedTransitions(p *paragraphVisualPlan, compiled ...*videoingest.Editin
 				if found == nil {
 					return nil, fmt.Errorf("cue %d replacement not executed in the compiled storyboard", q)
 				}
-				f := found.Start
-				if err := add("same_exhibit", b.Family, q, &editorialTransition{Cue: a.Cue, Anchor: a.Anchor, Clock: a.Clock, Keep: a.Keep, First: "exhibit_state", Frame: &f, Clear: &f}); err != nil {
+				f, anchor := found.Start, a.Anchor
+				if p.LocalDirector == localDirectorPolicy && a.MaterialTrigger != nil {
+					anchor = a.MaterialTrigger.Words
+				}
+				if err := add("same_exhibit", b.Family, q, &editorialTransition{Cue: a.Cue, Anchor: anchor, Clock: a.Clock, Keep: a.Keep, First: "exhibit_state", Frame: &f, Clear: &f}); err != nil {
 					return nil, err
 				}
 			}
@@ -289,7 +292,13 @@ func checkCompiledTransitions(p *paragraphVisualPlan, plan videoingest.EditingPl
 	}
 	for _, j := range specs {
 		t := j.Evidence
-		if err := verifyTransitionClock(t, c); err != nil {
+		if j.Kind == "same_exhibit" && p.LocalDirector == localDirectorPolicy && *t.Cue < len(p.CueActions) && p.CueActions[*t.Cue].MaterialTrigger != nil {
+			a := p.CueActions[*t.Cue]
+			onset, err := cueActionFrame(a, c)
+			if err != nil || t.Anchor != a.MaterialTrigger.Words || onset != *t.Frame {
+				return fmt.Errorf("transition at cue %d differs from its independently verified local exhibit trigger", *t.Cue)
+			}
+		} else if err := verifyTransitionClock(t, c); err != nil {
 			return err
 		}
 		f := *t.Frame
