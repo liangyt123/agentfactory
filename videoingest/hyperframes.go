@@ -80,6 +80,7 @@ type EditingPlan struct {
 	SceneAssetQueryPolicy string                 `json:"scene_asset_query_policy,omitempty"`
 	SourceTables          []SourceTable          `json:"source_tables,omitempty"`
 	PrivateImageRanges    []PrivateImageRange    `json:"private_image_ranges,omitempty"`
+	NativeRouteMotionMP4  string                 `json:"verified_native_route_motion_mp4,omitempty"`
 	SceneProgram          *SceneProgram          `json:"scene_program,omitempty"`
 }
 

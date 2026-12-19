@@ -150,7 +150,7 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 			}
 		}
 		if r.NativeRoute != nil {
-			if err := bindNativeRouteDiagram(ctx, store, *r.NativeRoute, r.Plan, ranges, phoneEditorial); err != nil {
+			if err := bindNativeRouteDiagram(ctx, store, *r.NativeRoute, &r.Plan, ranges, phoneEditorial); err != nil {
 				return nil, nil, err
 			}
 		}

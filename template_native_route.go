@@ -48,7 +48,7 @@ func pinPrivateNativeRoute(ctx context.Context, store artifact.Store, path, sha 
 	return &ref, err
 }
 
-func bindNativeRouteDiagram(ctx context.Context, store artifact.Store, ref artifact.Ref, plan videoingest.EditingPlan, ranges []videoingest.PrivateImageRange, privatePhone bool) error {
+func bindNativeRouteDiagram(ctx context.Context, store artifact.Store, ref artifact.Ref, plan *videoingest.EditingPlan, ranges []videoingest.PrivateImageRange, privatePhone bool) error {
 	if !privatePhone || ref.MediaType != "application/yaml" {
 		return errors.New("native diagram projection is available only to the fixed private local director")
 	}
@@ -95,6 +95,16 @@ func bindNativeRouteDiagram(ctx context.Context, store artifact.Store, ref artif
 			return err
 		}
 		d.PhotoJPEG = base64.StdEncoding.EncodeToString(projection)
+	}
+	if m.Texture == videoingest.MotionExhibitTexture() {
+		if _, err := readProductionBlob(ctx, store, m.Motion.Original.Ref(), videoingest.MaxNativeRouteMotionOriginal); err != nil {
+			return err
+		}
+		clip, err := readProductionBlob(ctx, store, m.Motion.Clip.Ref(), videoingest.MaxNativeRouteMotionClip)
+		if err != nil {
+			return err
+		}
+		plan.NativeRouteMotionMP4 = base64.StdEncoding.EncodeToString(clip)
 	}
 	first.NativeRoute, next.NativeRoute = d, d
 	next.Focus = nil // Native route itself provides measurable focus, not a decorative second rail.

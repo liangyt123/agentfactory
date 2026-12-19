@@ -30,6 +30,7 @@ type NativeRouteSpec struct {
 	Disclaimer string            `json:"disclaimer" yaml:"disclaimer"`
 	Texture    RouteTexture      `json:"texture" yaml:"texture"`
 	Photos     NativeRoutePhotos `json:"photos,omitzero" yaml:"photos,omitempty"`
+	Motion     NativeRouteMotion `json:"footage,omitzero" yaml:"footage,omitempty"`
 }
 
 type RouteTexture struct {
@@ -40,6 +41,7 @@ type RouteTexture struct {
 }
 
 func (s NativeRouteSpec) hasPhotos() bool { return s.Texture == PhotographicExhibitTexture() }
+func (s NativeRouteSpec) hasMotion() bool { return s.Texture == MotionExhibitTexture() }
 
 func SchematicExhibitTexture() RouteTexture {
 	return RouteTexture{
@@ -71,8 +73,15 @@ func (s NativeRouteSpec) Validate() error {
 		if err := s.Photos.validate(); err != nil {
 			return err
 		}
-	} else if s.Texture != SchematicExhibitTexture() || s.Photos != (NativeRoutePhotos{}) {
-		return errors.New("invalid or mixed route visual proof profiles")
+	} else if s.hasMotion() {
+		if err := s.Motion.validate(); err != nil {
+			return err
+		}
+	} else if s.Texture != SchematicExhibitTexture() {
+		return errors.New("invalid route visual proof profile")
+	}
+	if (!s.hasPhotos() && s.Photos != (NativeRoutePhotos{})) || (!s.hasMotion() && s.Motion != (NativeRouteMotion{})) {
+		return errors.New("mixed route visual proof profiles")
 	}
 	if s.Schema != nativeRouteSchema || !nativeRouteSHA.MatchString(s.Roughcut) ||
 		!evidenceText(s.Family, 48) || !okText(s.Section, 12) || !okText(s.Disclaimer, 28) ||
@@ -93,11 +102,15 @@ func (d NativeRouteDiagram) valid(p EditingPlan) error {
 		d.Start < 1 || d.Switch <= d.Start || d.Entry < 2 || d.Entry > 12 || d.End-d.Switch < d.Entry+24 || p.Frames <= d.End {
 		return errors.New("native diagram needs exact bounded spoken states and a clear following frame")
 	}
-	_, err := d.photoProjection()
+	if _, err := d.photoProjection(); err != nil {
+		return err
+	}
+	_, err := d.motionProjection(p)
 	return err
 }
 
 func validateNativeRouteDiagrams(p EditingPlan) error {
+	motionScenes := 0
 	for i, r := range p.PrivateImageRanges {
 		if r.NativeRoute == nil {
 			continue
@@ -112,6 +125,9 @@ func validateNativeRouteDiagrams(p EditingPlan) error {
 		}
 		asset := p.Assets[r.Asset-1].SHA
 		if r.Start == d.Start {
+			if d.Spec.hasMotion() {
+				motionScenes++
+			}
 			if r.ExhibitTiming == nil || r.End != d.Switch || asset != d.Spec.Before.ImageSHA ||
 				i+1 >= len(p.PrivateImageRanges) || p.PrivateImageRanges[i+1].NativeRoute == nil ||
 				*p.PrivateImageRanges[i+1].NativeRoute != d || p.PrivateImageRanges[i+1].Start != r.End {
@@ -121,6 +137,9 @@ func validateNativeRouteDiagrams(p EditingPlan) error {
 			r.ExhibitTiming != nil || p.PrivateImageRanges[i-1].NativeRoute == nil || *p.PrivateImageRanges[i-1].NativeRoute != d {
 			return errors.New("native route is not bound to the exact second approved state")
 		}
+	}
+	if motionScenes > 1 || (motionScenes == 1) != (p.NativeRouteMotionMP4 != "") {
+		return errors.New("one reviewed real motion clip may support exactly one native route scene")
 	}
 	return nil
 }
@@ -248,6 +267,10 @@ func (d NativeRouteDiagram) stageSVG() string {
 }
 
 func compileNativeRouteDiagram(b *strings.Builder, d NativeRouteDiagram) {
+	if d.Spec.hasMotion() {
+		compileNativeRouteMotion(b, d)
+		return
+	}
 	if d.Spec.hasPhotos() {
 		compileNativeRoutePhoto(b, d)
 		return

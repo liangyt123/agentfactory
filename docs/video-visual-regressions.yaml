@@ -65,3 +65,11 @@ cases:
     cause: thin 18px mixed-case latin type was not legible at the verifier's compressed-phone evidence scale
     contract: keep the source credit in its independent band at readable size and weight; never satisfy the gate by lower verification thresholds or removing the credit
     regression: TestPhotographicRoutePinnedSourcesAndActualEncode
+
+  - id: authentic-motion-not-a-moving-card
+    symptom: image material looked real but the main exhibit was still a photograph with a separate lower graphic
+    cause: a licensed still and visually correct animated route do not prove real optical action was retained
+    contract: pin a licensed actual workbench clip and the muted fixed-crop derivative; keep the real subject primary; add only subordinate cue-bound explanatory marks in the same scene; verify unoccluded decoded chronological source motion, switch, credit and clean exit
+    reject: fabricated or frozen footage, any stock audio, damaged source pin, off-beat route, credits occupying an explanatory label, or prior exhibit leaking after its exclusive end
+    limit: this is a reviewed stock selection and bounded optical continuity check, not an automatic sourcing/legal or overall aesthetic judgment
+    regressions: [TestNativeRouteMotionProjectionRejectsAlteredDigestClockAndLicense, TestNativeRouteMotionProjectionChecksRealMP4Streams, TestNativeRouteMotionDoesNotAskRendererToMakeDigitalCameraMovement]

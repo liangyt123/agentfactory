@@ -68,6 +68,17 @@ func compileEditingAssets(b *strings.Builder, p EditingPlan) {
 	}
 }
 func stageEditingAssets(dir string, p EditingPlan) error {
+	for _, r := range p.PrivateImageRanges {
+		if r.NativeRoute != nil && r.Start == r.NativeRoute.Start && r.NativeRoute.Spec.hasMotion() {
+			clip, err := r.NativeRoute.motionProjection(p)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(dir, NativeRouteMotionFilename), clip, 0600); err != nil {
+				return err
+			}
+		}
+	}
 	for i, a := range p.Assets {
 		if err := os.WriteFile(filepath.Join(dir, editingAssetFilename(i)), a.JPEG, 0600); err != nil {
 			return err

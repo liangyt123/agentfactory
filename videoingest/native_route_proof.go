@@ -178,7 +178,11 @@ func VerifyNativeRoutePixels(ctx context.Context, ffmpeg, path string, p Editing
 			continue
 		}
 		d := *v.NativeRoute
-		if d.Spec.hasPhotos() {
+		if d.Spec.hasMotion() {
+			if err := verifyMotionRoutePixels(ctx, ffmpeg, path, p, d); err != nil {
+				return nil, err
+			}
+		} else if d.Spec.hasPhotos() {
 			if err := verifyPhotographicRoutePixels(ctx, ffmpeg, path, d); err != nil {
 				return nil, err
 			}
