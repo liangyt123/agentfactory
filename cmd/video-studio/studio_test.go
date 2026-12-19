@@ -80,7 +80,7 @@ func (f *signedTestEngine) Run(ctx context.Context, q studioengine.Request, stag
 	v.Verdict.Observations[0].ReferenceFrame = &refFrame
 	v.Verdict.Observations[0].Role = "introduce"
 	for _, dimension := range storyplayback.Dimensions() {
-		v.Verdict.Aspects = append(v.Verdict.Aspects, storyplayback.Aspect{Dimension: dimension, Role: "introduce", Witness: reference, FilmFrame: 5, ReferenceFrame: 4, Result: "matches", ReferenceFact: "Synthetic reference composition.", CandidateFact: "Synthetic candidate composition.", Rationale: "Fixture for exercising the Studio download contract."})
+		v.Verdict.Aspects = append(v.Verdict.Aspects, storyplayback.Aspect{Dimension: dimension, Role: "introduce", Witness: reference, FilmFrame: 5, ReferenceFrame: 4, FilmEnd: 25, ReferenceEnd: 21, Result: "matches", ReferenceFact: dimension + ": synthetic reference composition.", CandidateFact: "Synthetic candidate composition.", Rationale: "Fixture for exercising the Studio download contract."})
 	}
 	if f.mode == "stale" {
 		v.Video = strings.Repeat("c", 64)

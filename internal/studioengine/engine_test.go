@@ -105,7 +105,7 @@ func TestVerifyFinalUsesPinnedRuleAndRealArtifactHash(t *testing.T) {
 	rep.Verdict.Observations[0].Role = "introduce"
 	rep.Verdict.Observations[0].ReferenceClip, rep.Verdict.Observations[0].ReferenceFrame = refClip, &refFrame
 	for _, dimension := range storyplayback.Dimensions() {
-		rep.Verdict.Aspects = append(rep.Verdict.Aspects, storyplayback.Aspect{Dimension: dimension, Role: "introduce", Witness: refClip, FilmFrame: 17, ReferenceFrame: 12, Result: "matches", ReferenceFact: "Synthetic original observation.", CandidateFact: "Synthetic different observed frame.", Rationale: "Receipt replay fixture, not a visual qualification."})
+		rep.Verdict.Aspects = append(rep.Verdict.Aspects, storyplayback.Aspect{Dimension: dimension, Role: "introduce", Witness: refClip, FilmFrame: 17, ReferenceFrame: 12, FilmEnd: 25, ReferenceEnd: 21, Result: "matches", ReferenceFact: dimension + ": synthetic original observation.", CandidateFact: "Synthetic different observed frame.", Rationale: "Receipt replay fixture, not a visual qualification."})
 	}
 	passed[0].StoryStatus = "pass"
 	passed[0].Story = mockPut(t, store, rep)
@@ -138,7 +138,7 @@ func TestVerifyFinalUsesPinnedRuleAndRealArtifactHash(t *testing.T) {
 		t.Fatalf("verifyFinal=%q, %v", found, err)
 	}
 	t.Run("publish exact full normal-speed review only", func(t *testing.T) {
-		for _, tc := range []string{"missing", "stale", "uncertain", "stills", "unreviewed-tail", "wrong-beat", "wrong-stage", "wrong-clip", "missing-template", "other-selector", "missing-type", "out-of-witness", "wrong-film-frame"} {
+		for _, tc := range []string{"missing", "stale", "uncertain", "stills", "unreviewed-tail", "wrong-beat", "wrong-stage", "wrong-clip", "missing-template", "other-selector", "missing-type", "out-of-witness", "wrong-film-frame", "still-for-motion", "generic-repeated-style"} {
 			bad := rep
 			bad.Clips = append([]storyplayback.Clip(nil), rep.Clips...)
 			bad.Beats = append([]storyplayback.Beat(nil), rep.Beats...)
@@ -151,6 +151,14 @@ func TestVerifyFinalUsesPinnedRuleAndRealArtifactHash(t *testing.T) {
 				bad.Reference, bad.Verdict.Reference = &foreign, foreign.Digest()
 			case "missing-type":
 				bad.Verdict.Aspects = bad.Verdict.Aspects[1:]
+			case "still-for-motion", "generic-repeated-style":
+				bad.Verdict.Aspects = append([]storyplayback.Aspect(nil), rep.Verdict.Aspects...)
+				if tc == "still-for-motion" {
+					bad.Verdict.Aspects[4].FilmEnd = bad.Verdict.Aspects[4].FilmFrame + 1
+				} else {
+					bad.Verdict.Aspects[2].ReferenceFact = bad.Verdict.Aspects[1].ReferenceFact
+					bad.Verdict.Aspects[2].CandidateFact = bad.Verdict.Aspects[1].CandidateFact
+				}
 			case "out-of-witness", "wrong-film-frame":
 				bad.Verdict.Aspects = append([]storyplayback.Aspect(nil), rep.Verdict.Aspects...)
 				if tc == "out-of-witness" {

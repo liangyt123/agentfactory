@@ -39,15 +39,18 @@ func runTemplateReviewEnroll(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	r := runtimeRelease(ctx).active
-	identity, err := videoingest.RoughCutSource(ctx, *source, videoingest.FFmpegToolchain{})
+	return enrollPrivateReference(ctx, runtimeRelease(ctx).active, *source, *root, *windows, out)
+}
+
+func enrollPrivateReference(ctx context.Context, r releasedRule, source, root, windows string, out io.Writer) error {
+	identity, err := videoingest.RoughCutSource(ctx, source, videoingest.FFmpegToolchain{})
 	if err != nil || identity.SHA256 != r.rule.TemplateSHA256 {
 		return errors.New("review enrollment requires the original bytes of exactly this selected template")
 	}
 	frames := identity.DurationMS * 30 / 1000
 	var spans []storyplayback.Clip
-	if *windows != "" {
-		for _, w := range strings.Split(*windows, ",") {
+	if windows != "" {
+		for _, w := range strings.Split(windows, ",") {
 			a, b, ok := strings.Cut(w, ":")
 			start, e1 := strconv.ParseInt(a, 10, 64)
 			end, e2 := strconv.ParseInt(b, 10, 64)
@@ -68,24 +71,24 @@ func runTemplateReviewEnroll(args []string, out io.Writer) error {
 			}
 		}
 	}
-	ref := storyplayback.Reference{Schema: "agentfactory.reference-playback/v1", Selector: *key, Source: identity.SHA256, Rule: r.rule.Digest, Profile: r.entry.ProfileSHA, Frames: frames, Clips: spans}
+	ref := storyplayback.Reference{Schema: "agentfactory.reference-playback/v1", Selector: r.entry.Selector, Source: identity.SHA256, Rule: r.rule.Digest, Profile: r.entry.ProfileSHA, Frames: frames, Clips: spans}
 	for i := range ref.Clips {
 		ref.Clips[i].SHA = strings.Repeat("0", 64)
 	}
 	if !ref.Valid() {
 		return errors.New("invalid, unordered, or excessive reference windows")
 	}
-	if err := os.MkdirAll(*root, 0700); err != nil {
+	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(*root, ".enroll-")
+	tmp, err := os.MkdirTemp(root, ".enroll-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
 	var total int
 	for i, w := range ref.Clips {
-		raw, err := extractPhonePlayback(ctx, *source, w.Start, w.End, 900, 365)
+		raw, err := extractPhonePlayback(ctx, source, w.Start, w.End, 900, 365)
 		if err != nil {
 			return err
 		}
@@ -98,7 +101,7 @@ func runTemplateReviewEnroll(args []string, out io.Writer) error {
 			return err
 		}
 	}
-	check, err := videoingest.RoughCutSource(ctx, *source, videoingest.FFmpegToolchain{})
+	check, err := videoingest.RoughCutSource(ctx, source, videoingest.FFmpegToolchain{})
 	if err != nil || check.SHA256 != ref.Source {
 		return errors.New("reference changed during enrollment")
 	}
@@ -109,7 +112,7 @@ func runTemplateReviewEnroll(args []string, out io.Writer) error {
 	if err := os.WriteFile(filepath.Join(tmp, "manifest.json"), body, 0600); err != nil {
 		return err
 	}
-	dst := filepath.Join(*root, ref.Rule)
+	dst := filepath.Join(root, ref.Rule)
 	if err := os.Rename(tmp, dst); err != nil {
 		existing, readErr := os.ReadFile(filepath.Join(dst, "manifest.json"))
 		if readErr != nil || !bytes.Equal(existing, body) {
@@ -134,6 +137,22 @@ func isolatedTemplateReview(p *decisionProvider) bool {
 	self, e1 := os.Readlink("/proc/self/ns/net")
 	init, e2 := os.Readlink("/proc/1/ns/net")
 	return e1 == nil && e2 == nil && self != "" && self != init
+}
+
+var errReferencePreflight = errors.New("private automatic template review unavailable")
+
+func preflightReferenceReview(ctx context.Context, p *decisionProvider) error {
+	r := runtimeRelease(ctx)
+	if r == nil {
+		return fmt.Errorf("%w: no closed selected template", errReferencePreflight)
+	}
+	if !isolatedTemplateReview(p) {
+		return fmt.Errorf("%w: no approved isolated local continuous AV comparator; no candidate created", errReferencePreflight)
+	}
+	if _, _, err := privateReferenceWitnesses(r.active, os.Getenv("AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY")); err != nil {
+		return fmt.Errorf("%w: %v", errReferencePreflight, err)
+	}
+	return nil
 }
 
 func privateReferenceWitnesses(r releasedRule, root string) (*storyplayback.Reference, []decisionMedia, error) {

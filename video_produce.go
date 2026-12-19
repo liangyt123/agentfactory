@@ -853,7 +853,7 @@ func runVideoProduce(args []string) (retErr error) {
 				report.Status = "external_decision_incomplete"
 			}
 		}
-		if *directorSkill && retErr != nil {
+		if *directorSkill && retErr != nil && !errors.Is(retErr, errReferencePreflight) {
 			baseline := paragraphPlanningSkill
 			if *authorProject != "" {
 				baseline = nativeDirectorYAMLSkill
@@ -890,6 +890,15 @@ func runVideoProduce(args []string) (retErr error) {
 		retErr = errors.Join(retErr, writeLocalVideoJSON(filepath.Join(root, "run.json"), report))
 		fmt.Fprintln(os.Stderr, "Local run report:", filepath.Join(root, "run.json"))
 	}()
+	// Do not transcribe, generate assets or render when this selected template
+	// cannot be privately reviewed. Explicit preparation/preview modes remain
+	// non-deliverables and cannot enter the shared publication path.
+	if *execute && runtimeRelease(ctx) != nil && *mode == "autonomous" && !*prepare && !*projectPreview && !*captionAuditOnly && !*captionPreflightOnly && !*captionResolutionOnly {
+		setLocalVideoStage(&report, "private_template_review_preflight")
+		if err := preflightReferenceReview(ctx, retakeModel); err != nil {
+			return err
+		}
+	}
 	store, err := artifact.NewFilesystem(*artifacts, maxArtifact)
 	if err != nil {
 		return err

@@ -55,6 +55,8 @@ type Aspect struct {
 	Witness        string `json:"reference_clip_sha256"`
 	ReferenceFrame int64  `json:"reference_frame"`
 	FilmFrame      int64  `json:"candidate_frame"`
+	ReferenceEnd   int64  `json:"reference_end_exclusive,omitempty"`
+	FilmEnd        int64  `json:"candidate_end_exclusive,omitempty"`
 	Result         string `json:"result"`
 	ReferenceFact  string `json:"observed_reference"`
 	CandidateFact  string `json:"observed_candidate"`
@@ -85,10 +87,20 @@ func (r Reference) Comparisons(v Verdict, frames int64) bool {
 		}
 	}
 	have := map[string]bool{}
+	seen := map[[2]string]bool{}
 	for _, a := range v.Aspects {
+		temporal := a.Dimension == "entry_hold_exit_and_motion" || a.Dimension == "continuity_and_narrative_roles"
+		if temporal && (a.ReferenceEnd-a.ReferenceFrame < 2 || a.FilmEnd-a.FilmFrame < 2 || a.FilmEnd > frames) {
+			return false
+		}
+		pair := [2]string{strings.TrimSpace(a.ReferenceFact), strings.TrimSpace(a.CandidateFact)}
+		if seen[pair] {
+			return false // repeating one generic comment six times is not evidence
+		}
+		seen[pair] = true
 		found := false
 		for _, clip := range r.Clips {
-			if a.Witness == clip.SHA && a.ReferenceFrame >= clip.Start && a.ReferenceFrame < clip.End {
+			if a.Witness == clip.SHA && a.ReferenceFrame >= clip.Start && a.ReferenceFrame < clip.End && (!temporal || a.ReferenceEnd <= clip.End) {
 				found = true
 				break
 			}
