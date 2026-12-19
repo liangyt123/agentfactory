@@ -23,7 +23,7 @@ public final class EditorActivity extends Activity {
     private LinearLayout controls;
     private FrameLayout screen;
     private TextView status;
-    private Button pick, export, reopen, subtitles, transcriptPicker, audio;
+    private Button pick, export, reopen, subtitles, transcriptPicker, audio, templates;
     private Uri pendingSrt;
     private VideoView player;
     private Uri input, lastExport;
@@ -38,6 +38,8 @@ public final class EditorActivity extends Activity {
             open.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildRootUri("com.android.providers.downloads.documents", "downloads"));
             startActivityForResult(open, PICK_VIDEO);
         });
+        templates = button(R.id.open_template_job, "按模板制作", () ->
+                startActivity(new Intent(this, TemplateActivity.class).setData(input)));
         audio = button(R.id.prepare_audio, "提取离线识别音频", this::prepareAudio);
         export = button(R.id.export_video, "导出到系统相册", this::export);
         reopen = button(R.id.reopen_video, "重新打开导出文件", () -> preview(lastExport, true));
@@ -132,6 +134,7 @@ public final class EditorActivity extends Activity {
         transcriptPicker.setEnabled(idle && pendingSrt != null);
         export.setEnabled(idle && input != null && previewReady);
         audio.setEnabled(idle && input != null && previewReady);
+        templates.setEnabled(idle && input != null && previewReady);
         reopen.setEnabled(idle && lastExport != null);
     }
 

@@ -26,6 +26,7 @@ for fixture in AF-P0-subtitle.srt AF-P0-transcript-valid.json AF-P0-transcript-m
   [[ "$original" == "$staged" ]]
   printf '%s  %s\n' "$staged" "$fixture"
 done | tee results/staged-subtitles.sha256
+adb push app/src/androidTest/assets/AF-test-template.sqlite /sdcard/Download/
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
@@ -34,7 +35,7 @@ grep -Fxq '1' results/airplane-mode.txt
 adb logcat -c
 timeout 240 adb shell am instrument -w -r -e class "$pkg.EmulatorFlowTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee results/instrumentation.txt
 # am instrument can exit zero with failed, ignored or undiscovered tests.
-grep -Exq 'OK \(3 tests\)' results/instrumentation.txt
+grep -Exq 'OK \(4 tests\)' results/instrumentation.txt
 grep -Fxq 'INSTRUMENTATION_CODE: -1' results/instrumentation.txt
 adb exec-out run-as "$pkg" cat files/p0-receipt.json >results/device-receipt.json
 adb exec-out run-as "$pkg" cat files/p0-export.mp4 >results/export.mp4
@@ -45,3 +46,4 @@ python3 ci/verify-native.py results/agentfactory-debug.apk generated-native resu
 adb exec-out run-as "$pkg" cat files/asr-input.wav >results/asr-input.wav
 adb exec-out run-as "$pkg" cat files/asr-stereo.wav >results/asr-stereo.wav
 python3 ci/verify-asr-audio.py results/asr-input.wav results/asr-stereo.wav | tee results/asr-audio-verification.json
+adb exec-out run-as "$pkg" cat files/template-preflight.json >results/template-preflight.json

@@ -1,0 +1,264 @@
+package io.agentfactory.mobile;
+
+import android.content.Context;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.net.Uri;
+import android.util.AtomicFile;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.concurrent.TimeUnit;
+
+final class TemplatePreparation {
+    static final String BLOCKED = "blocked_native_transcription_rendering";
+    private static final long DB_LIMIT = 32L << 20;
+    private static final long SOURCE_LIMIT = 512L << 20;
+
+    static final class Catalog {
+        final File db;
+        final String pin;
+        final JSONArray entries;
+
+        Catalog(File db, String pin, JSONArray entries) {
+            this.db = db;
+            this.pin = pin;
+            this.entries = entries;
+        }
+    }
+
+    private TemplatePreparation() {}
+
+    static Catalog importRelease(Context ctx, Uri source, String pin) throws Exception {
+        requireHash(pin);
+        File root = directory(ctx, "template-releases");
+        File folder = Files.createTempDirectory(root.toPath(), "release-").toFile();
+        File db = new File(folder, "release.sqlite");
+        boolean saved = false;
+        try {
+            copy(ctx, source, db, DB_LIMIT);
+            Catalog result = catalog(ctx, db, pin);
+            interrupted();
+            AtomicFile current = state(ctx, "template-library.json");
+            write(current, new JSONObject().put("directory", folder.getName()).put("release_sha256", pin));
+            saved = true;
+            return result;
+        } finally {
+            if (!saved) {
+                Files.deleteIfExists(db.toPath());
+                Files.deleteIfExists(folder.toPath());
+            }
+        }
+    }
+
+    static Catalog restoreRelease(Context ctx) throws Exception {
+        AtomicFile current = state(ctx, "template-library.json");
+        if (!current.getBaseFile().isFile()) return null;
+        JSONObject rec = new JSONObject(new String(current.readFully(), StandardCharsets.UTF_8));
+        String dir = rec.getString("directory");
+        String pin = rec.getString("release_sha256");
+        requireHash(pin);
+        if (!dir.matches("release-[0-9]+")) throw new IOException("未知的模板目录");
+        File db = new File(new File(directory(ctx, "template-releases"), dir), "release.sqlite");
+        return catalog(ctx, db, pin);
+    }
+
+    static JSONObject prepare(Context ctx, Catalog catalog, int selection, Uri input) throws Exception {
+        JSONObject version = catalog.entries.getJSONObject(selection);
+        String selector = version.getString("selector");
+        String rule = version.getString("typed_rule_sha256");
+        String profile = version.getString("production_profile_sha256");
+        requireHash(rule);
+        requireHash(profile);
+        File root = Files.createTempDirectory(directory(ctx, "template-preflights").toPath(), "job-").toFile();
+        File media = new File(root, "source.mp4");
+        File cas = new File(root, "cas");
+        boolean committed = false;
+        try {
+            String source = copy(ctx, input, media, SOURCE_LIMIT);
+            long duration = durationWithAudio(media);
+            JSONObject skill = run(ctx, "template-workflow-skill", "-template-rule-db", catalog.db.getPath(),
+                    "-template-release-sha256", catalog.pin, "-template-rule", selector,
+                    "-artifacts", cas.getPath());
+            if (!"agentfactory.video-template-workflow/v1".equals(skill.getString("schema"))
+                    || !selector.equals(skill.getString("template")) || !rule.equals(skill.getString("rule_sha256"))
+                    || !profile.equals(hash(new File(cas, profile)))) {
+                throw new IOException("Skill 或模板证据与发布版本不一致");
+            }
+            write(new AtomicFile(new File(root, "workflow-skill.json")), skill);
+            JSONObject receipt = new JSONObject().put("schema", "agentfactory.android-template-preflight/v1")
+                    .put("job", root.getName()).put("stage", "template_and_source_verified")
+                    .put("status", BLOCKED).put("template", selector).put("release_sha256", catalog.pin)
+                    .put("rule_sha256", rule).put("profile_sha256", profile)
+                    .put("source_sha256", source).put("duration_ms", duration)
+                    .put("skill_sha256", hash(new File(root, "workflow-skill.json")));
+            interrupted();
+            write(state(ctx, "template-preflight.json"), receipt);
+            committed = true;
+            return receipt;
+        } finally {
+            if (!committed) {
+                removeOwnFiles(cas);
+                Files.deleteIfExists(media.toPath());
+                Files.deleteIfExists(new File(root, "workflow-skill.json").toPath());
+                Files.deleteIfExists(root.toPath());
+            }
+        }
+    }
+
+    static JSONObject last(Context ctx) throws Exception {
+        AtomicFile state = state(ctx, "template-preflight.json");
+        if (!state.getBaseFile().isFile()) return null;
+        JSONObject result = new JSONObject(new String(state.readFully(), StandardCharsets.UTF_8));
+        String job = result.getString("job");
+        String profile = result.getString("profile_sha256");
+        requireHash(profile);
+        if (!"agentfactory.android-template-preflight/v1".equals(result.getString("schema"))
+                || !BLOCKED.equals(result.getString("status")) || !job.matches("job-[0-9]+")) {
+            throw new IOException("预检记录无法恢复");
+        }
+        File folder = new File(directory(ctx, "template-preflights"), job);
+        if (!new File(folder, "source.mp4").isFile()
+                || !result.getString("skill_sha256").equals(hash(new File(folder, "workflow-skill.json")))
+                || !profile.equals(hash(new File(new File(folder, "cas"), profile)))) {
+            throw new IOException("已保存的预检证据缺失或被修改");
+        }
+        return result;
+    }
+
+    private static Catalog catalog(Context ctx, File db, String pin) throws Exception {
+        JSONObject catalog = run(ctx, "template-rule-inspect", "-template-rule-db", db.getPath(),
+                "-template-release-sha256", pin);
+        JSONArray entries = catalog.getJSONArray("rules");
+        if (!"agentfactory.frozen-template/v1".equals(catalog.getString("schema"))
+                || entries.length() < 1 || entries.length() > 8) throw new IOException("模板库没有可验证版本");
+        return new Catalog(db, pin, entries);
+    }
+
+    private static JSONObject run(Context ctx, String... args) throws Exception {
+        File command = new File(ctx.getApplicationInfo().nativeLibraryDir, "libagentfactory.so");
+        if (!command.canExecute()) throw new IOException("APK 没有该架构的 AgentFactory 内核");
+        File work = Files.createTempDirectory(ctx.getCacheDir().toPath(), "af-template-").toFile();
+        File out = new File(work, "stdout.json");
+        File err = new File(work, "stderr");
+        Process child = null;
+        try {
+            String[] argv = new String[args.length + 1];
+            argv[0] = command.getPath();
+            System.arraycopy(args, 0, argv, 1, args.length);
+            ProcessBuilder builder = new ProcessBuilder(argv).directory(work).redirectOutput(out).redirectError(err);
+            builder.environment().put("TMPDIR", work.getPath());
+            builder.environment().remove("AF_FFMPEG_BIN");
+            child = builder.start();
+            child.getOutputStream().close();
+            if (!child.waitFor(65, TimeUnit.SECONDS)) throw new IOException("AgentFactory 模板验证超时");
+            if (child.exitValue() != 0 || out.length() == 0 || out.length() > (1 << 20)) {
+                throw new IOException("冻结模板、发布 SHA-256 或规则证据没有通过验证");
+            }
+            return new JSONObject(new String(Files.readAllBytes(out.toPath()), StandardCharsets.UTF_8));
+        } finally {
+            if (child != null && child.isAlive()) child.destroyForcibly();
+            Files.deleteIfExists(out.toPath());
+            Files.deleteIfExists(err.toPath());
+            Files.deleteIfExists(work.toPath());
+        }
+    }
+
+    private static long durationWithAudio(File file) throws IOException {
+        MediaExtractor x = new MediaExtractor();
+        long duration = 0;
+        boolean audio = false;
+        try {
+            x.setDataSource(file.getPath());
+            for (int i = 0; i < x.getTrackCount(); i++) {
+                MediaFormat f = x.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m == null) continue;
+                audio |= m.startsWith("audio/");
+                if (m.startsWith("video/") && f.containsKey(MediaFormat.KEY_DURATION)) {
+                    duration = Math.max(duration, f.getLong(MediaFormat.KEY_DURATION) / 1000);
+                }
+            }
+        } finally {
+            x.release();
+        }
+        if (!audio || duration <= 0) throw new IOException("口播原片必须包含实际视频和音轨");
+        return duration;
+    }
+
+    private static String copy(Context ctx, Uri input, File dst, long limit) throws Exception {
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = ctx.getContentResolver().openInputStream(input); FileOutputStream out = new FileOutputStream(dst)) {
+            if (in == null) throw new IOException("无法打开所选文件");
+            byte[] buf = new byte[65536];
+            long total = 0;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                interrupted();
+                total += n;
+                if (total > limit) throw new IOException("所选文件超出本机大小限制");
+                out.write(buf, 0, n);
+                sha.update(buf, 0, n);
+            }
+            if (total == 0) throw new IOException("所选文件为空");
+            out.getFD().sync();
+        }
+        return hex(sha.digest());
+    }
+
+    private static String hash(File file) throws Exception {
+        if (!file.isFile() || file.length() == 0 || file.length() > (1 << 20)) throw new IOException("证据文件不存在或大小异常");
+        return hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file.toPath())));
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder out = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) out.append(Character.forDigit((b >>> 4) & 15, 16)).append(Character.forDigit(b & 15, 16));
+        return out.toString();
+    }
+
+    private static void requireHash(String hash) throws IOException {
+        if (!hash.matches("[a-f0-9]{64}")) throw new IOException("需填写来自发布方的 64 位 SHA-256");
+    }
+
+    private static void interrupted() throws InterruptedException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("已取消");
+    }
+
+    private static void removeOwnFiles(File directory) throws IOException {
+        File[] files = directory.listFiles();
+        if (files == null) return;
+        for (File p : files) Files.deleteIfExists(p.toPath());
+        Files.deleteIfExists(directory.toPath());
+    }
+
+    private static File directory(Context ctx, String name) throws IOException {
+        File result = new File(ctx.getFilesDir(), name);
+        Files.createDirectories(result.toPath());
+        return result;
+    }
+
+    private static AtomicFile state(Context ctx, String name) {
+        return new AtomicFile(new File(ctx.getFilesDir(), name));
+    }
+
+    private static void write(AtomicFile file, JSONObject value) throws IOException, org.json.JSONException {
+        byte[] data = value.toString(2).getBytes(StandardCharsets.UTF_8);
+        FileOutputStream out = file.startWrite();
+        try {
+            out.write(data);
+            file.finishWrite(out);
+        } catch (IOException e) {
+            file.failWrite(out);
+            throw e;
+        }
+    }
+}

@@ -6,4 +6,11 @@
     <item type="id" name="import_subtitles"/>
     <item type="id" name="import_transcript"/>
     <item type="id" name="prepare_audio"/>
+    <item type="id" name="open_template_job"/>
+    <item type="id" name="template_pin"/>
+    <item type="id" name="import_template_release"/>
+    <item type="id" name="template_versions"/>
+    <item type="id" name="prepare_template_job"/>
+    <item type="id" name="cancel_template_job"/>
+    <item type="id" name="template_status"/>
 </resources>

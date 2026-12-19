@@ -183,6 +183,72 @@ public final class EmulatorFlowTest {
         }
     }
 
+    @Test public void templatePreflightUsesPinnedRuleAndRealMediaOffline() throws Exception {
+        String name = "AF-Template-Source-" + UUID.randomUUID();
+        Uri original = fixture(name + ".mp4");
+        try {
+            Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
+            assertNotNull(launch);
+            app.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            click("import_video");
+            UiObject2 file = device.wait(Until.findObject(By.textContains(name)), TIMEOUT);
+            assertNotNull("test video not visible in the real picker", file);
+            file.click();
+            awaitStatus("导入视频已出画");
+            click("open_template_job");
+            awaitTemplate("请选择冻结模板库");
+            UiObject2 pin = device.findObject(By.res(app.getPackageName(), "template_pin"));
+            assertNotNull(pin);
+            pin.setText("1111111111111111111111111111111111111111111111111111111111111111");
+            click("import_template_release");
+            chooseDocument("AF-test-template.sqlite");
+            awaitTemplate("预检未通过：冻结模板、发布 SHA-256 或规则证据没有通过验证");
+            File receipt = new File(app.getFilesDir(), "template-preflight.json");
+            assertFalse("bad release pin must not publish a receipt", receipt.exists());
+
+            String expectedPin = new String(subtitleAsset("AF-test-template.pin"),
+                    java.nio.charset.StandardCharsets.UTF_8).trim();
+            pin = device.findObject(By.res(app.getPackageName(), "template_pin"));
+            assertNotNull(pin);
+            pin.setText(expectedPin);
+            click("import_template_release");
+            chooseDocument("AF-test-template.sqlite");
+            awaitTemplate("模板库已验证，请选择版本");
+            click("prepare_template_job");
+            String expected = "模板与口播已校验：synthetic-fixture@1。尚缺本机转写和渲染，未生成成片。";
+            awaitTemplate(expected);
+
+            JSONObject ack = new JSONObject(new String(java.nio.file.Files.readAllBytes(receipt.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals(expectedPin, ack.getString("release_sha256"));
+            assertEquals("synthetic-fixture@1", ack.getString("template"));
+            assertEquals("template_and_source_verified", ack.getString("stage"));
+            assertEquals("blocked_native_transcription_rendering", ack.getString("status"));
+            assertEquals(3000, ack.getLong("duration_ms"), 120);
+            assertEquals(sha(subtitleAsset("p0-source.mp4")), ack.getString("source_sha256"));
+            assertFalse("preflight cannot claim an MP4 output", ack.has("final_video"));
+            File job = new File(new File(app.getFilesDir(), "template-preflights"), ack.getString("job"));
+            File skill = new File(job, "workflow-skill.json");
+            byte[] skillBytes = java.nio.file.Files.readAllBytes(skill.toPath());
+            assertEquals(ack.getString("skill_sha256"), sha(skillBytes));
+            JSONObject compiled = new JSONObject(new String(skillBytes, java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals(ack.getString("rule_sha256"), compiled.getString("rule_sha256"));
+            assertEquals("agentfactory.video-template-workflow/v1", compiled.getString("schema"));
+
+            device.pressBack();
+            awaitStatus("导入视频已出画");
+            click("open_template_job");
+            awaitTemplate("上次预检：" + expected);
+        } finally {
+            resolver.delete(original, null, null);
+        }
+    }
+
+    private void awaitTemplate(String wanted) {
+        assertTrue("missing template status: " + wanted,
+                device.wait(Until.hasObject(By.res(app.getPackageName(), "template_status").text(wanted)), TIMEOUT));
+    }
+
     private void pickSubtitlePair(String srtName, String transcriptName) throws Exception {
         click("import_subtitles");
         chooseDocument(srtName);
