@@ -138,8 +138,8 @@ func TestFrozenYAMLReleaseCatalogAndProductionResolution(t *testing.T) {
 	if _, err := readRuleResolution(bound, store, ref); err == nil {
 		t.Fatal("accepted a corrupt persisted aggregate profile")
 	}
-	if _, err := bindFrozenTemplate(ctx, path, strings.Repeat("1", 64), sel); err == nil {
-		t.Fatal("accepted a pin different from the stored manifest SHA")
+	if _, err := bindFrozenTemplate(ctx, path, strings.Repeat("1", 64), sel); err == nil || err.Error() != "frozen release differs from pinned digest" {
+		t.Fatalf("wrong pin must fail at the external digest check: %v", err)
 	}
 	if _, err := bindFrozenTemplate(ctx, path, pin, "synthetic-fixture@2"); err == nil {
 		t.Fatal("accepted a version outside the frozen catalog")

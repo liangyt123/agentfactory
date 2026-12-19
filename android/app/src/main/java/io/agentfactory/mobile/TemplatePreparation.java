@@ -23,6 +23,9 @@ final class TemplatePreparation {
     private static final long DB_LIMIT = 32L << 20;
     private static final long SOURCE_LIMIT = 512L << 20;
 
+    // No observer is installed by the application. Instrumentation uses it on synthetic inputs.
+    static volatile java.util.function.Consumer<String> nativeDiagnostic;
+
     static final class Catalog {
         final File db;
         final String pin;
@@ -161,10 +164,18 @@ final class TemplatePreparation {
             child.getOutputStream().close();
             if (!child.waitFor(65, TimeUnit.SECONDS)) throw new IOException("AgentFactory 模板验证超时");
             if (child.exitValue() != 0) {
-                String detail = err.length() > 0 && err.length() <= 1024
-                        ? new String(Files.readAllBytes(err.toPath()), StandardCharsets.UTF_8).trim().replace(work.getPath(), "$work")
-                        : "AgentFactory 退出码 " + child.exitValue();
-                throw new IOException("冻结模板、发布 SHA-256 或规则证据没有通过验证：" + detail);
+                byte[] buf = new byte[2048];
+                String detail;
+                try (InputStream stream = Files.newInputStream(err.toPath())) {
+                    int n = stream.read(buf);
+                    detail = n > 0 ? new String(buf, 0, n, StandardCharsets.UTF_8).trim() : "";
+                }
+                java.util.function.Consumer<String> observer = nativeDiagnostic;
+                if (observer != null) observer.accept(detail);
+                if (detail.equals("frozen release differs from pinned digest")) {
+                    throw new IOException("发布清单 SHA-256 不匹配");
+                }
+                throw new IOException("冻结模板没有通过验证（AgentFactory 退出码 " + child.exitValue() + "）");
             }
             if (out.length() == 0 || out.length() > (1 << 20)) {
                 throw new IOException("AgentFactory 没有返回有效大小的模板结果");

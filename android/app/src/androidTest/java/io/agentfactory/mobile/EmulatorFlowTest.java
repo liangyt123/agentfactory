@@ -183,9 +183,13 @@ public final class EmulatorFlowTest {
         }
     }
 
+    private final java.util.concurrent.atomic.AtomicReference<String> nativeTemplateError =
+            new java.util.concurrent.atomic.AtomicReference<>("");
+
     @Test public void templatePreflightUsesPinnedRuleAndRealMediaOffline() throws Exception {
         String name = "AF-Template-Source-" + UUID.randomUUID();
         Uri original = fixture(name + ".mp4");
+        TemplatePreparation.nativeDiagnostic = nativeTemplateError::set;
         try {
             Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
             assertNotNull(launch);
@@ -202,7 +206,7 @@ public final class EmulatorFlowTest {
             pin.setText("1111111111111111111111111111111111111111111111111111111111111111");
             click("import_template_release");
             chooseDocument("AF-test-template.sqlite");
-            awaitTemplate("预检未通过：冻结模板、发布 SHA-256 或规则证据没有通过验证：", false);
+            awaitTemplate("预检未通过：发布清单 SHA-256 不匹配");
             File receipt = new File(app.getFilesDir(), "template-preflight.json");
             assertFalse("bad release pin must not publish a receipt", receipt.exists());
 
@@ -240,6 +244,7 @@ public final class EmulatorFlowTest {
             click("open_template_job");
             awaitTemplate("上次预检：" + expected);
         } finally {
+            TemplatePreparation.nativeDiagnostic = null;
             resolver.delete(original, null, null);
         }
     }
@@ -254,7 +259,8 @@ public final class EmulatorFlowTest {
                 : By.res(app.getPackageName(), "template_status").textStartsWith(wanted);
         if (!device.wait(Until.hasObject(matching), TIMEOUT)) {
             UiObject2 actual = device.findObject(label);
-            fail("expected template state " + wanted + ", got " + (actual == null ? "no template status" : actual.getText()));
+            fail("expected template state " + wanted + ", got " + (actual == null ? "no template status" : actual.getText())
+                    + "; native synthetic test diagnostic: " + nativeTemplateError.get());
         }
     }
 
