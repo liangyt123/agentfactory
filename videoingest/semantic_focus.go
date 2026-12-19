@@ -55,12 +55,14 @@ func validateSemanticFocus(p EditingPlan) error {
 		if f == nil {
 			continue
 		}
+		photo := r.Photo != nil && r.Stage != nil
+		diagram := i > 0 && r.CenteredExhibit && r.ExhibitGroup != "" && p.PrivateImageRanges[i-1].ExhibitGroup == r.ExhibitGroup
 		validMode := FocusLabelsFit(f.Before, f.After)
 		if f.MaterialOnly {
-			validMode = f.Before == "" && f.After == "" && f.Enter >= 2 && r.Photo != nil && r.Stage != nil && f.Start == r.Start
+			validMode = f.Before == "" && f.After == "" && f.Enter >= 2 && (photo || diagram && f.Integrated) && f.Start == r.Start
 		}
-		if f.Integrated && (!f.MaterialOnly || r.Stage == nil) {
-			return errors.New("integrated motion needs a verified continuous photo stage")
+		if f.Integrated && (!f.MaterialOnly || !photo && !diagram) {
+			return errors.New("integrated motion needs one verified continuous material stage")
 		}
 		if i == 0 || p.PrivateImageRanges[i-1].End != r.Start || p.PrivateImageRanges[i-1].Asset == r.Asset ||
 			!f.Palette.Safe() || !validMode || f.Start < r.Start || f.Start >= r.End || f.Enter < 0 || f.Enter > 30 ||
@@ -77,6 +79,10 @@ func (r PrivateImageRange) FocusBox() SceneBox {
 	if r.Stage != nil && r.Focus != nil && r.Focus.Integrated {
 		image, _ := r.Stage.Boxes()
 		return SceneBox{X: image.X, Y: image.Y - 96, W: image.W, H: 96}
+	}
+	if r.CenteredExhibit && r.Focus != nil && r.Focus.Integrated {
+		image, _ := CenteredExhibitBoxes()
+		return SceneBox{X: image.X, Y: image.Y + image.H - 56, W: image.W, H: 72}
 	}
 	if r.CenteredExhibit {
 		return SceneBox{X: 276, Y: 806, W: 168, H: 144}

@@ -72,3 +72,23 @@ func TestComparisonPresenterFitDoesNotInheritAnUnrelatedInset(t *testing.T) {
 		t.Fatal("another scene overrode the comparison's full-bleed presenter or its framing leaked into the host return")
 	}
 }
+
+func TestSpatialPhotoStageUsesOnlyTheCurrentVerifiedPhotoAsSoftLight(t *testing.T) {
+	s := &PhotoStage{FirstAsset: 1, Treatment: "circle_and_subject", Light: "#82909C", Base: "#101722", Spatial: true}
+	image, presenter := s.Boxes()
+	if image.X != 0 || image.W != 720 || image.W*25 != image.H*48 || presenter.X*2+presenter.W != 720 {
+		t.Fatalf("comparison must use one complete centered plane: %v %v", image, presenter)
+	}
+	p := EditingPlan{PrivateImageRanges: []PrivateImageRange{
+		{Asset: 1, Start: 31, End: 61, Stage: s},
+		{Asset: 2, Start: 61, End: 100, Stage: s},
+	}}
+	var html strings.Builder
+	compilePhotoStages(&html, p)
+	e := html.String()
+	if strings.Count(e, "material-set-") != 1 || strings.Count(e, "material-light-") != 2 ||
+		!strings.Contains(e, "assets/illustration-001.jpg") || !strings.Contains(e, "assets/illustration-002.jpg") ||
+		!strings.Contains(e, "data-start=\""+hfSeconds(61)+"\" data-duration=\""+hfSeconds(39)+"\"") {
+		t.Fatal("light changed base, lost the approved local source, or showed later material early")
+	}
+}

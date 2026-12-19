@@ -12,6 +12,7 @@ import (
 // generate a new product picture, cut an object out of its proof, or use
 // the second state before speech reaches it.
 type PhotoStage struct {
+	Spatial    bool   `json:"spatial_layout,omitempty"`
 	FirstAsset int    `json:"first_asset"`
 	Treatment  string `json:"treatment"`
 	Light      string `json:"material_edge_color"`
@@ -46,11 +47,16 @@ func MaterialEdgeColor(data []byte) (string, error) {
 // Keep complete source proportions (48:25); at phone size the exhibit
 // spans the full phone width. Attribution and captions keep their own slots.
 func (s PhotoStage) Boxes() (image, presenter SceneBox) {
-	image = SceneBox{X: 0, Y: 488, W: 720, H: 375}
+	image = SceneBox{X: 24, Y: 504, W: 672, H: 350}
+	x := 244
+	if s.Spatial {
+		image = SceneBox{X: 0, Y: 488, W: 720, H: 375}
+		x = 184
+	}
 	if s.Treatment == "subject_takeover" {
 		return image, FullScenePresenter()
 	}
-	return image, SceneBox{X: 184, Y: 72, W: 352, H: 352, Radius: 176}
+	return image, SceneBox{X: x, Y: 72, W: 352, H: 352, Radius: 176}
 }
 
 func validatePhotoStages(p EditingPlan) error {
@@ -81,7 +87,16 @@ func validatePhotoStages(p EditingPlan) error {
 
 func compilePhotoStages(b *strings.Builder, p EditingPlan) {
 	for i, r := range p.PrivateImageRanges {
-		if r.Stage == nil || r.Stage.FirstAsset != r.Asset {
+		if r.Stage == nil {
+			continue
+		}
+		if r.Stage.Spatial {
+			// Use only the current approved image as a soft light spill, not
+			// as a new or manipulated factual subject. Its sharp image and
+			// attribution remain separately locked and measured above it.
+			fmt.Fprintf(b, `<div id="material-light-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="38" data-layout-allow-overlap="true" style="left:0;top:365px;width:720px;height:651px;z-index:8;overflow:hidden;mask-image:linear-gradient(transparent,#000 22%%,#000 80%%,transparent)"><img alt="" src="assets/%s" style="position:absolute;left:-32px;top:-42px;width:784px;height:735px;object-fit:cover;filter:blur(26px) brightness(.72) saturate(.58)"></div>`, r.Asset, hfSeconds(r.Start), hfSeconds(r.End-r.Start), editingAssetFilename(r.Asset-1))
+		}
+		if r.Stage.FirstAsset != r.Asset {
 			continue
 		}
 		end := r.End

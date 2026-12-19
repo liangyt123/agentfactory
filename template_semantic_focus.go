@@ -31,6 +31,7 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 		if j == 0 || f == nil || windows[j-1].End != w.Start {
 			return fmt.Errorf("cue %d: layer replacement needs one contiguous verified comparison", i)
 		}
+		phone := len(phoneEditorial) == 1 && phoneEditorial[0]
 		materialOnly := f.Style == "measured_material"
 		at := action
 		if materialOnly {
@@ -95,13 +96,20 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 			if err != nil {
 				return err
 			}
-			stage := &videoingest.PhotoStage{FirstAsset: first, Base: rule.Style.Palette.Background, Light: light, Treatment: f.Composition}
+			stage := &videoingest.PhotoStage{Spatial: phone, FirstAsset: first, Base: rule.Style.Palette.Background, Light: light, Treatment: f.Composition}
 			ranges[j-1].Stage, ranges[j].Stage = stage, stage
 		} else if f.Composition != "" {
 			return fmt.Errorf("cue %d: preserve the illustrated exhibit's own group rather than imposing a photo stage", i)
 		}
-		ranges[j].Focus = &videoingest.SemanticFocus{Palette: *rule.Style.Palette, Before: f.Before, After: f.After, Start: start, Enter: enter, Hold: hold, MaterialOnly: materialOnly,
-			Integrated: materialOnly && len(phoneEditorial) == 1 && phoneEditorial[0]}
+		before, after := f.Before, f.After
+		if phone && !materialOnly && enter >= 2 && start == w.Start && ranges[j].CenteredExhibit && ranges[j].ExhibitGroup != "" && ranges[j].ExhibitGroup == ranges[j-1].ExhibitGroup {
+			// The exact words and their budget were just verified. The diagram
+			// already states the new concept and the original subtitle is
+			// unchanged: add visual emphasis, not competing duplicate copy.
+			materialOnly, before, after = true, "", ""
+		}
+		ranges[j].Focus = &videoingest.SemanticFocus{Palette: *rule.Style.Palette, Before: before, After: after, Start: start, Enter: enter, Hold: hold, MaterialOnly: materialOnly,
+			Integrated: materialOnly && phone}
 	}
 	return nil
 }

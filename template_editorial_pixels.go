@@ -66,14 +66,18 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 			g.ranges = append(g.ranges, videoingest.PrivateImageRange{Start: start, End: end, Asset: s.Asset})
 			g.pred = append(g.pred, fmt.Sprintf("between(n,%d,%d)", start, end-1))
 		}
-		add(s.Start, s.End, false)
-		// During the presenter gap neither the title nor the returning ledger
-		// may remain visible. Check the actual rendered crop on EVERY gap frame.
-		if i+1 < len(states) && s.End < states[i+1].Start {
-			add(s.End, states[i+1].Start, true)
-		}
+		// Preserve chronological decoding order for both the current state
+		// and its separately checked uncontaminated neighboring frames.
 		if i > 0 && states[i-1].End < s.Start {
 			add(states[i-1].End, s.Start, true)
+		} else if s.Ledger && i == 0 && s.Start > 0 {
+			add(s.Start-1, s.Start, true)
+		}
+		add(s.Start, s.End, false)
+		if i+1 < len(states) && s.End < states[i+1].Start {
+			add(s.End, states[i+1].Start, true)
+		} else if s.Ledger && i+1 == len(states) && s.End < plan.Frames {
+			add(s.End, s.End+1, true)
 		}
 	}
 	for _, g := range tableGroups {
@@ -160,7 +164,11 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([7]editorialPixelCheck,
 func verifyEditorialPixelCrop(ctx context.Context, path string, check editorialPixelCheck) error {
 	box := check.box
 	filter := fmt.Sprintf("select='%s',crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W, box.H, box.X, box.Y, editorialPixelW, editorialPixelH)
-	if check.phonePublisher || check.phoneSize {
+	if check.phoneSize {
+		// A 350px ledger is exactly 175 pixels tall at phone scale.
+		// Preserve both boundaries on chroma-subsampled delivered video.
+		filter = fmt.Sprintf("select='%s',scale=360:640:flags=area,crop=%d:%d:%d:%d:exact=1,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W/2, box.H/2, box.X/2, box.Y/2, editorialPixelW, editorialPixelH)
+	} else if check.phonePublisher {
 		filter = fmt.Sprintf("select='%s',scale=360:640:flags=area,crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W/2, box.H/2, box.X/2, box.Y/2, editorialPixelW, editorialPixelH)
 	}
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-threads", "2", "-i", filepath.Clean(path),
