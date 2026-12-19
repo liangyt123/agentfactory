@@ -760,6 +760,7 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 		}
 	}
 	compileSemanticFocus(b, p)
+	compilePhoneLedgerFraming(b, &js, p)
 	compileSourceTables(b, &js, p)
 	fmt.Fprintf(b, "<script src=\"assets/gsap.min.js\"></script><script>window.__timelines=window.__timelines||{};%swindow.__timelines.root=tl;</script>", js.String())
 }

@@ -56,14 +56,9 @@ func SourceTableBox() SceneBox { return SceneBox{X: 48, Y: 42, W: 624, H: 325} }
 func (s TableState) Box() SceneBox {
 	b := SourceTableBox()
 	if s.Ledger {
-		b.Y, b.H = 565, 322
-		if s.Asset == 0 {
-			b.H = 86
-			if s.LedgerLead {
-				b.H = 132
-			}
-		}
-		return b
+		// A single exact 7:6 scale keeps the complete native reference
+		// in the verification crop at both render and phone resolution.
+		return SceneBox{X: 24, Y: 564, W: 672, H: ledgerSVGHeight(s.Asset != 0, s.LedgerLead) * 7 / 6}
 	}
 	if s.Context == "opening_title" {
 		b.W, b.H = 288, 72
@@ -279,13 +274,7 @@ func tableSVG(title string, n int, docs []*SourceEvidenceScene, publisher, perio
 // to a pasted report. The exact isolated source value fills the right cell.
 func phoneLedgerSVG(title string, d *SourceEvidenceScene, palette templaterules.Palette, earlySource string) string {
 	var b strings.Builder
-	h := 300
-	if d == nil {
-		h = 80
-		if earlySource != "" {
-			h = 122
-		}
-	}
+	h := ledgerSVGHeight(d != nil, earlySource != "")
 	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="576" height="%[1]d" viewBox="0 0 576 %[1]d" font-family="Noto Sans CJK SC,sans-serif"><rect width="576" height="%[1]d" rx="14" fill="%[2]s"/><path d="M22 15v35" stroke="%[3]s" stroke-width="4"/>`, h, palette.Background, palette.Accent)
 	label := func(x, y, px, weight int, color, value string, width int) {
 		var estimate float64
@@ -323,6 +312,62 @@ func phoneLedgerSVG(title string, d *SourceEvidenceScene, palette templaterules.
 	}
 	b.WriteString("</svg>")
 	return b.String()
+}
+
+func ledgerSVGHeight(row, lead bool) int {
+	if row {
+		return 300
+	}
+	if lead {
+		return 120
+	}
+	return 84
+}
+
+func compilePhoneLedgerFraming(b, js *strings.Builder, p EditingPlan) {
+	if p.SceneProgram == nil {
+		return
+	}
+	for i, t := range p.SourceTables {
+		if t.LedgerPalette == nil {
+			continue
+		}
+		end := t.Rows[len(t.Rows)-1].Until
+		fmt.Fprintf(b, `<div id="ledger-stage-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="37" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:2;background:%s"></div>`, i, hfSeconds(t.Open), hfSeconds(end-t.Open), t.LedgerPalette.Background)
+		framePresenter := func(at int64) {
+			fmt.Fprintf(js, "tl.set('#presenter-wrap',{left:0,top:0,width:720,height:590,borderRadius:0,x:0,y:0,z:0,scale:1,rotation:0,opacity:1,maskImage:'linear-gradient(#000 92%%,transparent)'},%s);tl.set('#presenter',{left:'0%%',top:'0%%',width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 45%%'},%s);", gsapFrameTime(at), gsapFrameTime(at))
+		}
+		framePresenter(t.Open)
+		resetAtCut := false
+		for _, s := range p.SceneProgram.Scenes {
+			if s.StartFrame > t.Open && s.StartFrame < end {
+				framePresenter(s.StartFrame)
+			}
+			resetAtCut = resetAtCut || s.StartFrame == end
+		}
+		// At a cut the next scene already owns its geometry and fit; only the
+		// ledger-specific matte needs to be removed. Within a table scene
+		// the clean presenter gets the same framing as the unstyled compiler.
+		fmt.Fprintf(js, "tl.set('#presenter-wrap',{maskImage:'none'},%s);", gsapFrameTime(end))
+		if !resetAtCut {
+			fmt.Fprintf(js, "tl.set('#presenter-wrap',{height:1280},%s);", gsapFrameTime(end))
+		}
+		// Regular scenes may not manage video fit. A subsequent photo/inset
+		// sets its own position at the cut and must retain it.
+		if !resetAtCut || !ledgerNextHasPresenterFit(p, end) {
+			fmt.Fprintf(js, "tl.set('#presenter',{objectPosition:'50%% 50%%'},%s);", gsapFrameTime(end))
+		}
+	}
+}
+
+func ledgerNextHasPresenterFit(p EditingPlan, end int64) bool {
+	for _, s := range p.SceneProgram.Scenes {
+		if s.StartFrame == end {
+			r := privateImageRangeScene(p, s)
+			return r.Stage != nil || r.ExhibitInset || s.PresenterContinuity != nil || s.StylePresenterFit
+		}
+	}
+	return false
 }
 
 func compileSourceTables(b, js *strings.Builder, p EditingPlan) {

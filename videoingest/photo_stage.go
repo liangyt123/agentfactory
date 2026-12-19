@@ -44,13 +44,13 @@ func MaterialEdgeColor(data []byte) (string, error) {
 
 // Production layout variants, not measurements of a particular template.
 // Keep complete source proportions (48:25); at phone size the exhibit
-// spans 336px. The existing caption and attribution tracks keep their slots.
+// spans the full phone width. Attribution and captions keep their own slots.
 func (s PhotoStage) Boxes() (image, presenter SceneBox) {
-	image = SceneBox{X: 24, Y: 504, W: 672, H: 350}
+	image = SceneBox{X: 0, Y: 488, W: 720, H: 375}
 	if s.Treatment == "subject_takeover" {
 		return image, FullScenePresenter()
 	}
-	return image, SceneBox{X: 244, Y: 72, W: 352, H: 352, Radius: 176}
+	return image, SceneBox{X: 184, Y: 72, W: 352, H: 352, Radius: 176}
 }
 
 func validatePhotoStages(p EditingPlan) error {

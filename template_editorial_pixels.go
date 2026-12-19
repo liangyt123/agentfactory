@@ -59,7 +59,7 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 			}
 			g := tableGroups[key]
 			if g == nil {
-				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0 && !s.Ledger, verifyLedgerWords: s.Asset != 0 && s.Ledger, verifyLedgerLead: s.LedgerLead, absent: absent, foreground: s.Context == "opening_title"}
+				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0 && !s.Ledger, verifyLedgerWords: s.Asset != 0 && s.Ledger, verifyLedgerLead: s.LedgerLead, phoneSize: s.Ledger, absent: absent, foreground: s.Context == "opening_title"}
 				tableGroups[key] = g
 			}
 			g.refs = append(g.refs, ref)
@@ -98,6 +98,7 @@ type editorialPixelCheck struct {
 	verifyLedgerWords  bool
 	verifyLedgerLead   bool
 	phonePublisher     bool
+	phoneSize          bool
 	box                videoingest.SceneBox
 	ranges             []videoingest.PrivateImageRange
 	pred               []string
@@ -159,7 +160,7 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([7]editorialPixelCheck,
 func verifyEditorialPixelCrop(ctx context.Context, path string, check editorialPixelCheck) error {
 	box := check.box
 	filter := fmt.Sprintf("select='%s',crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W, box.H, box.X, box.Y, editorialPixelW, editorialPixelH)
-	if check.phonePublisher {
+	if check.phonePublisher || check.phoneSize {
 		filter = fmt.Sprintf("select='%s',scale=360:640:flags=area,crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W/2, box.H/2, box.X/2, box.Y/2, editorialPixelW, editorialPixelH)
 	}
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-threads", "2", "-i", filepath.Clean(path),
