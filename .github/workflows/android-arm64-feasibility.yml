@@ -1,0 +1,106 @@
+name: Android ARM64 hosted feasibility
+on:
+  push:
+    branches: [feat/android-app]
+    paths: ['.github/workflows/android-arm64-feasibility.yml']
+permissions:
+  contents: read
+
+jobs:
+  arm64-emulator-boot:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - name: Check official SDK and boot a real ARM64 AVD in software mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/arm64-probe"
+          mkdir -p "$out"
+          cd "$out"
+          exec > >(tee probe.log) 2>&1
+          uname -a
+          [[ "$(uname -m)" == arm64 ]]
+          sdk="$ANDROID_HOME"
+          cmdline="$sdk/cmdline-tools/latest/bin"
+          if [[ ! -x "$cmdline/sdkmanager" ]]; then
+            cmdline="$sdk/cmdline-tools/16.0/bin"
+          fi
+          emu="$sdk/emulator/emulator"
+          adb="$sdk/platform-tools/adb"
+          "$cmdline/sdkmanager" --version
+          "$emu" -version
+          file "$emu"
+          "$emu" -accel-check || true
+          image='system-images;android-35;google_apis;arm64-v8a'
+          "$cmdline/sdkmanager" --install "$image" </dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/arm64-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$cmdline/avdmanager" create avd --name af-arm64-probe --package "$image"
+          "$adb" start-server
+          serial=emulator-5554
+          "$emu" -avd af-arm64-probe -port 5554 -accel off -gpu swiftshader_indirect \
+            -no-window -noaudio -no-boot-anim -no-snapshot -no-metrics >emulator.log 2>&1 &
+          pid=$!
+          cleanup() {
+            code=$?
+            trap - EXIT
+            if [[ $code != 0 ]]; then tail -n 100 emulator.log || true; fi
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            exit "$code"
+          }
+          trap cleanup EXIT
+          python3 - "$adb" "$serial" "$pid" <<'PY'
+          import os
+          import subprocess
+          import sys
+          import time
+
+          adb, serial, pid = sys.argv[1:]
+          deadline = time.monotonic() + 600
+
+          def query(*args):
+              try:
+                  return subprocess.check_output(
+                      [adb, "-s", serial, *args], text=True,
+                      timeout=5, stderr=subprocess.DEVNULL,
+                  ).strip()
+              except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                  return ""
+
+          while time.monotonic() < deadline:
+              try:
+                  os.kill(int(pid), 0)
+              except ProcessLookupError:
+                  raise SystemExit("Official emulator exited before Android booted")
+              if query("shell", "getprop", "sys.boot_completed") == "1":
+                  break
+              time.sleep(5)
+          else:
+              raise SystemExit("No fully booted Android ARM64 guest within 600 seconds")
+
+          result = {
+              "kernel_arch": query("shell", "uname", "-m"),
+              "android_abi": query("shell", "getprop", "ro.product.cpu.abi"),
+              "sdk": query("shell", "getprop", "ro.build.version.sdk"),
+              "fingerprint": query("shell", "getprop", "ro.build.fingerprint"),
+              "framework_apk": query("shell", "pm", "path", "android"),
+          }
+          for key, value in result.items():
+              print(f"{key}={value}")
+          if (result["kernel_arch"] != "aarch64"
+              or result["android_abi"] != "arm64-v8a"
+              or result["sdk"] != "35"
+              or not result["fingerprint"]
+              or not result["framework_apk"].startswith("package:")):
+              raise SystemExit("Booted guest does not meet ARM64 Android identity requirements")
+          PY
+      - name: Keep host, emulator and boot evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-arm64-probe-${{ github.run_id }}
+          path: ${{ runner.temp }}/arm64-probe/
+          if-no-files-found: warn
+          retention-days: 14
