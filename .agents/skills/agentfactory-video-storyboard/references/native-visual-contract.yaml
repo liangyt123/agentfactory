@@ -1,0 +1,48 @@
+schema: agentfactory.native-visual-skill-fixtures/v1
+scope: native_phone_presenter_and_document_layout
+examples_are_synthetic: true
+ledger_geometry:
+  - id: presenter_reframed_and_caption_lane_preserved
+    speaker_clear_to_y: 544
+    table: {top_y: 564, height: 350}
+    accept: true
+  - id: unframed_presenter_under_a_valid_table
+    speaker_clear_to_y: 810
+    table: {top_y: 564, height: 350}
+    accept: false
+  - id: table_spills_into_original_caption_lane
+    speaker_clear_to_y: 544
+    table: {top_y: 610, height: 350}
+    accept: false
+cue_windows:
+  - id: publisher_before_numbers_then_clear
+    lead_from: 18
+    approved_fact_onset: 63
+    actual_first_row: 63
+    exclusive_cue_exit: 139
+    actual_last_row: 138
+    accept: true
+  - id: premature_factual_row
+    lead_from: 18
+    approved_fact_onset: 63
+    actual_first_row: 50
+    exclusive_cue_exit: 139
+    actual_last_row: 138
+    accept: false
+  - id: late_row_plus_stale_exit
+    lead_from: 18
+    approved_fact_onset: 63
+    actual_first_row: 64
+    exclusive_cue_exit: 139
+    actual_last_row: 139
+    accept: false
+material_proof:
+  - {id: continuous_stage, subject_pixels: unchanged, exterior: physical_stage, accept: true}
+  - {id: pasted_unmasked_rectangle, subject_pixels: unchanged, exterior: raw_stock_background, accept: false}
+  - {id: missing_subject, subject_pixels: missing, exterior: physical_stage, accept: false}
+decoded_witness:
+  resolution: {width: 360, height: 640}
+  checkpoints: [lead_before, lead_on, row_before, row_on, stable_hold, exit_after]
+  animations: ordered_interval
+  needs_real_licensed_input: true
+  claims_automatic_face_or_foreground_detection: false

@@ -53,21 +53,18 @@ func TestPhotoMatteDecodedRequiresBothExactSubjectAndNewExterior(t *testing.T) {
 	box, _ := stage.Boxes()
 	p := EditingPlan{Frames: 6, Assets: []fineassets.Placement{a},
 		PrivateImageRanges: []PrivateImageRange{{Asset: 1, Start: 1, End: 5, Photo: &photo, Stage: stage, Matte: &m}}}
-	for _, tc := range []struct {
-		name   string
-		passes bool
-	}{
-		{"continuous_stage", true},
-		{"pasted_unmasked_rectangle", false},
-		{"missing_subject", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	fixtures := readNativeVisualSkillFixtures(t)
+	if len(fixtures.Materials) != 3 {
+		t.Fatal("declared matte acceptance and both negative fixtures are required")
+	}
+	for _, tc := range fixtures.Materials {
+		t.Run(tc.ID, func(t *testing.T) {
 			canvas := image.NewRGBA(image.Rect(0, 0, 720, 1280))
 			draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.RGBA{12, 26, 34, 255}), image.Point{}, draw.Src)
 			draw.Draw(canvas, image.Rect(97, 466, 623, 474), image.NewUniform(color.RGBA{73, 109, 114, 255}), image.Point{}, draw.Src)
 			for y := range 300 {
 				for x := range 576 {
-					if tc.name != "missing_subject" && (m.contains(x, y) || tc.name == "pasted_unmasked_rectangle") {
+					if tc.Subject == "unchanged" && (m.contains(x, y) || tc.Exterior == "raw_stock_background") {
 						canvas.Set(x+box.X, y+box.Y, sourceJPEG.At(x, y))
 					}
 				}
@@ -89,7 +86,7 @@ func TestPhotoMatteDecodedRequiresBothExactSubjectAndNewExterior(t *testing.T) {
 				t.Fatalf("encode %v: %s", err, out)
 			}
 			got, err := VerifySpatialPhotoPixels(ctx, ff, mp4, p)
-			if tc.passes {
+			if tc.Accept {
 				if err != nil || len(got) != 1 || !got[0].Passed {
 					t.Fatalf("exact real composition rejected: %v %v", got, err)
 				}

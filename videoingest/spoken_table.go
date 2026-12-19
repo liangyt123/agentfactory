@@ -57,6 +57,13 @@ func SourceTableBox() SceneBox { return SceneBox{X: 48, Y: 42, W: 624, H: 325} }
 const ledgerPresenterHeight = 590
 const ledgerForegroundClear = ledgerPresenterHeight*92/100 + 2
 
+func validateLedgerPlacement(box SceneBox, speakerClearTo int) error {
+	if box.Y < speakerClearTo || box.Y+box.H > 930 {
+		return errors.New("native ledger obstructs the reserved edge of the presenter or existing captions")
+	}
+	return nil
+}
+
 func (s TableState) Box() SceneBox {
 	b := SourceTableBox()
 	if s.Ledger {
@@ -103,8 +110,8 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 		ledger := t.LedgerPalette != nil
 		if ledger {
 			box := (TableState{Asset: 1, Ledger: true}).Box()
-			if box.Y < ledgerForegroundClear || box.Y+box.H > 930 {
-				return nil, errors.New("native ledger obstructs the reserved edge of the presenter or existing captions")
+			if err := validateLedgerPlacement(box, ledgerForegroundClear); err != nil {
+				return nil, err
 			}
 		}
 		if t.LedgerSource != "" && (!ledger || t.LeadUntil <= t.Open || t.LeadUntil > t.Rows[0].Reveal) {
