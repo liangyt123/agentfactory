@@ -4,7 +4,6 @@ import (
 	"github.com/liangyt123/agentfactory/internal/frameproof"
 
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -130,13 +129,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		}
 		return record, record.Plan.Validate()
 	}
-	var renderer productionHandler
-	for _, h := range handlers {
-		if h.Descriptor.Domain == "video" && h.Descriptor.ID == "hyperframes_render" {
-			renderer = h
-			break
-		}
-	}
+	renderer := registeredProductionRenderer(handlers)
 	if renderer.Execute == nil {
 		return nil, artifact.Ref{}, errors.New("trusted HyperFrames capability unavailable")
 	}
@@ -243,12 +236,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			}
 			rref = prior.Render
 		} else {
-			p, _ := json.Marshal(candidate)
-			out, err := renderer.Execute(ctx, productionValues{"editing_plan": p})
-			if err != nil {
-				return v, err
-			}
-			rref, err = capabilityRef(out, "render")
+			rref, err = runRegisteredProductionRender(ctx, renderer, candidate)
 			if err != nil {
 				return v, err
 			}

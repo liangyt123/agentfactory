@@ -312,6 +312,8 @@ func runVideoProduce(args []string) (retErr error) {
 	projectVersion := fs.String("project", "", "pinned SQLite YAML video project name@version")
 	projectSHA := fs.String("project-sha256", "", "expected exact YAML body digest of the registered project")
 	projectPreview := fs.Bool("project-preview-only", false, "validate and compile the source-bound project; no video encoding")
+	privateCandidate := fs.Bool("private-candidate", false, "render a private MP4 after full evidence and storyboard validation, never publish")
+	privatePlanOnly := fs.Bool("private-candidate-plan-only", false, "save a validated private storyboard checkpoint before rendering")
 	paragraphPath := fs.String("paragraph-visual-plan", "", "reviewed source-bound paragraph-to-visual handoff; required assets gate scene planning")
 	paragraphSHA := fs.String("paragraph-visual-sha256", "", "independently pinned SHA-256 of the paragraph visual plan")
 	candidateSkillPath := fs.String("candidate-paragraph-skill", "", "offline acceptance: explicit candidate planning Skill text")
@@ -373,6 +375,12 @@ func runVideoProduce(args []string) (retErr error) {
 	sourceOnly := *execute && *mode == "autonomous" && !*observedReveal && !*captionAuditOnly && !*captionPreflightOnly && !*captionResolutionOnly
 	if sourceOnly && (*reuseASR != "" || *reuseReview || *reuseCaption != "" || *reuseResolved != "" || *reuseASRReview != "" || *seamReview != "" || *allowUnverifiedASRCandidate) {
 		return errors.New("native workflow only accepts text corrections bound to the one original ASR; publication gates cannot be skipped")
+	}
+	if (*privatePlanOnly && !*privateCandidate) || *privateCandidate &&
+		(!sourceOnly || *templateRule == "" || *releaseSHA == "" || *projectPreview || *reviewRenderPath != "" ||
+			*replicaComparison != "" || *frameSpec != "" || *agentPull || *decisionMCP == "" || *assetCommons != "" ||
+			*imageProvider != "" || *imageEndpoint != "" || *assetModel != "" || !isolatedReviewNetwork()) {
+		return errors.New("private-candidate requires a frozen autonomous pipeline, isolated local automatic decisions, and existing evidence gates")
 	}
 	if *captionScript != "" && !sourceOnly {
 		return errors.New("caption script requires the original-source autonomous workflow")
@@ -853,7 +861,7 @@ func runVideoProduce(args []string) (retErr error) {
 				report.Status = "external_decision_incomplete"
 			}
 		}
-		if *directorSkill && retErr != nil && !errors.Is(retErr, errReferencePreflight) {
+		if *directorSkill && !*privateCandidate && retErr != nil && !errors.Is(retErr, errReferencePreflight) {
 			baseline := paragraphPlanningSkill
 			if *authorProject != "" {
 				baseline = nativeDirectorYAMLSkill
@@ -893,7 +901,7 @@ func runVideoProduce(args []string) (retErr error) {
 	// Do not transcribe, generate assets or render when this selected template
 	// cannot be privately reviewed. Explicit preparation/preview modes remain
 	// non-deliverables and cannot enter the shared publication path.
-	if *execute && runtimeRelease(ctx) != nil && *mode == "autonomous" && !*prepare && !*projectPreview && !*captionAuditOnly && !*captionPreflightOnly && !*captionResolutionOnly {
+	if !*privateCandidate && *execute && runtimeRelease(ctx) != nil && *mode == "autonomous" && !*prepare && !*projectPreview && !*captionAuditOnly && !*captionPreflightOnly && !*captionResolutionOnly {
 		setLocalVideoStage(&report, "private_template_review_preflight")
 		if os.Getenv("AF_LOCAL_AESTHETIC_MODEL") != "" {
 			q, err := loadQualifiedQwen(ctx)
@@ -1784,7 +1792,7 @@ func runVideoProduce(args []string) (retErr error) {
 		resources.ReplicaApproval = ref
 	}
 
-	if paragraphStageRequired(resources) {
+	if paragraphStageRequired(resources) && !*privateCandidate {
 		// Keep the render files with the shared finecut journal, not whichever
 		// fresh attempt directory happened to trigger the accepted handoff.
 		resources.RenderRoot = filepath.Dir(workflowDatabase)
@@ -1939,6 +1947,33 @@ func runVideoProduce(args []string) (retErr error) {
 			report.Status = "project_preflight_passed_not_rendered"
 			setLocalVideoStage(&report, "project_preview")
 			return json.NewEncoder(os.Stdout).Encode(report)
+		}
+
+		if *privateCandidate {
+			setLocalVideoStage(&report, "private_candidate_checkpoint")
+			c, err := newPrivateCandidatePlan(ctx, initial, report, approvedBGM)
+			if err != nil {
+				return err
+			}
+			if _, err := verifyPrivateCandidatePlan(ctx, store, c, resources.mediaRoots()); err != nil {
+				return err
+			}
+			pin, err := savePrivateCandidatePlan(root, c)
+			if err != nil {
+				return err
+			}
+			if *privatePlanOnly {
+				report.Status = "private_storyboard_checkpoint_no_render"
+				return json.NewEncoder(os.Stdout).Encode(map[string]string{"status": report.Status, "checkpoint_sha256": pin})
+			}
+			setLocalVideoStage(&report, "private_candidate_render")
+			result, err := renderPrivateCandidate(ctx, store, resources, handlers, c, pin)
+			if err != nil {
+				return err
+			}
+			report.Status = "private_candidate_not_for_delivery"
+			report.Candidate = filepath.Join(root, privateCandidateMediaFile)
+			return emitPrivateCandidate(os.Stdout, result, root)
 		}
 
 		setLocalVideoStage(&report, "template_finecut_cycle")

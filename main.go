@@ -421,6 +421,9 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == "template-continuity-trial-register" {
 		return runTemplateContinuityTrialRegister(args[1:])
 	}
+	if len(args) > 0 && args[0] == "video-private-candidate-resume" {
+		return runPrivateCandidateResume(args[1:], os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "video-aesthetic-trial" {
 		return runLocalAestheticTrial(args[1:], os.Stdout)
 	}
