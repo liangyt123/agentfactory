@@ -42,12 +42,13 @@ type projectMomentProof struct {
 }
 
 type projectReadingWindow struct {
-	Open  *int64 `json:"open_frame"`
-	Ready *int64 `json:"stable_from_frame"`
-	Until *int64 `json:"stable_until_frame"`
-	Close *int64 `json:"exit_frame"`
-	Exit  string `json:"exit"`
-	Clock string `json:"anchor_clock"`
+	Trigger string `json:"private_fact_words,omitempty"`
+	Open    *int64 `json:"open_frame"`
+	Ready   *int64 `json:"stable_from_frame"`
+	Until   *int64 `json:"stable_until_frame"`
+	Close   *int64 `json:"exit_frame"`
+	Exit    string `json:"exit"`
+	Clock   string `json:"anchor_clock"`
 }
 
 type projectSourceScope struct {
@@ -96,6 +97,9 @@ func decodeVideoProject(raw []byte) (videoProject, error) {
 			return p, fmt.Errorf("cue %d video project requires audience purpose, moments and any applicable continuity approval", b.FirstCue)
 		}
 		for _, m := range b.Audience.Moments {
+			if m.ProjectProof != nil && m.ProjectProof.Window != nil && m.ProjectProof.Window.Trigger != "" && (m.Treatment != "evidence" || p.Paragraph.LocalDirector != localDirectorPolicy) {
+				return p, fmt.Errorf("cue %d: separate spoken trigger is private primary-source evidence only", m.Cue)
+			}
 			if err := validateProjectMoment(m); err != nil {
 				return p, fmt.Errorf("cue %d video project: %w", m.Cue, err)
 			}
@@ -226,6 +230,9 @@ func checkProjectRenderWindows(ctx context.Context, store artifact.Store, p *par
 			}
 			w := windows[i]
 			a := approved[m.Cue]
+			if err := verifyLocalFactTrigger(*p, m, a); err != nil {
+				return err
+			}
 			if err := verifyProjectShot(m, w, a, windows[i+1:], clip.Frames); err != nil {
 				return fmt.Errorf("cue %d YAML: %w", m.Cue, err)
 			}
@@ -250,8 +257,12 @@ func verifyProjectShot(m audienceMoment, w privateCarryWindow, approval assetRev
 	}
 	if t.Clock == "word" {
 		match := false
+		anchor := m.Anchor
+		if t.Trigger != "" {
+			anchor = t.Trigger
+		}
 		for _, a := range approval.Anchors {
-			match = match || a.Words == m.Anchor && a.Frame == w.Start
+			match = match || a.Words == anchor && a.Frame == w.Start
 		}
 		if !match {
 			return errors.New("opening lacks the exact independently approved spoken word")

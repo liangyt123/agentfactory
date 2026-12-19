@@ -108,3 +108,36 @@ func TestLocalDirectorProducesExactYAMLAndBlocksAnUnreadableSlot(t *testing.T) {
 		t.Fatalf("a too-short required slot should block, got %v", err)
 	}
 }
+
+func TestLocalDirectorSeparatesApprovedFactOnsetFromRhetoricalAnchor(t *testing.T) {
+	i := 0
+	c := videoingest.EditingCaption{StartFrame: 0, EndFrame: 113, Text: "Can the future margin reach 80%?"}
+	intent := cueVisualIntent{Cue: &i, Kind: cueScene, Material: "evidence", Anchor: "future margin"}
+	inv := filmCoverageInventory{Items: []filmCoverageItem{{Cue: i, Anchor: "future margin", Channel: "evidence"}}}
+	f := assetRevealAnchor{Claim: c.Text, Words: "80%", First: 1, Last: 2, Frame: 67}
+	im := assetRevealImage{ID: "quarterly-report", SHA: strings.Repeat("a", 64), Mode: "facts",
+		SourceEvidence: &sourceEvidenceApproval{}, Anchors: []assetRevealAnchor{f}}
+	m, err := localMoment(i, c, intent, inv, &im)
+	if err != nil || m.Anchor != intent.Anchor {
+		t.Fatalf("lost rhetorical anchor while binding documentary proof: %+v (%v)", m, err)
+	}
+	a := cueVisualAction{cueVisualIntent: intent, In: &cueLayerRef{ID: im.ID, SHA: im.SHA}, Clock: "word", FactTrigger: &f}
+	clock := directorClock{Cues: []videoingest.EditingCaption{c}, Words: []sourceOnset{{3, "Can the future margin reach"}, {67, "80"}, {68, "%"}}}
+	at, err := cueActionFrame(a, clock)
+	if err != nil || at != 67 {
+		t.Fatalf("must wait for the actual approved amount (not the question): got %d (%v)", at, err)
+	}
+	m.Treatment = "evidence"
+	m.ProjectProof.Window = &projectReadingWindow{Trigger: f.Words, Open: &at}
+	p := paragraphVisualPlan{LocalDirector: localDirectorPolicy, CueActions: []cueVisualAction{a}}
+	if err := verifyLocalFactTrigger(p, m, im); err != nil {
+		t.Fatal(err)
+	}
+	f.Frame = 3
+	if cue, err := cueActionFrame(a, clock); err == nil {
+		t.Fatalf("moving the amount to rhetorical opening unexpectedly passed: f%d", cue)
+	}
+	if err := verifyLocalFactTrigger(p, m, im); err == nil {
+		t.Fatal("changing the actual approved asset onset unexpectedly passed")
+	}
+}

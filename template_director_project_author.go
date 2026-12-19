@@ -409,6 +409,9 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 				if action := project.Paragraph.CueActions[m.Cue]; action.EntryAnchor != "" && action.EntryAnchor != m.Anchor {
 					return fmt.Errorf("cue %d: entry_spoken_anchor must be the exact independently verified shot opening", m.Cue)
 				}
+				if err := verifyLocalFactTrigger(project.Paragraph, m, reveal.Images[ai]); err != nil {
+					return err
+				}
 				if err := verifyProjectShot(m, w, reveal.Images[ai], windows[ix+1:], base.Plan.Frames); err != nil {
 					return fmt.Errorf("cue %d: %w", m.Cue, err)
 				}
