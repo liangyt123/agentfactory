@@ -77,14 +77,14 @@ public final class TemplateActivity extends Activity {
             } catch (Exception e) {
                 failure = e.getMessage();
             }
-            JSONObject saved = last;
+            JSONObject restoredReceipt = last;
             String error = failure;
             return () -> {
                 if (restored != null) installCatalog(restored);
-                checkpoint = saved;
+                checkpoint = restoredReceipt;
                 if (error != null) status.setText("预检未通过：" + error);
-                else status.setText(saved == null ? (restored == null ? "请选择冻结模板库" : "请选择模板版本")
-                        : "上次任务：" + status(saved));
+                else status.setText(restoredReceipt == null ? (restored == null ? "请选择冻结模板库" : "请选择模板版本")
+                        : "上次任务：" + status(restoredReceipt));
             };
         });
     }
