@@ -16,6 +16,7 @@ import (
 func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord, c directorClock, rule *ruleEvidence, slots []sceneSlot) ([]sceneSlot, map[int]reservedStoryboardShot, error) {
 	r.Plan.PrivateImageRanges = nil
 	r.Plan.NativeRouteMotionMP4 = ""
+	r.Plan.LedgerContinuity = false
 	r.Plan.SourceTables = nil
 	var e fineAssetEvidence
 	if r.AssetEvidence != nil {
@@ -28,6 +29,9 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 	paragraph, err := readParagraphVisualPlan(ctx, store, *r, rule)
 	if err != nil {
 		return nil, nil, err
+	}
+	if r.LedgerContinuity && (paragraph == nil || paragraph.LocalDirector != localDirectorPolicy || paragraph.SourcePresentation != spokenTablePolicy) {
+		return nil, nil, errors.New("ledger continuity lacks authoritative private source-table planning")
 	}
 	slots = editorialCutSlots(slots, paragraph, c.Cues, c)
 	if e.CarryApproval == nil && paragraph == nil {
@@ -125,6 +129,10 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 			return nil, nil, err
 		}
 	}
+	if r.LedgerContinuity && len(r.Plan.SourceTables) == 0 {
+		return nil, nil, errors.New("ledger continuity requires approved source rows")
+	}
+	r.Plan.LedgerContinuity = r.LedgerContinuity
 	if err := checkProjectRenderWindows(ctx, store, paragraph, e, r.Plan, windows); err != nil {
 		return nil, nil, err
 	}

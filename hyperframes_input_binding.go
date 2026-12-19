@@ -26,6 +26,7 @@ type hfInputBinding struct {
 	AssetEvidence     *artifact.Ref           `json:"asset_evidence,omitempty"`
 	FactsSHA          string                  `json:"facts_sha256,omitempty"`
 	NativeRoute       *artifact.Ref           `json:"private_native_route,omitempty"`
+	LedgerContinuity  bool                    `json:"private_ledger_continuity,omitempty"`
 	PhotoMattes       *artifact.Ref           `json:"private_photo_mattes,omitempty"`
 	ReplicaComparison *replicaComparisonProof `json:"replica_comparison,omitempty"`
 }
@@ -39,8 +40,11 @@ func renderIdentityJSON(x any) (string, error) {
 }
 
 func verifyHFInputBinding(ctx context.Context, store artifact.Store, r hfPlanRecord) (hfInputBinding, error) {
-	b := hfInputBinding{Schema: "agentfactory.hyperframes-input-binding/v1", SourceSHA: r.Plan.SourceSHA256, Scene: r.SceneEvidence, AssetEvidence: r.AssetEvidence, PhotoMattes: r.PhotoMattes, NativeRoute: r.NativeRoute}
+	b := hfInputBinding{Schema: "agentfactory.hyperframes-input-binding/v1", SourceSHA: r.Plan.SourceSHA256, Scene: r.SceneEvidence, AssetEvidence: r.AssetEvidence, PhotoMattes: r.PhotoMattes, NativeRoute: r.NativeRoute, LedgerContinuity: r.LedgerContinuity}
 	var err error
+	if r.Plan.LedgerContinuity != r.LedgerContinuity {
+		return b, errors.New("render ledger presentation differs from its approved plan binding")
+	}
 	if b.ProgramSHA, err = renderIdentityJSON(r.Plan.SceneProgram); err != nil {
 		return b, err
 	}

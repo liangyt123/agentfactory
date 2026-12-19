@@ -41,6 +41,7 @@ type productionResources struct {
 	ParagraphPlan      *artifact.Ref
 	PhotoMattes        *artifact.Ref
 	NativeRoute        *artifact.Ref
+	LedgerContinuity   bool
 	ProjectAuthor      *directorProjectAuthor
 	ProjectDB          string
 	AuthorSourceTables bool

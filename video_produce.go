@@ -313,6 +313,7 @@ func runVideoProduce(args []string) (retErr error) {
 	projectSHA := fs.String("project-sha256", "", "expected exact YAML body digest of the registered project")
 	projectPreview := fs.Bool("project-preview-only", false, "validate and compile the source-bound project; no video encoding")
 	privateCandidate := fs.Bool("private-candidate", false, "render a private MP4 after full evidence and storyboard validation, never publish")
+	ledgerContinuity := fs.Bool("private-ledger-continuity", false, "preserve the full presenter camera through verified private spoken tables")
 	privatePlanOnly := fs.Bool("private-candidate-plan-only", false, "save a validated private storyboard checkpoint before rendering")
 	nativeRoute := fs.String("private-native-route", "", "approved evidence-bound source illustrations projected as one private native route scene")
 	nativeRoutePin := fs.String("private-native-route-sha256", "", "independent private native route YAML SHA-256")
@@ -389,6 +390,9 @@ func runVideoProduce(args []string) (retErr error) {
 			*replicaComparison != "" || *frameSpec != "" || *agentPull || *assetCommons != "" ||
 			*imageProvider != "" || *imageEndpoint != "" || *assetModel != "" || !isolatedReviewNetwork()) {
 		return errors.New("private-candidate requires a frozen autonomous pipeline, isolated local automatic decisions, and existing evidence gates")
+	}
+	if *ledgerContinuity && (!*localDirector || !*privateCandidate || !*authorTables) {
+		return errors.New("ledger continuity requires private local director and verified source tables")
 	}
 	if (*nativeRoute != "" || *nativeRoutePin != "") && (!*localDirector || !*privateCandidate || !*authorTables || !filepath.IsAbs(*nativeRoute) || !canonicalEditorialHash(*nativeRoutePin)) {
 		return errors.New("native route needs the exact approved YAML and private local director")
@@ -1501,7 +1505,7 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	resources := productionResources{BGM: approvedBGM, Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath, SourceOnlyCaptions: sourceOnly, SourceCaptionRef: report.ASRReview,
 		MediaRoots: mediaRoots,
-		ASRPython:  py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, PhotoMattes: matteRef, NativeRoute: routeRef, RetakeGate: *retakeGate,
+		ASRPython:  py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, PhotoMattes: matteRef, NativeRoute: routeRef, LedgerContinuity: *ledgerContinuity, RetakeGate: *retakeGate,
 		TemplateProfile: profileRef, TemplateModel: retakeModel, ParagraphPlan: paragraphRef, ProjectAuthor: projectAuthor, ReadingRepair: readingRepair, ReviewRender: reviewRender, AuthorSourceTables: *authorTables, ProjectCoverage: pinnedCoverage, TemplateRuleDB: *templateRuleDB, ExperienceRoot: experienceRoot}
 	if runtimeRelease(ctx) != nil && projectAuthor != nil {
 		resources.ProjectDB = targetDB

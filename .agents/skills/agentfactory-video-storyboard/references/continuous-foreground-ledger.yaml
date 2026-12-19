@@ -1,0 +1,27 @@
+schema: agentfactory.storyboard-continuous-foreground-ledger/v1
+scope: private_native_verified_portrait_source_table
+invariants:
+  - preserve_same_source_camera_and_existing_captions
+  - keep_presenter_optical_detail_above_local_evidence_surface
+  - retain_approved_title_value_units_period_qualification_and_provenance
+  - never_change_numeric_onset_clearance_or_minimum_reading_time
+positive:
+  - established_presenter_then_local_readable_foreground_evidence
+  - source_lead_retires_to_clear_same_shot_until_exact_value
+  - figure_solid_on_first_approved_frame_decorative_trim_only
+  - exit_returns_to_same_shot_without_mask_crop_or_stale_glyph
+negative:
+  - stacked_upper_presenter_and_flat_lower_panel
+  - camera_reframes_or_blanks_the_subject_to_fit_a_table
+  - whole_frame_scrim_hides_established_room_or_face
+  - unreadable_or_covered_title_value_context_or_attribution
+  - numeric_row_before_spoken_anchor_or_after_clearance
+witnesses:
+  - one_frame_before_non_numeric_lead_and_after_exit
+  - uninterrupted_live_presenter_through_lead_gap_and_value
+  - independent_value_cell_before_and_at_the_spoken_anchor
+  - actual_phone_decode_compared_to_same_shot_and_template_role
+limits:
+  - source_camera_probes_are_not_automatic_face_detection
+  - technical_pass_is_not_general_aesthetic_certification
+  - do_not_apply_to_other_shots_or_policies_without_approval

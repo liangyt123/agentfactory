@@ -130,6 +130,9 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 	if err != nil {
 		return nil, err
 	}
+	if err := verifyLedgerPresenterContinuity(ctx, ffmpeg, video, filepath.Join(output, "assets", "presenter.mp4"), p); err != nil {
+		return nil, err
+	}
 	for _, s := range states {
 		if s.Asset == 0 {
 			continue
@@ -141,6 +144,14 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 		a := p.Assets[s.Asset-1]
 		a.JPEG, a.SHA, a.Start, a.End = raw, fineassets.Digest(raw), s.Start, s.End
 		a.Motion = false
+		if s.Continuous {
+			o, err := measureContinuousLedgerRow(ctx, ffmpeg, video, s, raw, a.ID, a.SHA)
+			if err != nil || !o.Passed {
+				return nil, fmt.Errorf("continuous foreground ledger midpoint is unreadable at frame %d: %v", o.Frame, err)
+			}
+			obs = append(obs, o)
+			continue
+		}
 		box := s.Box()
 		measured, err := fineassets.MeasureRect(ctx, ffmpeg, video, []fineassets.Placement{a}, box.X, box.Y, box.W, box.H)
 		if err != nil {

@@ -19,3 +19,5 @@ Do not replace its composition and call it continuous. When the subject really
 changes, show the new composition or deliberately return to clear presenter
 without stale evidence. A slot boundary between identical compositions is not
 a hard cut; neither are an entry fade or an exiting layer that remains active.
+
+For an explicitly selected continuous foreground ledger, follow [this evidence-surface contract](references/continuous-foreground-ledger.yaml). On a factual insert, keep the same camera, visible presenter and room before, during and after the verified numeric window. Scope the scrim to the foreground copy; never cut the speaker into a top half or reserve an empty dark panel during a proof gap. Only decorative cues may animate at a word-bound reveal, not facts or their required reading time.

@@ -65,7 +65,7 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 			}
 			g := tableGroups[key]
 			if g == nil {
-				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0 && !s.Ledger, verifyLedgerWords: s.Asset != 0 && s.Ledger, verifyLedgerLead: s.LedgerLead, phoneSize: s.Ledger, absent: absent, foreground: s.Context == "opening_title"}
+				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0 && !s.Ledger, verifyLedgerWords: s.Asset != 0 && s.Ledger, verifyLedgerLead: s.LedgerLead, phoneSize: s.Ledger, continuousLedger: s.Continuous, absent: absent, foreground: s.Context == "opening_title"}
 				tableGroups[key] = g
 			}
 			g.refs = append(g.refs, ref)
@@ -80,6 +80,31 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 			add(s.Start-1, s.Start, true)
 		}
 		add(s.Start, s.End, false)
+		if s.Continuous && s.Asset != 0 {
+			var opening int64
+			for _, t := range plan.SourceTables {
+				if t.Rows[0].Asset == s.Asset {
+					opening = t.Open
+					break
+				}
+			}
+			// The immutable caption track may already quote the speaker.
+			// Only the independent value cell within the verified factual
+			// graphic must be absent before the actual spoken reveal.
+			guard := &editorialPixelCheck{box: s.Box(), phoneSize: true, numericAbsence: true}
+			include := func(start, end int64) {
+				if start < end {
+					guard.refs = append(guard.refs, ref)
+					guard.ranges = append(guard.ranges, videoingest.PrivateImageRange{Start: start, End: end, Asset: s.Asset})
+					guard.pred = append(guard.pred, fmt.Sprintf("between(n,%d,%d)", start, end-1))
+				}
+			}
+			include(max(0, opening-1), s.Start)
+			include(s.End, min(plan.Frames, s.End+1))
+			if len(guard.ranges) > 0 {
+				tableGroups[pixelKey{box: s.Box(), witness: -i - 1}] = guard
+			}
+		}
 		if i+1 < len(states) && s.End < states[i+1].Start {
 			add(s.End, states[i+1].Start, true)
 		} else if s.Ledger && i+1 == len(states) && s.End < plan.Frames {
@@ -109,6 +134,8 @@ type editorialPixelCheck struct {
 	verifyLedgerLead   bool
 	phonePublisher     bool
 	phoneSize          bool
+	continuousLedger   bool
+	numericAbsence     bool
 	box                videoingest.SceneBox
 	ranges             []videoingest.PrivateImageRange
 	pred               []string
@@ -219,15 +246,27 @@ func (c editorialPixelCheck) decodedFrames(in io.Reader) error {
 				}
 				delta += d
 			}
+			if c.numericAbsence {
+				if videoingest.ForegroundLedgerValueVisible(pixels, refs[i]) {
+					return fmt.Errorf("verified number is early or stale at rendered frame %d", frame)
+				}
+				continue
+			}
 			visible := delta <= 12*channels
 			if c.phonePublisher {
 				visible = visible && publisherWordPixels(pixels, refs[i])
 			}
-			if c.verifyLedgerWords {
-				visible = visible && ledgerWordBands(pixels, refs[i], false)
-			}
-			if c.verifyLedgerLead {
-				visible = visible && ledgerWordBands(pixels, refs[i], true)
+			if c.continuousLedger {
+				// Outside the local glyph bands this profile preserves live
+				// camera pixels instead of matching an opaque synthetic JPEG.
+				visible = videoingest.ForegroundLedgerWordsVisible(pixels, refs[i], !c.verifyLedgerWords, c.verifyLedgerLead)
+			} else {
+				if c.verifyLedgerWords {
+					visible = visible && ledgerWordBands(pixels, refs[i], false)
+				}
+				if c.verifyLedgerLead {
+					visible = visible && ledgerWordBands(pixels, refs[i], true)
+				}
 			}
 			if c.absent {
 				if visible {

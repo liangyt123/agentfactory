@@ -50,6 +50,7 @@ type TableState struct {
 	SVG        string
 	Ledger     bool
 	LedgerLead bool
+	Continuous bool
 }
 
 func SourceTableBox() SceneBox { return SceneBox{X: 48, Y: 42, W: 624, H: 325} }
@@ -66,6 +67,9 @@ func validateLedgerPlacement(box SceneBox, speakerClearTo int) error {
 
 func (s TableState) Box() SceneBox {
 	b := SourceTableBox()
+	if s.Continuous {
+		return continuousLedgerBox(s.Asset != 0)
+	}
 	if s.Ledger {
 		// A single exact 7:6 scale keeps the complete native reference
 		// in the verification crop at both render and phone resolution.
@@ -95,6 +99,9 @@ func (p EditingPlan) IsTableAsset(k int) bool {
 }
 func (p EditingPlan) TableStates() ([]TableState, error) {
 	if len(p.SourceTables) == 0 {
+		if p.LedgerContinuity {
+			return nil, errors.New("continuity needs a verified native evidence table")
+		}
 		return nil, nil
 	}
 	if len(p.SourceTables) > 16 {
@@ -108,6 +115,9 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 			return nil, errors.New("invalid table interval, title or size")
 		}
 		ledger := t.LedgerPalette != nil
+		if p.LedgerContinuity && (!ledger || p.Width != 720 || p.Height != 1280) {
+			return nil, errors.New("continuity is limited to verified native ledger foreground in 720x1280 portrait")
+		}
 		if ledger {
 			box := (TableState{Asset: 1, Ledger: true}).Box()
 			if err := validateLedgerPlacement(box, ledgerForegroundClear); err != nil {
@@ -121,14 +131,18 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 			return nil, errors.New("phone ledger needs one exact document row and a verified template palette")
 		}
 		state := func(from, to int64, active int, context string, docs []*SourceEvidenceScene, publisher, period string) TableState {
-			s := TableState{Start: from, End: to, Asset: active, Context: context, Ledger: ledger}
+			s := TableState{Start: from, End: to, Asset: active, Context: context, Ledger: ledger, Continuous: p.LedgerContinuity}
 			if ledger {
 				var d *SourceEvidenceScene
 				if len(docs) != 0 {
 					d = docs[len(docs)-1]
 				}
 				s.LedgerLead = d == nil && t.LedgerSource != ""
-				s.SVG = phoneLedgerSVG(t.Title, d, *t.LedgerPalette, t.LedgerSource)
+				if s.Continuous {
+					s.SVG = continuousLedgerSVG(t.Title, d, *t.LedgerPalette, t.LedgerSource)
+				} else {
+					s.SVG = phoneLedgerSVG(t.Title, d, *t.LedgerPalette, t.LedgerSource)
+				}
 			} else {
 				s.SVG = tableSVG(t.Title, len(t.Rows), docs, publisher, period)
 			}
@@ -350,6 +364,20 @@ func compilePhoneLedgerFraming(b, js *strings.Builder, p EditingPlan) {
 			continue
 		}
 		end := t.Rows[len(t.Rows)-1].Until
+		if p.LedgerContinuity {
+			// Keep the live, unmasked source camera on the exact same axis.
+			// Only override reserved table cut geometry, never the following shot.
+			framePresenter := func(at int64) {
+				fmt.Fprintf(js, "tl.set('#presenter-wrap',{left:0,top:0,width:720,height:1280,borderRadius:0,x:0,y:0,z:0,scale:1,rotation:0,opacity:1,maskImage:'none'},%s);tl.set('#presenter',{left:'0%%',top:'0%%',width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 50%%'},%s);", gsapFrameTime(at), gsapFrameTime(at))
+			}
+			framePresenter(t.Open)
+			for _, s := range p.SceneProgram.Scenes {
+				if t.Open < s.StartFrame && s.StartFrame < end {
+					framePresenter(s.StartFrame)
+				}
+			}
+			continue
+		}
 		fmt.Fprintf(b, `<div id="ledger-stage-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="37" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:2;background:%s"></div>`, i, hfSeconds(t.Open), hfSeconds(end-t.Open), t.LedgerPalette.Background)
 		framePresenter := func(at int64) {
 			fmt.Fprintf(js, "tl.set('#presenter-wrap',{left:0,top:0,width:720,height:%d,borderRadius:0,x:0,y:0,z:0,scale:1,rotation:0,opacity:1,maskImage:'linear-gradient(#000 92%%,transparent)'},%s);tl.set('#presenter',{left:'0%%',top:'0%%',width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 45%%'},%s);", ledgerPresenterHeight, gsapFrameTime(at), gsapFrameTime(at))
@@ -392,7 +420,13 @@ func compileSourceTables(b, js *strings.Builder, p EditingPlan) {
 	for i, s := range states {
 		box := s.Box()
 		fmt.Fprintf(b, `<img id="source-table-%d" class="clip" src="data:image/svg+xml;base64,%s" alt="口播数据表" data-start="%s" data-duration="%s" data-track-index="34" data-layout-allow-overlap="true" style="left:%dpx;top:%dpx;width:%dpx;height:%dpx;z-index:25;border-radius:14px">`, i, base64.StdEncoding.EncodeToString([]byte(s.SVG)), hfSeconds(s.Start), hfSeconds(s.End-s.Start), box.X, box.Y, box.W, box.H)
-		if s.Asset != 0 {
+		if s.Continuous {
+			// Clock-bound figures and attribution never fade; only a small
+			// cue on the local surface travels over the first six frames.
+			dur := min(6, s.End-s.Start)
+			fmt.Fprintf(b, `<i id="table-accent-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="35" data-layout-allow-overlap="true" style="left:%dpx;top:%dpx;width:122px;height:2px;z-index:26;background:#E0C19F;transform-origin:left center"></i>`, i, hfSeconds(s.Start), hfSeconds(dur), box.X+19, box.Y+5)
+			fmt.Fprintf(js, "tl.fromTo('#table-accent-%d',{scaleX:.10,opacity:1},{scaleX:1,opacity:.22,duration:%s,ease:'power2.out',immediateRender:false},%s);", i, hfSeconds(dur), gsapFrameTime(s.Start))
+		} else if s.Asset != 0 {
 			// Animate the trim, not the factual text. Values are solid on the
 			// spoken frame; scanning time is never consumed by a fade or wipe.
 			fmt.Fprintf(b, `<span id="table-accent-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="35" data-layout-allow-overlap="true" style="left:%dpx;top:%dpx;width:80px;height:4px;z-index:26;background:#c9ffe0;border-radius:2px;transform-origin:left center"></span>`, i, hfSeconds(s.Start), hfSeconds(min(8, s.End-s.Start)), box.X+16, box.Y-6)
