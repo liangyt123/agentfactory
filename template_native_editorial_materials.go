@@ -87,7 +87,7 @@ func prepareNativeEditorialMaterials(ctx context.Context, store artifact.Store, 
 	if err != nil {
 		return b, err
 	}
-	if short := shortReadings(windows); len(short) > 0 {
+	if short := shortReadings(windows); len(short) > 0 && r.ProjectAuthor.Header.Paragraph.LocalDirector != localDirectorPolicy {
 		return b, short
 	}
 	return staged, nil

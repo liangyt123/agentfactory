@@ -60,3 +60,22 @@ agentfactory video-private-candidate-review -prior <planning-dir> -checkpoint-sh
 ```
 
 This yields a distinct **diagnostic-only** schema even if the model reports a match. It is not an aesthetic qualification or a release receipt; no command promotes it. The final-delivery graph retains its earlier qualification and independent evaluation gates.
+
+
+### Private source-bound local direction
+
+`video-produce -private-candidate -private-local-director` takes an already
+accepted original-word roughcut, an independently pinned film-coverage YAML
+reference, the exact licensed source/diagram reveals and any carry approval.
+Use `-reuse-roughcut-attempt` and `-reuse-roughcut-root` together (or the
+same verified private resume); provide the identical original caption script
+whenever its receipt requires it. No recognition model or decision endpoint
+is used. Flags `-author-project`, `-author-evidence-rule` and a separate
+`-project-db` produce a new immutable YAML row rather than importing a
+previous completed edit. With the existing asset and HyperFrames flags,
+`-private-candidate-plan-only` stops after validating the exact storyboard.
+Insufficient stable hold reports its specific cue and frame budget; an
+independently approved maximum hold may end early, but never extends past a
+locked topic. No required slot, subtitle, or documentary qualification can
+be exchanged for a presenter-only fallback. The old release route does not
+accept locally authored private project rows as formal inputs.

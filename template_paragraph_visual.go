@@ -17,6 +17,7 @@ const paragraphEditorialSchema = "agentfactory.paragraph-visual-plan/v2"
 // display media. The existing private carry, exact captions and word proofs
 // determine what the renderer may show.
 type paragraphVisualPlan struct {
+	LocalDirector      string                    `json:"private_local_director,omitempty"`
 	SourcePresentation string                    `json:"source_presentation,omitempty"`
 	SpokenTables       []projectSpokenTable      `json:"spoken_tables,omitempty"`
 	CoverageInventory  *artifact.Ref             `json:"film_coverage_inventory,omitempty"`

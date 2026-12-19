@@ -237,7 +237,7 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 	if err != nil {
 		return empty, err
 	}
-	if short := shortReadings(readWindows); len(short) > 0 {
+	if short := shortReadings(readWindows); len(short) > 0 && header.Paragraph.LocalDirector != localDirectorPolicy {
 		return empty, short
 	}
 	payload, err := json.Marshal(struct {
@@ -436,7 +436,14 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 	}
 	answer, err := readReady()
 	if errors.Is(err, os.ErrNotExist) {
-		answer, err = externalMediaDecision(ctx, r.TemplateModel, "director-project-yaml", prompt, media, validate, spec)
+		if header.Paragraph.LocalDirector == localDirectorPolicy {
+			answer, err = compileLocalDirector(header, base.Plan, clock, inventory, reveal, standalone, preparedCarry, limits, holds, fixed.Selection.Rule)
+			if err == nil {
+				err = validate(answer)
+			}
+		} else {
+			answer, err = externalMediaDecision(ctx, r.TemplateModel, "director-project-yaml", prompt, media, validate, spec)
+		}
 		if err == nil && answer.YAML != "" {
 			err = writeDecision(ready, answer)
 			if errors.Is(err, os.ErrExist) {

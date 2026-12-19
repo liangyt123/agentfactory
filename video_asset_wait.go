@@ -142,6 +142,9 @@ func executeVideoPlanning(ctx context.Context, store artifact.Store, plan recipe
 		prepared, err = prepare.Execute(ctx, out["paragraph"])
 		var missing *missingEditorialAssets
 		if errors.As(err, &missing) {
+			if r.ProjectAuthor != nil && r.ProjectAuthor.Header.Paragraph.LocalDirector == localDirectorPolicy {
+				return nil, nil, nil, err
+			}
 			wait.Cues = missing.cues
 			if err := writeDecision(filepath.Join(r.OutputRoot, videoAssetWaitFile), wait); err != nil {
 				return nil, nil, nil, err

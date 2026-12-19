@@ -232,7 +232,19 @@ func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, w
 }
 
 // Use the same ownership rules when compiling, repairing and replaying.
-func fixedStoryboardReservations(c directorClock, slots []sceneSlot, rule templaterules.Rule, policy string, required map[int]reservedStoryboardShot) (map[int]reservedStoryboardShot, error) {
+func fixedStoryboardReservations(c directorClock, slots []sceneSlot, rule templaterules.Rule, policy string, required map[int]reservedStoryboardShot, paragraph *paragraphVisualPlan) (map[int]reservedStoryboardShot, error) {
+	if policy == audienceSkillStoryboardPolicy && paragraph != nil && paragraph.LocalDirector == localDirectorPolicy {
+		shots := make(map[int]reservedStoryboardShot, len(slots))
+		for i, slot := range slots {
+			if shot, ok := required[i]; ok {
+				shots[i] = shot
+				continue
+			}
+			shots[i] = reservedStoryboardShot{Scene: videoingest.Scene{StartFrame: slot.StartFrame, EndFrame: slot.EndFrame,
+				Presenter: videoingest.FullScenePresenter(), Background: "#101722"}}
+		}
+		return shots, nil
+	}
 	if policy == audienceSkillStoryboardPolicy {
 		return c.storyboardWithRequired(sourceBranchPolicy, slots, required), nil
 	}

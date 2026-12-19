@@ -314,6 +314,7 @@ func runVideoProduce(args []string) (retErr error) {
 	projectPreview := fs.Bool("project-preview-only", false, "validate and compile the source-bound project; no video encoding")
 	privateCandidate := fs.Bool("private-candidate", false, "render a private MP4 after full evidence and storyboard validation, never publish")
 	privatePlanOnly := fs.Bool("private-candidate-plan-only", false, "save a validated private storyboard checkpoint before rendering")
+	localDirector := fs.Bool("private-local-director", false, "compile the locked cue outline and verified materials without a model; private candidate only")
 	paragraphPath := fs.String("paragraph-visual-plan", "", "reviewed source-bound paragraph-to-visual handoff; required assets gate scene planning")
 	paragraphSHA := fs.String("paragraph-visual-sha256", "", "independently pinned SHA-256 of the paragraph visual plan")
 	candidateSkillPath := fs.String("candidate-paragraph-skill", "", "offline acceptance: explicit candidate planning Skill text")
@@ -366,7 +367,7 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		return err
 	}
-	if fs.NArg() != 0 || *source == "" || *output == "" || *model == "" || *prepare == *execute ||
+	if fs.NArg() != 0 || *source == "" || *output == "" || (!*localDirector && *model == "") || *prepare == *execute ||
 		(*prepare && (*from != "" || *approvalPath != "")) ||
 		(*mode != "pauses" && *mode != "keep" && *mode != "reviewed" && *mode != "runtime" && *mode != "autonomous") ||
 		(*execute && ((*mode == "reviewed") != (*approvalPath != "") || (*mode == "reviewed" && *from == ""))) {
@@ -377,12 +378,17 @@ func runVideoProduce(args []string) (retErr error) {
 		return errors.New("native workflow only accepts text corrections bound to the one original ASR; publication gates cannot be skipped")
 	}
 	if (*privatePlanOnly && !*privateCandidate) || *privateCandidate &&
-		(!sourceOnly || *templateRule == "" || *releaseSHA == "" || *projectPreview || *reviewRenderPath != "" ||
+		(!sourceOnly || !*directorSkill || (*templateRule == "" && *projectVersion == "") || *releaseSHA == "" || *projectPreview || *reviewRenderPath != "" ||
 			*replicaComparison != "" || *frameSpec != "" || *agentPull || *assetCommons != "" ||
 			*imageProvider != "" || *imageEndpoint != "" || *assetModel != "" || !isolatedReviewNetwork()) {
 		return errors.New("private-candidate requires a frozen autonomous pipeline, isolated local automatic decisions, and existing evidence gates")
 	}
-	if *privateCandidate && *decisionMCP == "" && (*projectVersion == "" || *resumeFrom == "" || *decisionKind != "external") {
+	directRoughcut := *reuseRough != "" && *reuseRoot != ""
+	if *localDirector && (!*privateCandidate || *decisionMCP != "" || *decisionKind != "external" || !directRoughcut && *resumeFrom == "" ||
+		*authorProject == "" || *projectVersion != "" || *projectDB == "" || *authorTables || *readingRepairPath != "" || !*assetSceneCues || *projectCoverage == "") {
+		return errors.New("private-local-director requires only a verified roughcut, pinned coverage, approved scene material and a new separate SQLite project")
+	}
+	if *privateCandidate && !*localDirector && *decisionMCP == "" && (*projectVersion == "" || *resumeFrom == "" || *decisionKind != "external") {
 		return errors.New("private candidate blocked before ASR: configure an automatic local director with -decision-mcp, or provide both a reverified roughcut and a pinned SQLite YAML -project")
 	}
 	if *captionScript != "" && !sourceOnly {
@@ -413,8 +419,8 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	pinnedCoverage, err := parseRecipeArtifactRef(*projectCoverage)
-	if err != nil || pinnedCoverage != nil && *projectVersion == "" {
-		return errors.New("select an independent coverage inventory only with an existing -project revision")
+	if err != nil || pinnedCoverage != nil && *projectVersion == "" && !*localDirector {
+		return errors.New("select an independent coverage inventory with a pinned project or private local director")
 	}
 	var project videoProject
 	var projectRaw []byte
@@ -459,6 +465,9 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		if pinnedCoverage == nil || project.Paragraph.CoverageInventory == nil || *pinnedCoverage != *project.Paragraph.CoverageInventory {
 			return errors.New("existing YAML project requires its exact independent -coverage-inventory pin")
+		}
+		if project.Paragraph.LocalDirector != "" && !*privateCandidate {
+			return errors.New("private local director projects are not formal release inputs")
 		}
 		if pinnedCoverage.MediaType != filmCoverageMedia {
 			return errors.New("existing YAML project requires a YAML coverage inventory; legacy JSON is not accepted")
@@ -737,20 +746,23 @@ func runVideoProduce(args []string) (retErr error) {
 	if err != nil {
 		return err
 	}
-	absModel, err := filepath.Abs(*model)
-	if err != nil {
-		return err
-	}
-	if info, err := os.Stat(filepath.Join(absModel, "model.bin")); err != nil || !info.Mode().IsRegular() {
-		return errors.New("local faster-whisper model.bin not found")
-	}
-	py, err := exec.LookPath(*python)
-	if err != nil {
-		return err
-	}
-	py, err = filepath.Abs(py)
-	if err != nil {
-		return err
+	var absModel, py string
+	if !*localDirector {
+		absModel, err = filepath.Abs(*model)
+		if err != nil {
+			return err
+		}
+		if info, err := os.Stat(filepath.Join(absModel, "model.bin")); err != nil || !info.Mode().IsRegular() {
+			return errors.New("local faster-whisper model.bin not found")
+		}
+		py, err = exec.LookPath(*python)
+		if err != nil {
+			return err
+		}
+		py, err = filepath.Abs(py)
+		if err != nil {
+			return err
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	if *releaseSHA != "" {
@@ -957,6 +969,9 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 	}
+	if *localDirector {
+		projectAuthor.Header.Paragraph.LocalDirector = localDirectorPolicy
+	}
 	var paragraphRef *artifact.Ref
 	if projectRaw != nil {
 		ref, err := store.Put(ctx, bytes.NewReader(projectRaw), videoProjectMedia)
@@ -1036,6 +1051,9 @@ func runVideoProduce(args []string) (retErr error) {
 	var seamApproval videoingest.CutApproval
 	var acceptedRough map[string]productionValues
 	var acceptedRetakeAttempt *artifact.Ref
+	if *localDirector && *reuseRough == "" {
+		return errors.New("private local director has no accepted roughcut checkpoint; it will not rerun speech analysis")
+	}
 	if *reuseRough != "" {
 		setLocalVideoStage(&report, "roughcut_checkpoint_verify")
 		r, err := parseRecipeArtifactRef(*reuseRough)
@@ -1074,6 +1092,9 @@ func runVideoProduce(args []string) (retErr error) {
 				return errors.New("roughcut checkpoint contains prior output ASR rather than original word projection")
 			}
 			if err := validateSourceCaptionEvidence(ctx, store, *report.ASRReview, plan, captionScriptRef); err != nil {
+				if *localDirector {
+					return fmt.Errorf("private local director requires the original source-caption binding: %w", err)
+				}
 				// Rebind new text against the exact reverified original ledger. No
 				// recognition is repeated to replace a stale editorial decision.
 				setLocalVideoStage(&report, "original_caption_text_review")
@@ -1422,10 +1443,14 @@ func runVideoProduce(args []string) (retErr error) {
 	if err != nil {
 		return err
 	}
+	if *localDirector && !localCandidateResume {
+		// The new local planning scope may reuse speech, not an old model journal.
+		priorAssetWait = nil
+	}
 	if priorAssetWait != nil && (!*directorSkill || reuseEditing != "" || !hasTemplate) {
 		return errors.New("resume the waiting asset checkpoint with its fixed director and without replacing the editing plan")
 	}
-	if resume.Root != "" && projectAuthor != nil && !localCandidateResume && (priorAssetWait == nil || priorAssetWait.Coverage == nil) {
+	if resume.Root != "" && projectAuthor != nil && !*localDirector && !localCandidateResume && (priorAssetWait == nil || priorAssetWait.Coverage == nil) {
 		return errors.New("native YAML author only resumes from its durable asset wait checkpoint")
 	}
 	var workflowDatabase string
@@ -1909,6 +1934,9 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			if *privateCandidate {
 				planIdentity["private_candidate_scope"] = "no-release/v1"
+			}
+			if *localDirector {
+				planIdentity["private_local_director"] = localDirectorPolicy
 			}
 			if resources.TemplateRule != nil {
 				planIdentity["template_rule"] = resources.TemplateRule

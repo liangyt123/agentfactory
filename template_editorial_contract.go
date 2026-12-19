@@ -104,7 +104,7 @@ func validateEditorialParagraphStructure(p paragraphVisualPlan, cues []videoinge
 				lastCue := x.Cue
 				if x.HoldThrough != nil {
 					lastCue = *x.HoldThrough
-					if lastCue <= x.Cue || lastCue > min(x.Cue+2, b.LastCue) || x.Presentation == "" && !staticSpokenTableHold(p, x) {
+					if lastCue <= x.Cue || lastCue > min(x.Cue+2, b.LastCue) || x.Presentation == "" && !staticSpokenTableHold(p, x) && !localEvidenceHold(p, x.Cue, x.HoldThrough) {
 						return fmt.Errorf("exhibit at cue %d cannot hold across another subject", x.Cue)
 					}
 				}
@@ -244,7 +244,7 @@ func compileEditorialWindows(p paragraphVisualPlan, plan videoingest.EditingPlan
 				if q := *want.HoldThrough; q <= want.Cue || q > min(want.Cue+2, b.LastCue) || q >= len(plan.Captions) {
 					return nil, errors.New("exhibit hold would cross the approved subject")
 				}
-				if want.Presentation == "" && !staticSpokenTableHold(p, want) {
+				if want.Presentation == "" && !staticSpokenTableHold(p, want) && !localEvidenceHold(p, want.Cue, want.HoldThrough) {
 					return nil, errors.New("effect-free cross-cue hold needs a scoped same-subject spoken-table row")
 				}
 				end = plan.Captions[*want.HoldThrough].EndFrame
@@ -267,7 +267,10 @@ func compileEditorialWindows(p paragraphVisualPlan, plan videoingest.EditingPlan
 					continue
 				}
 				if want.HoldThrough != nil && (!extended || q != *want.HoldThrough) || want.HoldThrough == nil && extended && !pause {
-					return nil, fmt.Errorf("exhibit hold at cue %d lacks matching independent approval", want.Cue)
+					clipped := want.Use == "source_evidence" && extended && localEvidenceHold(p, want.Cue, want.HoldThrough) && (want.HoldThrough == nil || *want.HoldThrough < q)
+					if !clipped {
+						return nil, fmt.Errorf("exhibit hold at cue %d lacks matching independent approval", want.Cue)
+					}
 				}
 				z := privateCarryWindow{Asset: i + 1, AssetSHA: a.SHA, Cue: want.Cue, Start: start, End: slotEnd, BaseEnd: cue.EndFrame}
 				if want.Presentation != "" {

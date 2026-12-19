@@ -83,6 +83,10 @@ func runParagraphVisualStage(ctx context.Context, store artifact.Store, base hfP
 	base.DirectorPolicy = audienceSkillStoryboardPolicy
 	base.CoverageInventory = r.ProjectCoverage
 	if r.ProjectAuthor != nil {
+		if r.ProjectAuthor.Header.Paragraph.LocalDirector == localDirectorPolicy {
+			_, err := nativeEditorialRequirements(ctx, store, base, rule, r.OutputRoot)
+			return base, err
+		}
 		locked, err := planFilmCoverage(ctx, store, base, r.TemplateModel, r.OutputRoot, rule)
 		if err != nil {
 			return base, err

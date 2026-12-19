@@ -85,6 +85,9 @@ func decodeVideoProject(raw []byte) (videoProject, error) {
 	if (p.Paragraph.SourcePresentation == spokenTablePolicy) != (len(p.Paragraph.SpokenTables) > 0) || (p.Paragraph.SourcePresentation != "" && p.Paragraph.SourcePresentation != spokenTablePolicy) {
 		return p, errors.New("selected source presentation requires its authored table groups")
 	}
+	if p.Paragraph.LocalDirector != "" && p.Paragraph.LocalDirector != localDirectorPolicy {
+		return p, errors.New("unsupported private local director policy")
+	}
 	if len(p.Paragraph.Beats) == 0 {
 		return p, errors.New("video project missing director beats")
 	}

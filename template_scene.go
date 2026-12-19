@@ -322,7 +322,14 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			}
 			var reserved map[int]reservedStoryboardShot
 			if fixedRule != nil {
-				reserved, err = fixedStoryboardReservations(c, from, fixedRule.Selection.Rule, e.StoryboardPolicy, carryScenes)
+				paragraph, err := readParagraphVisualPlan(ctx, store, record, fixedRule)
+				if err != nil {
+					return record, err
+				}
+				reserved, err = fixedStoryboardReservations(c, from, fixedRule.Selection.Rule, e.StoryboardPolicy, carryScenes, paragraph)
+				if err != nil {
+					return record, err
+				}
 			} else {
 				reserved = c.storyboard(e.StoryboardPolicy, from)
 				err = mergeCarryScenes(reserved, carryScenes)
@@ -619,6 +626,10 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 	if storyboardPolicy == measuredStoryboardPolicy || storyboardPolicy == sourceBranchPolicy {
 		reserved = clock.storyboard(storyboardPolicy, slots)
 	}
+	paragraph, err := readParagraphVisualPlan(ctx, store, record, fixedRule)
+	if err != nil {
+		return record, err
+	}
 	if fixedRule != nil {
 		if !isAudienceStoryboardPolicy(storyboardPolicy) {
 			return record, errors.New("cannot repair a different fixed director policy")
@@ -632,7 +643,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		if err != nil {
 			return record, err
 		}
-		reserved, err = fixedStoryboardReservations(clock, slots, fixedRule.Selection.Rule, storyboardPolicy, carryScenes)
+		reserved, err = fixedStoryboardReservations(clock, slots, fixedRule.Selection.Rule, storyboardPolicy, carryScenes, paragraph)
 		if err != nil {
 			return record, err
 		}
@@ -646,10 +657,6 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		return record, err
 	}
 	limits, err := assetRevealLimits(ctx, store, record, clock)
-	if err != nil {
-		return record, err
-	}
-	paragraph, err := readParagraphVisualPlan(ctx, store, record, fixedRule)
 	if err != nil {
 		return record, err
 	}
