@@ -142,12 +142,25 @@ func ForegroundLedgerValueVisible(actual, expected []byte) bool {
 		len(actual) == len(expected) && foregroundLedgerGlyphs(actual, expected, foregroundLedgerValueBand)
 }
 
+// ForegroundLedgerReference puts the independently rasterized glyphs through
+// the same physical phone-sized chroma crop and analysis resize as the MP4.
+// Resizing the native SVG directly to the analysis grid biases the glyphs in
+// an 88px lead, even when the exact attribution is present and readable.
+func (s TableState) ForegroundLedgerReference(ctx context.Context, ffmpeg string, refJPEG []byte) ([]byte, error) {
+	box := s.Box()
+	if !s.Continuous || box.W%2 != 0 || box.H%2 != 0 {
+		return nil, fmt.Errorf("invalid continuous ledger phone witness geometry")
+	}
+	vf := fmt.Sprintf("scale=%d:%d:flags=area,scale=%d:%d:flags=area", box.W/2, box.H/2, foregroundLedgerPixelW, foregroundLedgerPixelH)
+	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-v", "error", "-protocol_whitelist", "pipe", "-f", "mjpeg", "-i", "pipe:0", "-vf", vf, "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
+	cmd.Stdin = bytes.NewReader(refJPEG)
+	return cmd.Output()
+}
+
 func measureContinuousLedgerRow(ctx context.Context, ffmpeg, video string, s TableState, refJPEG []byte, id, sha string) (fineassets.Observation, error) {
 	n := (s.Start + s.End) / 2
 	o := fineassets.Observation{ID: id, SHA: sha, Frame: n}
-	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-v", "error", "-protocol_whitelist", "pipe", "-f", "mjpeg", "-i", "pipe:0", "-vf", "scale=144:75:flags=area", "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
-	cmd.Stdin = bytes.NewReader(refJPEG)
-	ref, err := cmd.Output()
+	ref, err := s.ForegroundLedgerReference(ctx, ffmpeg, refJPEG)
 	if err != nil {
 		return o, err
 	}

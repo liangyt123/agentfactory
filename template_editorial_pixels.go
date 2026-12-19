@@ -51,7 +51,12 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 		if err != nil {
 			return err
 		}
-		ref, err := editorialReferenceRGB(raw)
+		var ref []byte
+		if s.Continuous {
+			ref, err = s.ForegroundLedgerReference(ctx, "ffmpeg", raw)
+		} else {
+			ref, err = editorialReferenceRGB(raw)
+		}
 		if err != nil {
 			return err
 		}

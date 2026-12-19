@@ -2,6 +2,8 @@ package videoingest
 
 import (
 	"bytes"
+	"context"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -65,5 +67,36 @@ func TestContinuousLedgerPixelGuardRejectsSplitLostPresenterAndLingeringGap(t *t
 				t.Fatal("render lost the original shot but still passed")
 			}
 		})
+	}
+}
+
+func TestContinuousLedgerReferenceUsesTheSamePhysicalPhoneSampling(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg required")
+	}
+	p := templaterules.Palette{Background: "#101722", Primary: "#FFFFFF", Body: "#E5EEF4", Accent: "#8EE8D4"}
+	s := TableState{Continuous: true, Ledger: true, LedgerLead: true, SVG: continuousLedgerSVG("来源", nil, p, "准确资料第 5 页")}
+	ctx := context.Background()
+	jpeg, err := s.ReferenceJPEG(ctx, ffmpeg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone, err := s.ForegroundLedgerReference(ctx, ffmpeg, jpeg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := s.Box()
+	c := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-f", "mjpeg", "-i", "pipe:0", "-vf", "scale=144:75:flags=area", "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
+	c.Stdin = bytes.NewReader(jpeg)
+	direct, err := c.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.H != 88 || len(phone) != 144*75*3 || bytes.Equal(phone, direct) {
+		t.Fatal("phone probe skipped the real first-stage scale of the short evidence lead")
+	}
+	if !ForegroundLedgerWordsVisible(phone, phone, true, true) {
+		t.Fatal("lead reference lacks independent title and full attribution ink")
 	}
 }
