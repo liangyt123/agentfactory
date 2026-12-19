@@ -34,9 +34,10 @@ def audio_track(path):
     stream, = result["streams"]
     check(stream["codec_name"] == "aac", "comparison narration is no longer AAC")
     packets = result["packets"]
-    check(len(packets) == 300, f"expected all 300 narration packets, got {len(packets)} for {path}")
+    check(packets, f"comparison narration has no AAC packets: {path}")
     scale = Fraction(stream["time_base"])
     pcm = decode(path, "-map", "0:a:0", "-f", "s16le", "-acodec", "pcm_s16le")
+    check(pcm, f"comparison narration decodes to empty PCM: {path}")
     return stream, [(p["data_hash"], Fraction(p["pts"]) * scale,
                      Fraction(p["dts"]) * scale, Fraction(p["duration"]) * scale) for p in packets], sha_bytes(pcm)
 
@@ -130,12 +131,29 @@ def verify(source, video, plan_file, proof_file, device_file):
                                       for i, f in enumerate(pictures)), "encoded frame timestamps differ from the plan")
     a, ap, pcm_a = audio_track(source)
     b, bp, pcm_b = audio_track(video)
-    check(device["audio_conversion"] == "transmuxed" and pcm_a == pcm_b
-          and (a["sample_rate"], a["channels"]) == (b["sample_rate"], b["channels"])
-          and all(x[0] == y[0] for x, y in zip(ap, bp))
-          and all(abs(x[k] - y[k]) <= Fraction(1, int(a["sample_rate"]))
-                  for x, y in zip(ap, bp) for k in (1, 2, 3)),
-          "encoded AAC samples, order, decoded narration or timing changed")
+    rate = int(a["sample_rate"])
+    check(rate == 48000 and a["channels"] == 1, "unexpected source narration format")
+    tick = Fraction(1, rate)
+    step = 1024 * tick
+    video_end = Fraction(plan["frames"], plan["fps"])
+    # The fixture's ADTS encoder may flush one complete trailing access unit.
+    # Require a continuous, zero-based source clock through the whole clip;
+    # compare every actual packet below, including any trailing access unit.
+    check(all(abs(p[1] - i * step) <= tick and abs(p[2] - p[1]) <= tick
+              and abs(p[3] - step) <= tick for i, p in enumerate(ap)),
+          "source AAC clock is not continuous from zero")
+    source_end = ap[-1][1] + ap[-1][3]
+    check(video_end - tick <= source_end <= video_end + step + tick,
+          f"source AAC does not cover the {float(video_end):.6f}s timeline within one AAC packet: {float(source_end):.6f}s")
+    check(device["audio_conversion"] == "transmuxed"
+          and (a["sample_rate"], a["channels"]) == (b["sample_rate"], b["channels"]),
+          "encoded narration format or transmux mode changed")
+    check(len(ap) == len(bp), f"AAC packet count changed: {len(ap)} source, {len(bp)} output")
+    for i, (x, y) in enumerate(zip(ap, bp)):
+        check(x[0] == y[0], f"AAC payload changed at packet {i}")
+        check(all(abs(x[k] - y[k]) <= tick for k in (1, 2, 3)),
+              f"AAC clock changed at packet {i}: {x[1:]} -> {y[1:]}")
+    check(pcm_a == pcm_b, "encoded narration decodes to different PCM")
 
     decoded = frame_maps(video, [10, 20, 28, 29, 30, 31, 36, 55, 89, 90, 91, 96, 116, 149, 150, 151])
     original = frame_maps(source, [150, 151])
