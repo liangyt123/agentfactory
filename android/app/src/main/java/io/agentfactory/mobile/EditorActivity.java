@@ -27,7 +27,7 @@ public final class EditorActivity extends Activity {
     private Uri pendingSrt;
     private VideoView player;
     private Uri input, lastExport;
-    private boolean exporting, ingesting, preparing, previewReady;
+    private boolean exporting, ingesting, preparing, previewReady, subtitleOwnsStatus;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -74,6 +74,7 @@ public final class EditorActivity extends Activity {
     }
 
     private void chooseSubtitle(int request) {
+        subtitleOwnsStatus = true;
         Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         open.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
                 DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"));
@@ -187,7 +188,10 @@ public final class EditorActivity extends Activity {
 
     private void preview(Uri uri, boolean exported) {
         if (uri == null) return;
-        if (player != null) player.stopPlayback();
+        subtitleOwnsStatus = false;
+        VideoView previous = player;
+        player = null;
+        if (previous != null) previous.stopPlayback();
         screen.removeAllViews();
         previewReady = false;
         updateControls();
@@ -202,7 +206,7 @@ public final class EditorActivity extends Activity {
         current.setOnInfoListener((mp, what, extra) -> {
             if (current == player && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                 previewReady = true;
-                if (!busy()) status.setText(exported ? "导出视频已出画" : "导入视频已出画");
+                if (!busy() && !subtitleOwnsStatus) status.setText(exported ? "导出视频已出画" : "导入视频已出画");
                 updateControls();
             }
             return false;
@@ -210,7 +214,7 @@ public final class EditorActivity extends Activity {
         current.setOnErrorListener((mp, what, extra) -> {
             if (current == player) {
                 previewReady = false;
-                if (!busy()) status.setText("视频解码失败：" + what + "/" + extra);
+                if (!busy() && !subtitleOwnsStatus) status.setText("视频解码失败：" + what + "/" + extra);
                 updateControls();
             }
             return true;

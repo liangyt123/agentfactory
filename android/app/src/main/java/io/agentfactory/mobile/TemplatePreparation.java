@@ -126,7 +126,7 @@ final class TemplatePreparation {
             throw new IOException("预检记录无法恢复");
         }
         File folder = new File(directory(ctx, "template-preflights"), job);
-        if (!new File(folder, "source.mp4").isFile()
+        if (!result.getString("source_sha256").equals(hash(new File(folder, "source.mp4"), SOURCE_LIMIT))
                 || !result.getString("skill_sha256").equals(hash(new File(folder, "workflow-skill.json")))
                 || !profile.equals(hash(new File(new File(folder, "cas"), profile)))) {
             throw new IOException("已保存的预检证据缺失或被修改");
@@ -160,8 +160,14 @@ final class TemplatePreparation {
             child = builder.start();
             child.getOutputStream().close();
             if (!child.waitFor(65, TimeUnit.SECONDS)) throw new IOException("AgentFactory 模板验证超时");
-            if (child.exitValue() != 0 || out.length() == 0 || out.length() > (1 << 20)) {
-                throw new IOException("冻结模板、发布 SHA-256 或规则证据没有通过验证");
+            if (child.exitValue() != 0) {
+                String detail = err.length() > 0 && err.length() <= 1024
+                        ? new String(Files.readAllBytes(err.toPath()), StandardCharsets.UTF_8).trim().replace(work.getPath(), "$work")
+                        : "AgentFactory 退出码 " + child.exitValue();
+                throw new IOException("冻结模板、发布 SHA-256 或规则证据没有通过验证：" + detail);
+            }
+            if (out.length() == 0 || out.length() > (1 << 20)) {
+                throw new IOException("AgentFactory 没有返回有效大小的模板结果");
             }
             return new JSONObject(new String(Files.readAllBytes(out.toPath()), StandardCharsets.UTF_8));
         } finally {
@@ -215,8 +221,24 @@ final class TemplatePreparation {
     }
 
     private static String hash(File file) throws Exception {
-        if (!file.isFile() || file.length() == 0 || file.length() > (1 << 20)) throw new IOException("证据文件不存在或大小异常");
-        return hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file.toPath())));
+        return hash(file, 1 << 20);
+    }
+
+    private static String hash(File file, long limit) throws Exception {
+        if (!file.isFile() || file.length() == 0 || file.length() > limit) throw new IOException("证据文件不存在或大小异常");
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = Files.newInputStream(file.toPath())) {
+            byte[] b = new byte[65536];
+            long total = 0;
+            int n;
+            while ((n = in.read(b)) != -1) {
+                interrupted();
+                total += n;
+                if (total > limit) throw new IOException("证据文件超出大小限制");
+                sha.update(b, 0, n);
+            }
+        }
+        return hex(sha.digest());
     }
 
     private static String hex(byte[] bytes) {

@@ -202,7 +202,7 @@ public final class EmulatorFlowTest {
             pin.setText("1111111111111111111111111111111111111111111111111111111111111111");
             click("import_template_release");
             chooseDocument("AF-test-template.sqlite");
-            awaitTemplate("预检未通过：冻结模板、发布 SHA-256 或规则证据没有通过验证");
+            awaitTemplate("预检未通过：冻结模板、发布 SHA-256 或规则证据没有通过验证：", false);
             File receipt = new File(app.getFilesDir(), "template-preflight.json");
             assertFalse("bad release pin must not publish a receipt", receipt.exists());
 
@@ -245,8 +245,17 @@ public final class EmulatorFlowTest {
     }
 
     private void awaitTemplate(String wanted) {
-        assertTrue("missing template status: " + wanted,
-                device.wait(Until.hasObject(By.res(app.getPackageName(), "template_status").text(wanted)), TIMEOUT));
+        awaitTemplate(wanted, true);
+    }
+
+    private void awaitTemplate(String wanted, boolean exact) {
+        BySelector label = By.res(app.getPackageName(), "template_status");
+        BySelector matching = exact ? By.res(app.getPackageName(), "template_status").text(wanted)
+                : By.res(app.getPackageName(), "template_status").textStartsWith(wanted);
+        if (!device.wait(Until.hasObject(matching), TIMEOUT)) {
+            UiObject2 actual = device.findObject(label);
+            fail("expected template state " + wanted + ", got " + (actual == null ? "no template status" : actual.getText()));
+        }
     }
 
     private void pickSubtitlePair(String srtName, String transcriptName) throws Exception {
