@@ -21,9 +21,10 @@ type routeTextureProbe struct {
 }
 
 var routeTextureProbes = []routeTextureProbe{
-	{"deck surface and foot shadow", SceneBox{X: 56, Y: 840, W: 608, H: 68}},
+	{"open ledge and material contact edge", SceneBox{X: 144, Y: 820, W: 452, H: 36}},
 	{"soft near foreground occlusion", SceneBox{X: 4, Y: 924, W: 184, H: 68}},
-	{"overhead light and distant wall", SceneBox{X: 188, Y: 68, W: 344, H: 228}},
+	{"overhead light and distant wall", SceneBox{X: 100, Y: 88, W: 392, H: 190}},
+	{"unframed space above the independent hero", SceneBox{X: 44, Y: 393, W: 628, H: 26}},
 }
 
 const textureW, textureH = 180, 320

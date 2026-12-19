@@ -100,6 +100,13 @@ func TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit(t *testing.T
 	missingLeft := paint(nil, raster(d.rightSVG(true, d.Entry)), true)
 	firstNoFlow := paint(left, raster(d.rightSVG(true, 0)), true)
 	flatStage := paint(left, raster(d.rightSVG(false, 0)), false)
+	enclosed := append([]byte(nil), before...)
+	for y := 395; y < 419; y++ {
+		for x := 45; x < 675; x++ {
+			k := (y*720 + x) * 3
+			enclosed[k], enclosed[k+1], enclosed[k+2] = 114, 140, 145
+		}
+	}
 	for _, tc := range []struct {
 		name, errorText string
 	}{{"unchanged camera, earned route and clear", ""},
@@ -107,7 +114,8 @@ func TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit(t *testing.T
 		{"replace the whole card", "stable original object hierarchy"},
 		{"keep a fixed highlight instead of route growth", "physically advance"},
 		{"leak at first clean frame", "remains visible"},
-		{"flat card and correct line without physical stage", "missing deck surface"}} {
+		{"flat card and correct line without physical stage", "missing open ledge"},
+		{"add an enclosing frame to a working grounded route", "unframed space above the independent hero"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var parts []io.Reader
 			for n := int64(0); n < p.Frames; n++ {
@@ -128,6 +136,9 @@ func TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit(t *testing.T
 				}
 				if tc.name == "flat card and correct line without physical stage" && n == d.Start {
 					b = flatStage
+				}
+				if tc.name == "add an enclosing frame to a working grounded route" && n == d.Start {
+					b = enclosed
 				}
 				if tc.name == "leak at first clean frame" && n == d.End {
 					b = steps[d.Entry]
@@ -167,8 +178,8 @@ func TestNativeRouteStoryboardTextureContractUsesDecodedMaterialWitnesses(t *tes
 		}
 		Witnesses []string `yaml:"decoded_phone_witnesses"`
 		Review    struct {
-			CheckAt  []string `yaml:"check_at"`
-			Negative string
+			CheckAt   []string `yaml:"check_at"`
+			Negatives []string `yaml:"negatives"`
 		} `yaml:"reference_review"`
 	}
 	if err := yaml.Unmarshal(raw, &c); err != nil {
@@ -178,7 +189,7 @@ func TestNativeRouteStoryboardTextureContractUsesDecodedMaterialWitnesses(t *tes
 		c.Authoring.Texture != SchematicExhibitTexture() ||
 		!slices.Equal(c.Authoring.Invariants, []string{"camera", "hero", "surface", "foreground", "far_wall", "key_light"}) ||
 		!slices.Equal(c.Review.CheckAt, []string{"establishment", "keyword_change", "first_clear_frame"}) ||
-		c.Review.Negative != "flat_card_and_correct_line_without_physical_stage" {
+		!slices.Equal(c.Review.Negatives, []string{"flat_card_and_correct_line_without_physical_stage", "correct_grounding_but_enclosed_dashboard_masks_hero"}) {
 		t.Fatal("storyboard must require a source-grounded physical object, not a shape-only score")
 	}
 	probes := make([]string, 0, len(routeTextureProbes))

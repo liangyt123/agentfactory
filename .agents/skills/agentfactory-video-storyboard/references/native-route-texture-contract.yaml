@@ -2,20 +2,23 @@ schema: agentfactory.storyboard-route-texture/v1
 scope: approved_conceptual_native_route
 authoring:
   texture:
-    hero: schematic-mounted-ceramic-modules
-    surface: beveled-deck-on-shared-bench
+    hero: independent-key-lit-ceramic-exhibit
+    surface: open-ledge-and-visible-contact-shadow
     foreground: soft-foreground-occlusion
     light: fixed-overhead-key
   invariant_layers: [camera, hero, surface, foreground, far_wall, key_light]
   allowed_local_change: [earned_route, earned_focus]
   source: independently_reviewed_states_and_spoken_clock
 decoded_phone_witnesses:
-  - deck surface and foot shadow
+  - open ledge and material contact edge
   - soft near foreground occlusion
   - overhead light and distant wall
+  - unframed space above the independent hero
 reference_review:
   compare: corresponding_scene_roles_from_actual_render_and_selected_reference
   check_at: [establishment, keyword_change, first_clear_frame]
   positive: grounded_source_bound_conceptual_exhibit
-  negative: flat_card_and_correct_line_without_physical_stage
+  negatives:
+    - flat_card_and_correct_line_without_physical_stage
+    - correct_grounding_but_enclosed_dashboard_masks_hero
   appearance_score_is_not_release_proof: true

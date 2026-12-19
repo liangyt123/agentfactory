@@ -18,6 +18,7 @@ var nativeRouteSHA = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // NativeRouteSpec is an explicitly reviewed transcription of evidenced visual
 // roles, not OCR or a generator of new claims. Both original illustrations
 // remain pinned in the asset ledger and are not displayed as flat cards.
+// The composited planes share a world-space set, not independent panels.
 type NativeRouteSpec struct {
 	Schema     string           `json:"schema" yaml:"schema"`
 	Roughcut   string           `json:"roughcut_sha256" yaml:"roughcut_sha256"`
@@ -39,7 +40,7 @@ type RouteTexture struct {
 
 func SchematicExhibitTexture() RouteTexture {
 	return RouteTexture{
-		Hero: "schematic-mounted-ceramic-modules", Surface: "beveled-deck-on-shared-bench",
+		Hero: "independent-key-lit-ceramic-exhibit", Surface: "open-ledge-and-visible-contact-shadow",
 		Foreground: "soft-foreground-occlusion", Light: "fixed-overhead-key",
 	}
 }
@@ -121,58 +122,115 @@ func diagramText(b *strings.Builder, x, y, size, weight int, color, text string)
 	fmt.Fprintf(b, `<text x="%d" y="%d" font-size="%d" font-weight="%d" fill="%s">%s</text>`, x, y, size, weight, color, html.EscapeString(text))
 }
 
-func diagramSVGFrame(b *strings.Builder, w, h int, color string) {
-	fmt.Fprintf(b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %[1]d %[2]d" font-family="Noto Sans CJK SC,sans-serif"><defs><linearGradient id="deck" x2="0" y2="1"><stop stop-color="#253741"/><stop offset=".53" stop-color="%s"/><stop offset="1" stop-color="#18262E"/></linearGradient><linearGradient id="porcelain" x2="0" y2="1"><stop stop-color="#8C9AA0"/><stop offset=".13" stop-color="#52646D"/><stop offset=".44" stop-color="#344751"/><stop offset="1" stop-color="#293940"/></linearGradient><linearGradient id="pin"><stop stop-color="#514637"/><stop offset=".47" stop-color="#DFCAA0"/><stop offset="1" stop-color="#645747"/></linearGradient><pattern id="textile" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 1h8M1 5h6" stroke="#A2B4BA" opacity=".075"/><path d="M0 3h8" stroke="#03080D" opacity=".20"/></pattern></defs><rect width="100%%" height="100%%" fill="url(#deck)"/><rect width="100%%" height="100%%" fill="url(#textile)"/>`, w, h, color)
+func routeSVGOpen(b *strings.Builder, box SceneBox) {
+	fmt.Fprintf(b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="%d %d %d %d" font-family="Noto Sans CJK SC,sans-serif">`, box.W, box.H, box.X, box.Y, box.W, box.H)
+}
+
+func routeWorld() string {
+	return `<defs>
+<linearGradient id="air" x2="0" y2="1"><stop stop-color="#111922"/><stop offset=".55" stop-color="#273D46"/><stop offset="1" stop-color="#101820"/></linearGradient>
+<radialGradient id="beam" cx=".33" cy=".52" r=".66"><stop stop-color="#DEC5A3" stop-opacity=".29"/><stop offset=".63" stop-color="#8CA4A9" stop-opacity=".11"/><stop offset="1" stop-color="#10212E" stop-opacity="0"/></radialGradient>
+<radialGradient id="shelfGlow" cx=".34" cy=".14" r=".78"><stop stop-color="#717471"/><stop offset=".52" stop-color="#3D5156"/><stop offset="1" stop-color="#16232C"/></radialGradient>
+<linearGradient id="shelfFront" x2="0" y2="1"><stop stop-color="#728486"/><stop offset=".12" stop-color="#384951"/><stop offset=".33" stop-color="#26343F"/><stop offset="1" stop-color="#131B25"/></linearGradient>
+<linearGradient id="ceramic" x1=".02" y1="0" x2=".88" y2="1"><stop stop-color="#DADED1"/><stop offset=".15" stop-color="#909E9D"/><stop offset=".37" stop-color="#557278"/><stop offset=".80" stop-color="#253A44"/><stop offset="1" stop-color="#15222C"/></linearGradient>
+<linearGradient id="inlay" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#A9A481"/><stop offset=".32" stop-color="#554E3A"/><stop offset=".62" stop-color="#252C2E"/><stop offset="1" stop-color="#716140"/></linearGradient>
+<linearGradient id="contact" x2="0" y2="1"><stop stop-color="#E1C190"/><stop offset=".35" stop-color="#B39562"/><stop offset=".68" stop-color="#77603E"/><stop offset="1" stop-color="#241D19"/></linearGradient>
+<linearGradient id="labelSpace" x2="1" y2="0"><stop stop-color="#111921" stop-opacity=".82"/><stop offset="1" stop-color="#111921" stop-opacity=".70"/></linearGradient>
+<pattern id="grain" width="17" height="17" patternUnits="userSpaceOnUse"><path d="M1 .5h8m2 4h5m-13 5h4m2 4h7" stroke="#B0BABC" opacity=".15"/><path d="M0 4.5h7m1 3h5m-10 5h3" stroke="#090C13" opacity=".28"/></pattern>
+<filter id="far"><feGaussianBlur stdDeviation="6"/></filter><filter id="contactBlur"><feGaussianBlur stdDeviation="9"/></filter>
+</defs>
+<rect width="720" height="1280" fill="url(#air)"/>
+<g filter="url(#far)">
+<path d="M-20 148h154v479H-20zM618 87h111v540H618z" fill="#151F2A"/>
+<path d="M31 164h52v457H31zm600-50h21v483h-21zm47-2h15v485h-15z" fill="#2B3C44"/>
+<path d="M133 145h416v516H133z" fill="#293941"/>
+<path d="M167 320h336v242H167z" fill="none" stroke="#45606A" stroke-width="8" opacity=".45"/>
+<path d="M132 108h248l-29 19H152z" fill="#0D151E"/>
+<ellipse cx="251" cy="127" rx="85" ry="11" fill="#DCC7A7" opacity=".74"/>
+</g>
+<path d="M180 138h142l296 505-727 3z" fill="url(#beam)"/>
+<path d="M118 556h480l178 294H-55z" fill="url(#shelfGlow)"/>
+<path d="M118 556h480l178 294H-55z" fill="url(#grain)" opacity=".66"/>
+<path d="M113 564h487m-511 36h534m-566 54h596m-654 99h713" stroke="#889D9C" opacity=".19" fill="none"/>
+<path d="M-35 831h788v86H-35z" fill="url(#shelfFront)"/>
+<path d="M0 833h720m-720 10h720m-720 53h720" stroke="#AEB9B2" opacity=".43" fill="none"/>
+<path d="M0 906h720v374H0z" fill="#17232F"/>
+<path d="M0 932h720v348H0z" fill="url(#air)" opacity=".7"/>
+<g filter="url(#far)">
+<path d="M-52 871l114-38 73 44-33 119H-44z" fill="#0B121C"/>
+<path d="M-21 860l78-21 65 37-52 38-100-18z" fill="#43514F"/>
+<path d="M-9 872l58-14 46 15m-108 10l65-12 48 19" fill="none" stroke="#A4A596" opacity=".7" stroke-width="5"/>
+<path d="M750 874l-99-26-55 53 37 91h120z" fill="#0D1521"/>
+<path d="M728 887l-63-21-45 37 81 32 49-25" fill="none" stroke="#516164" opacity=".75" stroke-width="8"/>
+</g>`
 }
 
 func (d NativeRouteDiagram) leftSVG() string {
 	var b strings.Builder
-	diagramSVGFrame(&b, nativeRouteLeft.W, nativeRouteLeft.H, "#102A33")
-	b.WriteString(`<path d="M0 366h324m0 8H0" fill="none" stroke="#415965" stroke-width="2"/><path d="M176 115h49l39 78-39 80h-49m88-80h60" fill="none" stroke="#0C141B" stroke-width="15" stroke-linejoin="round"/><path d="M176 113h49l39 78-39 80h-49m88-80h60" fill="none" stroke="#8EABA8" stroke-width="4" stroke-linejoin="round"/><path d="M265 186h59" stroke="#B1C3BE" stroke-width="2" opacity=".4"/><path d="M277 146v94m13-82v70m13-55v40" stroke="#577D89" stroke-width="3"/><path d="M278 147v22m13-14v14m13-3v10" stroke="#A1B0B9" stroke-width="2"/>`)
-	for i, input := range d.Spec.Inputs {
-		y := 73 + 162*i
-		fmt.Fprintf(&b, `<g transform="translate(20 %d)"><path d="M-4 20L12 13H159L171 26V85L161 99H16L0 86z" fill="#0A0E15" opacity=".7"/><path d="M-13 24h29m-29 16h29m-29 16h29m-29 16h29m142-48h29m-29 16h29m-29 16h29m-29 16h29" stroke="url(#pin)" stroke-width="6"/><path d="M0 9L10 0H158L172 14V85L162 95H9L0 84z" fill="#162029" stroke="#080E16" stroke-width="2"/><path d="M3 7L13 0H158L171 13V72L159 83H11L3 72z" fill="url(#porcelain)" stroke="#B9C5C8" stroke-width="2"/><path d="M10 14H159M15 75h140" stroke="#C6D5D6" opacity=".4"/><path d="M130 16h23m-9-4v14m-5-3h15" stroke="#B6D8D6" opacity=".35"/><circle cx="17" cy="15" r="4" fill="#273942" stroke="#C5C3A2"/>`, y)
-		diagramText(&b, 21, 50, 27, 690, d.Palette.Primary, input)
-		b.WriteString("</g>")
-	}
+	routeSVGOpen(&b, nativeRouteLeft)
+	b.WriteString(routeWorld())
+	b.WriteString(`
+<ellipse cx="208" cy="766" rx="161" ry="47" fill="#0C1115" opacity=".87" filter="url(#contactBlur)"/>
+<path d="M93 562l219 1 39 84-23 109-225 23-54-64z" fill="#0B151D" stroke="#263637" stroke-width="3"/>
+<path d="M58 706l46 55 219-17 28-96v31l-23 77-225 23-54-64z" fill="#18232B" stroke="#6F7A74" stroke-width="2"/>
+<path d="M92 537l213 5 44 107-27 91-215 24-55-63z" fill="url(#ceramic)" stroke="#AFB8AB" stroke-width="3"/>
+<path d="M92 537l213 5 44 107-26 91-217 24-54-63z" fill="url(#grain)" opacity=".77"/>
+<path d="M91 544l213 4 38 88M110 755l208-23 26-87" fill="none" stroke="#E0D4B4" stroke-width="3" opacity=".72"/>
+<path d="M52 704l54 60v15l-54-64zM107 764l216-24 3 15-219 24z" fill="#0E151A"/>
+<path d="M100 600l59-23 111 4 44 57-36 60-137 16-50-47z" fill="#15202A" stroke="#CFBA8C" stroke-width="3"/>
+<path d="M119 604l42-20 107 4 38 50-31 52-133 14-43-39z" fill="url(#inlay)"/>
+<path d="M128 610l36-17 99 4 30 43-23 42-119 12-37-34z" fill="#293C41" stroke="#778C83" stroke-width="2"/>
+<path d="M176 605l76 4 23 31-14 31-105 12-27-27 11-34z" fill="#141F26" stroke="#3C5356" stroke-width="2"/>
+<path d="M169 618h79m-92 10h101m-106 11h111m-114 11h114m-112 11h108m-100 11h91m-67-54v50m10-50v49m10-48v47m9-47v45m10-43v42m9-42v40m10-39v37" stroke="#9B9B70" stroke-width="1.6" opacity=".64"/>
+<path d="M175 620l63 1 20 22-12 22-72 5-17-18z" fill="none" stroke="#C7B77B" stroke-width="1.4"/>
+<path d="M91 557l18-3m173 4l19 1m3 159l17-2m-214 24l13 16" stroke="#D8CBC0" opacity=".7" stroke-width="4"/>
+<path d="M316 569l14-4 9 18-14 5zm10 26l17-5 8 19-17 6zm11 27l17-4 8 20-17 5zm10 36l16 3-6 20-16-4zm-9 26l15 4-6 20-16-4zm-8 25l15 3-6 18-16-3z" fill="url(#contact)" stroke="#28251D"/>
+<path d="M63 697l-20 7 13 18 21-7zm20 24l-17 9 16 16 16-8zm24 24l-10 11 16 14 13-10z" fill="url(#contact)" stroke="#29271D"/>
+<path d="M355 625h11m-9 5h9m-11 6h11" stroke="#B3A47D" stroke-width="3" opacity=".88"/>
+<path d="M53 516l89 0 22 45-15 28-87 0-17-24z" fill="#0D141B" opacity=".72"/>
+<path d="M56 508h83l21 40-13 29H63l-18-22z" fill="url(#ceramic)" stroke="#AEBCB1" stroke-width="2"/>
+<path d="M65 517h70l15 33-7 17H64l-12-16z" fill="#344C52" stroke="#7E948B"/>
+<path d="M47 521l-11 3m10 7l-12 4m11 6l-11 3m11 6l-11 5m122-28l10-4m-6 14l11-3m-7 13l12-2" stroke="url(#contact)" stroke-width="4"/>
+<path d="M71 529h52m-48 9h55m-47 11h46m-56 10h54" stroke="#A2A28E" opacity=".72" stroke-width="2"/>
+<path d="M98 510l-16-33H49m192 239l35 52h75" fill="none" stroke="#C4CAC1" stroke-width="1.6" opacity=".72"/>
+<circle cx="99" cy="509" r="3.5" fill="#E5D4A8"/><circle cx="238" cy="712" r="4" fill="#E5D4A8"/>`)
+	diagramText(&b, 49, 466, 27, 680, d.Palette.Primary, d.Spec.Inputs[0])
+	diagramText(&b, 197, 803, 28, 680, d.Palette.Primary, d.Spec.Inputs[1])
 	b.WriteString("</svg>")
 	return b.String()
 }
 
 func (d NativeRouteDiagram) rightSVG(after bool, step int64) string {
 	var b strings.Builder
-	diagramSVGFrame(&b, nativeRouteRight.W, nativeRouteRight.H, "#102A33")
-	b.WriteString(`<path d="M0 366h312M0 374h312" fill="none" stroke="#415965" stroke-width="2"/><path d="M8 12l284 0 15 17v56l-14 12H9L0 85V27z" fill="#121E27" stroke="#84999D" stroke-width="2"/><path d="M10 15h278M9 90h281" stroke="#4B646C" stroke-width="2"/><path d="M4 267l285 0 15 17v68l-13 8H11L4 347z" fill="#132028" stroke="#607B80" stroke-width="2"/><path d="M15 272h274m-272 82h268" stroke="#334F58" stroke-width="2"/><path d="M2 186h62l17 9h40" fill="none" stroke="#9DAFB3" opacity=".14" stroke-width="5"/><circle cx="20" cy="25" r="3" fill="#768D95"/><circle cx="291" cy="84" r="3" fill="#7D9295"/>`)
-	label, color, lane := d.Spec.Before, diagramRouteBefore, "M0 193H49Q65 193 75 176L110 134H282"
-	w := 312
-	nodeY := 119
+	routeSVGOpen(&b, nativeRouteRight)
+	b.WriteString(routeWorld())
+	label, color := d.Spec.Before, diagramRouteBefore
+	lane := "M366 629h36q16 0 27-10l32-36q12-15 29-15h141"
+	w, nodeY := 312, 568
 	if after {
-		label, color, lane = d.Spec.After, d.Palette.Accent, "M0 193H69Q83 193 95 209L126 248H284"
-		nodeY = 233
+		label, color = d.Spec.After, d.Palette.Accent
+		lane = "M366 629h52q17 0 29 12l49 33q11 8 23 8h113"
+		nodeY = 682
 		if step < d.Entry {
 			w = int(312 * (step + 1) / (d.Entry + 1))
 		}
 	}
-	// A real route geometry change, not an accent below an old card. The
-	// same native board clips the live path's visible extent for each frame.
-	fmt.Fprintf(&b, `<defs><clipPath id="path-reveal"><rect width="%d" height="400"/></clipPath></defs><path d="%s" fill="none" stroke="#0B161D" stroke-width="19" stroke-linecap="round"/><path d="%s" fill="none" stroke="#6B7D84" stroke-width="13" stroke-linecap="round" opacity=".58"/><path d="%s" clip-path="url(#path-reveal)" fill="none" stroke="%s" stroke-width="8" stroke-linecap="round"/><circle cx="283" cy="%d" r="15" fill="#142027" stroke="#A6BEC1" stroke-width="2"/><circle cx="283" cy="%[6]d" r="9" fill="#172E37" stroke="%s" stroke-width="4"/>`, w, lane, lane, lane, color, nodeY+15, color)
-	for i := 0; i < 3; i++ {
-		fmt.Fprintf(&b, `<path d="M%d %dh7" stroke="#2D515D" stroke-width="2"/>`, 250+13*i, 337)
-	}
-	headingSize := min(34, 282/len([]rune(label.Heading)))
-	diagramText(&b, 14, 56, headingSize, 720, d.Palette.Primary, label.Heading)
-	focusSize := min(37, 277/len([]rune(label.Focus)))
-	diagramText(&b, 14, 309, focusSize, 715, color, label.Focus)
-	diagramText(&b, 15, 344, 23, 570, d.Palette.Body, label.Note)
+	fmt.Fprintf(&b, `<defs><clipPath id="path-reveal"><rect x="366" y="420" width="%d" height="400"/></clipPath></defs><path d="%s" fill="none" stroke="#1A2730" stroke-width="17" stroke-linejoin="round"/><path d="%s" fill="none" stroke="#ADB9AE" stroke-width="2" opacity=".42" transform="translate(0 8)"/><path d="%s" clip-path="url(#path-reveal)" fill="none" stroke="%s" stroke-width="7" stroke-linecap="round"/><circle cx="630" cy="%d" r="12" fill="#28343A" stroke="#BAC3B1" stroke-width="2"/><circle cx="630" cy="%[6]d" r="5" fill="%s"/>`, w, lane, lane, lane, color, nodeY, color)
+	b.WriteString(`<path d="M383 453h279M383 476h12" stroke="#B6BDB0" opacity=".58"/><path d="M389 692h252l31 33v50H390z" fill="url(#labelSpace)"/><path d="M387 700v57" stroke="#B7A981" stroke-width="3"/>`)
+	headingSize := min(32, 282/len([]rune(label.Heading)))
+	diagramText(&b, 384, 471, headingSize, 705, d.Palette.Primary, label.Heading)
+	focusSize := min(39, 277/len([]rune(label.Focus)))
+	diagramText(&b, 405, 729, focusSize, 735, color, label.Focus)
+	diagramText(&b, 405, 767, 25, 580, d.Palette.Body, label.Note)
 	b.WriteString("</svg>")
 	return b.String()
 }
 
 func (d NativeRouteDiagram) stageSVG() string {
 	var b strings.Builder
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1280" width="720" height="1280" font-family="Noto Sans CJK SC,sans-serif"><defs><radialGradient id="stage-ambient" cx=".5" cy=".43" r=".71"><stop stop-color="#27404B"/><stop offset="1" stop-color="#101722"/></radialGradient><radialGradient id="stage-light"><stop stop-color="#B1D8D7" stop-opacity=".36"/><stop offset=".48" stop-color="#6C9AA9" stop-opacity=".16"/><stop offset="1" stop-color="#42566E" stop-opacity="0"/></radialGradient><linearGradient id="bench" x2="0" y2="1"><stop stop-color="#111B24"/><stop offset=".12" stop-color="#3B484D"/><stop offset=".29" stop-color="#223239"/><stop offset="1" stop-color="#111C26"/></linearGradient><linearGradient id="bevel" x2="0" y2="1"><stop stop-color="#91A6AA"/><stop offset=".16" stop-color="#465E68"/><stop offset=".49" stop-color="#243740"/><stop offset="1" stop-color="#17212B"/></linearGradient><filter id="distance-blur"><feGaussianBlur stdDeviation="9"/></filter><filter id="footprint"><feGaussianBlur stdDeviation="15"/></filter></defs><rect width="720" height="1280" fill="url(#stage-ambient)"/><g opacity=".67" filter="url(#distance-blur)"><path d="M-60 71h190v760H-60zM592 68h174v751H592z" fill="#131E2A"/><path d="M5 114h38v610H5zm59 0h14v552H64zm570 0h54v590h-54zm72 21h23v542h-23z" fill="#344855"/><path d="M172 120h376L669 770H73z" fill="#253744"/><path d="M277 54h166l22 38H252z" fill="#17212B"/><ellipse cx="360" cy="100" rx="100" ry="22" fill="#9ABCB8" opacity=".58"/></g><path d="M248 116H470L720 794H0z" fill="url(#stage-light)"/><path d="M0 670h720v353H0z" fill="url(#bench)"/><path d="M0 801h720M0 923h720M47 670l-116 340m646-340 127 340" stroke="#293D45" opacity=".74" fill="none"/><ellipse cx="365" cy="850" rx="357" ry="71" fill="#070D14" opacity=".88" filter="url(#footprint)"/><path d="M36 399h648l22 398-45 103H51L9 806z" fill="#121B25"/><path d="M41 398h638l18 394-37 86H54l-36-80z" fill="url(#bevel)" stroke="#ADBDC3" stroke-width="2"/><path d="M41 408h638l10 392-45 38H76l-45-42z" fill="#304750" stroke="#657D85" stroke-width="3"/><path d="M34 809l42 32h568l47-34-24 76-27 26H73l-28-27z" fill="url(#bevel)" stroke="#667C83" stroke-width="2"/><path d="M70 871h581m-574 26h565" stroke="#C1CAC4" opacity=".42" fill="none"/><path d="M51 410h614m-618 419h618" stroke="#ACC0BD" opacity=".7" fill="none"/><g fill="#738A94" stroke="#17212B"><circle cx="53" cy="408" r="6"/><circle cx="664" cy="411" r="6"/><circle cx="56" cy="823" r="6"/><circle cx="662" cy="824" r="6"/></g><g filter="url(#distance-blur)" opacity=".87"><path d="M-18 985l107-66 133 41v130H-18z" fill="#090F1A"/><path d="M741 971l-91-58-91 45 6 128h176z" fill="#0B1420"/><path d="M-15 979l104-49 114 34m542 8-94-47-74 32" fill="none" stroke="#557078" stroke-width="5" opacity=".63"/></g>`)
-	diagramText(&b, 53, 379, 35, 700, d.Palette.Primary, d.Spec.Section)
-	diagramText(&b, 45, 885, 24, 540, d.Palette.Body, d.Spec.Disclaimer)
+	routeSVGOpen(&b, SceneBox{W: 720, H: 1280})
+	b.WriteString(routeWorld())
+	diagramText(&b, 159, 880, 24, 540, d.Palette.Body, d.Spec.Disclaimer)
 	b.WriteString("</svg>")
 	return b.String()
 }
