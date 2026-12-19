@@ -54,12 +54,12 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 				return
 			}
 			key := pixelKey{box: s.Box(), absent: absent}
-			if absent {
+			if absent || s.Ledger {
 				key.witness = i + 1
 			}
 			g := tableGroups[key]
 			if g == nil {
-				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0, absent: absent, foreground: s.Context == "opening_title"}
+				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0 && !s.Ledger, verifyLedgerWords: s.Asset != 0 && s.Ledger, absent: absent, foreground: s.Context == "opening_title"}
 				tableGroups[key] = g
 			}
 			g.refs = append(g.refs, ref)
@@ -95,6 +95,7 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 type editorialPixelCheck struct {
 	absent, foreground bool
 	verifyTableRows    bool
+	verifyLedgerWords  bool
 	phonePublisher     bool
 	box                videoingest.SceneBox
 	ranges             []videoingest.PrivateImageRange
@@ -102,8 +103,8 @@ type editorialPixelCheck struct {
 	refs               [][]byte
 }
 
-func editorialPixelChecks(plan videoingest.EditingPlan) ([6]editorialPixelCheck, error) {
-	var groups [6]editorialPixelCheck
+func editorialPixelChecks(plan videoingest.EditingPlan) ([7]editorialPixelCheck, error) {
+	var groups [7]editorialPixelCheck
 	if len(plan.PrivateImageRanges) > 96 {
 		return groups, errors.New("editorial pixel verification exceeds budget")
 	}
@@ -113,6 +114,7 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([6]editorialPixelCheck,
 	groups[3].box, _ = videoingest.PrivateExhibitInsetBoxes(false)
 	groups[4].box, _ = videoingest.SourceEvidenceBoxes(false)
 	groups[5].box, _ = (videoingest.PhotoStage{}).Boxes()
+	groups[6].box, _ = videoingest.CenteredExhibitBoxes()
 	var priorEnd int64
 	for _, r := range plan.PrivateImageRanges {
 		if r.Start < priorEnd || r.End <= r.Start || r.End > plan.Frames || r.Asset < 1 || r.Asset > len(plan.Assets) || r.Hero || (r.Document != nil) != r.Comparison {
@@ -132,6 +134,8 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([6]editorialPixelCheck,
 			g = &groups[1]
 		} else if r.Comparison {
 			g, raw = &groups[2], r.Document.JPEG
+		} else if r.CenteredExhibit {
+			g = &groups[6]
 		} else if r.ExhibitInset {
 			g = &groups[3]
 		}
@@ -210,6 +214,9 @@ func (c editorialPixelCheck) decodedFrames(in io.Reader) error {
 			if c.phonePublisher {
 				visible = visible && publisherWordPixels(pixels, refs[i])
 			}
+			if c.verifyLedgerWords {
+				visible = visible && ledgerWordBands(pixels, refs[i])
+			}
 			if c.absent {
 				if visible {
 					return fmt.Errorf("removed component remains visible at rendered frame %d", frame)
@@ -226,6 +233,34 @@ func (c editorialPixelCheck) decodedFrames(in io.Reader) error {
 		return errors.New("decoded image intervals differ from verified frame count")
 	}
 	return nil
+}
+
+// Value and period/qualification have independent expected glyph evidence.
+// A blank or covered value cannot pass on the strength of the large panel.
+func ledgerWordBands(actual, expected []byte) bool {
+	ink := func(p []byte, i int) bool { return (int(p[i])+2*int(p[i+1])+int(p[i+2]))/4 > 130 }
+	for _, b := range [][4]int{{6, 67, 23, 39}, {76, 140, 24, 41}, {6, 139, 43, 59}, {6, 139, 58, 72}} {
+		want, found, both := 0, 0, 0
+		for y := b[2]; y < b[3]; y++ {
+			for x := b[0]; x < b[1]; x++ {
+				i := (y*editorialPixelW + x) * 3
+				e, a := ink(expected, i), ink(actual, i)
+				if e {
+					want++
+				}
+				if a {
+					found++
+				}
+				if e && a {
+					both++
+				}
+			}
+		}
+		if want < 4 || both*100 < want*56 || both*100 < found*56 {
+			return false
+		}
+	}
+	return true
 }
 
 func verifyCompactPublisherHeadings(ctx context.Context, path string, plan videoingest.EditingPlan) error {

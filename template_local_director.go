@@ -389,6 +389,28 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 		return answer, err
 	}
 	attachPhotoWindows(windows, reveal)
+	if p.SourcePresentation == spokenTablePolicy {
+		for _, w := range windows {
+			im := images[w.Cue]
+			if im.SourceEvidence == nil {
+				continue
+			}
+			i := w.Cue
+			a := p.CueActions[i]
+			d := im.SourceEvidence.Display
+			title := ""
+			for _, s := range []string{d.Title, a.Anchor, d.Metric} {
+				if safeTableTitle(s) && exactBriefAnchor(cues[i].Text, s) {
+					title = s
+					break
+				}
+			}
+			if title == "" || a.MaterialTrigger == nil {
+				return answer, fmt.Errorf("cue %d: native ledger needs one exact nonnumeric subject and original material trigger", i)
+			}
+			p.SpokenTables = append(p.SpokenTables, projectSpokenTable{Intro: &i, Title: title, Rows: []projectSpokenRow{{Cue: &i, Anchor: a.MaterialTrigger.Words}}})
+		}
+	}
 	var sourceBudgets []error
 	for j, w := range windows {
 		i := w.Cue
@@ -417,7 +439,7 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 		if until-ready < a.MinStable {
 			return answer, fmt.Errorf("cue %d: needs %d stable frames after entry, has %d; no legal same-subject extension", i, a.MinStable, until-ready)
 		}
-		if im := images[i]; im.SourceEvidence != nil {
+		if im := images[i]; im.SourceEvidence != nil && p.SourcePresentation != spokenTablePolicy {
 			d := im.SourceEvidence.Display
 			if err := validateSourceReading(m, d, display); err != nil {
 				if !canCompactEvidencePublisher(d, im.SourceEvidence.Origin) || m.Readable == d.Title {

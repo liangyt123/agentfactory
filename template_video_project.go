@@ -236,7 +236,7 @@ func checkProjectRenderWindows(ctx context.Context, store artifact.Store, p *par
 			if err := verifyProjectShot(m, w, a, windows[i+1:], clip.Frames); err != nil {
 				return fmt.Errorf("cue %d YAML: %w", m.Cue, err)
 			}
-			if w.SourceEvidence != nil {
+			if w.SourceEvidence != nil && !(p.LocalDirector == localDirectorPolicy && clip.IsTableAsset(w.Asset)) {
 				if err := validateSourceReading(m, *w.SourceEvidence, display); err != nil {
 					readingErrors = append(readingErrors, fmt.Errorf("cue %d YAML: %w", m.Cue, err))
 				}

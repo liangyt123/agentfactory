@@ -10,11 +10,15 @@ import (
 	"os/exec"
 	"strings"
 	"unicode"
+
+	"github.com/liangyt123/agentfactory/templaterules"
 )
 
 // Each row references an existing independently bound SourceEvidenceScene.
 // Original source pixels remain evidence; they are not the product artwork.
 type SourceTable struct {
+	LedgerPalette *templaterules.Palette `json:"ledger_palette,omitempty"`
+
 	LeadUntil int64 `json:"lead_until_exclusive,omitempty"`
 
 	Title   string              `json:"title"`
@@ -43,11 +47,19 @@ type TableState struct {
 	Asset      int
 	Context    string
 	SVG        string
+	Ledger     bool
 }
 
 func SourceTableBox() SceneBox { return SceneBox{X: 48, Y: 42, W: 624, H: 325} }
 func (s TableState) Box() SceneBox {
 	b := SourceTableBox()
+	if s.Ledger {
+		b.Y, b.H = 565, 322
+		if s.Asset == 0 {
+			b.H = 86
+		}
+		return b
+	}
 	if s.Context == "opening_title" {
 		b.W, b.H = 288, 72
 		return b
@@ -84,6 +96,23 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 		if t.Open < prior || !evidenceText(t.Title, 14) || len(t.Rows) < 1 || len(t.Rows) > 3 {
 			return nil, errors.New("invalid table interval, title or size")
 		}
+		ledger := t.LedgerPalette != nil
+		if ledger && (!t.LedgerPalette.Safe() || len(t.Rows) != 1 || t.Opening != nil || t.Context != nil) {
+			return nil, errors.New("phone ledger needs one exact document row and a verified template palette")
+		}
+		state := func(from, to int64, active int, context string, docs []*SourceEvidenceScene, publisher, period string) TableState {
+			s := TableState{Start: from, End: to, Asset: active, Context: context, Ledger: ledger}
+			if ledger {
+				var d *SourceEvidenceScene
+				if len(docs) != 0 {
+					d = docs[len(docs)-1]
+				}
+				s.SVG = phoneLedgerSVG(t.Title, d, *t.LedgerPalette)
+			} else {
+				s.SVG = tableSVG(t.Title, len(t.Rows), docs, publisher, period)
+			}
+			return s
+		}
 		if o := t.Opening; o != nil {
 			if !evidenceText(o.Text, 14) || o.Start < prior || o.Clear <= o.Start || o.Clear >= t.Open {
 				return nil, errors.New("opening title must clear before the data layer and not overlap a previous exhibit")
@@ -114,34 +143,34 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 					return nil, errors.New("invalid spoken table context window")
 				}
 				if at > start {
-					states = append(states, TableState{Start: start, End: leadEnd(at), SVG: tableSVG(t.Title, len(t.Rows), nil, "", "")})
+					states = append(states, state(start, leadEnd(at), 0, "", nil, "", ""))
 				}
 				if lead.PeriodFrame != nil {
 					date := *lead.PeriodFrame
 					if date < at+18 || date+24 > r.Reveal || !evidenceText(lead.Period, 24) {
 						return nil, errors.New("invalid spoken table period window")
 					}
-					states = append(states, TableState{Start: at, End: date, Context: "publisher", SVG: tableSVG(t.Title, len(t.Rows), nil, w.EvidenceScene.Source, "")})
+					states = append(states, state(at, date, 0, "publisher", nil, w.EvidenceScene.Source, ""))
 					at = date
 				}
 				stage := "publisher"
 				if lead.Period != "" {
 					stage = "period"
 				}
-				states = append(states, TableState{Start: at, End: r.Reveal, Context: stage, SVG: tableSVG(t.Title, len(t.Rows), nil, w.EvidenceScene.Source, lead.Period)})
+				states = append(states, state(at, r.Reveal, 0, stage, nil, w.EvidenceScene.Source, lead.Period))
 			} else if r.Reveal > start {
 				end := r.Reveal
 				if asset == 0 {
 					end = leadEnd(end)
 				}
-				states = append(states, TableState{Start: start, End: end, Asset: asset, SVG: tableSVG(t.Title, len(t.Rows), docs, "", "")})
+				states = append(states, state(start, end, asset, "", docs, "", ""))
 			}
 			start, asset = r.Reveal, r.Asset
 			seen[asset] = true
 			docs = append(docs, w.EvidenceScene)
 		}
 		prior = t.Rows[len(t.Rows)-1].Until
-		states = append(states, TableState{Start: start, End: prior, Asset: asset, SVG: tableSVG(t.Title, len(t.Rows), docs, "", "")})
+		states = append(states, state(start, prior, asset, "", docs, "", ""))
 	}
 	for _, w := range p.PrivateImageRanges {
 		if w.EvidenceScene != nil && !seen[w.Asset] {
@@ -229,6 +258,52 @@ func tableSVG(title string, n int, docs []*SourceEvidenceScene, publisher, perio
 	}
 	label(22, 249, 19, 500, "#c9dacf", meta, 535)
 	label(22, 281, 19, 400, "#bccfc7", "来源："+d.Source, 530)
+	b.WriteString("</svg>")
+	return b.String()
+}
+
+// A deliberately spare native ledger: the speaker remains full-bleed above a
+// fixed lower reading area, and issuer/qualification are not tiny footnotes
+// to a pasted report. The exact isolated source value fills the right cell.
+func phoneLedgerSVG(title string, d *SourceEvidenceScene, palette templaterules.Palette) string {
+	var b strings.Builder
+	h := 300
+	if d == nil {
+		h = 80
+	}
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="576" height="%[1]d" viewBox="0 0 576 %[1]d" font-family="Noto Sans CJK SC,sans-serif"><rect width="576" height="%[1]d" rx="14" fill="%[2]s"/><path d="M22 15v35" stroke="%[3]s" stroke-width="4"/>`, h, palette.Background, palette.Accent)
+	label := func(x, y, px, weight int, color, value string, width int) {
+		var estimate float64
+		for _, r := range value {
+			if unicode.Is(unicode.Han, r) {
+				estimate += float64(px)
+			} else {
+				estimate += .62 * float64(px)
+			}
+		}
+		stretch := ""
+		if estimate > float64(width) {
+			stretch = fmt.Sprintf(` textLength="%d" lengthAdjust="spacingAndGlyphs"`, width)
+		}
+		fmt.Fprintf(&b, `<text x="%d" y="%d" font-size="%d" font-weight="%d" fill="%s"%s>%s</text>`, x, y, px, weight, color, stretch, html.EscapeString(value))
+	}
+	label(38, 52, 34, 690, palette.Primary, title, 350)
+	if d != nil {
+		label(414, 52, 24, 600, palette.Body, "原文数据", 135)
+		fmt.Fprintf(&b, `<path d="M24 82h528M24 172h528" stroke="%s" opacity=".34"/><path d="M278 98v63" stroke="%s" opacity=".24"/>`, palette.Body, palette.Body)
+		label(27, 139, 31, 600, palette.Primary, d.Metric, 232)
+		value := d.Value
+		if d.Job == EvidenceCompare {
+			value = sourceEvidenceAmount(d.PriorTenths) + " → " + sourceEvidenceAmount(d.CurrentTenths) + " (" + d.ComparisonChange() + ")"
+		}
+		label(306, 145, 43, 720, palette.Accent, value, 238)
+		period := d.Period
+		if d.Job == EvidenceCompare {
+			period = d.PriorPeriod + " → " + period
+		}
+		label(27, 218, 27, 510, palette.Primary, period + " · " + d.Context, 522)
+		label(27, 273, 25, 500, palette.Body, d.Source, 522)
+	}
 	b.WriteString("</svg>")
 	return b.String()
 }

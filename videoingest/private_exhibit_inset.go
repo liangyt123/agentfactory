@@ -27,6 +27,12 @@ func PrivateExhibitInsetBoxes(comparison bool) (image, presenter SceneBox) {
 	return image, SceneBox{X: 35, Y: 63, W: 183, H: 183, Radius: 91}
 }
 
+// A large central inset with a single graphic directly below it uses the
+// template's full-bleed visual hierarchy while clearing the original captions.
+func CenteredExhibitBoxes() (image, presenter SceneBox) {
+	return SceneBox{X: 24, Y: 430, W: 672, H: 350}, SceneBox{X: 192, Y: 62, W: 336, H: 336, Radius: 168}
+}
+
 func compilePrivateExhibitInset(b, js *strings.Builder, r PrivateImageRange, scene int) {
 	file := editingAssetFilename(r.Asset - 1)
 	if r.Comparison {
@@ -79,7 +85,7 @@ func validateExhibitProgressions(plan EditingPlan) error {
 	var prev PrivateImageRange
 	for _, r := range plan.PrivateImageRanges {
 		if r.ExhibitGroup != "" {
-			if !r.ExhibitInset || r.Comparison || r.Document != nil || r.Asset < 1 ||
+			if !r.ExhibitInset || (prev.ExhibitGroup == r.ExhibitGroup && prev.CenteredExhibit != r.CenteredExhibit) || r.Comparison || r.Document != nil || r.Asset < 1 ||
 				r.Asset > len(plan.Assets) || !plan.Assets[r.Asset-1].Synthetic {
 				return errors.New("exhibit progression must keep approved illustrated states separate from documentary evidence")
 			}

@@ -103,13 +103,12 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		}
 		attachPhotoWindows(windows, a)
 	}
+	phoneEditorial := paragraph != nil && paragraph.LocalDirector == localDirectorPolicy && paragraph.SourcePresentation == spokenTablePolicy
 	for i := range windows {
 		windows[i].SourceEvidence = evidence[windows[i].Asset]
+		windows[i].CenteredExhibit = phoneEditorial && windows[i].ExhibitInset && windows[i].ExhibitGroup != "" && windows[i].SourceEvidence == nil
 	}
 	if err := validateRenderedBriefWindows(paragraph, c.Cues, windows); err != nil {
-		return nil, nil, err
-	}
-	if err := checkProjectRenderWindows(ctx, store, paragraph, e, r.Plan, windows); err != nil {
 		return nil, nil, err
 	}
 	if paragraph != nil && paragraph.SourcePresentation != "" {
@@ -120,10 +119,13 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		if err != nil {
 			return nil, nil, err
 		}
-		r.Plan.SourceTables, err = bindSpokenTables(*paragraph, r.Plan, reveal, windows, c)
+		r.Plan.SourceTables, err = bindSpokenTables(*paragraph, r.Plan, reveal, windows, c, rule.Selection.Rule)
 		if err != nil {
 			return nil, nil, err
 		}
+	}
+	if err := checkProjectRenderWindows(ctx, store, paragraph, e, r.Plan, windows); err != nil {
+		return nil, nil, err
 	}
 	if paragraph != nil {
 		c = withSpokenTableClock(c, *paragraph, r.Plan, r.Plan.SourceTables)
@@ -139,7 +141,7 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		return nil, nil, err
 	}
 	if paragraph != nil && paragraph.Project != nil {
-		if err := bindSemanticFocus(paragraph.CueActions, c, windows, ranges, r.Plan, rule.Selection.Rule); err != nil {
+		if err := bindSemanticFocus(paragraph.CueActions, c, windows, ranges, r.Plan, rule.Selection.Rule, phoneEditorial); err != nil {
 			return nil, nil, err
 		}
 		for k, shot := range reserved {
@@ -184,7 +186,7 @@ func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, w
 		}
 		last = w.End
 		edges = append(edges, w.Start, w.End)
-		ranges = append(ranges, videoingest.PrivateImageRange{Photo: w.Photo, Asset: w.Asset, Start: w.Start, End: w.End, FullGraphic: w.FullGraphic, Document: comparisons[w.Asset], Comparison: comparisons[w.Asset] != nil, ExhibitInset: w.ExhibitInset, ExhibitTiming: w.Timing, ExhibitGroup: w.ExhibitGroup, EvidenceScene: w.SourceEvidence})
+		ranges = append(ranges, videoingest.PrivateImageRange{Photo: w.Photo, Asset: w.Asset, Start: w.Start, End: w.End, FullGraphic: w.FullGraphic, Document: comparisons[w.Asset], Comparison: comparisons[w.Asset] != nil, ExhibitInset: w.ExhibitInset, ExhibitTiming: w.Timing, ExhibitGroup: w.ExhibitGroup, EvidenceScene: w.SourceEvidence, CenteredExhibit: w.CenteredExhibit})
 		byStart[w.Start] = w
 	}
 	sort.Slice(edges, func(i, j int) bool { return edges[i] < edges[j] })
@@ -214,6 +216,8 @@ func reservePrivateCarry(slots []sceneSlot, cues []videoingest.EditingCaption, w
 			image, presenter := videoingest.PrivateScenePhotoBoxes()
 			if w.SourceEvidence != nil {
 				image, presenter = videoingest.SourceEvidenceBoxes(w.ExhibitInset)
+			} else if w.CenteredExhibit {
+				image, presenter = videoingest.CenteredExhibitBoxes()
 			} else if w.ExhibitInset {
 				image, presenter = videoingest.PrivateExhibitInsetBoxes(comparisons[w.Asset] != nil)
 			} else if w.FullGraphic {

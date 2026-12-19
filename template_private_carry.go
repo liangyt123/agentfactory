@@ -51,6 +51,8 @@ type privateCarryReveal struct {
 }
 
 type privateCarryWindow struct {
+	CenteredExhibit bool `json:"centered_exhibit,omitempty"`
+
 	Photo          *videoingest.LicensedPhoto        `json:"licensed_photo,omitempty"`
 	SourceEvidence *videoingest.SourceEvidenceScene  `json:"source_evidence,omitempty"`
 	Timing         *videoingest.PrivateExhibitTiming `json:"exhibit_timing,omitempty"`

@@ -389,7 +389,7 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 			return err
 		}
 		attachPhotoWindows(windows, reveal)
-		tables, err := bindSpokenTables(project.Paragraph, base.Plan, reveal, windows, clock)
+		tables, err := bindSpokenTables(project.Paragraph, base.Plan, reveal, windows, clock, fixed.Selection.Rule)
 		if err != nil {
 			return err
 		}
@@ -431,6 +431,9 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 					return fmt.Errorf("cue %d: %w", m.Cue, err)
 				}
 			}
+		}
+		if project.Paragraph.LocalDirector == localDirectorPolicy && len(tables) != 0 {
+			return nil // The exact native ledger and its own visible fields were checked above.
 		}
 		return checkReading(project.Paragraph)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 )
 
@@ -46,12 +47,20 @@ type projectSpokenRow struct {
 // The authored recipe chooses subjects and grouping, never a number or pixel.
 // Its immutable offers, caption clock and independently verified shot windows
 // are inputs to the same compiler both at author time and before rendering.
-func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offers assetRevealApproval, windows []privateCarryWindow, clock directorClock) ([]videoingest.SourceTable, error) {
+func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offers assetRevealApproval, windows []privateCarryWindow, clock directorClock, rules ...templaterules.Rule) ([]videoingest.SourceTable, error) {
 	if p.SourcePresentation == "" && len(p.SpokenTables) == 0 {
 		return nil, nil
 	}
 	if p.SourcePresentation != spokenTablePolicy || len(p.SpokenTables) == 0 || len(p.SpokenTables) > 16 {
 		return nil, errors.New("spoken table selection requires bounded authored tables")
+	}
+	var palette *templaterules.Palette
+	localLedger := p.LocalDirector == localDirectorPolicy
+	if localLedger {
+		if len(rules) != 1 || rules[0].Style == nil || rules[0].Style.Palette == nil || !rules[0].Style.Palette.Safe() {
+			return nil, errors.New("native phone ledgers need the selected template's measured palette")
+		}
+		palette = rules[0].Style.Palette
 	}
 	required := map[int]audienceMoment{}
 	for _, b := range p.Beats {
@@ -75,13 +84,13 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 			return nil, errors.New("table needs a neutral title from the first applicable spoken cue and 1..3 rows")
 		}
 		for i := prev + 1; i < *g.Intro; i++ {
-			if strings.Contains(edit.Captions[i].Text, g.Title) {
+			if strings.Contains(edit.Captions[i].Text, g.Title) && (!localLedger || p.CueActions[i].Subject == p.CueActions[*g.Intro].Subject) {
 				return nil, fmt.Errorf("table %q opened after its introductory cue %d", g.Title, i)
 			}
 		}
 		first := *g.Intro
 		var firstDoc *sourceEvidenceApproval
-		t := videoingest.SourceTable{Title: g.Title, Open: edit.Captions[*g.Intro].StartFrame}
+		t := videoingest.SourceTable{Title: g.Title, Open: edit.Captions[*g.Intro].StartFrame, LedgerPalette: palette}
 		if g.Entry != "" {
 			if *g.Intro >= len(clock.Cues) || !strings.Contains(g.Entry, g.Title) {
 				return nil, errors.New("table entry must name the ledger in a locked spoken phrase")
@@ -172,14 +181,22 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 				}
 			}
 			proof := m.ProjectProof.Window
-			if !matched || latest != w.Start || m.Anchor != r.Anchor || proof == nil || proof.Open == nil || proof.Until == nil || proof.Ready == nil || proof.Close == nil || *proof.Open != w.Start || *proof.Close != w.End || *proof.Until > w.End || *proof.Ready != w.Start || *proof.Until-*proof.Ready < briefReadFrames(m) {
+			sameAnchor := m.Anchor == r.Anchor
+			if localLedger && proof != nil && proof.Trigger != "" {
+				sameAnchor = proof.Trigger == r.Anchor
+			}
+			if !matched || latest != w.Start || !sameAnchor || proof == nil || proof.Open == nil || proof.Until == nil || proof.Ready == nil || proof.Close == nil || *proof.Open != w.Start || *proof.Close != w.End || *proof.Until > w.End || *proof.Ready != w.Start || *proof.Until-*proof.Ready < briefReadFrames(m) {
 				return nil, fmt.Errorf("cue %d table disclosure or hold does not match approved words and stable window", k)
 			}
 			d := a.SourceEvidence.Display
 			if err := d.ValidateFields(); err != nil {
 				return nil, err
 			}
-			if err := validateSourceReading(m, d, displays); err != nil {
+			if localLedger {
+				if err := validatePhoneLedgerReading(m, d, t.Title, displays, t.Open); err != nil {
+					return nil, fmt.Errorf("cue %d: %w", k, err)
+				}
+			} else if err := validateSourceReading(m, d, displays); err != nil {
 				return nil, err
 			}
 			t.Rows = append(t.Rows, videoingest.SourceTableRow{Asset: w.Asset, Reveal: w.Start, Until: w.End})
@@ -218,6 +235,29 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 		return nil, errors.New("missing table for a mandatory primary-source shot; screenshots cannot fill in")
 	}
 	return out, nil
+}
+
+// The authored ledger uses separate, fixed bands: it does not repeat the old
+// documentary title/metadata. A readable neutral title can be preintroduced;
+// this never buys time for the late value or changes its required cue.
+func validatePhoneLedgerReading(m audienceMoment, d videoingest.SourceEvidenceScene, title string, captions []videoingest.DisplayCaption, opening int64) error {
+	w := m.ProjectProof.Window
+	start, end := *w.Ready, *w.Until
+	fields := []string{d.Metric, d.Value, d.Period, d.Context}
+	if start-opening < 24+4*readingUnits(title) {
+		fields = append(fields, title)
+	}
+	if d.Job == videoingest.EvidenceCompare {
+		fields = append(fields, d.PriorPeriod, fmt.Sprint(d.PriorTenths), fmt.Sprint(d.CurrentTenths), d.ComparisonChange())
+	}
+	base, comp := sourceFieldReadingFrames(fields, captions, start, end)
+	if d.Job == videoingest.EvidenceCompare {
+		base += 6
+	}
+	if end-start < max(base+comp, briefReadFrames(m)) {
+		return fmt.Errorf("native ledger requires %d stable frames for its visible value, fields and captions; has %d", max(base+comp, briefReadFrames(m)), end-start)
+	}
+	return nil
 }
 
 // The strongest pre-row evidence is not a new material: when the narration

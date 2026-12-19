@@ -357,6 +357,8 @@ func scenePrivateImageFits(s Scene, l SceneLayer, r PrivateImageRange) bool {
 		image, presenter = r.Stage.Boxes()
 	} else if r.EvidenceScene != nil {
 		image, presenter = SourceEvidenceBoxes(r.ExhibitInset)
+	} else if r.CenteredExhibit {
+		image, presenter = CenteredExhibitBoxes()
 	} else if r.ExhibitInset {
 		image, presenter = PrivateExhibitInsetBoxes(r.Comparison)
 	} else if r.FullGraphic {
@@ -390,6 +392,8 @@ func PrivateScenePhotoEnd(plan EditingPlan, a fineassets.Placement) int64 {
 // PrivateImageRange is a render projection, not an authorization. The
 // production entry point reconstructs it from pinned evidence before rendering.
 type PrivateImageRange struct {
+	CenteredExhibit bool `json:"centered_exhibit,omitempty"`
+
 	Stage *PhotoStage `json:"comparison_stage,omitempty"`
 
 	Focus *SemanticFocus `json:"semantic_focus,omitempty"`
@@ -462,6 +466,9 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 		}
 		if r.ExhibitInset && (r.FullGraphic || r.Hero || r.Document != nil && !r.Comparison || r.ExhibitGroup == "" && !r.ExhibitTiming.valid(r.End-r.Start)) {
 			return errors.New("exhibit inset requires an exclusive cue and a readable hold")
+		}
+		if r.CenteredExhibit && (!r.ExhibitInset || r.ExhibitGroup == "" || r.EvidenceScene != nil || r.Photo != nil) {
+			return errors.New("centered exhibit needs an approved continuous illustration")
 		}
 		if !r.ExhibitInset && r.ExhibitTiming != nil {
 			return errors.New("timing not attached to an approved exhibit")

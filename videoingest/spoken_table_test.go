@@ -3,12 +3,14 @@ package videoingest
 import (
 	"bytes"
 	"context"
-	"github.com/liangyt123/agentfactory/fineassets"
 	"image"
 	"image/jpeg"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/liangyt123/agentfactory/fineassets"
+	"github.com/liangyt123/agentfactory/templaterules"
 )
 
 func TestSpokenSourceTableNoEarlyRowsOrRasterFallback(t *testing.T) {
@@ -83,5 +85,22 @@ func TestSpokenSourceTableHeaderAndExactDisclosures(t *testing.T) {
 	}
 	if !(a[0].Box().H < a[1].Box().H && a[1].Box().H < a[3].Box().H) {
 		t.Fatal("source stages did not progress")
+	}
+}
+
+func TestPhoneLedgerRetainsExactSourceAndHoldsNumbersUntilDisclosure(t *testing.T) {
+	p := templaterules.Palette{Background: "#102028", Primary: "#FFFFFF", Body: "#EAF2EF", Accent: "#97E8CF"}
+	e := SourceEvidenceScene{Job: EvidenceForward, Title: "Sample Industry", Source: "Sample release p. 7", Period: "FY48–49",
+		Value: "about 31%", Context: "illustrative target, not actual", Metric: "operating margin"}
+	before, after := phoneLedgerSVG("Sample Industry", nil, p), phoneLedgerSVG("Sample Industry", &e, p)
+	for _, x := range []string{e.Value, e.Context, e.Metric, e.Source, e.Period} {
+		if strings.Contains(before, x) || !strings.Contains(after, x) || strings.Contains(after, "data:image") {
+			t.Fatalf("row lost verified copy, showed it early, or rendered a screenshot: %q", x)
+		}
+	}
+	lead := (TableState{Ledger: true}).Box()
+	value := (TableState{Asset: 1, Ledger: true}).Box()
+	if lead.X != value.X || lead.Y != value.Y || value.Y+value.H > 930 {
+		t.Fatal("ledger forces a focal jump or covers the existing subtitle lane")
 	}
 }

@@ -79,3 +79,14 @@ independently approved maximum hold may end early, but never extends past a
 locked topic. No required slot, subtitle, or documentary qualification can
 be exchanged for a presenter-only fallback. The old release route does not
 accept locally authored private project rows as formal inputs.
+
+
+### Revision with native phone ledgers
+
+Add `-author-source-tables` to the verified `-private-local-director`
+invocation for a new, separate private authored project. The selection shows
+the exact native value, unit/metric, scope, qualification, and attribution
+without the original report bitmap. A neutral lead has no future values.
+Photo and illustrated comparisons retain their same-scene shutter/anchor
+contract while framing real material in the selected visual language. This
+requires a new plan pin and does not release or accept a prior candidate.

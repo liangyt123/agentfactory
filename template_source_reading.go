@@ -57,15 +57,19 @@ func sourceReadingFrames(e videoingest.SourceEvidenceScene, captions []videoinge
 	if err != nil {
 		return 0, 0, err
 	}
+	base, competition = sourceFieldReadingFrames(fields, captions, start, end)
+	if e.Job == videoingest.EvidenceCompare {
+		base += 6
+	}
+	return base, competition, nil
+}
+
+func sourceFieldReadingFrames(fields []string, captions []videoingest.DisplayCaption, start, end int64) (base, competition int64) {
 	var units int64
 	for _, field := range fields {
 		units += readingUnits(field)
 	}
-	// A multi-period comparison has an additional cross-column lookup.
 	base = 18 + 2*units
-	if e.Job == videoingest.EvidenceCompare {
-		base += 6
-	}
 	for _, c := range captions {
 		overlap := min(c.EndFrame, end) - max(c.StartFrame, start)
 		if overlap <= 0 {
@@ -79,7 +83,7 @@ func sourceReadingFrames(e videoingest.SourceEvidenceScene, captions []videoinge
 		// Cap its contribution and prorate very short intersections.
 		competition += min(int64(8), min((readingUnits(words)+1)/2, (overlap+3)/4))
 	}
-	return base, min(competition, int64(14)), nil
+	return base, min(competition, int64(14))
 }
 
 func validateSourceReading(m audienceMoment, e videoingest.SourceEvidenceScene, captions []videoingest.DisplayCaption) error {

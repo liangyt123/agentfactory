@@ -391,7 +391,7 @@ func runVideoProduce(args []string) (retErr error) {
 		return errors.New("alternate photo requires the private local director and the original independent file, pin and cue selection")
 	}
 	if *localDirector && (!*privateCandidate || *decisionMCP != "" || *decisionKind != "external" || !directRoughcut && *resumeFrom == "" ||
-		*authorProject == "" || *projectVersion != "" || *projectDB == "" || *authorTables || *readingRepairPath != "" || !*assetSceneCues || *projectCoverage == "") {
+		*authorProject == "" || *projectVersion != "" || *projectDB == "" || *readingRepairPath != "" || !*assetSceneCues || *projectCoverage == "") {
 		return errors.New("private-local-director requires only a verified roughcut, pinned coverage, approved scene material and a new separate SQLite project")
 	}
 	if *privateCandidate && !*localDirector && *decisionMCP == "" && (*projectVersion == "" || *resumeFrom == "" || *decisionKind != "external") {

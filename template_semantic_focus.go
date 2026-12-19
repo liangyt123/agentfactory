@@ -11,7 +11,7 @@ import (
 // Never turn a replacement into an invented claim. Both labels must name
 // previously authorized consecutive visual states in the original narration.
 // Only the exact incoming word opens the new comparison; speech never moves.
-func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows []privateCarryWindow, ranges []videoingest.PrivateImageRange, edit videoingest.EditingPlan, rule templaterules.Rule) error {
+func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows []privateCarryWindow, ranges []videoingest.PrivateImageRange, edit videoingest.EditingPlan, rule templaterules.Rule, phoneEditorial ...bool) error {
 	if len(windows) != len(ranges) || len(clock.Cues) != len(actions) {
 		return fmt.Errorf("semantic focus requires all locked cues and material windows")
 	}
@@ -100,7 +100,8 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 		} else if f.Composition != "" {
 			return fmt.Errorf("cue %d: preserve the illustrated exhibit's own group rather than imposing a photo stage", i)
 		}
-		ranges[j].Focus = &videoingest.SemanticFocus{Palette: *rule.Style.Palette, Before: f.Before, After: f.After, Start: start, Enter: enter, Hold: hold, MaterialOnly: materialOnly}
+		ranges[j].Focus = &videoingest.SemanticFocus{Palette: *rule.Style.Palette, Before: f.Before, After: f.After, Start: start, Enter: enter, Hold: hold, MaterialOnly: materialOnly,
+			Integrated: materialOnly && len(phoneEditorial) == 1 && phoneEditorial[0]}
 	}
 	return nil
 }
