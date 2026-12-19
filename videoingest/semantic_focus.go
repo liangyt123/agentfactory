@@ -82,7 +82,11 @@ func (r PrivateImageRange) FocusBox() SceneBox {
 	}
 	if r.CenteredExhibit && r.Focus != nil && r.Focus.Integrated {
 		image, _ := CenteredExhibitBoxes()
-		return SceneBox{X: image.X, Y: image.Y + image.H - 56, W: image.W, H: 72}
+		// Match the measured photo-edge stroke: 4 render pixels occupy
+		// two real phone rows after the decoder's 2:1 downscale. A shorter
+		// stretched box creates a merely subpixel line which loses its
+		// color on H.264 chroma subsampling, despite visible HTML.
+		return SceneBox{X: image.X, Y: image.Y + image.H - 76, W: image.W, H: 96}
 	}
 	if r.CenteredExhibit {
 		return SceneBox{X: 276, Y: 806, W: 168, H: 144}
