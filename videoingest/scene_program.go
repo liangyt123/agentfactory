@@ -388,6 +388,8 @@ func PrivateScenePhotoEnd(plan EditingPlan, a fineassets.Placement) int64 {
 // PrivateImageRange is a render projection, not an authorization. The
 // production entry point reconstructs it from pinned evidence before rendering.
 type PrivateImageRange struct {
+	Focus *SemanticFocus `json:"semantic_focus,omitempty"`
+
 	Photo         *LicensedPhoto          `json:"licensed_photo,omitempty"`
 	EvidenceScene *SourceEvidenceScene    `json:"source_evidence,omitempty"`
 	ExhibitTiming *PrivateExhibitTiming   `json:"exhibit_timing,omitempty"`
@@ -436,6 +438,9 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 	ranges := map[int]PrivateImageRange{}
 	usedRanges := map[int]bool{}
 	var lastRange int64
+	if err := validateSemanticFocus(plan); err != nil {
+		return err
+	}
 	if err := validateExhibitProgressions(plan); err != nil {
 		return err
 	}
@@ -729,6 +734,7 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			compileSceneKeys(&js, id+"-inner", start, l.Keyframes)
 		}
 	}
+	compileSemanticFocus(b, p)
 	compileSourceTables(b, &js, p)
 	fmt.Fprintf(b, "<script src=\"assets/gsap.min.js\"></script><script>window.__timelines=window.__timelines||{};%swindow.__timelines.root=tl;</script>", js.String())
 }

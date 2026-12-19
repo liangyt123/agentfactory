@@ -35,6 +35,9 @@ func TestSpokenTableBindsNewNarrationNotTreasuryOffsets(t *testing.T) {
 			if err != nil || len(v) != 1 || v[0].Open != sample.intro || v[0].Rows[0].Reveal != open || v[0].Rows[0].Until != until {
 				t.Fatalf("wrong compiled clock: %+v %v", v, err)
 			}
+			if v[0].LeadUntil <= v[0].Open || v[0].LeadUntil >= open {
+				t.Fatal("empty shell remained until the first number", v[0])
+			}
 			reject := func(why string) {
 				t.Helper()
 				if _, err := run(); err == nil {

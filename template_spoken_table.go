@@ -207,6 +207,11 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 		if nextFact > *g.Intro+1 || g.Context != nil && first > nextFact+1 {
 			return nil, errors.New("unchanged table would cross intervening speech: clear the opening title and re-enter at the ledger phrase")
 		}
+		// The neutral header has its own lifetime. A later number is not a
+		// reason to park an empty ledger over several seconds of narration.
+		if t.Rows[0].Reveal > t.Open {
+			t.LeadUntil = min(t.Rows[0].Reveal, edit.Captions[*g.Intro].EndFrame, t.Open+24+4*readingUnits(t.Title))
+		}
 		out = append(out, t)
 	}
 	if len(required) > 0 {

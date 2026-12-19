@@ -25,7 +25,9 @@ jobs:
       # CLI and checks; real decoded-media tests need the tools in this job.
       - name: Install and verify the media toolchain
         run: |
-          command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          fc-list :lang=zh family | grep -F "Noto Sans CJK" >/dev/null
           ffmpeg -version
           ffprobe -version
       - name: Install CLI at the consumer's pinned framework version

@@ -138,6 +138,11 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 	if err != nil {
 		return nil, nil, err
 	}
+	if paragraph != nil && paragraph.Project != nil {
+		if err := bindSemanticFocus(paragraph.CueActions, c, windows, ranges, rule.Selection.Rule); err != nil {
+			return nil, nil, err
+		}
+	}
 	r.Plan.PrivateImageRanges = ranges
 	return slots, reserved, nil
 }

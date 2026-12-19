@@ -27,7 +27,15 @@ type cueLayerRef struct {
 	ID  string `json:"asset_id"`
 	SHA string `json:"sha256"`
 }
+type cueFocusChange struct {
+	Before string `json:"before_spoken"`
+	After  string `json:"after_spoken"`
+	Style  string `json:"transition"`
+}
+
 type cueVisualAction struct {
+	Focus *cueFocusChange `json:"focus_change,omitempty"`
+
 	EntryAnchor string `json:"entry_spoken_anchor,omitempty"`
 	cueVisualIntent
 	Clock     string       `json:"anchor_clock"`
@@ -193,7 +201,7 @@ func cueActionFrame(a cueVisualAction, c directorClock) (int64, error) {
 				}
 			}
 		}
-		if a.Material == licensedPhoto && anchor == q.Text {
+		if (a.Material == licensedPhoto || a.Focus != nil) && anchor == q.Text {
 			// A photo may replace on the first word of a complete approved contrast.
 			// Require its exact bounded source word span, not just the caption edge.
 			first := slices.IndexFunc(c.Words, func(w sourceOnset) bool { return w.Frame >= q.StartFrame })

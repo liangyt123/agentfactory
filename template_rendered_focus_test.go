@@ -1,0 +1,83 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"image/jpeg"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/liangyt123/agentfactory/templaterules"
+	"github.com/liangyt123/agentfactory/videoingest"
+)
+
+// Decode real, lossy phone videos. These three independent timing mutations
+// represent a late visual, a fixed highlight that never draws, and stale copy.
+func TestPhoneFilmVerifiesWhenBothLabelsAndTheChangeAreVisible(t *testing.T) {
+	ctx := context.Background()
+	f := videoingest.SemanticFocus{
+		Before: "冬季", After: "夏季", Start: 2, Enter: 3, Hold: 3,
+		Palette: templaterules.Palette{Background: "#FAF8F2", Primary: "#1B2428", Body: "#283044", Accent: "#47327C"},
+	}
+	r := videoingest.PrivateImageRange{Asset: 2, Start: 1, End: 10, Focus: &f}
+	p := videoingest.EditingPlan{Frames: 12, PrivateImageRanges: []videoingest.PrivateImageRange{r}}
+	box := r.FocusBox()
+	const width, height = 360, 640
+	var patch [][]byte
+	for step := int64(0); step <= f.Enter; step++ {
+		b, err := (videoingest.TableState{SVG: f.SVG(step)}).ReferenceJPEG(ctx, "ffmpeg")
+		if err != nil {
+			t.Fatal(err)
+		}
+		im, err := jpeg.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := make([]byte, focusW*focusH*3)
+		for y := range focusH {
+			for x := range focusW {
+				a, b, c, _ := im.At(2*x, 2*y).RGBA()
+				k := (y*focusW + x) * 3
+				row[k], row[k+1], row[k+2] = byte(a>>8), byte(b>>8), byte(c>>8)
+			}
+		}
+		patch = append(patch, row)
+	}
+	for _, name := range []string{"correct", "late", "static", "stale"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "film.mp4")
+			var frames bytes.Buffer
+			for n := int64(0); n < p.Frames; n++ {
+				data := make([]byte, width*height*3)
+				start, end := f.Start, r.End
+				if name == "late" {
+					start++
+				}
+				if name == "stale" {
+					end++
+				}
+				if n >= start && n < end {
+					step := min(n-start, f.Enter)
+					if name == "static" {
+						step = f.Enter
+					}
+					for y := range focusH {
+						at := ((box.Y/2+y)*width + box.X/2) * 3
+						copy(data[at:at+3*focusW], patch[step][y*3*focusW:(y+1)*3*focusW])
+					}
+				}
+				frames.Write(data)
+			}
+			cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "360x640", "-r", "30", "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "1", path)
+			cmd.Stdin = &frames
+			if b, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("building real film: %s: %v", b, err)
+			}
+			err := verifyRenderedFocus(ctx, path, p)
+			if (err == nil) != (name == "correct") {
+				t.Fatalf("unexpected phone playback result for %s: %v", name, err)
+			}
+		})
+	}
+}

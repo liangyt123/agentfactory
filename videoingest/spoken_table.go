@@ -15,6 +15,8 @@ import (
 // Each row references an existing independently bound SourceEvidenceScene.
 // Original source pixels remain evidence; they are not the product artwork.
 type SourceTable struct {
+	LeadUntil int64 `json:"lead_until_exclusive,omitempty"`
+
 	Title   string              `json:"title"`
 	Opening *SourceOpeningTitle `json:"opening_title,omitempty"`
 	Open    int64               `json:"open_frame"`
@@ -88,6 +90,15 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 			}
 			states = append(states, TableState{Start: o.Start, End: o.Clear, Context: "opening_title", SVG: openingTitleSVG(o.Text)})
 		}
+		if t.LeadUntil != 0 && (t.LeadUntil <= t.Open || t.LeadUntil > t.Rows[0].Reveal) {
+			return nil, errors.New("invalid spoken shell clearance")
+		}
+		leadEnd := func(next int64) int64 {
+			if t.LeadUntil != 0 {
+				return min(t.LeadUntil, next)
+			}
+			return next
+		}
 		var docs []*SourceEvidenceScene
 		start := t.Open
 		asset := 0
@@ -103,7 +114,7 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 					return nil, errors.New("invalid spoken table context window")
 				}
 				if at > start {
-					states = append(states, TableState{Start: start, End: at, SVG: tableSVG(t.Title, len(t.Rows), nil, "", "")})
+					states = append(states, TableState{Start: start, End: leadEnd(at), SVG: tableSVG(t.Title, len(t.Rows), nil, "", "")})
 				}
 				if lead.PeriodFrame != nil {
 					date := *lead.PeriodFrame
@@ -119,7 +130,11 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 				}
 				states = append(states, TableState{Start: at, End: r.Reveal, Context: stage, SVG: tableSVG(t.Title, len(t.Rows), nil, w.EvidenceScene.Source, lead.Period)})
 			} else if r.Reveal > start {
-				states = append(states, TableState{Start: start, End: r.Reveal, Asset: asset, SVG: tableSVG(t.Title, len(t.Rows), docs, "", "")})
+				end := r.Reveal
+				if asset == 0 {
+					end = leadEnd(end)
+				}
+				states = append(states, TableState{Start: start, End: end, Asset: asset, SVG: tableSVG(t.Title, len(t.Rows), docs, "", "")})
 			}
 			start, asset = r.Reveal, r.Asset
 			seen[asset] = true

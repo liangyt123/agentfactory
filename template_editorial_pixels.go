@@ -20,6 +20,9 @@ const editorialPixelW, editorialPixelH = 144, 75
 // Verify every required frame against the same staged image at its exact
 // compile/replay-owned crop. Never substitute chapter derivatives for this gate.
 func verifyEditorialImagePixels(ctx context.Context, path string, plan videoingest.EditingPlan) error {
+	if err := verifyRenderedFocus(ctx, path, plan); err != nil {
+		return err
+	}
 	groups, err := editorialPixelChecks(plan)
 	if err != nil {
 		return err
@@ -31,6 +34,7 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 	type pixelKey struct {
 		box    videoingest.SceneBox
 		absent bool
+		witness int
 	}
 	tableGroups := map[pixelKey]*editorialPixelCheck{}
 	for i, s := range states {
@@ -43,7 +47,13 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 			return err
 		}
 		add := func(start, end int64, absent bool) {
-			key := pixelKey{s.Box(), absent}
+			if start >= end {
+				return
+			}
+			key := pixelKey{box: s.Box(), absent: absent}
+			if absent {
+				key.witness = i + 1
+			}
 			g := tableGroups[key]
 			if g == nil {
 				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0, absent: absent, foreground: s.Context == "opening_title"}
@@ -56,10 +66,10 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 		add(s.Start, s.End, false)
 		// During the presenter gap neither the title nor the returning ledger
 		// may remain visible. Check the actual rendered crop on EVERY gap frame.
-		if s.Context == "opening_title" && i+1 < len(states) {
+		if i+1 < len(states) && s.End < states[i+1].Start {
 			add(s.End, states[i+1].Start, true)
 		}
-		if i > 0 && states[i-1].Context == "opening_title" {
+		if i > 0 && states[i-1].End < s.Start {
 			add(states[i-1].End, s.Start, true)
 		}
 	}

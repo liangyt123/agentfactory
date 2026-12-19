@@ -12,7 +12,7 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
-const editorialAssetLockSchema = "agentfactory.editorial-asset-lock/v6"
+const editorialAssetLockSchema = "agentfactory.editorial-asset-lock/v7"
 
 type editorialAssetLock struct {
 	Project       *artifact.Ref               `json:"validated_yaml_project,omitempty"`
@@ -34,6 +34,8 @@ type editorialLockedTableState struct {
 }
 
 type editorialLockedSlot struct {
+	Focus *videoingest.SemanticFocus `json:"semantic_focus,omitempty"`
+
 	SourceJob     string                            `json:"source_evidence_job,omitempty"`
 	SourceCropSHA string                            `json:"source_evidence_crop_sha256,omitempty"`
 	ExhibitTiming *videoingest.PrivateExhibitTiming `json:"exhibit_timing,omitempty"`
@@ -101,6 +103,7 @@ func editorialPreparation(ctx context.Context, store artifact.Store, base hfPlan
 		}
 		slot := editorialLockedSlot{AssetSHA: a.SHA, Type: "source_still", Start: v.Start, End: v.End,
 			Image: scene.Layers[0].Box, Presenter: scene.Presenter}
+		slot.Focus = v.Focus
 		slot.ExhibitGroup = v.ExhibitGroup
 		if v.ExhibitTiming != nil {
 			slot.InsetAt = v.Start + v.ExhibitTiming.Dwell
