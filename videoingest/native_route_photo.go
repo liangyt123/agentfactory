@@ -138,7 +138,7 @@ func (d NativeRouteDiagram) photoOverlaySVG(after bool, step int64, includePhoto
 	diagramText(&b, 390, 218, 24, 565, d.Palette.Body, label.Note)
 	diagramText(&b, 37, 217, 21, 510, d.Palette.Body, "实拍拼合 · 非厂商现场")
 	diagramText(&b, 37, 244, 20, 510, d.Palette.Body, d.Spec.Disclaimer)
-	diagramText(&b, 390, 249, 18, 470, d.Palette.Body, d.Spec.Photos.Hero.ShortCredit+" / "+d.Spec.Photos.Context.ShortCredit)
+	diagramText(&b, 390, 249, 24, 650, d.Palette.Body, d.Spec.Photos.Hero.ShortCredit+" / "+d.Spec.Photos.Context.ShortCredit)
 	b.WriteString("</g></svg>")
 	return b.String()
 }

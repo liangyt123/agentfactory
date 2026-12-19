@@ -60,3 +60,8 @@ cases:
     reject: unknown rights, mismatched crop or source, attached supplier attribution, substituted optical layers, early or stale route or factual label
     limit: this checked composition uses manually reviewed crops and an exact derivative; the program does not independently discover license or aesthetic quality
     regression: TestPhotographicRoutePinnedSourcesAndActualEncode
+  - id: photographic-credit-needs-readable-weight
+    symptom: source credit was present in HTML and barely visible on a phone but lost most verified glyphs in the final raster
+    cause: thin 18px mixed-case latin type was not legible at the verifier's compressed-phone evidence scale
+    contract: keep the source credit in its independent band at readable size and weight; never satisfy the gate by lower verification thresholds or removing the credit
+    regression: TestPhotographicRoutePinnedSourcesAndActualEncode

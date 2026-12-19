@@ -121,6 +121,9 @@ func TestPhotographicRoutePinnedSourcesAndActualEncode(t *testing.T) {
 	}
 	beforeSVG := raster(d.photoOverlaySVG(false, 0, true))
 	before := paint(beforeSVG, true)
+	undersized := strings.Replace(d.photoOverlaySVG(false, 0, true), `x="390" y="249" font-size="24" font-weight="650"`,
+		`x="390" y="249" font-size="18" font-weight="470"`, 1)
+	smallCredits := paint(raster(undersized), true)
 	noPhoto := paint(beforeSVG, false)
 	clear := paint(nil, false)
 	var after [][]byte
@@ -136,6 +139,7 @@ func TestPhotographicRoutePinnedSourcesAndActualEncode(t *testing.T) {
 	}{
 		{"correct licensed photo and route", -1, nil, ""},
 		{"correct route with the macro replaced", d.Start, noPhoto, "approved real macro"},
+		{"credit glyphs lost in phone raster despite correct route", d.Start, smallCredits, "illustrative-only credit"},
 		{"future quote before the earned word", d.Switch - 1, after[len(after)-1], "missing or mis-timed"},
 		{"photo with old frame outlasting clean cut", d.End, after[len(after)-1], "outlasts"},
 	} {
