@@ -19,6 +19,7 @@ import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.util.Clock;
 import androidx.media3.effect.BitmapOverlay;
 import androidx.media3.effect.MatrixTransformation;
 import androidx.media3.effect.OverlayEffect;
@@ -26,6 +27,7 @@ import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.EditedMediaItem;
 import androidx.media3.transformer.Effects;
 import androidx.media3.transformer.ExportException;
+import androidx.media3.transformer.ExoPlayerAssetLoader;
 import androidx.media3.transformer.ExportResult;
 import androidx.media3.transformer.Transformer;
 
@@ -97,6 +99,11 @@ final class ComparisonRenderer {
                         // Keep the documented landscape-codec / portrait-display path for older AVC encoders.
                         // Backpressure the codec; preserve actual frames instead of skipping or padding them.
                         .experimentalSetMaxFramesInEncoder(1)
+                        // Encoder backpressure alone cannot prevent a startup SurfaceTexture
+                        // queue from dropping frames before they ever reach the encoder.
+                        .setAssetLoaderFactory(new ExoPlayerAssetLoader.Factory(
+                                context.getApplicationContext(),
+                                new SerialVideoDecoderFactory(context), Clock.DEFAULT))
                         .addListener(new Transformer.Listener() {
                             @Override public void onCompleted(Composition composition, ExportResult report) {
                                 result.set(report);

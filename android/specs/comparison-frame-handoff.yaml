@@ -1,0 +1,25 @@
+version: 1
+scope: approved_comparison_render
+regression:
+  prior_run: 50440514259
+  prior_commit: 0199af02cd038028f328f159fd32c35151e4308a
+  observed:
+    source_frames: 192
+    decoder_releases: 192
+    gl_output_frames: 188
+    encoder_output_frames: 188
+    missing_frame_indices_zero_based: [1, 2, 3, 4]
+  hypothesis: decoder startup burst overflows surface handoff
+  mechanism: restrict decoder pending output to one frame using the Media3 1.9.4 Codec contract
+  expected:
+    decoder_releases: 192
+    gl_output_frames: 192
+    encoder_output_frames: 192
+    all_approved_pts_present: true
+    preserved_aac_packets: true
+    independent_comparison_verifier: pass
+  reject:
+    - any_missing_or_duplicate_video_frame
+    - timestamp_padding_or_frame_duplication
+    - relaxing_frame_count_or_render_acceptance
+  status: candidate_pending_device_regression
