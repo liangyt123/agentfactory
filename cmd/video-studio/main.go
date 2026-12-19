@@ -225,16 +225,16 @@ func (s *studio) create(w http.ResponseWriter, r *http.Request, owner string) {
 	}
 }
 func (s *studio) download(w http.ResponseWriter, r *http.Request, owner string) {
-	var sha string
+	var sha, selector, ruleSHA string
 	var size int64
 	id := r.PathValue("id")
-	if !idRE.MatchString(id) || s.db.QueryRowContext(r.Context(), `SELECT d.sha,d.bytes FROM studio_deliveries d JOIN studio_projects p ON p.id=d.project_id JOIN studio_jobs j ON j.project_id=p.id WHERE p.id=? AND p.owner=? AND p.kind='render' AND j.status='completed'`, id, owner).Scan(&sha, &size) != nil {
+	if !idRE.MatchString(id) || s.db.QueryRowContext(r.Context(), `SELECT d.sha,d.bytes,p.selection,v.rule_sha FROM studio_deliveries d JOIN studio_projects p ON p.id=d.project_id JOIN studio_jobs j ON j.project_id=p.id JOIN studio_versions v ON v.owner=p.owner AND v.selection=p.selection WHERE p.id=? AND p.owner=? AND p.kind='render' AND j.status='completed'`, id, owner).Scan(&sha, &size, &selector, &ruleSHA) != nil {
 		problem(w, 404, "not_found")
 		return
 	}
 	var proof artifact.Ref
 	proof.MediaType = "application/json"
-	if s.db.QueryRowContext(r.Context(), "SELECT receipt_sha,receipt_bytes FROM studio_playback_approvals WHERE project_id=?", id).Scan(&proof.SHA256, &proof.Size) != nil || !studioengine.VerifyPublishedPlayback(r.Context(), s.space(owner), proof, sha) {
+	if s.db.QueryRowContext(r.Context(), "SELECT receipt_sha,receipt_bytes FROM studio_playback_approvals WHERE project_id=?", id).Scan(&proof.SHA256, &proof.Size) != nil || !studioengine.VerifyPublishedPlayback(r.Context(), s.space(owner), proof, sha, selector, ruleSHA) {
 		problem(w, 409, "quality_not_accepted")
 		return
 	}

@@ -275,7 +275,7 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 		if result.RuleSHA256 != req.RuleSHA256 || result.SkillSHA256 != req.SkillSHA256 {
 			return s.stop(id, "blocked", "template_changed")
 		}
-		if !studioengine.VerifyPublishedPlayback(ctx, s.space(owner), result.Playback, result.FinalSHA256) {
+		if !studioengine.VerifyPublishedPlayback(ctx, s.space(owner), result.Playback, result.FinalSHA256, req.Selection, req.RuleSHA256) {
 			return s.stop(id, "blocked", "quality_not_accepted")
 		}
 		file, n, e := s.film(ctx, owner, id, result.FinalSHA256)

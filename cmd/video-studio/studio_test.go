@@ -69,6 +69,19 @@ func (f *signedTestEngine) Run(ctx context.Context, q studioengine.Request, stag
 	// Test-only local CAS fixture. The real engine produces this from actual media.
 	clip := strings.Repeat("d", 64)
 	v := storyplayback.Receipt{Schema: storyplayback.Schema, Video: out.FinalSHA256, Frames: 30, Holdout: true, Beats: []storyplayback.Beat{{Cue: 0, Start: 0, End: 30}}, Clips: []storyplayback.Clip{{Start: 0, End: 30, SHA: clip}}, Verdict: storyplayback.Verdict{Access: "continuous_av", Status: "pass", Reason: "Simulated test observation.", Media: []string{clip}, Observations: []storyplayback.Observation{{Frame: 5, Reason: "Synthetic timed result."}}}}
+	reference := strings.Repeat("f", 64)
+	v.Reference = &storyplayback.Reference{Schema: "agentfactory.reference-playback/v1", Selector: q.Selection, Rule: q.RuleSHA256, Profile: strings.Repeat("2", 64), Source: strings.Repeat("3", 64), Frames: 30, Clips: []storyplayback.Clip{{Start: 0, End: 30, SHA: reference}}}
+	if f.mode == "other-template" {
+		v.Reference.Selector = "different@1"
+	}
+	v.Verdict.Reference = v.Reference.Digest()
+	refFrame := int64(4)
+	v.Verdict.Observations[0].ReferenceClip = reference
+	v.Verdict.Observations[0].ReferenceFrame = &refFrame
+	v.Verdict.Observations[0].Role = "introduce"
+	for _, dimension := range storyplayback.Dimensions() {
+		v.Verdict.Aspects = append(v.Verdict.Aspects, storyplayback.Aspect{Dimension: dimension, Role: "introduce", Witness: reference, FilmFrame: 5, ReferenceFrame: 4, Result: "matches", ReferenceFact: "Synthetic reference composition.", CandidateFact: "Synthetic candidate composition.", Rationale: "Fixture for exercising the Studio download contract."})
+	}
 	if f.mode == "stale" {
 		v.Video = strings.Repeat("c", 64)
 	}
@@ -311,7 +324,7 @@ func TestStudioLearnRenderIsolatedPersistent(t *testing.T) {
 }
 func TestStudioRejectsUnacceptedFilm(t *testing.T) {
 	b := movie(t)
-	for _, mode := range []string{"negative", "changed", "digest", "missing", "uncertain", "stale"} {
+	for _, mode := range []string{"negative", "changed", "digest", "missing", "uncertain", "stale", "other-template"} {
 		t.Run(mode, func(t *testing.T) {
 			_, c, close1 := setup(t, filepath.Join(t.TempDir(), "store"), &signedTestEngine{mode: mode})
 			defer close1()

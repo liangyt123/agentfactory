@@ -549,13 +549,13 @@ func (p *progressWriter) parse(line string) {
 
 // VerifyPublishedPlayback rechecks the immutable review on every client read;
 // cached completed rows from before the policy cannot authorize a download.
-func VerifyPublishedPlayback(ctx context.Context, workspace string, ref artifact.Ref, sha string) bool {
+func VerifyPublishedPlayback(ctx context.Context, workspace string, ref artifact.Ref, sha, selector, ruleSHA string) bool {
 	if ref.Validate() != nil || !hashPattern.MatchString(sha) {
 		return false
 	}
 	store, err := artifact.NewFilesystem(filepath.Join(workspace, "rule-cas"), 64<<20)
 	var receipt storyplayback.Receipt
-	return err == nil && readHandoff(ctx, store, ref, &receipt) && receipt.Accepted(sha, receipt.Frames, true)
+	return err == nil && hashPattern.MatchString(ruleSHA) && readHandoff(ctx, store, ref, &receipt) && receipt.Accepted(sha, receipt.Frames, true) && receipt.Reference.Selector == selector && receipt.Reference.Rule == ruleSHA
 }
 
 // VerifyPlaybackPair is the same publication boundary for the CLI copy and Studio.
