@@ -51,10 +51,11 @@ type trialQualification struct {
 	Model  string         `json:"official_model_revision"`
 	Suite  string         `json:"predeclared_suite_sha256"`
 	Cases  []trialOutcome `json:"cases"`
+	Error  string         `json:"error,omitempty"`
 }
 
 func (q trialQualification) valid(rule string) bool {
-	if q.Schema != "agentfactory.local-aesthetic-qualification/v1" || q.Rule != rule || q.Worker != digest([]byte(qwenWorker)) ||
+	if q.Error != "" || q.Schema != "agentfactory.local-aesthetic-qualification/v1" || q.Rule != rule || q.Worker != digest([]byte(qwenWorker)) ||
 		q.Model != storyplayback.QwenRevision || !canonicalEditorialHash(q.Suite) || len(q.Cases) < 3 || len(q.Cases) > 6 {
 		return false
 	}
@@ -130,10 +131,11 @@ func runLocalAestheticTrial(args []string, out io.Writer) error {
 	for i, c := range suite.Cases {
 		fmt.Fprintf(os.Stderr, "Local aesthetic blind trial %d/%d: %s\n", i+1, len(suite.Cases), c.Dimension)
 		got, err := runTrialCase(ctx, p, c)
-		if err != nil {
-			return err
-		}
 		report.Cases = append(report.Cases, got)
+		if err != nil {
+			report.Error = err.Error()
+			break
+		}
 	}
 	w, err := os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -148,6 +150,9 @@ func runLocalAestheticTrial(args []string, out io.Writer) error {
 		return err
 	}
 	if !passed {
+		if report.Error != "" {
+			return errors.New(report.Error)
+		}
 		return errors.New("model did not pass all predeclared blind challenges in both orders; automatic release unavailable")
 	}
 	return nil

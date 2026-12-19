@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -46,6 +47,33 @@ func checkedQwenEnvironment() (qwenEnvironment, error) {
 		st, err := os.Stat(path)
 		if err != nil || !st.Mode().IsRegular() {
 			return q, errors.New("local Python or approved model snapshot is missing")
+		}
+	}
+	// Verify the complete published configuration, not only the tensor file.
+	// These are publisher Git blob object IDs for the fixed HF revision.
+	files := [][2]string{
+		{"chat_template.json", "e49e75bdda104c8de941eb20e0b3765184fb27bc"},
+		{"config.json", "0cd8c646eb55794594b14fefcd1d3acea5cc000f"},
+		{"generation_config.json", "7bb37933d2d86e4ceaabcc6540be989658f238e9"},
+		{"merges.txt", "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0"},
+		{"preprocessor_config.json", "2ea84a437d448ff71b08df68fdd949d5cc4ebb64"},
+		{"tokenizer.json", "c6cc1014128b19d1fc46b1d30a23e3b1d35db421"},
+		{"tokenizer_config.json", "d3d3763207692c78780f4bf42d4dadf49a5c8012"},
+		{"video_preprocessor_config.json", "3ba673a5ad7d4d13f54155ecd38b2a94a6dac8fe"},
+		{"vocab.json", "4783fe10ac3adce15ac8f358ef5462739852c569"},
+	}
+	for _, file := range files {
+		path := filepath.Join(q.model, file[0])
+		st, err := os.Stat(path)
+		if err != nil || !st.Mode().IsRegular() || st.Size() < 1 || st.Size() > 8<<20 {
+			return q, fmt.Errorf("official model configuration missing: %s", file[0])
+		}
+		raw, err := os.ReadFile(path)
+		h := sha1.New()
+		fmt.Fprintf(h, "blob %d%c", len(raw), 0)
+		h.Write(raw)
+		if err != nil || hex.EncodeToString(h.Sum(nil)) != file[1] {
+			return q, fmt.Errorf("official model configuration changed: %s", file[0])
 		}
 	}
 	weights, err := os.Open(filepath.Join(q.model, "model.safetensors"))
