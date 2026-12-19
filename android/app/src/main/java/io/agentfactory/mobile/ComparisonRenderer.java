@@ -401,8 +401,9 @@ final class ComparisonRenderer {
     }
 
     private static void keys(JSONObject o, String... expected) throws Exception {
-        if (o.length() != expected.length || !o.keySet().containsAll(Arrays.asList(expected))) {
-            throw new IOException("Unexpected comparison raster fields");
+        if (o.length() != expected.length) throw new IOException("Unexpected comparison raster fields");
+        for (String key : expected) {
+            if (!o.has(key)) throw new IOException("Unexpected comparison raster fields");
         }
     }
 
