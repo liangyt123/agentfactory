@@ -68,6 +68,7 @@ jobs:
           dest="$RUNNER_TEMP/af-verified"
           mkdir -p "$dest"
           python3 -m py_compile tools/video/local-aesthetic-qwen.py
+          python3 tools/video/test_local_aesthetic_qwen.py
           install -m 0644 tools/video/local-aesthetic-qwen.py "$dest/local-aesthetic-qwen.py"
           GOOS=linux GOARCH=amd64 go build -trimpath -mod=readonly -o "$dest/agentfactory" .
           cd "$dest"
