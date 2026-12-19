@@ -90,11 +90,29 @@ func RenderOpeningLedgerSample(ctx context.Context, h HyperFrames, tools FFmpegT
 		return out, errors.New("opening sample original does not match the immutable storyboard")
 	}
 	ffmpeg, _ := tools.binaries()
+	video := filepath.Join(root, "original-first-160-video.mp4")
+	audio := filepath.Join(root, "original-first-160-audio.m4a")
 	short := filepath.Join(root, "original-first-160.mp4")
-	if _, _, err := runProcess(ctx, ffmpeg, []string{"-nostdin", "-v", "error", "-xerror", "-n",
-		"-protocol_whitelist", "file,pipe", "-threads", "2", "-i", original, "-map", "0:v:0", "-map", "0:a:0",
-		"-vf", "trim=end_frame=160,setpts=PTS-STARTPTS", "-t", "5.333333333", "-c:v", "libx264",
-		"-preset", "veryfast", "-qp", "0", "-threads", "2", "-c:a", "copy", "-movie_timescale", "48000", short}, maxProcessOutput); err != nil {
+	run := func(args ...string) error {
+		_, _, err := runProcess(ctx, ffmpeg, append([]string{"-nostdin", "-v", "error", "-xerror", "-n",
+			"-protocol_whitelist", "file,pipe"}, args...), maxProcessOutput)
+		return err
+	}
+	// Limiting the combined encode with -t retained 160 pictures but rounded
+	// the final video packet away from its expected 30 Hz duration. Close the
+	// CFR video and exact audio independently before stream-copying them together.
+	if err := run("-threads", "2", "-i", original, "-map", "0:v:0", "-an",
+		"-vf", "trim=end_frame=160,setpts=N/(30*TB)", "-fps_mode", "cfr", "-r", "30", "-frames:v", "160",
+		"-c:v", "libx264", "-preset", "veryfast", "-qp", "0", "-threads", "2",
+		"-video_track_timescale", "30000", "-movie_timescale", "48000", video); err != nil {
+		return out, err
+	}
+	if err := run("-i", original, "-map", "0:a:0", "-vn", "-c:a", "copy",
+		"-t", "5.333333333", "-movie_timescale", "48000", audio); err != nil {
+		return out, err
+	}
+	if err := run("-i", video, "-i", audio, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
+		"-video_track_timescale", "30000", "-movie_timescale", "48000", short); err != nil {
 		return out, err
 	}
 	clipped, err := InspectScopedEditingSource(ctx, short, tools, openingLedgerSampleFrames)
