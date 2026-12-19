@@ -20,15 +20,16 @@ var nativeRouteSHA = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // remain pinned in the asset ledger and are not displayed as flat cards.
 // The composited planes share a world-space set, not independent panels.
 type NativeRouteSpec struct {
-	Schema     string           `json:"schema" yaml:"schema"`
-	Roughcut   string           `json:"roughcut_sha256" yaml:"roughcut_sha256"`
-	Family     string           `json:"family" yaml:"family"`
-	Before     NativeRouteLabel `json:"before" yaml:"before"`
-	After      NativeRouteLabel `json:"after" yaml:"after"`
-	Inputs     [2]string        `json:"common_inputs" yaml:"common_inputs"`
-	Section    string           `json:"section" yaml:"section"`
-	Disclaimer string           `json:"disclaimer" yaml:"disclaimer"`
-	Texture    RouteTexture     `json:"texture" yaml:"texture"`
+	Schema     string            `json:"schema" yaml:"schema"`
+	Roughcut   string            `json:"roughcut_sha256" yaml:"roughcut_sha256"`
+	Family     string            `json:"family" yaml:"family"`
+	Before     NativeRouteLabel  `json:"before" yaml:"before"`
+	After      NativeRouteLabel  `json:"after" yaml:"after"`
+	Inputs     [2]string         `json:"common_inputs" yaml:"common_inputs"`
+	Section    string            `json:"section" yaml:"section"`
+	Disclaimer string            `json:"disclaimer" yaml:"disclaimer"`
+	Texture    RouteTexture      `json:"texture" yaml:"texture"`
+	Photos     NativeRoutePhotos `json:"photos,omitzero" yaml:"photos,omitempty"`
 }
 
 type RouteTexture struct {
@@ -37,6 +38,8 @@ type RouteTexture struct {
 	Foreground string `json:"foreground" yaml:"foreground"`
 	Light      string `json:"light" yaml:"light"`
 }
+
+func (s NativeRouteSpec) hasPhotos() bool { return s.Texture == PhotographicExhibitTexture() }
 
 func SchematicExhibitTexture() RouteTexture {
 	return RouteTexture{
@@ -53,17 +56,25 @@ type NativeRouteLabel struct {
 }
 
 type NativeRouteDiagram struct {
-	Spec    NativeRouteSpec       `json:"spec"`
-	Start   int64                 `json:"start_frame"`
-	Switch  int64                 `json:"switch_frame"`
-	End     int64                 `json:"end_exclusive"`
-	Entry   int64                 `json:"route_entry_frames"`
-	Palette templaterules.Palette `json:"palette"`
+	Spec      NativeRouteSpec       `json:"spec"`
+	Start     int64                 `json:"start_frame"`
+	Switch    int64                 `json:"switch_frame"`
+	End       int64                 `json:"end_exclusive"`
+	Entry     int64                 `json:"route_entry_frames"`
+	Palette   templaterules.Palette `json:"palette"`
+	PhotoJPEG string                `json:"photographic_projection_jpeg,omitempty"`
 }
 
 func (s NativeRouteSpec) Validate() error {
 	okText := func(x string, n int) bool { return evidenceText(x, n) && !strings.ContainsAny(x, "<>&") }
-	if s.Schema != nativeRouteSchema || s.Texture != SchematicExhibitTexture() || !nativeRouteSHA.MatchString(s.Roughcut) ||
+	if s.hasPhotos() {
+		if err := s.Photos.validate(); err != nil {
+			return err
+		}
+	} else if s.Texture != SchematicExhibitTexture() || s.Photos != (NativeRoutePhotos{}) {
+		return errors.New("invalid or mixed route visual proof profiles")
+	}
+	if s.Schema != nativeRouteSchema || !nativeRouteSHA.MatchString(s.Roughcut) ||
 		!evidenceText(s.Family, 48) || !okText(s.Section, 12) || !okText(s.Disclaimer, 28) ||
 		s.Inputs[0] == s.Inputs[1] || !okText(s.Inputs[0], 8) || !okText(s.Inputs[1], 8) ||
 		s.Before.ImageSHA == s.After.ImageSHA || s.Before.Heading == s.After.Heading || s.Before.Focus == s.After.Focus {
@@ -82,7 +93,8 @@ func (d NativeRouteDiagram) valid(p EditingPlan) error {
 		d.Start < 1 || d.Switch <= d.Start || d.Entry < 2 || d.Entry > 12 || d.End-d.Switch < d.Entry+24 || p.Frames <= d.End {
 		return errors.New("native diagram needs exact bounded spoken states and a clear following frame")
 	}
-	return nil
+	_, err := d.photoProjection()
+	return err
 }
 
 func validateNativeRouteDiagrams(p EditingPlan) error {
@@ -236,6 +248,10 @@ func (d NativeRouteDiagram) stageSVG() string {
 }
 
 func compileNativeRouteDiagram(b *strings.Builder, d NativeRouteDiagram) {
+	if d.Spec.hasPhotos() {
+		compileNativeRoutePhoto(b, d)
+		return
+	}
 	fmt.Fprintf(b, `<div id="native-route-stage" class="clip" data-start="%s" data-duration="%s" data-track-index="43" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:1">%s</div>`,
 		hfSeconds(d.Start), hfSeconds(d.End-d.Start), d.stageSVG())
 	clip := func(id, svg string, box SceneBox, start, end int64, track int) {

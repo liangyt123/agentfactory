@@ -178,45 +178,11 @@ func VerifyNativeRoutePixels(ctx context.Context, ffmpeg, path string, p Editing
 			continue
 		}
 		d := *v.NativeRoute
-		proof, err := newNativeRouteProof(ctx, ffmpeg, d)
-		if err != nil {
-			return nil, err
-		}
-		filter := fmt.Sprintf("select='between(n,%d,%d)',scale=360:640:flags=area,crop=318:200:21:210:exact=1,scale=%d:%d:flags=area,format=rgb24",
-			d.Start-1, d.End, routeProofW, routeProofH)
-		cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-threads", "2", "-i", path,
-			"-map", "0:v:0", "-an", "-sn", "-dn", "-filter_threads", "1", "-vf", filter, "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1")
-		out, err := cmd.StdoutPipe()
-		if err != nil {
-			return nil, err
-		}
-		if err := cmd.Start(); err != nil {
-			_ = out.Close()
-			return nil, err
-		}
-		pixels := make([]byte, routeProofW*routeProofH*3)
-		for n := d.Start - 1; n <= d.End; n++ {
-			if _, err = io.ReadFull(out, pixels); err != nil {
-				break
+		if d.Spec.hasPhotos() {
+			if err := verifyPhotographicRoutePixels(ctx, ffmpeg, path, d); err != nil {
+				return nil, err
 			}
-			if err = proof.frame(pixels, n); err != nil {
-				break
-			}
-		}
-		if err == nil {
-			var extra [1]byte
-			if n, extraErr := io.ReadFull(out, extra[:]); n != 0 || extraErr != io.EOF {
-				err = errors.New("native route decoded frame count does not match its exact range")
-			}
-		}
-		if err != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = out.Close()
-		if waitErr := cmd.Wait(); err != nil || waitErr != nil {
-			return nil, errors.Join(err, waitErr)
-		}
-		if err := verifyRouteTexture(ctx, ffmpeg, path, d); err != nil {
+		} else if err := verifySchematicRoutePixels(ctx, ffmpeg, path, d); err != nil {
 			return nil, err
 		}
 		for _, q := range p.PrivateImageRanges[i : i+2] {
@@ -225,4 +191,49 @@ func VerifyNativeRoutePixels(ctx context.Context, ffmpeg, path string, p Editing
 		}
 	}
 	return obs, nil
+}
+
+func verifySchematicRoutePixels(ctx context.Context, ffmpeg, path string, d NativeRouteDiagram) error {
+	proof, err := newNativeRouteProof(ctx, ffmpeg, d)
+	if err != nil {
+		return err
+	}
+	filter := fmt.Sprintf("select='between(n,%d,%d)',scale=360:640:flags=area,crop=318:200:21:210:exact=1,scale=%d:%d:flags=area,format=rgb24",
+		d.Start-1, d.End, routeProofW, routeProofH)
+	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-threads", "2", "-i", path,
+		"-map", "0:v:0", "-an", "-sn", "-dn", "-filter_threads", "1", "-vf", filter, "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		_ = out.Close()
+		return err
+	}
+	pixels := make([]byte, routeProofW*routeProofH*3)
+	for n := d.Start - 1; n <= d.End; n++ {
+		if _, err = io.ReadFull(out, pixels); err != nil {
+			break
+		}
+		if err = proof.frame(pixels, n); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		var extra [1]byte
+		if n, extraErr := io.ReadFull(out, extra[:]); n != 0 || extraErr != io.EOF {
+			err = errors.New("native route decoded frame count does not match its exact range")
+		}
+	}
+	if err != nil {
+		_ = cmd.Process.Kill()
+	}
+	_ = out.Close()
+	if waitErr := cmd.Wait(); err != nil || waitErr != nil {
+		return errors.Join(err, waitErr)
+	}
+	if err := verifyRouteTexture(ctx, ffmpeg, path, d); err != nil {
+		return err
+	}
+	return nil
 }

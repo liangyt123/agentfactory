@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"os"
@@ -79,6 +80,22 @@ func bindNativeRouteDiagram(ctx context.Context, store artifact.Store, ref artif
 	}
 	d := &videoingest.NativeRouteDiagram{Spec: m, Start: first.Start, Switch: next.Start, End: next.End,
 		Entry: next.Focus.Enter, Palette: next.Focus.Palette}
+	if m.Texture == videoingest.PhotographicExhibitTexture() {
+		for _, proof := range []videoingest.NativeRoutePhotoSource{m.Photos.Hero, m.Photos.Context} {
+			original, err := readProductionBlob(ctx, store, proof.Original.Ref(), videoingest.MaxNativeRoutePhotoOriginal)
+			if err != nil {
+				return err
+			}
+			if err := proof.ValidateOriginal(original); err != nil {
+				return err
+			}
+		}
+		projection, err := readProductionBlob(ctx, store, m.Photos.Projection.Ref(), videoingest.MaxNativeRoutePhotoProjection)
+		if err != nil {
+			return err
+		}
+		d.PhotoJPEG = base64.StdEncoding.EncodeToString(projection)
+	}
 	first.NativeRoute, next.NativeRoute = d, d
 	next.Focus = nil // Native route itself provides measurable focus, not a decorative second rail.
 	return nil
