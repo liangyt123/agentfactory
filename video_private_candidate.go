@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
