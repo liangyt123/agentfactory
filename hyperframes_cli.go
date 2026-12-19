@@ -29,6 +29,7 @@ type hfPlanRecord struct {
 	SceneEvidence       *artifact.Ref `json:"scene_evidence,omitempty"`
 	TemplateRule        *artifact.Ref `json:"template_rule,omitempty"`
 	DirectorPolicy      string        `json:"director_policy,omitempty"`
+	PhotoMattes         *artifact.Ref `json:"private_photo_mattes,omitempty"`
 	ReplicaApproval     *artifact.Ref `json:"replica_comparison_approval,omitempty"`
 }
 
@@ -102,6 +103,7 @@ func verifyAndBindHFPlanForRender(ctx context.Context, store artifact.Store, rec
 		return empty, err
 	}
 	rebuilt.ReplicaApproval = record.ReplicaApproval
+	rebuilt.PhotoMattes = record.PhotoMattes
 	if record.SceneEvidence != nil {
 		rebuilt, err = replayTemplateScenes(ctx, store, rebuilt, *record.SceneEvidence)
 		if err != nil {

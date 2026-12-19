@@ -1,0 +1,32 @@
+schema: agentfactory.visual-regression-notes/v1
+scope: desktop_native_private_candidate
+does_not_authorize_release: true
+cases:
+  - id: native-table-aspect
+    symptom: source table painted correctly but structural evidence crop was rejected
+    cause: authored SVG and compositor box were independently scaled to different aspect ratios
+    former_test_gap: test read declarations but did not run the final compressed image observation
+    contract: table reference and box use one exact ratio; measure both table and wrong lane on encoded clips
+    regression: TestNativePhoneLedgerVerifiesEncodedProjection
+  - id: phone-subsampled-crops
+    symptom: readable bottom-line attribution failed glyph matching
+    cause: chroma-subsampled default crop rounded away a valid odd-height phone row
+    contract: use exact crop dimensions after scaling; keep glyph and palette thresholds unchanged
+    evidence: actual final MP4 all-frame glyph verification, not DOM presence
+  - id: same-layout-verifier
+    symptom: valid full-width licensed photo was mismeasured against a legacy inset
+    cause: renderer and verifier owned separate crop tables
+    contract: scene acceptance and decoded proof use LockedImageBoxes from the typed placement
+    regression: TestEditorialPhotoProofUsesTheExactSpatialPhotoCrop
+  - id: presenter-protected-zone
+    symptom: a readable table covered the original presenter eyes and nose
+    cause: table lane had no explicit simultaneous presenter framing rule
+    contract: one continuous presenter; scale and check the protected upper band during both lead and row; original captions and narration are independently retained
+    limit: this is a deterministic clear layout band, not general-purpose face detection
+    regression: TestNativePhoneLedgerVerifiesEncodedProjection
+  - id: source-photo-stage
+    symptom: valid source photos remained unrelated rectangular stock plates
+    cause: prior generic approval proved only provenance and draw order, not spatial integration
+    contract: one physical comparison stage; explicitly pinned source-bound outlines in private YAML; unchanged licensed subject pixels and original attribution with background concealment disclosed; independent decoded interior and exterior checks
+    limit: a source-bound outline is a reviewed input; no autonomous segmentation claim
+    regression: TestPhotoMatteDecodedRequiresBothExactSubjectAndNewExterior

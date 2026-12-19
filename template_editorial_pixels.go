@@ -20,6 +20,9 @@ const editorialPixelW, editorialPixelH = 144, 75
 // Verify every required frame against the same staged image at its exact
 // compile/replay-owned crop. Never substitute chapter derivatives for this gate.
 func verifyEditorialImagePixels(ctx context.Context, path string, plan videoingest.EditingPlan) error {
+	if _, err := videoingest.VerifySpatialPhotoPixels(ctx, "ffmpeg", path, plan); err != nil {
+		return err
+	}
 	if err := verifyRenderedFocus(ctx, path, plan); err != nil {
 		return err
 	}
@@ -121,7 +124,7 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([]editorialPixelCheck, 
 			return nil, errors.New("required visual has invalid or unsupported pixel bounds")
 		}
 		priorEnd = r.End
-		if plan.IsTableAsset(r.Asset) {
+		if plan.IsTableAsset(r.Asset) || r.Matte != nil {
 			continue
 		}
 		box, _ := r.LockedImageBoxes()

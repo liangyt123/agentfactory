@@ -144,6 +144,11 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		if err := bindSemanticFocus(paragraph.CueActions, c, windows, ranges, r.Plan, rule.Selection.Rule, phoneEditorial); err != nil {
 			return nil, nil, err
 		}
+		if r.PhotoMattes != nil {
+			if err := bindSpatialPhotoMattes(ctx, store, *r.PhotoMattes, r.Plan, ranges, phoneEditorial); err != nil {
+				return nil, nil, err
+			}
+		}
 		for k, shot := range reserved {
 			for _, view := range ranges {
 				if view.Stage != nil && shot.Scene.StartFrame == view.Start && shot.Scene.EndFrame == view.End && len(shot.Scene.Layers) == 1 && shot.Scene.Layers[0].Asset == view.Asset {

@@ -12,6 +12,7 @@ import (
 // generate a new product picture, cut an object out of its proof, or use
 // the second state before speech reaches it.
 type PhotoStage struct {
+	Physical   bool   `json:"physical_set,omitempty"`
 	Spatial    bool   `json:"spatial_layout,omitempty"`
 	FirstAsset int    `json:"first_asset"`
 	Treatment  string `json:"treatment"`
@@ -48,25 +49,34 @@ func MaterialEdgeColor(data []byte) (string, error) {
 // spans the full phone width. Attribution and captions keep their own slots.
 func (s PhotoStage) Boxes() (image, presenter SceneBox) {
 	image = SceneBox{X: 24, Y: 504, W: 672, H: 350}
-	x := 244
-	if s.Spatial {
+	x, y := 244, 72
+	if s.Physical {
+		image = SceneBox{X: 72, Y: 452, W: 576, H: 300}
+		x, y = 184, 54
+	} else if s.Spatial {
 		image = SceneBox{X: 0, Y: 488, W: 720, H: 375}
 		x = 184
 	}
 	if s.Treatment == "subject_takeover" {
 		return image, FullScenePresenter()
 	}
-	return image, SceneBox{X: x, Y: 72, W: 352, H: 352, Radius: 176}
+	return image, SceneBox{X: x, Y: y, W: 352, H: 352, Radius: 176}
 }
 
 func validatePhotoStages(p EditingPlan) error {
 	var prev PrivateImageRange
 	for i, r := range p.PrivateImageRanges {
+		if r.Matte != nil && (r.Stage == nil || !r.Stage.Physical) {
+			return errors.New("photo mask is not a verified physical comparison")
+		}
 		if r.Stage != nil {
 			s := r.Stage
 			if r.Photo == nil || s.FirstAsset <= 0 || s.FirstAsset > len(p.Assets) ||
 				(s.Treatment != "circle_and_subject" && s.Treatment != "subject_takeover") || !sceneColor.MatchString(s.Base) {
 				return errors.New("invalid comparison stage or undeclared photo")
+			}
+			if s.Physical && (!s.Spatial || r.Matte == nil || r.Asset < 1 || r.Asset > len(p.Assets) || r.Matte.Validate(p.Assets[r.Asset-1], *r.Photo) != nil) {
+				return errors.New("physical comparison requires both exact source-bound outlines")
 			}
 			light, err := MaterialEdgeColor(p.Assets[s.FirstAsset-1].JPEG)
 			if err != nil || light != s.Light {
@@ -90,7 +100,7 @@ func compilePhotoStages(b *strings.Builder, p EditingPlan) {
 		if r.Stage == nil {
 			continue
 		}
-		if r.Stage.Spatial {
+		if r.Stage.Spatial && !r.Stage.Physical {
 			// Use only the current approved image as a soft light spill, not
 			// as a new or manipulated factual subject. Its sharp image and
 			// attribution remain separately locked and measured above it.
@@ -106,8 +116,17 @@ func compilePhotoStages(b *strings.Builder, p EditingPlan) {
 			}
 			end = next.End
 		}
+		if r.Stage.Physical {
+			compilePhysicalPhotoSet(b, r.Asset, r.Start, end, r.Stage.Base)
+			continue
+		}
 		// A single continuous material-colored field, not two rectangular
 		// plate transitions. The actual factual image stays opaque and uncropped.
 		fmt.Fprintf(b, `<div id="material-set-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="36" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:1;background:radial-gradient(ellipse 105%% 48%% at 50%% 55%%,%s 12%%,%s 96%%)"></div>`, r.Asset, hfSeconds(r.Start), hfSeconds(end-r.Start), r.Stage.Light, r.Stage.Base)
 	}
+}
+
+func compilePhysicalPhotoSet(b *strings.Builder, asset int, start, end int64, base string) {
+	fmt.Fprintf(b, `<div id="physical-set-%d" class="clip" aria-hidden="true" data-physical-photo-set="true" data-start="%s" data-duration="%s" data-track-index="36" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:2;background:radial-gradient(ellipse at 50%% 35%%,#233945,%s 74%%)"><svg viewBox="0 0 720 1280" width="720" height="1280"><path d="M0 743H720V1082H0z" fill="#0C1922"/><path d="M0 797h720M0 851h720M0 930h720M0 1020h720M230 743L0 1040M300 743L214 1040M420 743l98 297m30-297 172 250" fill="none" stroke="#21404B" opacity=".72"/><path d="M70 754l82-103h475l28 103-30 58H110z" fill="#142A34" stroke="#35535C" stroke-width="2"/><path d="M70 754h585l-30 58H110z" fill="#0C1F2A" stroke="#354B57" stroke-width="2"/><path d="M105 796h526" stroke="#284751" stroke-width="3"/><path d="M97 470h526" stroke="%s" stroke-width="8"/></svg></div>`,
+		asset, hfSeconds(start), hfSeconds(end-start), base, matteStageRail)
 }

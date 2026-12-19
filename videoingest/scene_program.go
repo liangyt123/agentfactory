@@ -401,6 +401,7 @@ func PrivateScenePhotoEnd(plan EditingPlan, a fineassets.Placement) int64 {
 type PrivateImageRange struct {
 	CenteredExhibit bool `json:"centered_exhibit,omitempty"`
 
+	Matte *PhotoMatte `json:"verified_photo_matte,omitempty"`
 	Stage *PhotoStage `json:"comparison_stage,omitempty"`
 
 	Focus *SemanticFocus `json:"semantic_focus,omitempty"`
@@ -750,6 +751,8 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 				id, roleAttr, box.X, box.Y, box.W, box.H, 20+l.Depth, hfSeconds(start), hfSeconds(end-start), j+5, id, box.Radius)
 			if visual.EvidenceScene != nil {
 				compileSourceEvidencePixels(b, visual.EvidenceScene)
+			} else if visual.Photo != nil && visual.Matte != nil {
+				fmt.Fprintf(b, `overflow:visible"><div style="width:100%%;height:100%%;filter:drop-shadow(8px 13px 13px #020606c0)"><img src="assets/%s" style="width:100%%;height:100%%;object-fit:contain;clip-path:%s" alt="%s"></div>%s</div></div>`, editingAssetFilename(l.Asset-1), visual.Matte.polygon(), html.EscapeString(visual.Photo.Subject), visual.Photo.renderCredit(true))
 			} else if visual.Photo != nil {
 				fmt.Fprintf(b, `overflow:visible"><img src="assets/%s" style="width:100%%;height:100%%;object-fit:contain" alt="%s">%s</div></div>`, editingAssetFilename(l.Asset-1), html.EscapeString(visual.Photo.Subject), visual.Photo.credit())
 			} else if visual.Comparison {

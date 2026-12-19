@@ -39,6 +39,7 @@ type productionResources struct {
 	ReplicaApproval    *artifact.Ref
 	FineAssets         *fineAssetConfig
 	ParagraphPlan      *artifact.Ref
+	PhotoMattes        *artifact.Ref
 	ProjectAuthor      *directorProjectAuthor
 	ProjectDB          string
 	AuthorSourceTables bool

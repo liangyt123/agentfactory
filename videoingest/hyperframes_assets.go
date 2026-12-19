@@ -106,7 +106,10 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 	if err != nil {
 		return nil, err
 	}
-	var obs []fineassets.Observation
+	obs, err := VerifySpatialPhotoPixels(ctx, ffmpeg, video, p)
+	if err != nil {
+		return nil, err
+	}
 	states, err := p.TableStates()
 	if err != nil {
 		return nil, err
@@ -178,6 +181,14 @@ func editingAssetMeasurementGroups(p EditingPlan) ([]editingAssetMeasurementGrou
 			if p.IsTableAsset(l.Asset) {
 				continue
 			}
+			a := p.Assets[l.Asset-1]
+			a.Start, a.End = s.StartFrame+int64(l.Delay), s.StartFrame+sceneLayerEnd(l, s.EndFrame-s.StartFrame)
+			view := privateImageRangeAt(p, l.Asset, a.Start, a.End)
+			if view.Matte != nil {
+				// Validated as both exact subject and replaced exterior, not
+				// as an unmodified rectangular JPEG.
+				continue
+			}
 			c := editingAssetCrop{l.Box.X, l.Box.Y, l.Box.W, l.Box.H}
 			at, ok := byCrop[c]
 			if !ok {
@@ -185,9 +196,7 @@ func editingAssetMeasurementGroups(p EditingPlan) ([]editingAssetMeasurementGrou
 				byCrop[c] = at
 				groups = append(groups, editingAssetMeasurementGroup{crop: c})
 			}
-			a := p.Assets[l.Asset-1]
-			a.Start, a.End = s.StartFrame+int64(l.Delay), s.StartFrame+sceneLayerEnd(l, s.EndFrame-s.StartFrame)
-			if e := privateImageRangeAt(p, l.Asset, a.Start, a.End).EvidenceScene; e != nil {
+			if e := view.EvidenceScene; e != nil {
 				a.SHA, a.JPEG = e.CropSHA, e.Crop
 			}
 			if d := privateChapterDocumentAt(p, l.Asset, a.Start, a.End); d != nil {

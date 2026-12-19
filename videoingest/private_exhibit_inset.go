@@ -42,6 +42,10 @@ func compilePrivateExhibitInset(b, js *strings.Builder, r PrivateImageRange, sce
 	if r.EvidenceScene == nil {
 		fmt.Fprintf(b, `<img id="%s" class="clip" src="assets/%s" alt="" data-start="%s" data-duration="%s" data-track-index="32" data-layout-allow-overlap="true" style="left:0;top:0;width:720px;height:1280px;z-index:1;object-fit:cover;filter:blur(20px) brightness(.4)">`,
 			bg, file, hfSeconds(r.Start), hfSeconds(r.End-r.Start))
+		if r.CenteredExhibit {
+			fmt.Fprintf(b, `<div id="exhibit-depth-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="39" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:2;background:radial-gradient(ellipse at 50%% 47%%,transparent 30%%,#07121Eaa 84%%)"><svg viewBox="0 0 720 1280" width="720" height="1280"><path d="M110 747h500l67 133H43z" fill="#112B3594" stroke="#355962"/><path d="M43 880h634M153 828h414M130 902l-66 92m526-92 66 92" fill="none" stroke="#42616A" opacity=".6"/></svg></div>`,
+				scene, hfSeconds(r.Start), hfSeconds(r.End-r.Start))
+		}
 	}
 	at := gsapFrameTime(r.Start)
 	fmt.Fprintf(js, "tl.set('#presenter',{left:0,top:0,width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 48%%'},%s);", at)

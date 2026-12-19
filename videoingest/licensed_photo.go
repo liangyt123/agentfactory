@@ -53,11 +53,18 @@ func (p LicensedPhoto) Validate() error {
 
 // Reuses the ordinary image clip and timing; the source credit is static and
 // cannot be rewritten by the storyboard. No online assets are loaded.
-func (p LicensedPhoto) credit() string {
+func (p LicensedPhoto) credit() string { return p.renderCredit(false) }
+
+func (p LicensedPhoto) renderCredit(matte bool) string {
 	change := map[string]string{"original": "原图", "resized": "缩放", "cropped": "裁切", "resized_and_cropped": "缩放、裁切"}[p.Changes]
 	license := html.EscapeString(p.License)
 	if p.License == "CC BY 4.0" {
 		license = `<a href="https://creativecommons.org/licenses/by/4.0/" style="color:inherit">CC BY 4.0</a>`
 	}
-	return `<div data-licensed-visual-example="true" style="position:absolute;top:100%;left:0;right:0;background:#101722;color:#fff;font:20px/1.2 sans-serif;padding:5px 10px;box-sizing:border-box"><span>实物示例 · 非交易或供货证据</span><br><span data-photo-credit="true"><a style="color:inherit" href="` + html.EscapeString(p.Page) + `">` + html.EscapeString(p.Creator) + ` / Wikimedia Commons</a> · ` + license + ` · ` + change + `</span></div>`
+	style := "top:100%;background:#101722"
+	if matte {
+		style = "top:calc(100% + 46px);background:transparent"
+		change += "、隐去背景（主体未修改）"
+	}
+	return `<div data-licensed-visual-example="true" style="position:absolute;left:0;right:0;` + style + `;color:#fff;font:20px/1.2 sans-serif;padding:5px 10px;box-sizing:border-box"><span>实物示例 · 非交易或供货证据</span><br><span data-photo-credit="true"><a style="color:inherit" href="` + html.EscapeString(p.Page) + `">` + html.EscapeString(p.Creator) + ` / Wikimedia Commons</a> · ` + license + ` · ` + change + `</span></div>`
 }

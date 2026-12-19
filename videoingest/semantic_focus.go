@@ -78,6 +78,9 @@ func validateSemanticFocus(p EditingPlan) error {
 func (r PrivateImageRange) FocusBox() SceneBox {
 	if r.Stage != nil && r.Focus != nil && r.Focus.Integrated {
 		image, _ := r.Stage.Boxes()
+		if r.Stage.Physical {
+			return SceneBox{X: image.X, Y: image.Y + image.H - 76, W: image.W, H: 96}
+		}
 		return SceneBox{X: image.X, Y: image.Y - 96, W: image.W, H: 96}
 	}
 	if r.CenteredExhibit && r.Focus != nil && r.Focus.Integrated {

@@ -53,6 +53,10 @@ type TableState struct {
 }
 
 func SourceTableBox() SceneBox { return SceneBox{X: 48, Y: 42, W: 624, H: 325} }
+
+const ledgerPresenterHeight = 590
+const ledgerForegroundClear = ledgerPresenterHeight*92/100 + 2
+
 func (s TableState) Box() SceneBox {
 	b := SourceTableBox()
 	if s.Ledger {
@@ -97,6 +101,12 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 			return nil, errors.New("invalid table interval, title or size")
 		}
 		ledger := t.LedgerPalette != nil
+		if ledger {
+			box := (TableState{Asset: 1, Ledger: true}).Box()
+			if box.Y < ledgerForegroundClear || box.Y+box.H > 930 {
+				return nil, errors.New("native ledger obstructs the reserved edge of the presenter or existing captions")
+			}
+		}
 		if t.LedgerSource != "" && (!ledger || t.LeadUntil <= t.Open || t.LeadUntil > t.Rows[0].Reveal) {
 			return nil, errors.New("native source lead must precede the admitted exact row")
 		}
@@ -335,7 +345,7 @@ func compilePhoneLedgerFraming(b, js *strings.Builder, p EditingPlan) {
 		end := t.Rows[len(t.Rows)-1].Until
 		fmt.Fprintf(b, `<div id="ledger-stage-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="37" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:2;background:%s"></div>`, i, hfSeconds(t.Open), hfSeconds(end-t.Open), t.LedgerPalette.Background)
 		framePresenter := func(at int64) {
-			fmt.Fprintf(js, "tl.set('#presenter-wrap',{left:0,top:0,width:720,height:590,borderRadius:0,x:0,y:0,z:0,scale:1,rotation:0,opacity:1,maskImage:'linear-gradient(#000 92%%,transparent)'},%s);tl.set('#presenter',{left:'0%%',top:'0%%',width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 45%%'},%s);", gsapFrameTime(at), gsapFrameTime(at))
+			fmt.Fprintf(js, "tl.set('#presenter-wrap',{left:0,top:0,width:720,height:%d,borderRadius:0,x:0,y:0,z:0,scale:1,rotation:0,opacity:1,maskImage:'linear-gradient(#000 92%%,transparent)'},%s);tl.set('#presenter',{left:'0%%',top:'0%%',width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 45%%'},%s);", ledgerPresenterHeight, gsapFrameTime(at), gsapFrameTime(at))
 		}
 		framePresenter(t.Open)
 		resetAtCut := false

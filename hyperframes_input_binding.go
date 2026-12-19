@@ -25,6 +25,7 @@ type hfInputBinding struct {
 	AssetsSHA         string                  `json:"asset_placements_sha256"`
 	AssetEvidence     *artifact.Ref           `json:"asset_evidence,omitempty"`
 	FactsSHA          string                  `json:"facts_sha256,omitempty"`
+	PhotoMattes       *artifact.Ref           `json:"private_photo_mattes,omitempty"`
 	ReplicaComparison *replicaComparisonProof `json:"replica_comparison,omitempty"`
 }
 
@@ -37,7 +38,7 @@ func renderIdentityJSON(x any) (string, error) {
 }
 
 func verifyHFInputBinding(ctx context.Context, store artifact.Store, r hfPlanRecord) (hfInputBinding, error) {
-	b := hfInputBinding{Schema: "agentfactory.hyperframes-input-binding/v1", SourceSHA: r.Plan.SourceSHA256, Scene: r.SceneEvidence, AssetEvidence: r.AssetEvidence}
+	b := hfInputBinding{Schema: "agentfactory.hyperframes-input-binding/v1", SourceSHA: r.Plan.SourceSHA256, Scene: r.SceneEvidence, AssetEvidence: r.AssetEvidence, PhotoMattes: r.PhotoMattes}
 	var err error
 	if b.ProgramSHA, err = renderIdentityJSON(r.Plan.SceneProgram); err != nil {
 		return b, err
