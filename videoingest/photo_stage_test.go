@@ -56,3 +56,19 @@ func TestSpokenContrastSharesOneSetWithoutCroppingOrRepeatingThePresenter(t *tes
 		t.Fatal("a hidden gap was treated as the same stage")
 	}
 }
+
+func TestComparisonPresenterFitDoesNotInheritAnUnrelatedInset(t *testing.T) {
+	stage := &PhotoStage{FirstAsset: 1, Treatment: "circle_and_subject", Light: "#335577", Base: "#101722"}
+	box, circle := stage.Boxes()
+	p := EditingPlan{Assets: []fineassets.Placement{{}}, PrivateImageRanges: []PrivateImageRange{{Asset: 1, Start: 0, End: 60, Stage: stage, Photo: &LicensedPhoto{}}},
+		SceneProgram: &SceneProgram{Scenes: []Scene{
+			{StartFrame: 0, EndFrame: 60, Presenter: circle, Layers: []SceneLayer{{Kind: "image", Asset: 1, Box: box}}},
+			{StartFrame: 60, EndFrame: 90, Presenter: FullScenePresenter(), StylePresenterFit: true},
+		}}}
+	var html strings.Builder
+	compileSceneProgram(&html, p)
+	s := html.String()
+	if !strings.Contains(s, "objectFit:'cover',objectPosition:'50% 48%'") || strings.Contains(s, "width:'70%',height:'70%',objectFit:'contain'") || !strings.Contains(s, "objectPosition:'50% 50%'") {
+		t.Fatal("another scene overrode the comparison's full-bleed presenter or its framing leaked into the host return")
+	}
+}

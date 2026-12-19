@@ -642,9 +642,10 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 	js.WriteString("const tl=gsap.timeline({paused:true});")
 	compileSceneBackdrop(b, &js, p)
 	compilePhotoStages(b, p)
-	fit, exhibitInset := false, false
+	fit, exhibitInset, photoStage := false, false, false
 	for _, r := range p.PrivateImageRanges {
 		exhibitInset = exhibitInset || r.ExhibitInset
+		photoStage = photoStage || r.Stage != nil
 	}
 	for _, s := range p.SceneProgram.Scenes {
 		fit = fit || s.PresenterContinuity != nil || s.StylePresenterFit
@@ -665,7 +666,7 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			if visual.Stage.Treatment == "subject_takeover" {
 				fmt.Fprintf(&js, "tl.set('#presenter-wrap',{opacity:0},%s);", t)
 			} else {
-				fmt.Fprintf(&js, "tl.set('#presenter',{objectFit:'cover',objectPosition:'50%% 48%%'},%s);", t)
+				fmt.Fprintf(&js, "tl.set('#presenter',{left:'0%%',top:'0%%',width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 48%%'},%s);", t)
 			}
 		} else if visual.EvidenceScene != nil {
 			compileSourceEvidenceScene(b, visual, i)
@@ -705,8 +706,10 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			fmt.Fprintf(&js, "tl.fromTo('#presenter-wrap',{rotation:%d,scale:0.8},{rotation:0,scale:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
 				box.Rotation, hfSeconds(int64(box.Entry)), t)
 		}
-		if !visual.ExhibitInset {
-			if exhibitInset {
+		// This stage owns its fit. An unrelated circular inset elsewhere in
+		// the film must not shrink this presenter back into a rectangle.
+		if !visual.ExhibitInset && visual.Stage == nil {
+			if exhibitInset || photoStage {
 				fmt.Fprintf(&js, "tl.set('#presenter',{objectPosition:'50%% 50%%'},%s);", t)
 			}
 			if fit {
