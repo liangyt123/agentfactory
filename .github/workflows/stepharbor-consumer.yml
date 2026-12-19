@@ -54,3 +54,9 @@ jobs:
           if [[ "$RACE" == true ]]; then args+=(--race); fi
           "$RUNNER_TEMP/stepharbor-bin/stepharbor" check "${args[@]}"
           git diff --exit-code -- go.mod go.sum
+      - name: Show formatting and targeted media diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          gofmt -d $(git ls-files '*.go')
+          go test -count=1 . -run '^TestPhoneFilmVerifiesWhenBothLabelsAndTheChangeAreVisible$'

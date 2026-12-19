@@ -32,8 +32,8 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 		return err
 	}
 	type pixelKey struct {
-		box    videoingest.SceneBox
-		absent bool
+		box     videoingest.SceneBox
+		absent  bool
 		witness int
 	}
 	tableGroups := map[pixelKey]*editorialPixelCheck{}
