@@ -369,6 +369,20 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 		if err != nil {
 			return err
 		}
+		if project.Paragraph.LocalDirector == localDirectorPolicy {
+			for _, b := range project.Paragraph.Beats {
+				for _, slot := range b.ImageSlots {
+					if slot.PublisherAsTitle {
+						d, ok := readingEvidence[slot.Cue]
+						if !ok || !d.CanUsePublisherTitle() {
+							return fmt.Errorf("cue %d: compact publisher is not the full original source label", slot.Cue)
+						}
+						d.PublisherAsTitle = true
+						readingEvidence[slot.Cue] = d
+					}
+				}
+			}
+		}
 		windows, err := compileEditorialWindows(project.Paragraph, base.Plan, preparedCarry, limits, exhibitScope{fixed.Selection.Rule.ExhibitTiming, holds})
 		if err != nil {
 			return err

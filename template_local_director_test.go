@@ -176,3 +176,22 @@ func TestPrivatePhotoAlternateSelectsOnlyExactApprovedExpansion(t *testing.T) {
 		t.Fatal("accepted a different photo derivative")
 	}
 }
+
+func TestLocalCompactPublisherKeepsAllSourceSemantics(t *testing.T) {
+	d := videoingest.SourceEvidenceScene{Job: videoingest.EvidenceForward, Title: "Acme", Source: "Acme annual report",
+		Period: "2028–2030", Metric: "operating margin", Context: "indicative target, not actual", Value: "about 25%"}
+	before, _, err := sourceReadingFrames(d, nil, 0, 70)
+	if err != nil || !d.CanUsePublisherTitle() {
+		t.Fatalf("valid duplicate publisher: %v", err)
+	}
+	d.PublisherAsTitle = true
+	after, _, err := sourceReadingFrames(d, nil, 0, 70)
+	fields, _ := sourceReadingFields(d)
+	if err != nil || before-after != 2 || strings.Join(fields, "|") != "2028–2030|operating margin|indicative target, not actual|about 25%" || !strings.Contains(d.PublisherHeading().SVG, "Acme annual report") {
+		t.Fatalf("dedup must retain all quantities, qualifiers, periods, and exact visible source: %v (%v)", fields, err)
+	}
+	d.Title = "Acme2"
+	if _, _, err := sourceReadingFrames(d, nil, 0, 70); err == nil {
+		t.Fatal("an unbound original title may not be removed")
+	}
+}

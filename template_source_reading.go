@@ -15,7 +15,10 @@ func sourceReadingFields(e videoingest.SourceEvidenceScene) ([]string, error) {
 	if err := e.ValidateFields(); err != nil {
 		return nil, err
 	}
-	group := []string{e.Title, e.Period, e.Metric, e.Context}
+	group := []string{e.Period, e.Metric, e.Context}
+	if !e.PublisherAsTitle {
+		group = append([]string{e.Title}, group...)
+	}
 	if e.Job == videoingest.EvidenceCompare {
 		g := func(n int64) string { return fmt.Sprintf("%d.%d", n/10, n%10) }
 		return append(group, e.PriorPeriod, g(e.PriorTenths), g(e.CurrentTenths), e.ComparisonChange()), nil

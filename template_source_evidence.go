@@ -59,6 +59,15 @@ func compileSourceEvidenceScenes(ctx context.Context, store artifact.Store, p *p
 			}
 			job := img.SourceEvidence
 			e := job.Display
+			if e.PublisherAsTitle {
+				return nil, fmt.Errorf("source evidence cue %d: approval must keep the original unprojected fields", want.Cue)
+			}
+			if want.PublisherAsTitle {
+				if p.LocalDirector != localDirectorPolicy || !e.CanUsePublisherTitle() {
+					return nil, fmt.Errorf("source evidence cue %d: publisher heading loses an approved field", want.Cue)
+				}
+				e.PublisherAsTitle = true
+			}
 			if e.Job != want.EvidenceJob {
 				return nil, fmt.Errorf("source evidence cue %d: approved job differs from planned %s", want.Cue, want.EvidenceJob)
 			}

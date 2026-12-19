@@ -23,6 +23,9 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 	if err := verifyRenderedFocus(ctx, path, plan); err != nil {
 		return err
 	}
+	if err := verifyCompactPublisherHeadings(ctx, path, plan); err != nil {
+		return err
+	}
 	groups, err := editorialPixelChecks(plan)
 	if err != nil {
 		return err
@@ -92,6 +95,7 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 type editorialPixelCheck struct {
 	absent, foreground bool
 	verifyTableRows    bool
+	phonePublisher     bool
 	box                videoingest.SceneBox
 	ranges             []videoingest.PrivateImageRange
 	pred               []string
@@ -150,6 +154,9 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([6]editorialPixelCheck,
 func verifyEditorialPixelCrop(ctx context.Context, path string, check editorialPixelCheck) error {
 	box := check.box
 	filter := fmt.Sprintf("select='%s',crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W, box.H, box.X, box.Y, editorialPixelW, editorialPixelH)
+	if check.phonePublisher {
+		filter = fmt.Sprintf("select='%s',scale=360:640:flags=area,crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", strings.Join(check.pred, "+"), box.W/2, box.H/2, box.X/2, box.Y/2, editorialPixelW, editorialPixelH)
+	}
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-threads", "2", "-i", filepath.Clean(path),
 		"-map", "0:v:0", "-an", "-sn", "-dn", "-filter_threads", "1", "-vf", filter, "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1")
 	stdout, err := cmd.StdoutPipe()
@@ -200,6 +207,9 @@ func (c editorialPixelCheck) decodedFrames(in io.Reader) error {
 				delta += d
 			}
 			visible := delta <= 12*channels
+			if c.phonePublisher {
+				visible = visible && publisherWordPixels(pixels, refs[i])
+			}
 			if c.absent {
 				if visible {
 					return fmt.Errorf("removed component remains visible at rendered frame %d", frame)
@@ -216,6 +226,56 @@ func (c editorialPixelCheck) decodedFrames(in io.Reader) error {
 		return errors.New("decoded image intervals differ from verified frame count")
 	}
 	return nil
+}
+
+func verifyCompactPublisherHeadings(ctx context.Context, path string, plan videoingest.EditingPlan) error {
+	check := editorialPixelCheck{box: videoingest.SourcePublisherHeadingBox(), phonePublisher: true}
+	for _, r := range plan.PrivateImageRanges {
+		if r.EvidenceScene == nil || !r.EvidenceScene.PublisherAsTitle {
+			continue
+		}
+		if r.ExhibitTiming != nil {
+			return errors.New("compact publisher requires a stable static evidence window")
+		}
+		raw, err := r.EvidenceScene.PublisherHeading().ReferenceJPEG(ctx, "ffmpeg")
+		if err != nil {
+			return err
+		}
+		ref, err := editorialReferenceRGB(raw)
+		if err != nil {
+			return err
+		}
+		check.ranges = append(check.ranges, r)
+		check.refs = append(check.refs, ref)
+		check.pred = append(check.pred, fmt.Sprintf("between(n,%d,%d)", r.Start, r.End-1))
+	}
+	if len(check.ranges) == 0 {
+		return nil
+	}
+	if err := verifyEditorialPixelCrop(ctx, path, check); err != nil {
+		return fmt.Errorf("compact publisher is not readable in decoded phone-size frames: %w", err)
+	}
+	return nil
+}
+
+func publisherWordPixels(actual, expected []byte) bool {
+	bright := func(a []byte, i int) bool {
+		return (int(a[i])+2*int(a[i+1])+int(a[i+2]))/4 > 134
+	}
+	want, found, overlap := 0, 0, 0
+	for i := 0; i < len(expected); i += 3 {
+		e, a := bright(expected, i), bright(actual, i)
+		if e {
+			want++
+		}
+		if a {
+			found++
+		}
+		if e && a {
+			overlap++
+		}
+	}
+	return want >= 25 && overlap*100 >= 59*want && overlap*100 >= 59*found
 }
 
 // The whole-panel distance is deliberately tolerant of antialiasing. Also

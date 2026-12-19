@@ -31,6 +31,8 @@ const exhibitThenInset = "exhibit_then_inset"
 const exhibitDissolve = "exhibit_then_inset_dissolve"
 
 type paragraphImageSlot struct {
+	PublisherAsTitle bool `json:"private_publisher_as_title,omitempty"`
+
 	EvidenceJob  string             `json:"evidence_job,omitempty"`
 	HoldThrough  *int               `json:"hold_through_cue,omitempty"`
 	Presentation string             `json:"presentation,omitempty"`
@@ -82,6 +84,9 @@ func validateEditorialParagraphStructure(p paragraphVisualPlan, cues []videoinge
 			}
 			last := b.FirstCue - 1
 			for _, x := range b.ImageSlots {
+				if x.PublisherAsTitle && (p.LocalDirector != localDirectorPolicy || x.Use != "source_evidence" || x.Presentation != "") {
+					return fmt.Errorf("cue %d: a compact publisher heading is a private static source layout only", x.Cue)
+				}
 				if x.Use == standaloneDiagramUse && (p.EvidenceStudy == nil || p.CoverageInventory == nil || x.HoldThrough != nil || x.EvidenceJob != "" || len(x.Fields) != 0) {
 					return fmt.Errorf("cue %d: standalone diagram requires a locked single-cue inventory and no documentary or hold fields", x.Cue)
 				}

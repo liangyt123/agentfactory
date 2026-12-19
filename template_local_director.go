@@ -417,8 +417,22 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 			return answer, fmt.Errorf("cue %d: needs %d stable frames after entry, has %d; no legal same-subject extension", i, a.MinStable, until-ready)
 		}
 		if im := images[i]; im.SourceEvidence != nil {
-			if err := validateSourceReading(m, im.SourceEvidence.Display, display); err != nil {
-				return answer, fmt.Errorf("cue %d: %w", i, err)
+			d := im.SourceEvidence.Display
+			if err := validateSourceReading(m, d, display); err != nil {
+				if !d.CanUsePublisherTitle() || m.Readable == d.Title {
+					return answer, fmt.Errorf("cue %d: %w", i, err)
+				}
+				d.PublisherAsTitle = true
+				if err = validateSourceReading(m, d, display); err != nil {
+					return answer, fmt.Errorf("cue %d, after removing duplicated publisher copy: %w", i, err)
+				}
+				for bi := range p.Beats {
+					for si := range p.Beats[bi].ImageSlots {
+						if p.Beats[bi].ImageSlots[si].Cue == i {
+							p.Beats[bi].ImageSlots[si].PublisherAsTitle = true
+						}
+					}
+				}
 			}
 		}
 		if a.Kind == cueReplace {
