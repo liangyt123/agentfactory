@@ -15,6 +15,7 @@ import (
 // Placement remains the retrieval proof; continuity never mutates its cue.
 func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord, c directorClock, rule *ruleEvidence, slots []sceneSlot) ([]sceneSlot, map[int]reservedStoryboardShot, error) {
 	r.Plan.PrivateImageRanges = nil
+	r.Plan.NativeRouteMotionMP4 = ""
 	r.Plan.SourceTables = nil
 	var e fineAssetEvidence
 	if r.AssetEvidence != nil {
