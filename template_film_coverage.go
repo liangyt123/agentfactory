@@ -306,7 +306,7 @@ func realizeFilmCoverage(ctx context.Context, store artifact.Store, record hfPla
 	if err != nil {
 		return nil, err
 	}
-	if len(record.Plan.SourceTables) > 0 {
+	if len(p.CueActions) > 0 || record.DirectorPolicy == audienceSkillStoryboardPolicy {
 		if err := checkStoryBeatSurfaces(*p, record.Plan, program, out); err != nil {
 			return nil, err
 		}

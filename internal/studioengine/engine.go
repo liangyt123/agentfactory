@@ -388,61 +388,15 @@ func verifyFinalBound(ctx context.Context, store artifact.Store, output string, 
 		return "", bad
 	}
 	var edit stageEditingHandoff
-	var development struct {
-		Plan   artifact.Ref      `json:"plan"`
-		Render artifact.Ref      `json:"render"`
-		Scenes []deliveryVerdict `json:"editorial"`
-		Visual struct {
-			Passed   bool   `json:"passed"`
-			VideoSHA string `json:"video_sha256"`
-		} `json:"visual"`
-	}
-	if !readHandoff(ctx, store, record.Plan, &edit) || edit.Plan.SceneProgram == nil ||
-		!readHandoff(ctx, store, editorial.Development, &development) || development.Plan != record.Plan ||
-		development.Render != step.Render || !development.Visual.Passed || development.Visual.VideoSHA != editorial.VideoSHA {
+	if !readHandoff(ctx, store, record.Plan, &edit) {
 		return "", bad
 	}
 	if m := record.Receipt.Music; m != nil && (!m.Validate(editorial.VideoSHA, edit.Plan.Frames) || record.Receipt.Narration == nil || *record.Receipt.Narration != m.Narration) {
 		return "", bad
 	}
-	count := len(edit.Plan.SceneProgram.Scenes)
-	if !verifiedDeliveryVerdicts(development.Scenes, count) || !verifiedDeliveryVerdicts(editorial.Scenes, count) {
-		return "", bad
-	}
-	var pg struct {
-		Beats []struct {
-			First int `json:"first_cue"`
-			Last  int `json:"last_cue"`
-		} `json:"beats"`
-	}
-	if edit.Paragraph == nil || !readHandoff(ctx, store, *edit.Paragraph, &pg) {
-		return "", bad
-	}
-	var beats []storyplayback.Beat
-	next := 0
-	for _, b := range pg.Beats {
-		if b.First != next || b.Last < b.First || b.Last >= len(edit.Plan.Captions) {
-			return "", bad
-		}
-		beats = append(beats, storyplayback.Beat{Cue: b.First, Start: edit.Plan.Captions[b.First].StartFrame, End: edit.Plan.Captions[b.Last].EndFrame})
-		next = b.Last + 1
-	}
-	if next != len(edit.Plan.Captions) || len(beats) == 0 {
-		return "", bad
-	}
-	var accepted artifact.Ref
-	for i, scenes := range [][]deliveryVerdict{development.Scenes, editorial.Scenes} {
-		ref := scenes[0].Story
-		for _, scene := range scenes {
-			if scene.Story != ref || scene.StoryStatus != "pass" {
-				return "", bad
-			}
-		}
-		var story storyplayback.Receipt
-		if !readHandoff(ctx, store, ref, &story) || !story.Accepted(editorial.VideoSHA, edit.Plan.Frames, i == 1) || !story.MatchesBeats(beats) {
-			return "", bad
-		}
-		accepted = ref
+	accepted, err := VerifyPlaybackPair(ctx, store, record.Plan, step.Render, r.TemplateCheck, editorial.VideoSHA)
+	if err != nil {
+		return "", err
 	}
 	var speech struct {
 		Render     artifact.Ref                     `json:"render"`
@@ -602,4 +556,74 @@ func VerifyPublishedPlayback(ctx context.Context, workspace string, ref artifact
 	store, err := artifact.NewFilesystem(filepath.Join(workspace, "rule-cas"), 64<<20)
 	var receipt storyplayback.Receipt
 	return err == nil && readHandoff(ctx, store, ref, &receipt) && receipt.Accepted(sha, receipt.Frames, true)
+}
+
+// VerifyPlaybackPair is the same publication boundary for the CLI copy and Studio.
+// A preview, same-picture audio remix, wrong plan or still-only review is not a release.
+func VerifyPlaybackPair(ctx context.Context, store artifact.Store, plan, render, acceptance artifact.Ref, video string) (artifact.Ref, error) {
+	bad := errors.New("missing or mismatched full-speed playback for the exact final video")
+	var editorial struct {
+		Candidate   artifact.Ref      `json:"candidate"`
+		VideoSHA    string            `json:"video_sha256"`
+		Development artifact.Ref      `json:"development"`
+		Scenes      []deliveryVerdict `json:"editorial"`
+	}
+	if !hashPattern.MatchString(video) || !readHandoff(ctx, store, acceptance, &editorial) || editorial.Candidate != plan || editorial.VideoSHA != video {
+		return artifact.Ref{}, bad
+	}
+	var edit stageEditingHandoff
+	var development struct {
+		Plan   artifact.Ref      `json:"plan"`
+		Render artifact.Ref      `json:"render"`
+		Scenes []deliveryVerdict `json:"editorial"`
+		Visual struct {
+			Passed   bool   `json:"passed"`
+			VideoSHA string `json:"video_sha256"`
+		} `json:"visual"`
+	}
+	if !readHandoff(ctx, store, plan, &edit) || edit.Plan.SceneProgram == nil ||
+		!readHandoff(ctx, store, editorial.Development, &development) || development.Plan != plan ||
+		development.Render != render || !development.Visual.Passed || development.Visual.VideoSHA != video {
+		return artifact.Ref{}, bad
+	}
+	count := len(edit.Plan.SceneProgram.Scenes)
+	if !verifiedDeliveryVerdicts(development.Scenes, count) || !verifiedDeliveryVerdicts(editorial.Scenes, count) {
+		return artifact.Ref{}, bad
+	}
+	var pg struct {
+		Beats []struct {
+			First int `json:"first_cue"`
+			Last  int `json:"last_cue"`
+		} `json:"beats"`
+	}
+	if edit.Paragraph == nil || !readHandoff(ctx, store, *edit.Paragraph, &pg) {
+		return artifact.Ref{}, bad
+	}
+	var beats []storyplayback.Beat
+	next := 0
+	for _, b := range pg.Beats {
+		if b.First != next || b.Last < b.First || b.Last >= len(edit.Plan.Captions) {
+			return artifact.Ref{}, bad
+		}
+		beats = append(beats, storyplayback.Beat{Cue: b.First, Start: edit.Plan.Captions[b.First].StartFrame, End: edit.Plan.Captions[b.Last].EndFrame})
+		next = b.Last + 1
+	}
+	if next != len(edit.Plan.Captions) || len(beats) == 0 {
+		return artifact.Ref{}, bad
+	}
+	var accepted artifact.Ref
+	for i, scenes := range [][]deliveryVerdict{development.Scenes, editorial.Scenes} {
+		ref := scenes[0].Story
+		for _, scene := range scenes {
+			if scene.Story != ref || scene.StoryStatus != "pass" {
+				return artifact.Ref{}, bad
+			}
+		}
+		var story storyplayback.Receipt
+		if !readHandoff(ctx, store, ref, &story) || !story.Accepted(video, edit.Plan.Frames, i == 1) || !story.MatchesBeats(beats) {
+			return artifact.Ref{}, bad
+		}
+		accepted = ref
+	}
+	return accepted, nil
 }

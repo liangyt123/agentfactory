@@ -2181,6 +2181,12 @@ func runVideoProduce(args []string) (retErr error) {
 		if rel := runtimeRelease(ctx); rel != nil {
 			fp = []studioengine.FrozenProof{{Pin: rel.pin, ProfileSHA: rel.active.profileRef().SHA256}}
 		}
+		if report.TemplateCheck == nil {
+			return errors.New("candidate only: missing final playback verdict")
+		}
+		if _, err := studioengine.VerifyPlaybackPair(ctx, store, editingOutput, renderRef, *report.TemplateCheck, render.Receipt.VideoSHA256); err != nil {
+			return fmt.Errorf("candidate only: %w", err)
+		}
 		if err := studioengine.VerifyFixedVideoHandoff(ctx, store, report.Steps, report.SourceSHA256, *report.TemplateRule, *report.RoughReview, fp...); err != nil {
 			return err
 		}
