@@ -62,6 +62,11 @@ public final class EmulatorFlowTest {
             assertNotNull("fixture not visible in system Downloads picker", file);
             file.click();
             awaitStatus("导入视频已出画");
+            // A recreated Activity must restore the selected document and its durable read grant.
+            Intent relaunch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
+            assertNotNull(relaunch);
+            app.startActivity(relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            awaitStatus("导入视频已出画");
             click("export_video");
             awaitStatus("已导出到 Movies/AgentFactory");
 
