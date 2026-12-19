@@ -153,7 +153,7 @@ func preflightReferenceReview(ctx context.Context, p *decisionProvider) error {
 	if r == nil {
 		return fmt.Errorf("%w: no closed selected template", errReferencePreflight)
 	}
-	if !isolatedTemplateReview(p) {
+	if localAesthetic(ctx) == nil && !isolatedTemplateReview(p) {
 		return fmt.Errorf("%w: no approved isolated local continuous AV comparator; no candidate created", errReferencePreflight)
 	}
 	if _, _, err := privateReferenceWitnesses(r.active, os.Getenv("AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY")); err != nil {

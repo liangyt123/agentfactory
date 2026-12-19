@@ -33,6 +33,9 @@ func reviewSpokenStory(ctx context.Context, store artifact.Store, p *decisionPro
 		}
 		beatClock = append(beatClock, storyPlaybackBeat{Cue: b.FirstCue, Start: plan.Captions[b.FirstCue].StartFrame, End: plan.Captions[b.LastCue].EndFrame})
 	}
+	if q := localAesthetic(ctx); q != nil {
+		return reviewLocalAesthetics(ctx, store, q, plan, path, sha, holdout, beatClock, editorial)
+	}
 	var segments []storyplayback.Clip
 	var baseline *storyplayback.Reference
 	var witnesses []decisionMedia

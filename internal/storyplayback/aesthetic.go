@@ -86,9 +86,16 @@ func (r Reference) Comparisons(v Verdict, frames int64) bool {
 			return false
 		}
 	}
+	return r.compareAspects(v.Aspects, frames)
+}
+
+func (r Reference) compareAspects(aspects []Aspect, frames int64) bool {
+	if len(aspects) != len(Dimensions()) {
+		return false
+	}
 	have := map[string]bool{}
 	seen := map[[2]string]bool{}
-	for _, a := range v.Aspects {
+	for _, a := range aspects {
 		temporal := a.Dimension == "entry_hold_exit_and_motion" || a.Dimension == "continuity_and_narrative_roles"
 		if temporal && (a.ReferenceEnd-a.ReferenceFrame < 2 || a.FilmEnd-a.FilmFrame < 2 || a.FilmEnd > frames) {
 			return false

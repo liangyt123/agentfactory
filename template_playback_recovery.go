@@ -30,8 +30,17 @@ func playbackRepairTargets(ctx context.Context, store artifact.Store, p videoing
 		}
 	}
 	r, err := artifact.ReadJSON[storyplayback.Receipt](ctx, store, *first.Story, maxArtifact)
-	if err != nil || r.Schema != storyplayback.Schema || r.Holdout || r.Video != a.Visual.VideoSHA || r.Frames != p.Frames || r.Verdict.Status != "repair" || r.Verdict.Access != "continuous_av" {
+	if err != nil || r.Holdout || r.Video != a.Visual.VideoSHA || r.Frames != p.Frames || r.Verdict.Status != "repair" {
 		return nil, errors.New("unbound whole-film repair verdict")
+	}
+	if r.Schema == storyplayback.LocalSchema {
+		if !r.RepairWitness() {
+			return nil, errors.New("local sampled repair does not cite an observed defect in actual matched media")
+		}
+		return locatePlaybackIssues(p, r)
+	}
+	if r.Schema != storyplayback.Schema || r.Verdict.Access != "continuous_av" {
+		return nil, errors.New("unrecognized repair receipt")
 	}
 	var hashes []string
 	var next int64
@@ -44,6 +53,10 @@ func playbackRepairTargets(ctx context.Context, store artifact.Store, p videoing
 	if next != p.Frames || validateStoryPlayback(r.Verdict, hashes, r.Beats) != nil {
 		return nil, errors.New("incomplete observations are not actionable repairs")
 	}
+	return locatePlaybackIssues(p, r)
+}
+
+func locatePlaybackIssues(p videoingest.EditingPlan, r storyplayback.Receipt) (map[int]bool, error) {
 	out := map[int]bool{}
 	for _, o := range r.Verdict.Observations {
 		if !o.Issue {

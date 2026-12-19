@@ -43,7 +43,7 @@ type Clip struct {
 }
 type Receipt struct {
 	Local     *LocalEvidence `json:"local_split_evidence,omitempty"`
-	Reference *Reference `json:"template_reference,omitempty"`
+	Reference *Reference     `json:"template_reference,omitempty"`
 
 	Schema  string  `json:"schema"`
 	Video   string  `json:"video_sha256"`

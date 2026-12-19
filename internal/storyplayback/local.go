@@ -38,6 +38,7 @@ type VisualSpan struct {
 	ReferenceClip int           `json:"reference_clip"`
 	Media         []PhoneSample `json:"candidate_samples"`
 	Reference     []PhoneSample `json:"reference_samples"`
+	Aspects       []Aspect      `json:"scoped_visual_comparisons"`
 }
 
 type LocalEvidence struct {
@@ -86,8 +87,14 @@ func (r Receipt) localValid() bool {
 		c, b, o := r.Reference.Clips[s.ReferenceClip], r.Beats[i], r.Verdict.Observations[i]
 		if !samplesWithin(s.Media, b.Start, b.End, 15) || len(s.Reference) < 2 || !samplesWithin(s.Reference, s.Reference[0].Frame, s.Reference[len(s.Reference)-1].Frame+1, 15) ||
 			s.Reference[0].Frame < c.Start || s.Reference[len(s.Reference)-1].Frame >= c.End ||
-			o.ReferenceFrame == nil || !containsFrame(s.Media, o.Frame) || !containsFrame(s.Reference, *o.ReferenceFrame) || o.ReferenceClip != c.SHA {
+			o.ReferenceFrame == nil || !containsFrame(s.Media, o.Frame) || !containsFrame(s.Reference, *o.ReferenceFrame) || o.ReferenceClip != c.SHA || !r.Reference.compareAspects(s.Aspects, r.Frames) {
 			return false
+		}
+		for _, a := range s.Aspects {
+			if a.Witness != c.SHA || !containsFrame(s.Media, a.FilmFrame) || !containsFrame(s.Reference, a.ReferenceFrame) ||
+				(a.FilmEnd != 0 || a.ReferenceEnd != 0) && (!containsFrame(s.Media, a.FilmEnd-1) || !containsFrame(s.Reference, a.ReferenceEnd-1)) {
+				return false
+			}
 		}
 	}
 	for _, a := range r.Verdict.Aspects {
@@ -99,6 +106,31 @@ func (r Receipt) localValid() bool {
 			return a.FilmEnd == 0 && a.ReferenceEnd == 0 ||
 				containsFrame(s.Media, a.FilmEnd-1) && containsFrame(s.Reference, a.ReferenceEnd-1)
 		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// RepairWitness permits an early observed failure, not publication. Future
+// visual beats may not have been compared yet; all media was still decoded.
+func (r Receipt) RepairWitness() bool {
+	e := r.Local
+	if r.Schema != LocalSchema || r.Verdict.Access != LocalAccess || r.Verdict.Status != "repair" || r.Reference == nil || !r.Reference.Valid() ||
+		e == nil || e.ModelRevision != QwenRevision || e.Weights != QwenWeights || !hexSHA(e.Worker) || !hexSHA(e.Qualification) ||
+		!e.Candidate.Valid(r.Video, r.Frames) || len(e.Reference) != len(r.Reference.Clips) ||
+		len(e.Spans) == 0 || len(e.Spans) > len(r.Beats) || len(r.Verdict.Observations) != len(e.Spans) {
+		return false
+	}
+	for i, s := range e.Spans {
+		if s.ReferenceClip < 0 || s.ReferenceClip >= len(e.Reference) {
+			return false
+		}
+		o, b, c := r.Verdict.Observations[i], r.Beats[i], r.Reference.Clips[s.ReferenceClip]
+		if o.Issue != (i == len(e.Spans)-1) || o.Frame < b.Start || o.Frame >= b.End || o.ReferenceFrame == nil ||
+			*o.ReferenceFrame < c.Start || *o.ReferenceFrame >= c.End || o.ReferenceClip != c.SHA || !note(o.Role) || !note(o.Reason) ||
+			!e.Reference[s.ReferenceClip].Valid(c.SHA, c.End-c.Start) ||
+			!containsFrame(s.Media, o.Frame) || !containsFrame(s.Reference, *o.ReferenceFrame) {
 			return false
 		}
 	}

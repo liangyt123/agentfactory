@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/liangyt123/agentfactory/finevisual"
+	"github.com/liangyt123/agentfactory/internal/storyplayback"
 	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
@@ -477,6 +478,9 @@ func reviewTemplateScenes(ctx context.Context, store artifact.Store, p *decision
 			return unpassedSpokenStory(scenes, whole), nil
 		}
 		storyReceipt = whole.Receipt
+		if whole.Access == storyplayback.LocalAccess {
+			return coveredLocalScenes(ctx, store, scenes, whole)
+		}
 	}
 	batchSize := 4
 	canVideo := (p.bridge != nil || spokenStory) && p.bridge.supportsAttachment("video/mp4")

@@ -185,7 +185,7 @@ func runTrialCase(ctx context.Context, p *qwenProcess, c qwenTrialCase) (trialOu
 		v = append(v, labeledSequence("B", b)...)
 		prompt := "Pick A, B, or uncertain. Which candidate best preserves REFERENCE's visual language for " + c.Dimension +
 			"? Judge actual ordered phone pixels, not equal subject, color alone, crop alone, or number of images. " +
-			"If motion/readability isn't evident, return uncertain. Return JSON only: {"preferred":"A|B|uncertain","reference_frame":<actual label>,"a_frame":<actual label>,"b_frame":<actual label>,"reason":"specific observed contrast between both films"}. Cite a visible fact from both alternatives."
+			`If motion/readability isn't evident, return uncertain. Return JSON only: {"preferred":"A|B|uncertain","reference_frame":<actual label>,"a_frame":<actual label>,"b_frame":<actual label>,"reason":"specific observed contrast between both films"}. Cite a visible fact from both alternatives.`
 		y := &o.Swaps[j]
 		if err := p.ask(prompt, v, y); err != nil {
 			return o, err

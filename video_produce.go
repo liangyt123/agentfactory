@@ -895,6 +895,16 @@ func runVideoProduce(args []string) (retErr error) {
 	// non-deliverables and cannot enter the shared publication path.
 	if *execute && runtimeRelease(ctx) != nil && *mode == "autonomous" && !*prepare && !*projectPreview && !*captionAuditOnly && !*captionPreflightOnly && !*captionResolutionOnly {
 		setLocalVideoStage(&report, "private_template_review_preflight")
+		if os.Getenv("AF_LOCAL_AESTHETIC_MODEL") != "" {
+			q, err := loadQualifiedQwen(ctx)
+			if err != nil {
+				return fmt.Errorf("%w: %v", errReferencePreflight, err)
+			}
+			if retakeModel == nil || retakeModel.agentPull || retakeModel.bridge == nil {
+				return fmt.Errorf("%w: no autonomous planning provider; a local visual reviewer replaces only the final review", errReferencePreflight)
+			}
+			ctx = context.WithValue(ctx, localAestheticKey{}, q)
+		}
 		if err := preflightReferenceReview(ctx, retakeModel); err != nil {
 			return err
 		}
