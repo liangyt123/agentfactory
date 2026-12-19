@@ -348,5 +348,6 @@ func storyboardFromPreparedAssets(ctx context.Context, store artifact.Store, bas
 		return base, errors.New("paragraph storyboard requires the bound director and template profile")
 	}
 	base.PhotoMattes = r.PhotoMattes
+	base.NativeRoute = r.NativeRoute
 	return buildTemplateScenes(ctx, store, base, *r.TemplateProfile, r.TemplateModel)
 }

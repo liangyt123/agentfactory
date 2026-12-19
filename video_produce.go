@@ -314,6 +314,8 @@ func runVideoProduce(args []string) (retErr error) {
 	projectPreview := fs.Bool("project-preview-only", false, "validate and compile the source-bound project; no video encoding")
 	privateCandidate := fs.Bool("private-candidate", false, "render a private MP4 after full evidence and storyboard validation, never publish")
 	privatePlanOnly := fs.Bool("private-candidate-plan-only", false, "save a validated private storyboard checkpoint before rendering")
+	nativeRoute := fs.String("private-native-route", "", "approved evidence-bound source illustrations projected as one private native route scene")
+	nativeRoutePin := fs.String("private-native-route-sha256", "", "independent private native route YAML SHA-256")
 	photoMattes := fs.String("private-photo-mattes", "", "exact local source-bound YAML outlines for an authorized photo comparison, never automatic segmentation")
 	photoMattePin := fs.String("private-photo-mattes-sha256", "", "independently pinned YAML photo-matte SHA-256")
 	altReveal := fs.String("private-local-alternative-reveal", "", "second exact original photo approval, never a newly authored approval")
@@ -387,6 +389,9 @@ func runVideoProduce(args []string) (retErr error) {
 			*replicaComparison != "" || *frameSpec != "" || *agentPull || *assetCommons != "" ||
 			*imageProvider != "" || *imageEndpoint != "" || *assetModel != "" || !isolatedReviewNetwork()) {
 		return errors.New("private-candidate requires a frozen autonomous pipeline, isolated local automatic decisions, and existing evidence gates")
+	}
+	if (*nativeRoute != "" || *nativeRoutePin != "") && (!*localDirector || !*privateCandidate || !*authorTables || !filepath.IsAbs(*nativeRoute) || !canonicalEditorialHash(*nativeRoutePin)) {
+		return errors.New("native route needs the exact approved YAML and private local director")
 	}
 	if (*photoMattes != "" || *photoMattePin != "") && (!*localDirector || !*privateCandidate || !*authorTables || !filepath.IsAbs(*photoMattes) || !canonicalEditorialHash(*photoMattePin)) {
 		return errors.New("photo matte requires exact authorized YAML and pinned private local director")
@@ -977,6 +982,13 @@ func runVideoProduce(args []string) (retErr error) {
 			assetConfig.CarryApproval = &carryRef
 		}
 	}
+	var routeRef *artifact.Ref
+	if *nativeRoute != "" {
+		routeRef, err = pinPrivateNativeRoute(ctx, store, *nativeRoute, *nativeRoutePin)
+		if err != nil {
+			return err
+		}
+	}
 	var matteRef *artifact.Ref
 	if *photoMattes != "" {
 		matteRef, err = pinPrivatePhotoMattes(ctx, store, *photoMattes, *photoMattePin)
@@ -1489,7 +1501,7 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	resources := productionResources{BGM: approvedBGM, Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath, SourceOnlyCaptions: sourceOnly, SourceCaptionRef: report.ASRReview,
 		MediaRoots: mediaRoots,
-		ASRPython:  py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, PhotoMattes: matteRef, RetakeGate: *retakeGate,
+		ASRPython:  py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, PhotoMattes: matteRef, NativeRoute: routeRef, RetakeGate: *retakeGate,
 		TemplateProfile: profileRef, TemplateModel: retakeModel, ParagraphPlan: paragraphRef, ProjectAuthor: projectAuthor, ReadingRepair: readingRepair, ReviewRender: reviewRender, AuthorSourceTables: *authorTables, ProjectCoverage: pinnedCoverage, TemplateRuleDB: *templateRuleDB, ExperienceRoot: experienceRoot}
 	if runtimeRelease(ctx) != nil && projectAuthor != nil {
 		resources.ProjectDB = targetDB

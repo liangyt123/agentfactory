@@ -35,3 +35,9 @@ cases:
     cause: a subpixel stroke lost color; thickening it revealed codec fringe in the adjacent read row
     contract: enforce a three-phone-pixel physical stroke for integrated motion and measure solid housing away from the fringe; keep the hue, width, time, absence and lower-housing requirements
     regression: TestIntegratedFocusReadsTheHousingOutsideTheChromaFringe
+  - id: native-route-not-a-card-swap
+    symptom: related speech changed by cutting from one floating bitmap to another
+    cause: source provenance and timed emphasis did not constrain layer continuity or route semantics
+    contract: exact two reviewed illustrations support a single native camera/scene; a stable left hierarchy and independently measured heading, destination and route must survive; no unresolved original content or state may survive the exclusive cut
+    limit: approved labels and reviewed topology are scoped to the two source states, not autonomous schematic recognition
+    regression: TestNativeRouteRejectsRealEarlyRevealWholeCardSwapAndStaleExit

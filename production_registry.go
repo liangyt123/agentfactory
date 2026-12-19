@@ -40,6 +40,7 @@ type productionResources struct {
 	FineAssets         *fineAssetConfig
 	ParagraphPlan      *artifact.Ref
 	PhotoMattes        *artifact.Ref
+	NativeRoute        *artifact.Ref
 	ProjectAuthor      *directorProjectAuthor
 	ProjectDB          string
 	AuthorSourceTables bool

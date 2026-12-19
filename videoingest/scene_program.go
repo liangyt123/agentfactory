@@ -401,8 +401,9 @@ func PrivateScenePhotoEnd(plan EditingPlan, a fineassets.Placement) int64 {
 type PrivateImageRange struct {
 	CenteredExhibit bool `json:"centered_exhibit,omitempty"`
 
-	Matte *PhotoMatte `json:"verified_photo_matte,omitempty"`
-	Stage *PhotoStage `json:"comparison_stage,omitempty"`
+	NativeRoute *NativeRouteDiagram `json:"verified_native_route,omitempty"`
+	Matte       *PhotoMatte         `json:"verified_photo_matte,omitempty"`
+	Stage       *PhotoStage         `json:"comparison_stage,omitempty"`
 
 	Focus *SemanticFocus `json:"semantic_focus,omitempty"`
 
@@ -455,6 +456,9 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 	usedRanges := map[int]bool{}
 	var lastRange int64
 	if err := validatePhotoStages(plan); err != nil {
+		return err
+	}
+	if err := validateNativeRouteDiagrams(plan); err != nil {
 		return err
 	}
 	if err := validateSemanticFocus(plan); err != nil {
@@ -698,6 +702,9 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 					visual.End = groupEnds[visual.ExhibitGroup]
 				}
 				compilePrivateExhibitInset(b, &js, visual, i)
+				if visual.NativeRoute != nil {
+					compileNativeRouteDiagram(b, *visual.NativeRoute)
+				}
 			}
 		} else if visual.FullGraphic || visual.Document != nil && !visual.Comparison {
 			// Hide only the visual wrapper. The one continuous presenter
@@ -736,7 +743,7 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 		compileSceneKeys(&js, "presenter-wrap", s.StartFrame, s.PresenterMotion)
 		compileSceneFlash(b, &js, i, s)
 		for j, l := range s.Layers {
-			if p.IsTableAsset(l.Asset) {
+			if p.IsTableAsset(l.Asset) || visual.NativeRoute != nil && l.Kind == "image" {
 				continue
 			}
 			id := fmt.Sprintf("scene-%03d-layer-%02d", i, j)

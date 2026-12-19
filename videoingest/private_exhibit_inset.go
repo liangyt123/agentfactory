@@ -39,7 +39,7 @@ func compilePrivateExhibitInset(b, js *strings.Builder, r PrivateImageRange, sce
 		file = editingDocumentFilename(r.Asset - 1)
 	}
 	bg := fmt.Sprintf("scene-%03d-exhibit-backdrop", scene)
-	if r.EvidenceScene == nil {
+	if r.EvidenceScene == nil && r.NativeRoute == nil {
 		fmt.Fprintf(b, `<img id="%s" class="clip" src="assets/%s" alt="" data-start="%s" data-duration="%s" data-track-index="32" data-layout-allow-overlap="true" style="left:0;top:0;width:720px;height:1280px;z-index:1;object-fit:cover;filter:blur(20px) brightness(.4)">`,
 			bg, file, hfSeconds(r.Start), hfSeconds(r.End-r.Start))
 		if r.CenteredExhibit {

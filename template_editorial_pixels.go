@@ -23,6 +23,9 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 	if _, err := videoingest.VerifySpatialPhotoPixels(ctx, "ffmpeg", path, plan); err != nil {
 		return err
 	}
+	if _, err := videoingest.VerifyNativeRoutePixels(ctx, "ffmpeg", path, plan); err != nil {
+		return err
+	}
 	if err := verifyRenderedFocus(ctx, path, plan); err != nil {
 		return err
 	}
@@ -124,7 +127,7 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([]editorialPixelCheck, 
 			return nil, errors.New("required visual has invalid or unsupported pixel bounds")
 		}
 		priorEnd = r.End
-		if plan.IsTableAsset(r.Asset) || r.Matte != nil {
+		if plan.IsTableAsset(r.Asset) || r.Matte != nil || r.NativeRoute != nil {
 			continue
 		}
 		box, _ := r.LockedImageBoxes()

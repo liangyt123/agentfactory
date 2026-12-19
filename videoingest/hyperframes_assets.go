@@ -110,6 +110,11 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 	if err != nil {
 		return nil, err
 	}
+	native, err := VerifyNativeRoutePixels(ctx, ffmpeg, video, p)
+	if err != nil {
+		return nil, err
+	}
+	obs = append(obs, native...)
 	states, err := p.TableStates()
 	if err != nil {
 		return nil, err
@@ -184,7 +189,7 @@ func editingAssetMeasurementGroups(p EditingPlan) ([]editingAssetMeasurementGrou
 			a := p.Assets[l.Asset-1]
 			a.Start, a.End = s.StartFrame+int64(l.Delay), s.StartFrame+sceneLayerEnd(l, s.EndFrame-s.StartFrame)
 			view := privateImageRangeAt(p, l.Asset, a.Start, a.End)
-			if view.Matte != nil {
+			if view.Matte != nil || view.NativeRoute != nil {
 				// Validated as both exact subject and replaced exterior, not
 				// as an unmodified rectangular JPEG.
 				continue
