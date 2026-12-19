@@ -153,7 +153,7 @@ func executeVideoPlanning(ctx context.Context, store artifact.Store, plan recipe
 		}
 		if err == nil {
 			if r.ProjectAuthor != nil && r.FineAssets != nil && r.FineAssets.RevealApproval != nil {
-				submitted, x := readPrivateCarryJSON[assetRevealApproval](ctx, store, *r.FineAssets.RevealApproval, 32<<10)
+				submitted, x := readVerifiedAssetReveals(ctx, store, *r.FineAssets.RevealApproval)
 				if x != nil {
 					return nil, nil, nil, x
 				}

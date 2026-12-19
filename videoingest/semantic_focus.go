@@ -15,6 +15,8 @@ import (
 // Host-generated focus at a spoken change of exhibit state. It is separate
 // from source artwork, the licensed-photo attribution and the subtitle track.
 type SemanticFocus struct {
+	MaterialOnly bool `json:"material_only,omitempty"`
+
 	Palette templaterules.Palette `json:"template_palette"`
 
 	Before string `json:"before_spoken"`
@@ -51,8 +53,12 @@ func validateSemanticFocus(p EditingPlan) error {
 		if f == nil {
 			continue
 		}
+		validMode := FocusLabelsFit(f.Before, f.After)
+		if f.MaterialOnly {
+			validMode = f.Before == "" && f.After == "" && f.Enter >= 2 && r.Photo != nil && r.Stage != nil && f.Start == r.Start
+		}
 		if i == 0 || p.PrivateImageRanges[i-1].End != r.Start || p.PrivateImageRanges[i-1].Asset == r.Asset ||
-			!f.Palette.Safe() || !FocusLabelsFit(f.Before, f.After) || f.Start < r.Start || f.Start >= r.End || f.Enter < 0 || f.Enter > 30 ||
+			!f.Palette.Safe() || !validMode || f.Start < r.Start || f.Start >= r.End || f.Enter < 0 || f.Enter > 30 ||
 			f.Hold < 1 || f.Hold > 900 || r.End-f.Start-f.Enter < f.Hold || !(r.Photo != nil || r.ExhibitGroup != "") {
 			return errors.New("invalid speech-anchored semantic focus")
 		}
@@ -76,6 +82,9 @@ func (f SemanticFocus) SVG(advance int64) string {
 	width := int64(148)
 	if f.Enter > 0 && advance < f.Enter {
 		width = max(1, width*(advance+1)/(f.Enter+1))
+	}
+	if f.MaterialOnly {
+		return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="168" height="144" viewBox="0 0 168 144"><rect x="3" y="114" width="162" height="24" rx="12" fill="%s"/><path d="M10 126h%d" stroke="%s" stroke-width="6" stroke-linecap="round"/></svg>`, f.Palette.Background, width, f.Palette.Accent)
 	}
 	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="168" height="144" viewBox="0 0 168 144"><rect width="168" height="144" fill="%s"/><g font-family="Noto Sans CJK SC,sans-serif" font-size="32" text-anchor="middle"><text x="84" y="45" fill="%s">%s</text><text x="84" y="108" fill="%s" font-weight="700">%s</text></g><path d="M10 126h%d" stroke="%s" stroke-width="6"/></svg>`, f.Palette.Background, f.Palette.Body, html.EscapeString(f.Before), f.Palette.Primary, html.EscapeString(f.After), width, f.Palette.Accent)
 }

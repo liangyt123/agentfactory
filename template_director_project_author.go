@@ -156,7 +156,7 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 	if err != nil {
 		return empty, err
 	}
-	reveal, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, header.Reveal, 32<<10)
+	reveal, err := readVerifiedAssetReveals(ctx, store, header.Reveal)
 	if err != nil || reveal.Source != base.Plan.SourceSHA256 || reveal.Speech != base.Transcript ||
 		reveal.Caption != *base.CaptionEvidence || reveal.Library != header.Library {
 		return empty, errors.New("native YAML author asset offers are not approved for this exact source, reviewed speech and caption clock")

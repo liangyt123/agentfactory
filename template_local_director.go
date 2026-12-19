@@ -207,6 +207,15 @@ func verifyLocalMaterialTrigger(p paragraphVisualPlan, m audienceMoment, im asse
 	return nil
 }
 
+func localPhotoComposition(rule templaterules.Rule) string {
+	if slices.ContainsFunc(rule.Mechanisms, func(m templaterules.Mechanism) bool {
+		return (m.Role == "explain" || m.Role == "compare") && m.Structure == "presenter-with-graphic"
+	}) {
+		return "circle_and_subject"
+	}
+	return "subject_takeover"
+}
+
 func localSourceFocus(d videoingest.SourceEvidenceScene) string {
 	for _, x := range []string{d.Value, d.Metric, d.Title, d.Period} {
 		if x != "" && utf8.RuneCountInString(x) <= 28 {
@@ -439,12 +448,7 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 						f.Style = "measured_emphasis"
 					}
 					if a.Material == licensedPhoto {
-						f.Composition = "circle_and_subject"
-						if !slices.ContainsFunc(rule.Mechanisms, func(m templaterules.Mechanism) bool {
-							return (m.Role == "explain" || m.Role == "compare") && m.Structure == "presenter-with-graphic"
-						}) {
-							f.Composition = "subject_takeover"
-						}
+						f.Composition = localPhotoComposition(rule)
 					}
 					a.Focus, found = &f, true
 					break
@@ -453,8 +457,15 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 					break
 				}
 			}
+			if !found && a.Material == licensedPhoto && a.MaterialTrigger != nil && rule.ExhibitTiming != nil && rule.ExhibitTiming.Enter >= 2 && w.End-w.Start >= a.MinStable+rule.ExhibitTiming.Enter {
+				// An independently approved contextual photo may highlight the
+				// changing object while the unmodified caption carries the words.
+				// Do not invent or squeeze an extra label into the shorter term window.
+				a.Focus = &cueFocusChange{Style: "measured_material", Composition: localPhotoComposition(rule)}
+				found = true
+			}
 			if !found {
-				return answer, fmt.Errorf("cue %d: no exact readable state labels fit the approved spoken-onset interval", i)
+				return answer, fmt.Errorf("cue %d: visibly distinct emphasis cannot fit the approved spoken-onset interval", i)
 			}
 		}
 	}

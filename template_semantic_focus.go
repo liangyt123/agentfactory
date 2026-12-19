@@ -28,15 +28,24 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 			continue
 		}
 		f := action.Focus
-		if j == 0 || f == nil || !videoingest.FocusLabelsFit(f.Before, f.After) || windows[j-1].End != w.Start ||
-			!strings.Contains(clock.Cues[windows[j-1].Cue].Text, f.Before) {
-			return fmt.Errorf("cue %d: layer replacement needs two readable, distinct, source-bound focus labels", i)
+		if j == 0 || f == nil || windows[j-1].End != w.Start {
+			return fmt.Errorf("cue %d: layer replacement needs one contiguous verified comparison", i)
 		}
+		materialOnly := f.Style == "measured_material"
 		at := action
-		at.Anchor, at.EntryAnchor, at.Clock, at.MaterialTrigger = f.After, "", "word", nil
-		// The focus phrase is independent from the material availability onset.
+		if materialOnly {
+			if action.Material != licensedPhoto || action.MaterialTrigger == nil || f.Before != "" || f.After != "" || ranges[j].Photo == nil || ranges[j-1].Photo == nil {
+				return fmt.Errorf("cue %d: material-only emphasis needs the exact isolated private licensed comparison, without extra copy", i)
+			}
+		} else {
+			if !videoingest.FocusLabelsFit(f.Before, f.After) || !strings.Contains(clock.Cues[windows[j-1].Cue].Text, f.Before) {
+				return fmt.Errorf("cue %d: layer replacement needs two readable, distinct, source-bound focus labels", i)
+			}
+			// Additional text has its own spoken onset, unlike material itself.
+			at.Anchor, at.EntryAnchor, at.Clock, at.MaterialTrigger = f.After, "", "word", nil
+		}
 		start, err := cueActionFrame(at, clock)
-		if err != nil || start < w.Start {
+		if err != nil || start < w.Start || materialOnly && start != w.Start {
 			return fmt.Errorf("cue %d: incoming focus has no independent spoken onset", i)
 		}
 		if rule.Style == nil || rule.Style.Palette == nil || !rule.Style.Palette.Safe() {
@@ -46,13 +55,13 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 		enter := int64(0)
 		switch f.Style {
 		case "cut":
-		case "measured_emphasis":
+		case "measured_emphasis", "measured_material":
 			if timing == nil || timing.Enter < 2 || timing.Enter > 30 {
 				return fmt.Errorf("cue %d: no measured frames for emphasis; do not invent a fade", i)
 			}
 			enter = timing.Enter
 		default:
-			return fmt.Errorf("cue %d: choose cut or measured_emphasis", i)
+			return fmt.Errorf("cue %d: choose a witnessed typography or private material emphasis", i)
 		}
 		hold := max(action.MinStable, 24+2*(readingUnits(f.Before)+readingUnits(f.After)))
 		if w.End-start-enter < hold {
@@ -91,7 +100,7 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 		} else if f.Composition != "" {
 			return fmt.Errorf("cue %d: preserve the illustrated exhibit's own group rather than imposing a photo stage", i)
 		}
-		ranges[j].Focus = &videoingest.SemanticFocus{Palette: *rule.Style.Palette, Before: f.Before, After: f.After, Start: start, Enter: enter, Hold: hold}
+		ranges[j].Focus = &videoingest.SemanticFocus{Palette: *rule.Style.Palette, Before: f.Before, After: f.After, Start: start, Enter: enter, Hold: hold, MaterialOnly: materialOnly}
 	}
 	return nil
 }

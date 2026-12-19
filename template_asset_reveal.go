@@ -16,6 +16,8 @@ const assetRevealSchema = "agentfactory.asset-reveal-approval/v1"
 // This is a trusted operator input, not a director output. A reviewer marks
 // images without timed claims explicitly; silence is not such an approval.
 type assetRevealApproval struct {
+	PrivateSelection *privateRevealSelection `json:"private_photo_selection,omitempty"`
+
 	ReadingRevision *assetReadingRevision `json:"reading_revision,omitempty"`
 	Schema          string                `json:"schema"`
 	Source          string                `json:"source_sha256"`
@@ -77,7 +79,7 @@ func assetRevealLimits(ctx context.Context, store artifact.Store, r hfPlanRecord
 		}
 		return nil, nil // Historical receipts have no reveal policy.
 	}
-	a, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, *e.RevealApproval, 32<<10)
+	a, err := readVerifiedAssetReveals(ctx, store, *e.RevealApproval)
 	if err != nil {
 		return nil, err
 	}

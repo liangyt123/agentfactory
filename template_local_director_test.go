@@ -6,6 +6,7 @@ import (
 
 	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
+	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
 func TestLocalDirectorBoundsKeepOriginalHoldPermissions(t *testing.T) {
@@ -142,5 +143,32 @@ func TestLocalDirectorSeparatesApprovedFactOnsetFromRhetoricalAnchor(t *testing.
 	}
 	if err := verifyLocalMaterialTrigger(p, m, im); err == nil {
 		t.Fatal("changing the actual approved asset onset unexpectedly passed")
+	}
+}
+
+func TestPrivatePhotoAlternateSelectsOnlyExactApprovedExpansion(t *testing.T) {
+	first, _, _ := fixturePhoto(t)
+	second := first
+	first.Cue, second.Cue = 3, 4
+	first.Anchors = []assetRevealAnchor{{Claim: "Rather, the clock", Words: "the clock", Frame: 120, First: 5, Last: 6}}
+	second.Anchors = []assetRevealAnchor{{Claim: "Rather, the clock", Words: "the clock", Frame: 220, First: 15, Last: 16}}
+	base := assetRevealApproval{Schema: assetRevealSchema, Images: []assetRevealImage{first, second}}
+	alt := base
+	alt.Images = append([]assetRevealImage(nil), base.Images...)
+	alt.Images[1].Anchors = []assetRevealAnchor{{Claim: "Rather, the clock", Words: "Rather, the clock", Frame: 200, First: 14, Last: 16}}
+	sel := privateRevealSelection{Primary: artifact.Ref{SHA256: strings.Repeat("a", 64)}, Alternate: artifact.Ref{SHA256: strings.Repeat("b", 64)}, Cues: []int{4}}
+	out, err := selectedLicensedReveal(base, alt, sel)
+	if err != nil || out.Images[0].Anchors[0] != base.Images[0].Anchors[0] || out.Images[1].Anchors[0] != alt.Images[1].Anchors[0] {
+		t.Fatalf("approved selection must not touch the other cue: %+v (%v)", out, err)
+	}
+	alt.Images[1].Anchors[0].Claim = "This changes the approved statement."
+	if _, err = selectedLicensedReveal(base, alt, sel); err == nil {
+		t.Fatal("accepted a rewritten original claim")
+	}
+	alt.Images[1] = base.Images[1]
+	alt.Images[1].Anchors = []assetRevealAnchor{{Claim: "Rather, the clock", Words: "Rather, the clock", Frame: 200, First: 14, Last: 16}}
+	alt.Images[1].SHA = strings.Repeat("c", 64)
+	if _, err = selectedLicensedReveal(base, alt, sel); err == nil {
+		t.Fatal("accepted a different photo derivative")
 	}
 }

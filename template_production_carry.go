@@ -97,7 +97,7 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		}
 	}
 	if e.RevealApproval != nil {
-		a, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, *e.RevealApproval, 32<<10)
+		a, err := readVerifiedAssetReveals(ctx, store, *e.RevealApproval)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -116,7 +116,7 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		if e.RevealApproval == nil {
 			return nil, nil, errors.New("spoken tables require verified source approval")
 		}
-		reveal, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, *e.RevealApproval, 32<<10)
+		reveal, err := readVerifiedAssetReveals(ctx, store, *e.RevealApproval)
 		if err != nil {
 			return nil, nil, err
 		}

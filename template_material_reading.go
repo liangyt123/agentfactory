@@ -254,7 +254,7 @@ func readingSelection(ctx context.Context, store artifact.Store, b hfPlanRecord)
 	if e.RevealApproval == nil {
 		return a, nil, errors.New("missing independent reading/reveal input")
 	}
-	a, err = readPrivateCarryJSON[assetRevealApproval](ctx, store, *e.RevealApproval, 32<<10)
+	a, err = readVerifiedAssetReveals(ctx, store, *e.RevealApproval)
 	if err != nil {
 		return a, nil, err
 	}
@@ -348,7 +348,7 @@ func resumeReadingSelection(ctx context.Context, store artifact.Store, readyPath
 		if r.FineAssets == nil || r.FineAssets.RevealApproval == nil {
 			return nil, failed
 		}
-		submitted, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, *r.FineAssets.RevealApproval, 32<<10)
+		submitted, err := readVerifiedAssetReveals(ctx, store, *r.FineAssets.RevealApproval)
 		if err != nil {
 			return nil, err
 		}

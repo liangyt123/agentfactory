@@ -314,6 +314,9 @@ func runVideoProduce(args []string) (retErr error) {
 	projectPreview := fs.Bool("project-preview-only", false, "validate and compile the source-bound project; no video encoding")
 	privateCandidate := fs.Bool("private-candidate", false, "render a private MP4 after full evidence and storyboard validation, never publish")
 	privatePlanOnly := fs.Bool("private-candidate-plan-only", false, "save a validated private storyboard checkpoint before rendering")
+	altReveal := fs.String("private-local-alternative-reveal", "", "second exact original photo approval, never a newly authored approval")
+	altRevealPin := fs.String("private-local-alternative-reveal-sha256", "", "independent digest of the original alternate photo approval")
+	altRevealCues := fs.String("private-local-alternative-reveal-cues", "", "comma-separated independently approved photo cues to select")
 	localDirector := fs.Bool("private-local-director", false, "compile the locked cue outline and verified materials without a model; private candidate only")
 	paragraphPath := fs.String("paragraph-visual-plan", "", "reviewed source-bound paragraph-to-visual handoff; required assets gate scene planning")
 	paragraphSHA := fs.String("paragraph-visual-sha256", "", "independently pinned SHA-256 of the paragraph visual plan")
@@ -384,6 +387,9 @@ func runVideoProduce(args []string) (retErr error) {
 		return errors.New("private-candidate requires a frozen autonomous pipeline, isolated local automatic decisions, and existing evidence gates")
 	}
 	directRoughcut := *reuseRough != "" && *reuseRoot != ""
+	if (*altReveal != "" || *altRevealPin != "" || *altRevealCues != "") && (!*localDirector || *altReveal == "" || *altRevealCues == "" || !canonicalEditorialHash(*altRevealPin)) {
+		return errors.New("alternate photo requires the private local director and the original independent file, pin and cue selection")
+	}
 	if *localDirector && (!*privateCandidate || *decisionMCP != "" || *decisionKind != "external" || !directRoughcut && *resumeFrom == "" ||
 		*authorProject == "" || *projectVersion != "" || *projectDB == "" || *authorTables || *readingRepairPath != "" || !*assetSceneCues || *projectCoverage == "") {
 		return errors.New("private-local-director requires only a verified roughcut, pinned coverage, approved scene material and a new separate SQLite project")
@@ -690,7 +696,7 @@ func runVideoProduce(args []string) (retErr error) {
 	var revealApproval assetRevealApproval
 	if *assetSceneCues {
 		data, readErr := readScopedAssetLocal(*assetRevealPath, 24<<10)
-		if readErr != nil || digest(data) != *assetRevealSHA || decodeNarrative(data, &revealApproval) != nil || revealApproval.Schema != assetRevealSchema {
+		if readErr != nil || digest(data) != *assetRevealSHA || decodeNarrative(data, &revealApproval) != nil || revealApproval.Schema != assetRevealSchema || revealApproval.PrivateSelection != nil {
 			return errors.New("invalid or changed image reveal approval")
 		}
 	}
@@ -948,7 +954,12 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	if *assetSceneCues {
-		revealRef, err := saveJSON(ctx, store, revealApproval)
+		var revealRef artifact.Ref
+		if *altReveal != "" {
+			revealRef, err = privatePhotoAlternate(ctx, store, *assetRevealPath, *assetRevealSHA, *altReveal, *altRevealPin, *altRevealCues)
+		} else {
+			revealRef, err = saveJSON(ctx, store, revealApproval)
+		}
 		if err != nil {
 			return err
 		}

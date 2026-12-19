@@ -37,27 +37,29 @@ func focusFrameMatches(rgb, oracle []byte, f videoingest.SemanticFocus, frame in
 		}
 		return n
 	}
-	for band, rows := range [][2]int{{5, 25}, {35, 58}} {
-		textColor := color([]string{f.Palette.Body, f.Palette.Primary}[band])
-		want, found, overlap := 0, 0, 0
-		for y := rows[0]; y < rows[1]; y++ {
-			for x := 2; x < focusW-2; x++ {
-				i := (y*focusW + x) * 3
-				ink := func(p []byte) bool { return dist(p[i:i+3], textColor) < 2*dist(p[i:i+3], bg) }
-				a, b := ink(rgb), ink(oracle)
-				if a {
-					found++
-				}
-				if b {
-					want++
-				}
-				if a && b {
-					overlap++
+	if !f.MaterialOnly {
+		for band, rows := range [][2]int{{5, 25}, {35, 58}} {
+			textColor := color([]string{f.Palette.Body, f.Palette.Primary}[band])
+			want, found, overlap := 0, 0, 0
+			for y := rows[0]; y < rows[1]; y++ {
+				for x := 2; x < focusW-2; x++ {
+					i := (y*focusW + x) * 3
+					ink := func(p []byte) bool { return dist(p[i:i+3], textColor) < 2*dist(p[i:i+3], bg) }
+					a, b := ink(rgb), ink(oracle)
+					if a {
+						found++
+					}
+					if b {
+						want++
+					}
+					if a && b {
+						overlap++
+					}
 				}
 			}
-		}
-		if want < 8 || overlap*100 < 69*want || overlap*100 < 66*found {
-			return false
+			if want < 8 || overlap*100 < 69*want || overlap*100 < 66*found {
+				return false
+			}
 		}
 	}
 	marker := 0

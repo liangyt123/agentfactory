@@ -121,7 +121,7 @@ func verifyNativeEditorialMaterials(ctx context.Context, store artifact.Store, b
 	if e.RevealApproval == nil {
 		return empty, errors.New("staged materials lack independent reveal approval")
 	}
-	a, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, *e.RevealApproval, 32<<10)
+	a, err := readVerifiedAssetReveals(ctx, store, *e.RevealApproval)
 	if err != nil {
 		return empty, err
 	}

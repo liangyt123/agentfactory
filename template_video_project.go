@@ -198,7 +198,7 @@ func checkProjectRenderWindows(ctx context.Context, store artifact.Store, p *par
 		*e.RevealApproval != project.Reveal || !sameRecipeJSON(e.CarryApproval, project.Carry) {
 		return errors.New("staged visual provenance or layout differs from the YAML project")
 	}
-	reveal, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, project.Reveal, 32<<10)
+	reveal, err := readVerifiedAssetReveals(ctx, store, project.Reveal)
 	if err != nil {
 		return err
 	}

@@ -32,7 +32,7 @@ func verifySourceEvidenceScenes(ctx context.Context, store artifact.Store, p *pa
 	if approval == nil {
 		return nil, errors.New("source evidence scenes require independent original-row approval")
 	}
-	reveal, err := readPrivateCarryJSON[assetRevealApproval](ctx, store, *approval, 32<<10)
+	reveal, err := readVerifiedAssetReveals(ctx, store, *approval)
 	if err != nil {
 		return nil, fmt.Errorf("source evidence approval: %w", err)
 	}
