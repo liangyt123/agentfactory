@@ -1,0 +1,43 @@
+# Acceptance contract: actual decoder output, not an ASR result.
+version: 1
+scope: offline_whisper_audio_preparation
+output:
+  container: RIFF/WAVE
+  encoding: pcm_s16le
+  sample_rate_hz: 16000
+  channels: 1
+  max_duration_seconds: 1800
+  visibility: app_private
+  publish: only_after_success
+cases:
+  - id: decoded_aac
+    input: p0-source.mp4
+    environment: API_30_x86_64_airplane_mode
+    action: select_video_with_system_picker_then_prepare_audio
+    expect:
+      sample_rate_hz: 16000
+      channels: 1
+      sample_width_bytes: 2
+      duration_seconds: [2.85, 3.15]
+      dominant_tone_hz: [435, 445]
+      rms: [1500, 4500]
+      source_unchanged: true
+  - id: no_audio_track
+    input: p0-silent.mp4
+    action: prepare_audio
+    expect:
+      error: "素材没有音轨"
+      previous_wave_unchanged: true
+  - id: stereo_downmix
+    input: p0-stereo.mp4
+    action: prepare_audio
+    expect:
+      channels: 1
+      sample_rate_hz: 16000
+      duration_seconds: [2.85, 3.15]
+      channel_tones_hz: [440, 880]
+      both_channels_present: true
+not_accepted_by_this_contract:
+  - speech_recognition
+  - transcript_alignment
+  - template_production

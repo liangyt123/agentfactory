@@ -5,4 +5,5 @@
     <item type="id" name="preview_status"/>
     <item type="id" name="import_subtitles"/>
     <item type="id" name="import_transcript"/>
+    <item type="id" name="prepare_audio"/>
 </resources>

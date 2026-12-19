@@ -23,11 +23,11 @@ public final class EditorActivity extends Activity {
     private LinearLayout controls;
     private FrameLayout screen;
     private TextView status;
-    private Button pick, export, reopen, subtitles, transcriptPicker;
+    private Button pick, export, reopen, subtitles, transcriptPicker, audio;
     private Uri pendingSrt;
     private VideoView player;
     private Uri input, lastExport;
-    private boolean exporting, ingesting;
+    private boolean exporting, ingesting, preparing, previewReady;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -38,6 +38,7 @@ public final class EditorActivity extends Activity {
             open.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildRootUri("com.android.providers.downloads.documents", "downloads"));
             startActivityForResult(open, PICK_VIDEO);
         });
+        audio = button(R.id.prepare_audio, "提取离线识别音频", this::prepareAudio);
         export = button(R.id.export_video, "导出到系统相册", this::export);
         reopen = button(R.id.reopen_video, "重新打开导出文件", () -> preview(lastExport, true));
         subtitles = button(R.id.import_subtitles, "选择 SRT 字幕", () -> chooseSubtitle(PICK_SRT));
@@ -56,8 +57,7 @@ public final class EditorActivity extends Activity {
         if (saved != null) lastExport = Uri.parse(saved);
         String savedInput = getPreferences(MODE_PRIVATE).getString("input_video", null);
         if (savedInput != null) input = Uri.parse(savedInput);
-        export.setEnabled(false);
-        reopen.setEnabled(lastExport != null);
+        updateControls();
         status.setText(pendingSrt == null ? "等待选择视频" : "SRT 已选，请选择配套转录 JSON");
         if (input != null) preview(input, false);
     }
@@ -121,13 +121,48 @@ public final class EditorActivity extends Activity {
         }
     }
 
+    private boolean busy() {
+        return exporting || ingesting || preparing;
+    }
+
+    private void updateControls() {
+        boolean idle = !busy();
+        pick.setEnabled(idle);
+        subtitles.setEnabled(idle);
+        transcriptPicker.setEnabled(idle && pendingSrt != null);
+        export.setEnabled(idle && input != null && previewReady);
+        audio.setEnabled(idle && input != null && previewReady);
+        reopen.setEnabled(idle && lastExport != null);
+    }
+
+    private void prepareAudio() {
+        if (input == null || busy() || !previewReady) return;
+        preparing = true;
+        Uri source = input;
+        updateControls();
+        status.setText("正在离线解码音频");
+        worker.execute(() -> {
+            String message;
+            try {
+                OfflineAudio.prepare(getApplicationContext(), source,
+                        new java.io.File(getFilesDir(), "asr-input.wav"));
+                message = "离线识别音频已就绪";
+            } catch (Exception e) {
+                message = "音频提取失败：" + e.getMessage();
+            }
+            String result = message;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                preparing = false;
+                updateControls();
+                status.setText(result);
+            });
+        });
+    }
+
     private void ingestSubtitles(Uri srt, Uri transcript) {
         ingesting = true;
-        subtitles.setEnabled(false);
-        transcriptPicker.setEnabled(false);
-        pick.setEnabled(false);
-        export.setEnabled(false);
-        reopen.setEnabled(false);
+        updateControls();
         status.setText("正在离线校验字幕");
         worker.execute(() -> {
             String message;
@@ -141,10 +176,7 @@ public final class EditorActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 ingesting = false;
-                subtitles.setEnabled(true);
-                pick.setEnabled(true);
-                export.setEnabled(input != null && !exporting && !ingesting);
-                reopen.setEnabled(lastExport != null);
+                updateControls();
                 status.setText(result);
             });
         });
@@ -154,7 +186,8 @@ public final class EditorActivity extends Activity {
         if (uri == null) return;
         if (player != null) player.stopPlayback();
         screen.removeAllViews();
-        export.setEnabled(false);
+        previewReady = false;
+        updateControls();
         status.setText("正在解码");
         VideoView current = new VideoView(this);
         player = current;
@@ -165,15 +198,17 @@ public final class EditorActivity extends Activity {
         });
         current.setOnInfoListener((mp, what, extra) -> {
             if (current == player && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                status.setText(exported ? "导出视频已出画" : "导入视频已出画");
-                export.setEnabled(input != null && !exporting && !ingesting);
+                previewReady = true;
+                if (!busy()) status.setText(exported ? "导出视频已出画" : "导入视频已出画");
+                updateControls();
             }
             return false;
         });
         current.setOnErrorListener((mp, what, extra) -> {
             if (current == player) {
-                status.setText("视频解码失败：" + what + "/" + extra);
-                export.setEnabled(false);
+                previewReady = false;
+                if (!busy()) status.setText("视频解码失败：" + what + "/" + extra);
+                updateControls();
             }
             return true;
         });
@@ -181,13 +216,9 @@ public final class EditorActivity extends Activity {
     }
 
     private void export() {
-        if (input == null || exporting) return;
+        if (input == null || busy() || !previewReady) return;
         exporting = true;
-        subtitles.setEnabled(false);
-        transcriptPicker.setEnabled(false);
-        pick.setEnabled(false);
-        export.setEnabled(false);
-        reopen.setEnabled(false);
+        updateControls();
         status.setText("正在导出");
         Uri source = input;
         worker.execute(() -> {
@@ -204,12 +235,8 @@ public final class EditorActivity extends Activity {
     private void finishExport(Uri saved, Exception error) {
         if (isDestroyed()) return;
         exporting = false;
-        subtitles.setEnabled(true);
-        transcriptPicker.setEnabled(pendingSrt != null);
-        pick.setEnabled(true);
-        export.setEnabled(input != null);
         if (saved != null) lastExport = saved;
-        reopen.setEnabled(lastExport != null);
+        updateControls();
         status.setText(error == null ? "已导出到 Movies/AgentFactory" : "导出失败：" + error.getMessage());
     }
 

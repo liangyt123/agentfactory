@@ -67,6 +67,14 @@ public final class EmulatorFlowTest {
             assertNotNull(relaunch);
             app.startActivity(relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
             awaitStatus("导入视频已出画");
+            click("prepare_audio");
+            awaitStatus("离线识别音频已就绪");
+            File wave = new File(app.getFilesDir(), "asr-input.wav");
+            assertTrue("no decoded WAV", wave.length() > 44);
+            try (InputStream original = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("p0-source.mp4");
+                 InputStream selected = resolver.openInputStream(input)) {
+                assertEquals("audio preparation changed the input document", sha(original), sha(selected));
+            }
             click("export_video");
             awaitStatus("已导出到 Movies/AgentFactory");
 
@@ -150,6 +158,31 @@ public final class EmulatorFlowTest {
                 receipt.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
+    @Test public void offlineAudioStereoAndMissingTrack() throws Exception {
+        Uri stereo = fixture("AF-P0-stereo-" + UUID.randomUUID() + ".mp4", "p0-stereo.mp4");
+        Uri silent = null;
+        File wave = new File(app.getFilesDir(), "asr-stereo.wav");
+        try {
+            long samples = OfflineAudio.prepare(app, stereo, wave);
+            assertEquals(48000, samples, 2400);
+            byte[] accepted = java.nio.file.Files.readAllBytes(wave.toPath());
+            assertEquals(44 + 2 * samples, accepted.length);
+            silent = fixture("AF-P0-silent-" + UUID.randomUUID() + ".mp4", "p0-silent.mp4");
+            try {
+                OfflineAudio.prepare(app, silent, wave);
+                fail("video with no audio track was accepted");
+            } catch (java.io.IOException expected) {
+                assertEquals("素材没有音轨", expected.getMessage());
+            }
+            assertArrayEquals("failed conversion overwrote previous WAV", accepted,
+                    java.nio.file.Files.readAllBytes(wave.toPath()));
+            assertFalse("unfinished atomic temporary WAV remains", new File(wave.getPath() + ".new").exists());
+        } finally {
+            resolver.delete(stereo, null, null);
+            if (silent != null) resolver.delete(silent, null, null);
+        }
+    }
+
     private void pickSubtitlePair(String srtName, String transcriptName) throws Exception {
         click("import_subtitles");
         chooseDocument(srtName);
@@ -222,6 +255,10 @@ public final class EmulatorFlowTest {
     }
 
     private Uri fixture(String name) throws Exception {
+        return fixture(name, "p0-source.mp4");
+    }
+
+    private Uri fixture(String name, String asset) throws Exception {
         ContentValues v = new ContentValues();
         v.put(MediaStore.Downloads.DISPLAY_NAME, name);
         v.put(MediaStore.Downloads.MIME_TYPE, "video/mp4");
@@ -229,7 +266,7 @@ public final class EmulatorFlowTest {
         v.put(MediaStore.Downloads.IS_PENDING, 1);
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
         assertNotNull(uri);
-        try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("p0-source.mp4");
+        try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(asset);
              OutputStream out = resolver.openOutputStream(uri)) { copy(in, out); }
         v.clear();
         v.put(MediaStore.Downloads.IS_PENDING, 0);

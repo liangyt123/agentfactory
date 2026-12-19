@@ -50,6 +50,8 @@ jobs:
           mkdir -p android/app/src/androidTest/assets android/results
           command -v ffmpeg || { sudo apt-get -q update && sudo apt-get -q install -y ffmpeg; }
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x240:rate=15 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 3 -c:v libx264 -preset veryfast -profile:v baseline -bf 0 -g 15 -pix_fmt yuv420p -c:a aac -avoid_negative_ts make_zero -movflags +faststart android/app/src/androidTest/assets/p0-source.mp4
+          ffmpeg -hide_banner -loglevel error -i android/app/src/androidTest/assets/p0-source.mp4 -map 0:v:0 -c:v copy -an android/app/src/androidTest/assets/p0-silent.mp4
+          ffmpeg -hide_banner -loglevel error -i android/app/src/androidTest/assets/p0-source.mp4 -f lavfi -i sine=frequency=440:sample_rate=48000 -f lavfi -i sine=frequency=880:sample_rate=48000 -filter_complex '[1:a][2:a]amerge=inputs=2[a]' -map 0:v:0 -map '[a]' -c:v copy -c:a aac -t 3 android/app/src/androidTest/assets/p0-stereo.mp4
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 2>&1 | tee -a android/results/sdk.log
           gradle -p android :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --console=plain 2>&1 | tee android/results/build.log
       - name: Record the actual installed-code APK entries
