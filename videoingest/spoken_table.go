@@ -18,6 +18,7 @@ import (
 // Original source pixels remain evidence; they are not the product artwork.
 type SourceTable struct {
 	LedgerPalette *templaterules.Palette `json:"ledger_palette,omitempty"`
+	LedgerSource  string                 `json:"ledger_source_lead,omitempty"`
 
 	LeadUntil int64 `json:"lead_until_exclusive,omitempty"`
 
@@ -48,6 +49,7 @@ type TableState struct {
 	Context    string
 	SVG        string
 	Ledger     bool
+	LedgerLead bool
 }
 
 func SourceTableBox() SceneBox { return SceneBox{X: 48, Y: 42, W: 624, H: 325} }
@@ -57,6 +59,9 @@ func (s TableState) Box() SceneBox {
 		b.Y, b.H = 565, 322
 		if s.Asset == 0 {
 			b.H = 86
+			if s.LedgerLead {
+				b.H = 132
+			}
 		}
 		return b
 	}
@@ -97,6 +102,9 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 			return nil, errors.New("invalid table interval, title or size")
 		}
 		ledger := t.LedgerPalette != nil
+		if t.LedgerSource != "" && (!ledger || t.LeadUntil <= t.Open || t.LeadUntil > t.Rows[0].Reveal) {
+			return nil, errors.New("native source lead must precede the admitted exact row")
+		}
 		if ledger && (!t.LedgerPalette.Safe() || len(t.Rows) != 1 || t.Opening != nil || t.Context != nil) {
 			return nil, errors.New("phone ledger needs one exact document row and a verified template palette")
 		}
@@ -107,7 +115,8 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 				if len(docs) != 0 {
 					d = docs[len(docs)-1]
 				}
-				s.SVG = phoneLedgerSVG(t.Title, d, *t.LedgerPalette)
+				s.LedgerLead = d == nil && t.LedgerSource != ""
+				s.SVG = phoneLedgerSVG(t.Title, d, *t.LedgerPalette, t.LedgerSource)
 			} else {
 				s.SVG = tableSVG(t.Title, len(t.Rows), docs, publisher, period)
 			}
@@ -135,6 +144,9 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 			w := privateImageRangeAt(p, r.Asset, r.Reveal, r.Until)
 			if seen[r.Asset] || w.EvidenceScene == nil || w.EvidenceScene.Validate() != nil || w.ExhibitInset || r.Asset < 1 || r.Asset > len(p.Assets) || r.Reveal < start || r.Until <= r.Reveal || r.Until > p.Frames {
 				return nil, errors.New("table row needs exact verified source scene and cue range")
+			}
+			if len(docs) == 0 && t.LedgerSource != "" && t.LedgerSource != w.EvidenceScene.Source {
+				return nil, errors.New("native ledger lead differs from the exact original verified source")
 			}
 			if len(docs) == 0 && t.Context != nil {
 				lead := t.Context
@@ -265,11 +277,14 @@ func tableSVG(title string, n int, docs []*SourceEvidenceScene, publisher, perio
 // A deliberately spare native ledger: the speaker remains full-bleed above a
 // fixed lower reading area, and issuer/qualification are not tiny footnotes
 // to a pasted report. The exact isolated source value fills the right cell.
-func phoneLedgerSVG(title string, d *SourceEvidenceScene, palette templaterules.Palette) string {
+func phoneLedgerSVG(title string, d *SourceEvidenceScene, palette templaterules.Palette, earlySource string) string {
 	var b strings.Builder
 	h := 300
 	if d == nil {
 		h = 80
+		if earlySource != "" {
+			h = 122
+		}
 	}
 	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="576" height="%[1]d" viewBox="0 0 576 %[1]d" font-family="Noto Sans CJK SC,sans-serif"><rect width="576" height="%[1]d" rx="14" fill="%[2]s"/><path d="M22 15v35" stroke="%[3]s" stroke-width="4"/>`, h, palette.Background, palette.Accent)
 	label := func(x, y, px, weight int, color, value string, width int) {
@@ -301,8 +316,10 @@ func phoneLedgerSVG(title string, d *SourceEvidenceScene, palette templaterules.
 		if d.Job == EvidenceCompare {
 			period = d.PriorPeriod + " → " + period
 		}
-		label(27, 218, 27, 510, palette.Primary, period + " · " + d.Context, 522)
+		label(27, 218, 27, 510, palette.Primary, period+" · "+d.Context, 522)
 		label(27, 273, 25, 500, palette.Body, d.Source, 522)
+	} else if earlySource != "" {
+		label(27, 94, 25, 500, palette.Body, earlySource, 522)
 	}
 	b.WriteString("</svg>")
 	return b.String()

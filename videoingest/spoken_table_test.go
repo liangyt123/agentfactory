@@ -92,11 +92,15 @@ func TestPhoneLedgerRetainsExactSourceAndHoldsNumbersUntilDisclosure(t *testing.
 	p := templaterules.Palette{Background: "#102028", Primary: "#FFFFFF", Body: "#EAF2EF", Accent: "#97E8CF"}
 	e := SourceEvidenceScene{Job: EvidenceForward, Title: "Sample Industry", Source: "Sample release p. 7", Period: "FY48–49",
 		Value: "about 31%", Context: "illustrative target, not actual", Metric: "operating margin"}
-	before, after := phoneLedgerSVG("Sample Industry", nil, p), phoneLedgerSVG("Sample Industry", &e, p)
+	before, after := phoneLedgerSVG("Sample Industry", nil, p, ""), phoneLedgerSVG("Sample Industry", &e, p, "")
 	for _, x := range []string{e.Value, e.Context, e.Metric, e.Source, e.Period} {
 		if strings.Contains(before, x) || !strings.Contains(after, x) || strings.Contains(after, "data:image") {
 			t.Fatalf("row lost verified copy, showed it early, or rendered a screenshot: %q", x)
 		}
+	}
+	leadSVG := phoneLedgerSVG("Sample Industry", nil, p, e.Source)
+	if !strings.Contains(leadSVG, e.Source) || strings.Contains(leadSVG, e.Value) || strings.Contains(leadSVG, e.Period) {
+		t.Fatal("measured attribution lead may not publish its future row")
 	}
 	lead := (TableState{Ledger: true}).Box()
 	value := (TableState{Asset: 1, Ledger: true}).Box()

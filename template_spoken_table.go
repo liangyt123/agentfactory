@@ -193,7 +193,19 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 				return nil, err
 			}
 			if localLedger {
-				if err := validatePhoneLedgerReading(m, d, t.Title, displays, t.Open); err != nil {
+				// The spoken issuer introduces attribution, not an early report
+				// value. Only independently bound non-claim bibliographic copy can
+				// earn its own measured lead; otherwise charge its late reading.
+				q := edit.Captions[*g.Intro]
+				if lead, ok := clock.window(*g.Intro, t.Title, q.StartFrame, q.EndFrame); ok && lead.First < w.Start {
+					t.Open = lead.First
+					need := 20 + 2*(readingUnits(t.Title)+readingUnits(d.Source))
+					if safeLedgerAttribution(d) && w.Start-t.Open >= need {
+						t.LedgerSource = d.Source
+						t.LeadUntil = min(w.Start, t.Open+need+8)
+					}
+				}
+				if err := validatePhoneLedgerReading(m, d, t.Title, displays, t.Open, t.LeadUntil, t.LedgerSource != ""); err != nil {
 					return nil, fmt.Errorf("cue %d: %w", k, err)
 				}
 			} else if err := validateSourceReading(m, d, displays); err != nil {
@@ -226,7 +238,7 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 		}
 		// The neutral header has its own lifetime. A later number is not a
 		// reason to park an empty ledger over several seconds of narration.
-		if t.Rows[0].Reveal > t.Open {
+		if t.Rows[0].Reveal > t.Open && t.LeadUntil == 0 {
 			t.LeadUntil = min(t.Rows[0].Reveal, edit.Captions[*g.Intro].EndFrame, t.Open+24+4*readingUnits(t.Title))
 		}
 		out = append(out, t)
@@ -240,12 +252,23 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 // The authored ledger uses separate, fixed bands: it does not repeat the old
 // documentary title/metadata. A readable neutral title can be preintroduced;
 // this never buys time for the late value or changes its required cue.
-func validatePhoneLedgerReading(m audienceMoment, d videoingest.SourceEvidenceScene, title string, captions []videoingest.DisplayCaption, opening int64) error {
+func safeLedgerAttribution(d videoingest.SourceEvidenceScene) bool {
+	return d.Source != "" && !strings.ContainsAny(d.Source, "%％$¥€") &&
+		(d.Value == "" || !strings.Contains(d.Source, d.Value)) &&
+		(d.Period == "" || !strings.Contains(d.Source, d.Period)) &&
+		(d.Context == "" || !strings.Contains(d.Source, d.Context))
+}
+
+func validatePhoneLedgerReading(m audienceMoment, d videoingest.SourceEvidenceScene, title string, captions []videoingest.DisplayCaption, opening, leadUntil int64, attributionRead bool) error {
 	w := m.ProjectProof.Window
 	start, end := *w.Ready, *w.Until
 	fields := []string{d.Metric, d.Value, d.Period, d.Context}
-	if start-opening < 24+4*readingUnits(title) {
-		fields = append(fields, title)
+	lead := min(start, leadUntil) - opening
+	if !attributionRead || lead < 20+2*(readingUnits(title)+readingUnits(d.Source)) {
+		fields = append(fields, d.Source)
+		if lead < 24+4*readingUnits(title) {
+			fields = append(fields, title)
+		}
 	}
 	if d.Job == videoingest.EvidenceCompare {
 		fields = append(fields, d.PriorPeriod, fmt.Sprint(d.PriorTenths), fmt.Sprint(d.CurrentTenths), d.ComparisonChange())

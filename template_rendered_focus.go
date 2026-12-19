@@ -138,7 +138,10 @@ func verifyRenderedFocus(ctx context.Context, path string, p videoingest.Editing
 		}
 		// Exact local geometry after scaling the delivered movie to phone size.
 		left, right := max(int64(0), f.Start-1), min(p.Frames, r.End+1)
-		filter := fmt.Sprintf("select='between(n,%d,%d)',scale=360:640:flags=area,crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", left, right-1, box.W/2, box.H/2, box.X/2, box.Y/2, focusW, focusH)
+		filter := fmt.Sprintf("select='between(n,%d,%d)',scale=360:640:flags=area,crop=%d:%d:%d:%d,format=rgb24", left, right-1, focusW, focusH, box.X/2, box.Y/2)
+		if f.Integrated {
+			filter = fmt.Sprintf("select='between(n,%d,%d)',scale=360:640:flags=area,crop=%d:%d:%d:%d,scale=%d:%d:flags=area,format=rgb24", left, right-1, box.W/2, box.H/2, box.X/2, box.Y/2, focusW, focusH)
+		}
 		cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-threads", "2", "-i", path, "-an", "-sn", "-dn", "-map", "0:v:0", "-filter_threads", "1", "-vf", filter, "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1")
 		out, err := cmd.StdoutPipe()
 		if err != nil {

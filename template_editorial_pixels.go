@@ -59,7 +59,7 @@ func verifyEditorialImagePixels(ctx context.Context, path string, plan videoinge
 			}
 			g := tableGroups[key]
 			if g == nil {
-				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0 && !s.Ledger, verifyLedgerWords: s.Asset != 0 && s.Ledger, absent: absent, foreground: s.Context == "opening_title"}
+				g = &editorialPixelCheck{box: key.box, verifyTableRows: s.Asset != 0 && !s.Ledger, verifyLedgerWords: s.Asset != 0 && s.Ledger, verifyLedgerLead: s.LedgerLead, absent: absent, foreground: s.Context == "opening_title"}
 				tableGroups[key] = g
 			}
 			g.refs = append(g.refs, ref)
@@ -96,6 +96,7 @@ type editorialPixelCheck struct {
 	absent, foreground bool
 	verifyTableRows    bool
 	verifyLedgerWords  bool
+	verifyLedgerLead   bool
 	phonePublisher     bool
 	box                videoingest.SceneBox
 	ranges             []videoingest.PrivateImageRange
@@ -215,7 +216,10 @@ func (c editorialPixelCheck) decodedFrames(in io.Reader) error {
 				visible = visible && publisherWordPixels(pixels, refs[i])
 			}
 			if c.verifyLedgerWords {
-				visible = visible && ledgerWordBands(pixels, refs[i])
+				visible = visible && ledgerWordBands(pixels, refs[i], false)
+			}
+			if c.verifyLedgerLead {
+				visible = visible && ledgerWordBands(pixels, refs[i], true)
 			}
 			if c.absent {
 				if visible {
@@ -237,9 +241,13 @@ func (c editorialPixelCheck) decodedFrames(in io.Reader) error {
 
 // Value and period/qualification have independent expected glyph evidence.
 // A blank or covered value cannot pass on the strength of the large panel.
-func ledgerWordBands(actual, expected []byte) bool {
+func ledgerWordBands(actual, expected []byte, lead bool) bool {
 	ink := func(p []byte, i int) bool { return (int(p[i])+2*int(p[i+1])+int(p[i+2]))/4 > 130 }
-	for _, b := range [][4]int{{6, 67, 23, 39}, {76, 140, 24, 41}, {6, 139, 43, 59}, {6, 139, 58, 72}} {
+	bands := [][4]int{{6, 67, 23, 39}, {76, 140, 24, 41}, {6, 139, 43, 59}, {6, 139, 58, 72}}
+	if lead {
+		bands = [][4]int{{6, 139, 14, 34}, {6, 139, 43, 61}}
+	}
+	for _, b := range bands {
 		want, found, both := 0, 0, 0
 		for y := b[2]; y < b[3]; y++ {
 			for x := b[0]; x < b[1]; x++ {
