@@ -50,7 +50,7 @@ agentfactory video-private-candidate-resume -prior <planning-dir> \
   -hf-executable <absolute-node> -hf-entry <absolute-hyperframes-entry>
 ```
 
-The resume command checks the selected template, original caption review, roughcut audio receipt, registered YAML (when used), exact material and scene locks; it does not rerun ASR or solicit a decision. Keep approval flags for any recorded BGM. Optional private comparison uses the exact plan pin and emitted `private_render_checkpoint_sha256`, the selected template's private enrolled witnesses, and the isolated local Qwen worker:
+The resume command checks the selected template, original caption review, roughcut audio receipt, registered YAML (when used), exact material and scene locks; it does not rerun ASR or solicit a decision. Keep approval flags for any recorded BGM. If a render already completed, pass its original `-render-run` and `-render-checkpoint-sha256` to recover those exact verified bytes without re-encoding. Optional private comparison uses the exact plan pin and emitted `private_render_checkpoint_sha256`, the selected template's private enrolled witnesses, and the isolated local Qwen worker:
 
 ```sh
 agentfactory video-private-candidate-review -prior <planning-dir> -checkpoint-sha256 <plan-pin> \

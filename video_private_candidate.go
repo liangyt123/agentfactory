@@ -152,19 +152,22 @@ func renderPrivateCandidate(ctx context.Context, store artifact.Store, res produ
 	if err != nil {
 		return empty, err
 	}
-	if _, err := fullPhoneDecode(ctx, path, r.Receipt.VideoSHA256, r.Receipt.VideoFrames); err != nil {
-		return empty, err
-	}
-	dst := filepath.Join(res.OutputRoot, privateCandidateMediaFile)
-	if err := copyAcceptedVideoVerified(path, dst, r.Receipt.VideoSHA256); err != nil {
-		return empty, err
-	}
 	result := privateCandidateRender{Schema: "agentfactory.private-candidate-render/v1", PlanSHA: planSHA,
 		Render: ref, VideoSHA: r.Receipt.VideoSHA256, Frames: r.Receipt.VideoFrames}
-	if err := writeDecision(filepath.Join(res.OutputRoot, privateCandidateRenderFile), result); err != nil {
+	if err := archivePrivateCandidateMedia(ctx, res.OutputRoot, path, result); err != nil {
 		return empty, err
 	}
 	return result, nil
+}
+
+func archivePrivateCandidateMedia(ctx context.Context, root, path string, r privateCandidateRender) error {
+	if _, err := fullPhoneDecode(ctx, path, r.VideoSHA, r.Frames); err != nil {
+		return err
+	}
+	if err := writeDecision(filepath.Join(root, privateCandidateRenderFile), r); err != nil {
+		return err
+	}
+	return copyAcceptedVideoVerified(path, filepath.Join(root, privateCandidateMediaFile), r.VideoSHA)
 }
 
 func runPrivateCandidateResume(args []string, out io.Writer) error {
@@ -172,6 +175,8 @@ func runPrivateCandidateResume(args []string, out io.Writer) error {
 	bgm := addBGMFlags(fs)
 	prior := fs.String("prior", "", "private run directory containing the complete pinned storyboard checkpoint")
 	check := fs.String("checkpoint-sha256", "", "exact announced checkpoint digest")
+	renderRun := fs.String("render-run", "", "existing private structurally verified render directory (no re-encoding)")
+	renderPin := fs.String("render-checkpoint-sha256", "", "exact checkpoint of the existing private render")
 	root := fs.String("output", "", "new private output directory")
 	ruleDB := fs.String("template-rule-db", "", "original frozen SQLite release")
 	projectDB := fs.String("project-db", "", "original authoritative target YAML project SQLite, if applicable")
@@ -181,8 +186,9 @@ func runPrivateCandidateResume(args []string, out io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || !filepath.IsAbs(*prior) || !filepath.IsAbs(*root) || !filepath.IsAbs(*hf) || !filepath.IsAbs(*entry) ||
-		*cas == "" || *ruleDB == "" || !canonicalEditorialHash(*check) || !isolatedReviewNetwork() {
+	if fs.NArg() != 0 || !filepath.IsAbs(*prior) || !filepath.IsAbs(*root) ||
+		(*renderRun == "" && (!filepath.IsAbs(*hf) || !filepath.IsAbs(*entry) || *renderPin != "")) ||
+		(*renderRun != "" && (!filepath.IsAbs(*renderRun) || !canonicalEditorialHash(*renderPin))) || *cas == "" || *ruleDB == "" || !canonicalEditorialHash(*check) || !isolatedReviewNetwork() {
 		return errors.New("private resume requires an isolated runtime, pinned private checkpoint, exact frozen SQLite and fresh absolute output")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
@@ -213,6 +219,13 @@ func runPrivateCandidateResume(args []string, out io.Writer) error {
 	}
 	if err := os.Mkdir(*root, 0700); err != nil {
 		return err
+	}
+	if *renderRun != "" {
+		r, err := restorePrivateCandidateMedia(ctx, store, c, *check, roots, *renderRun, *renderPin, *root)
+		if err != nil {
+			return err
+		}
+		return emitPrivateCandidate(out, r, *root)
 	}
 	res := productionResources{OutputRoot: *root, MediaRoots: roots, TemplateRule: &c.Rule, SourceOnlyCaptions: true,
 		HFExecutable: *hf, HFEntry: *entry, BGM: music}
@@ -299,4 +312,41 @@ func rememberPrivateCandidateStart(root, prior string, state privateCandidateSta
 		}
 	}
 	return continued, writeDecision(filepath.Join(root, file), state)
+}
+
+func restorePrivateCandidateMedia(ctx context.Context, store artifact.Store, c privateCandidatePlan, planPin string, roots []string, previous, renderPin, output string) (privateCandidateRender, error) {
+	var empty privateCandidateRender
+	raw, err := readVideoResumeFile(filepath.Join(previous, privateCandidateRenderFile))
+	var r privateCandidateRender
+	if err != nil || digest(raw) != renderPin || decodeDecision(raw, &r) != nil || r.Schema != "agentfactory.private-candidate-render/v1" ||
+		r.PlanSHA != planPin || !canonicalEditorialHash(r.VideoSHA) || r.Frames <= 0 {
+		return empty, errors.New("private render checkpoint changed")
+	}
+	record, err := verifyPrivateCandidatePlan(ctx, store, c, roots)
+	if err != nil {
+		return empty, err
+	}
+	receipt, err := artifact.ReadJSON[hfRenderRecord](ctx, store, r.Render, maxArtifact)
+	if err != nil || receipt.Plan != c.Plan || receipt.Receipt.VideoSHA256 != r.VideoSHA ||
+		receipt.Receipt.VideoFrames != r.Frames || receipt.Receipt.Status != "rendered_structural_checks_passed" {
+		return empty, errors.New("saved private render differs from the actual production receipt")
+	}
+	if c.Audio != "" && (receipt.Receipt.Music == nil || receipt.Receipt.Music.ApprovalSHA != c.Audio ||
+		!receipt.Receipt.Music.Validate(r.VideoSHA, r.Frames)) {
+		return empty, errors.New("saved private render lost the approved music node")
+	}
+	if err := verifyHFOutputBinding(ctx, store, c.Plan, record, receipt); err != nil {
+		return empty, err
+	}
+	path, err := containedMediaPath(previous, privateCandidateMediaFile)
+	if err != nil {
+		path, err = containedMediaPath(previous, filepath.Join(filepath.FromSlash(receipt.Directory), "final.mp4"))
+		if err != nil {
+			return empty, err
+		}
+	}
+	if err := archivePrivateCandidateMedia(ctx, output, path, r); err != nil {
+		return empty, err
+	}
+	return r, nil
 }
