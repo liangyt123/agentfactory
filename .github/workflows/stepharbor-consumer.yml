@@ -7,7 +7,48 @@ permissions:
   contents: read
 jobs:
   quality:
-    uses: liangyt123/stepharbor/.github/workflows/consumer-ci.yml@d03af54007cc8809ce0c22abe1924f322ee511e3
-    with:
-      cgo: false
-      race: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOWORK: "off"
+      CGO_ENABLED: "0"
+      RACE: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      # The shared workflow has no runner-setup input. Use its exact pinned
+      # CLI and checks; real decoded-media tests need the tools in this job.
+      - name: Install and verify the media toolchain
+        run: |
+          command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version
+          ffprobe -version
+      - name: Install CLI at the consumer's pinned framework version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RACE" == true && "$CGO_ENABLED" != 1 ]]; then
+            echo 'Race tests require cgo: true' >&2
+            exit 1
+          fi
+          module=github.com/liangyt123/stepharbor
+          version=$(go list -mod=readonly -m -f '{{.Version}}' "$module")
+          replacement=$(go list -mod=readonly -m -f '{{if .Replace}}replaced{{end}}' "$module")
+          if [[ -n "$replacement" || ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
+            echo 'Consumer must pin a published StepHarbor version without replace' >&2
+            exit 1
+          fi
+          CGO_ENABLED=0 GOBIN="$RUNNER_TEMP/stepharbor-bin" go install "$module/cmd/stepharbor@$version"
+      - name: Run shared consumer quality checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$RACE" == true ]]; then args+=(--race); fi
+          "$RUNNER_TEMP/stepharbor-bin/stepharbor" check "${args[@]}"
+          git diff --exit-code -- go.mod go.sum
