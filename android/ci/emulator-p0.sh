@@ -37,6 +37,10 @@ timeout 240 adb shell am instrument -w -r -e class "$pkg.EmulatorFlowTest" "$pkg
 # am instrument can exit zero with failed, ignored or undiscovered tests.
 grep -Exq 'OK \(4 tests\)' results/instrumentation.txt
 grep -Fxq 'INSTRUMENTATION_CODE: -1' results/instrumentation.txt
+adb shell am force-stop "$pkg"
+timeout 120 adb shell am instrument -w -r -e class "$pkg.TemplateRelaunchTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee results/instrumentation-relaunch.txt
+grep -Exq 'OK \(1 test\)' results/instrumentation-relaunch.txt
+grep -Fxq 'INSTRUMENTATION_CODE: -1' results/instrumentation-relaunch.txt
 adb exec-out run-as "$pkg" cat files/p0-receipt.json >results/device-receipt.json
 adb exec-out run-as "$pkg" cat files/p0-export.mp4 >results/export.mp4
 python3 ci/verify-export.py app/src/androidTest/assets/p0-source.mp4 results/export.mp4 | tee results/host-verification.json
@@ -47,3 +51,7 @@ adb exec-out run-as "$pkg" cat files/asr-input.wav >results/asr-input.wav
 adb exec-out run-as "$pkg" cat files/asr-stereo.wav >results/asr-stereo.wav
 python3 ci/verify-asr-audio.py results/asr-input.wav results/asr-stereo.wav | tee results/asr-audio-verification.json
 adb exec-out run-as "$pkg" cat files/template-preflight.json >results/template-preflight.json
+job=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["job"])' results/template-preflight.json)
+[[ $job =~ ^job-[0-9]+$ ]]
+adb exec-out run-as "$pkg" cat "files/template-preflights/$job/source-asr.wav" >results/template-source-asr.wav
+python3 ci/verify-asr-audio.py --job app/src/androidTest/assets/p0-source.mp4 results/template-preflight.json results/template-source-asr.wav | tee results/template-audio-verification.json

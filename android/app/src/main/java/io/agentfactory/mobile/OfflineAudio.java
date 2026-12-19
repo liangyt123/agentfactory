@@ -9,18 +9,22 @@ import android.net.Uri;
 import android.os.SystemClock;
 import android.util.AtomicFile;
 import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 
 /** Decode the selected document to bounded, time-aligned mono PCM for offline ASR. */
 final class OfflineAudio {
     static final int SAMPLE_RATE = 16000;
     private static final int MAX_SECONDS = 1800;
     private static final long MAX_SAMPLES = (long) SAMPLE_RATE * MAX_SECONDS;
+    static final long MAX_WAV_BYTES = 44 + 2 * MAX_SAMPLES;
     private static final long STALL_MS = 20_000;
     private static final long TIMEOUT_MS = 300_000;
 
@@ -144,6 +148,19 @@ final class OfflineAudio {
             } finally {
                 extractor.release();
             }
+        }
+    }
+
+    static void verify(File wave, long samples) throws IOException {
+        if (samples < 1 || samples > MAX_SAMPLES || wave.length() != 44 + 2 * samples) {
+            throw new IOException("已保存的识别音频长度异常");
+        }
+        byte[] actual = new byte[44];
+        try (DataInputStream input = new DataInputStream(new FileInputStream(wave))) {
+            input.readFully(actual);
+        }
+        if (!Arrays.equals(actual, header(samples))) {
+            throw new IOException("已保存的识别音频不是 16 kHz 单声道 PCM16");
         }
     }
 

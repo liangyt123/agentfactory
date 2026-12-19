@@ -26,12 +26,15 @@ public final class TemplateActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private EditText pinField;
     private Spinner versions;
-    private Button importRelease, prepare, cancel;
+    private Button importRelease, prepare, resume, cancel;
     private TextView status;
     private Uri source;
     private Future<?> current;
+    private TemplatePreparation.CommitGate currentGate;
+    private boolean stopAfterCommit;
     private int generation;
     private TemplatePreparation.Catalog library;
+    private JSONObject checkpoint;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -56,19 +59,32 @@ public final class TemplateActivity extends Activity {
         versions = new Spinner(this);
         versions.setId(R.id.template_versions);
         layout.addView(versions);
-        prepare = button(layout, R.id.prepare_template_job, "校验模板和口播", this::prepare);
+        prepare = button(layout, R.id.prepare_template_job, "开始模板与音频准备", this::prepare);
+        resume = button(layout, R.id.resume_template_audio, "继续上次任务的音频准备", this::resumeAudio);
         cancel = button(layout, R.id.cancel_template_job, "取消当前准备", this::cancel);
         status = new TextView(this);
         status.setId(R.id.template_status);
         layout.addView(status);
         setContentView(layout);
-        begin("正在读取本机模板任务", () -> {
+        begin("正在读取本机模板任务", gate -> {
             TemplatePreparation.Catalog restored = TemplatePreparation.restoreRelease(getApplicationContext());
-            JSONObject last = TemplatePreparation.last(getApplicationContext());
+            JSONObject last = null;
+            String failure = null;
+            try {
+                last = TemplatePreparation.last(getApplicationContext());
+            } catch (InterruptedException cancelled) {
+                throw cancelled;
+            } catch (Exception e) {
+                failure = e.getMessage();
+            }
+            JSONObject saved = last;
+            String error = failure;
             return () -> {
                 if (restored != null) installCatalog(restored);
-                status.setText(last == null ? (restored == null ? "请选择冻结模板库" : "请选择模板版本")
-                        : "上次预检：" + status(last));
+                checkpoint = saved;
+                if (error != null) status.setText("预检未通过：" + error);
+                else status.setText(saved == null ? (restored == null ? "请选择冻结模板库" : "请选择模板版本")
+                        : "上次任务：" + status(saved));
             };
         });
     }
@@ -98,8 +114,8 @@ public final class TemplateActivity extends Activity {
         if (request != PICK_RELEASE || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri selected = data.getData();
         String pin = pinField.getText().toString().trim();
-        begin("正在校验发布库的 YAML 规则", () -> {
-            TemplatePreparation.Catalog opened = TemplatePreparation.importRelease(getApplicationContext(), selected, pin);
+        begin("正在校验发布库的 YAML 规则", gate -> {
+            TemplatePreparation.Catalog opened = TemplatePreparation.importRelease(getApplicationContext(), selected, pin, gate);
             return () -> {
                 installCatalog(opened);
                 status.setText("模板库已验证，请选择版本");
@@ -124,27 +140,50 @@ public final class TemplateActivity extends Activity {
         int chosen = versions.getSelectedItemPosition();
         if (library == null || chosen < 0 || source == null) return;
         TemplatePreparation.Catalog selected = library;
-        begin("正在绑定口播并运行 Go 模板验证节点", () -> {
-            JSONObject receipt = TemplatePreparation.prepare(getApplicationContext(), selected, chosen, source);
-            return () -> status.setText(status(receipt));
+        Uri chosenSource = source;
+        begin("正在绑定口播并运行 Go 模板验证节点", gate -> {
+            JSONObject receipt = TemplatePreparation.prepare(getApplicationContext(), selected, chosen, chosenSource, gate);
+            return () -> {
+                checkpoint = receipt;
+                if (stopAfterCommit) status.setText(status(receipt));
+                else resumeAudio();
+            };
+        });
+    }
+
+    private void resumeAudio() {
+        if (checkpoint == null || !TemplatePreparation.TEMPLATE_VERIFIED.equals(checkpoint.optString("stage"))) return;
+        String job = checkpoint.optString("job");
+        begin("模板与口播已校验，正在提取同一原片的离线识别音频", gate -> {
+            JSONObject receipt = TemplatePreparation.prepareAudio(getApplicationContext(), job, gate);
+            return () -> {
+                checkpoint = receipt;
+                status.setText(status(receipt));
+            };
         });
     }
 
     private static String status(JSONObject result) {
-        return "模板与口播已校验：" + result.optString("template")
-                + "。尚缺本机转写和渲染，未生成成片。";
+        String template = result.optString("template");
+        if (TemplatePreparation.AUDIO_VERIFIED.equals(result.optString("stage"))) {
+            return "模板与口播的离线识别音频已就绪：" + template + "。尚未转写或渲染，未生成成片。";
+        }
+        return "模板与口播已校验：" + template + "。同一原片的离线识别音频尚未就绪。";
     }
 
-    private interface Task { Runnable execute() throws Exception; }
+    private interface Task { Runnable execute(TemplatePreparation.CommitGate gate) throws Exception; }
 
     private void begin(String stage, Task task) {
         if (current != null) return;
         int id = ++generation;
+        TemplatePreparation.CommitGate gate = new TemplatePreparation.CommitGate();
+        currentGate = gate;
+        stopAfterCommit = false;
         status.setText(stage);
         current = worker.submit(() -> {
             Runnable outcome;
             try {
-                outcome = task.execute();
+                outcome = task.execute(gate);
             } catch (Exception e) {
                 outcome = () -> status.setText("预检未通过：" + e.getMessage());
             }
@@ -152,6 +191,7 @@ public final class TemplateActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed() || id != generation) return;
                 current = null;
+                currentGate = null;
                 result.run();
                 controls();
             });
@@ -160,12 +200,17 @@ public final class TemplateActivity extends Activity {
     }
 
     private void cancel() {
-        generation++;
-        if (current != null) {
-            current.cancel(true);
-            current = null;
+        if (current == null) return;
+        if (!currentGate.cancel()) {
+            stopAfterCommit = true;
+            status.setText("已验证的阶段正在保存，不会开启后续步骤");
+            return;
         }
-        status.setText("已停止当前准备；已保存的原片与历史预检不变");
+        generation++;
+        current.cancel(true);
+        current = null;
+        currentGate = null;
+        status.setText("已取消当前准备；已保存的原片与任务阶段不变");
         controls();
     }
 
@@ -175,12 +220,14 @@ public final class TemplateActivity extends Activity {
         importRelease.setEnabled(idle);
         versions.setEnabled(idle && library != null);
         prepare.setEnabled(idle && library != null && source != null);
+        resume.setVisibility(idle && checkpoint != null
+                && TemplatePreparation.TEMPLATE_VERIFIED.equals(checkpoint.optString("stage")) ? View.VISIBLE : View.GONE);
         cancel.setVisibility(idle ? View.GONE : View.VISIBLE);
     }
 
     @Override protected void onDestroy() {
-        if (current != null) current.cancel(true);
-        worker.shutdownNow();
+        if (current != null && currentGate.cancel()) current.cancel(true);
+        worker.shutdown();
         super.onDestroy();
     }
 }

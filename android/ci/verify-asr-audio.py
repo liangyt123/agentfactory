@@ -1,9 +1,11 @@
 """Independently inspect decoded device PCM, not just the Activity success state."""
+import hashlib
 import json
 import math
 import struct
 import sys
 import wave
+from pathlib import Path
 
 
 def verify(path, frequencies):
@@ -30,11 +32,35 @@ def verify(path, frequencies):
     crossings = sum(a <= 0 < b for a, b in zip(segment, segment[1:]))
     if len(frequencies) == 1 and not 435 <= crossings <= 445:
         raise ValueError(f"{path}: wrong tone frequency: {crossings}")
-    return {"sample_rate_hz": 16000, "channels": 1, "duration_s": frames / 16000,
+    return {"sample_rate_hz": 16000, "channels": 1, "samples": frames, "duration_s": frames / 16000,
             "rms": round(rms, 2), "tone_amplitudes": magnitudes, "positive_zero_crossings": crossings}
 
 
+def verify_job(source, receipt, output):
+    record = json.loads(Path(receipt).read_text(encoding="utf-8"))
+    proof = record["source_audio"]
+    actual_source = hashlib.sha256(Path(source).read_bytes()).hexdigest()
+    actual_wave = hashlib.sha256(Path(output).read_bytes()).hexdigest()
+    decoded = verify(output, [440])
+    if (record["stage"] != "source_pcm_verified"
+            or record["status"] != "blocked_native_transcription_rendering"
+            or "final_video" in record
+            or record["source_sha256"] != actual_source
+            or proof["source_sha256"] != actual_source
+            or proof["sha256"] != actual_wave
+            or proof["samples"] != decoded["samples"]
+            or proof["sample_rate_hz"] != decoded["sample_rate_hz"]
+            or proof["channels"] != decoded["channels"]
+            or proof["bits_per_sample"] != 16):
+        raise ValueError("saved per-job audio is not bound to the verified source and actual PCM")
+    return {"job": record["job"], "source_sha256": actual_source,
+            "pcm_sha256": actual_wave, "decoded": decoded}
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 5 and sys.argv[1] == "--job":
+        print(json.dumps(verify_job(*sys.argv[2:]), indent=2))
+        raise SystemExit(0)
     if len(sys.argv) != 3:
         raise SystemExit("usage: verify-asr-audio.py mono.wav stereo-downmix.wav")
     print(json.dumps({"mono": verify(sys.argv[1], [440]),

@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.util.AtomicFile;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -16,10 +17,15 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 final class TemplatePreparation {
     static final String BLOCKED = "blocked_native_transcription_rendering";
+    static final String TEMPLATE_VERIFIED = "template_and_source_verified";
+    static final String AUDIO_VERIFIED = "source_pcm_verified";
+    private static final String AUDIO_FILE = "source-asr.wav";
     private static final long DB_LIMIT = 32L << 20;
     private static final long SOURCE_LIMIT = 512L << 20;
 
@@ -40,7 +46,23 @@ final class TemplatePreparation {
 
     private TemplatePreparation() {}
 
-    static Catalog importRelease(Context ctx, Uri source, String pin) throws Exception {
+    // Cancellation and starting an atomic receipt write have one order.
+    static final class CommitGate {
+        private static final int RUNNING = 0, CANCELLED = 1, COMMITTING = 2;
+        private final AtomicInteger state = new AtomicInteger(RUNNING);
+
+        boolean cancel() {
+            return state.compareAndSet(RUNNING, CANCELLED);
+        }
+
+        void commit(AtomicFile file, JSONObject value) throws Exception {
+            interrupted();
+            if (!state.compareAndSet(RUNNING, COMMITTING)) throw new InterruptedException("已取消");
+            write(file, value);
+        }
+    }
+
+    static Catalog importRelease(Context ctx, Uri source, String pin, CommitGate gate) throws Exception {
         requireHash(pin);
         File root = directory(ctx, "template-releases");
         File folder = Files.createTempDirectory(root.toPath(), "release-").toFile();
@@ -49,9 +71,8 @@ final class TemplatePreparation {
         try {
             copy(ctx, source, db, DB_LIMIT);
             Catalog result = catalog(ctx, db, pin);
-            interrupted();
-            AtomicFile current = state(ctx, "template-library.json");
-            write(current, new JSONObject().put("directory", folder.getName()).put("release_sha256", pin));
+            gate.commit(state(ctx, "template-library.json"),
+                    new JSONObject().put("directory", folder.getName()).put("release_sha256", pin));
             saved = true;
             return result;
         } finally {
@@ -74,7 +95,7 @@ final class TemplatePreparation {
         return catalog(ctx, db, pin);
     }
 
-    static JSONObject prepare(Context ctx, Catalog catalog, int selection, Uri input) throws Exception {
+    static synchronized JSONObject prepare(Context ctx, Catalog catalog, int selection, Uri input, CommitGate gate) throws Exception {
         JSONObject version = catalog.entries.getJSONObject(selection);
         String selector = version.getString("selector");
         String rule = version.getString("typed_rule_sha256");
@@ -98,13 +119,12 @@ final class TemplatePreparation {
             }
             write(new AtomicFile(new File(root, "workflow-skill.json")), skill);
             JSONObject receipt = new JSONObject().put("schema", "agentfactory.android-template-preflight/v1")
-                    .put("job", root.getName()).put("stage", "template_and_source_verified")
+                    .put("job", root.getName()).put("stage", TEMPLATE_VERIFIED)
                     .put("status", BLOCKED).put("template", selector).put("release_sha256", catalog.pin)
                     .put("rule_sha256", rule).put("profile_sha256", profile)
                     .put("source_sha256", source).put("duration_ms", duration)
                     .put("skill_sha256", hash(new File(root, "workflow-skill.json")));
-            interrupted();
-            write(state(ctx, "template-preflight.json"), receipt);
+            gate.commit(state(ctx, "template-preflight.json"), receipt);
             committed = true;
             return receipt;
         } finally {
@@ -117,24 +137,91 @@ final class TemplatePreparation {
         }
     }
 
-    static JSONObject last(Context ctx) throws Exception {
+    static synchronized JSONObject last(Context ctx) throws Exception {
         AtomicFile state = state(ctx, "template-preflight.json");
         if (!state.getBaseFile().isFile()) return null;
         JSONObject result = new JSONObject(new String(state.readFully(), StandardCharsets.UTF_8));
         String job = result.getString("job");
         String profile = result.getString("profile_sha256");
         requireHash(profile);
+        String stage = result.getString("stage");
         if (!"agentfactory.android-template-preflight/v1".equals(result.getString("schema"))
-                || !BLOCKED.equals(result.getString("status")) || !job.matches("job-[0-9]+")) {
+                || !BLOCKED.equals(result.getString("status"))
+                || !(TEMPLATE_VERIFIED.equals(stage) || AUDIO_VERIFIED.equals(stage))
+                || (TEMPLATE_VERIFIED.equals(stage) && result.has("source_audio"))) {
             throw new IOException("预检记录无法恢复");
         }
-        File folder = new File(directory(ctx, "template-preflights"), job);
+        File folder = jobFolder(ctx, job);
         if (!result.getString("source_sha256").equals(hash(new File(folder, "source.mp4"), SOURCE_LIMIT))
                 || !result.getString("skill_sha256").equals(hash(new File(folder, "workflow-skill.json")))
                 || !profile.equals(hash(new File(new File(folder, "cas"), profile)))) {
             throw new IOException("已保存的预检证据缺失或被修改");
         }
+        if (AUDIO_VERIFIED.equals(stage)) {
+            try {
+                verifyAudio(folder, result);
+            } catch (IOException | JSONException badAudio) {
+                // The separately verified source/Skill survive a bad WAV. No
+                // consumer may reuse the audio until this same job rebuilds it.
+                interrupted();
+                result.remove("source_audio");
+                result.put("stage", TEMPLATE_VERIFIED);
+                write(state, result);
+            }
+        }
         return result;
+    }
+
+    static synchronized JSONObject prepareAudio(Context ctx, String job, CommitGate gate) throws Exception {
+        interrupted();
+        JSONObject result = last(ctx);
+        if (result == null || !job.equals(result.getString("job"))) {
+            throw new IOException("本机任务已切换，请重新打开对应任务");
+        }
+        if (AUDIO_VERIFIED.equals(result.getString("stage"))) return result;
+
+        File folder = jobFolder(ctx, job);
+        File media = new File(folder, "source.mp4");
+        File wave = new File(folder, AUDIO_FILE);
+        boolean committed = false;
+        try {
+            long samples = OfflineAudio.prepare(ctx, Uri.fromFile(media), wave);
+            OfflineAudio.verify(wave, samples);
+            String sourceSHA = result.getString("source_sha256");
+            if (!sourceSHA.equals(hash(media, SOURCE_LIMIT))) {
+                throw new IOException("口播原片在音频准备期间发生变化");
+            }
+            result.put("source_audio", new JSONObject()
+                    .put("source_sha256", sourceSHA)
+                    .put("sha256", hash(wave, OfflineAudio.MAX_WAV_BYTES))
+                    .put("sample_rate_hz", OfflineAudio.SAMPLE_RATE)
+                    .put("channels", 1).put("bits_per_sample", 16).put("samples", samples));
+            result.put("stage", AUDIO_VERIFIED);
+            gate.commit(state(ctx, "template-preflight.json"), result);
+            committed = true;
+            return result;
+        } finally {
+            if (!committed) new AtomicFile(wave).delete();
+        }
+    }
+
+    private static File jobFolder(Context ctx, String job) throws IOException {
+        if (!job.matches("job-[0-9]+")) throw new IOException("预检任务标识无效");
+        return new File(directory(ctx, "template-preflights"), job);
+    }
+
+    private static void verifyAudio(File folder, JSONObject record) throws Exception {
+        JSONObject audio = record.getJSONObject("source_audio");
+        File wave = new File(folder, AUDIO_FILE);
+        if (!record.getString("source_sha256").equals(audio.getString("source_sha256"))
+                || audio.getInt("sample_rate_hz") != OfflineAudio.SAMPLE_RATE
+                || audio.getInt("channels") != 1 || audio.getInt("bits_per_sample") != 16) {
+            throw new IOException("识别音频与原片或格式不匹配");
+        }
+        OfflineAudio.verify(wave, audio.getLong("samples"));
+        if (!audio.getString("sha256").equals(hash(wave, OfflineAudio.MAX_WAV_BYTES))) {
+            throw new IOException("识别音频摘要不匹配");
+        }
     }
 
     private static Catalog catalog(Context ctx, File db, String pin) throws Exception {
@@ -293,5 +380,7 @@ final class TemplatePreparation {
             file.failWrite(out);
             throw e;
         }
+        // AtomicFile may log a sync/rename failure instead of throwing it.
+        if (!Arrays.equals(data, file.readFully())) throw new IOException("无法确认本机任务已保存");
     }
 }

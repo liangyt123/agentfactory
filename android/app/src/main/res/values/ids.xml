@@ -11,6 +11,7 @@
     <item type="id" name="import_template_release"/>
     <item type="id" name="template_versions"/>
     <item type="id" name="prepare_template_job"/>
+    <item type="id" name="resume_template_audio"/>
     <item type="id" name="cancel_template_job"/>
     <item type="id" name="template_status"/>
 </resources>

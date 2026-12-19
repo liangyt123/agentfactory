@@ -219,14 +219,13 @@ public final class EmulatorFlowTest {
             chooseDocument("AF-test-template.sqlite");
             awaitTemplate("模板库已验证，请选择版本");
             click("prepare_template_job");
-            String expected = "模板与口播已校验：synthetic-fixture@1。尚缺本机转写和渲染，未生成成片。";
+            String expected = TemplateRelaunchTest.READY;
             awaitTemplate(expected);
 
-            JSONObject ack = new JSONObject(new String(java.nio.file.Files.readAllBytes(receipt.toPath()),
-                    java.nio.charset.StandardCharsets.UTF_8));
+            JSONObject ack = readJSONObject(receipt);
             assertEquals(expectedPin, ack.getString("release_sha256"));
             assertEquals("synthetic-fixture@1", ack.getString("template"));
-            assertEquals("template_and_source_verified", ack.getString("stage"));
+            assertEquals("source_pcm_verified", ack.getString("stage"));
             assertEquals("blocked_native_transcription_rendering", ack.getString("status"));
             assertEquals(3000, ack.getLong("duration_ms"), 120);
             assertEquals(sha(subtitleAsset("p0-source.mp4")), ack.getString("source_sha256"));
@@ -238,15 +237,90 @@ public final class EmulatorFlowTest {
             JSONObject compiled = new JSONObject(new String(skillBytes, java.nio.charset.StandardCharsets.UTF_8));
             assertEquals(ack.getString("rule_sha256"), compiled.getString("rule_sha256"));
             assertEquals("agentfactory.video-template-workflow/v1", compiled.getString("schema"));
+            File wav = new File(job, "source-asr.wav");
+            byte[] decoded = java.nio.file.Files.readAllBytes(wav.toPath());
+            JSONObject pcm = ack.getJSONObject("source_audio");
+            assertEquals(ack.getString("source_sha256"), pcm.getString("source_sha256"));
+            assertEquals(16000, pcm.getInt("sample_rate_hz"));
+            assertEquals(1, pcm.getInt("channels"));
+            assertEquals(16, pcm.getInt("bits_per_sample"));
+            assertEquals(44 + pcm.getLong("samples") * 2, decoded.length);
+            assertEquals(sha(decoded), pcm.getString("sha256"));
+            // An old request cannot use a different active job's verified WAV.
+            try {
+                TemplatePreparation.prepareAudio(app, "job-0", new TemplatePreparation.CommitGate());
+                fail("a different job ID must not resume this job");
+            } catch (java.io.IOException e) {
+                assertTrue(e.getMessage().contains("任务已切换"));
+            }
 
-            device.pressBack();
-            awaitStatus("导入视频已出画");
-            click("open_template_job");
-            awaitTemplate("上次预检：" + expected);
+            reopenTemplate();
+            awaitTemplate("上次任务：" + expected);
+            assertEquals(pcm.getString("sha256"), readJSONObject(receipt)
+                    .getJSONObject("source_audio").getString("sha256"));
+
+            // Change a PCM sample without breaking the WAV header or file length.
+            try (java.io.RandomAccessFile out = new java.io.RandomAccessFile(wav, "rw")) {
+                out.seek(3000);
+                out.write(decoded[3000] ^ 0x40);
+            }
+            reopenTemplate();
+            awaitTemplate("上次任务：模板与口播已校验：synthetic-fixture@1。同一原片的离线识别音频尚未就绪。");
+            JSONObject downgraded = readJSONObject(receipt);
+            assertEquals(ack.getString("job"), downgraded.getString("job"));
+            assertEquals("template_and_source_verified", downgraded.getString("stage"));
+            assertFalse("bad WAV must not keep ready evidence", downgraded.has("source_audio"));
+
+            // A cancelled publication cannot mark real decoded bytes ready,
+            // even if its worker reaches the receipt write without interruption.
+            TemplatePreparation.CommitGate cancelled = new TemplatePreparation.CommitGate();
+            assertTrue(cancelled.cancel());
+            try {
+                TemplatePreparation.prepareAudio(app, ack.getString("job"), cancelled);
+                fail("cancelled audio must not publish a receipt");
+            } catch (InterruptedException expectedCancellation) {
+                assertFalse("cancelled job produced a reusable WAV", wav.exists());
+            }
+            assertEquals(downgraded.toString(), readJSONObject(receipt).toString());
+
+            click("resume_template_audio");
+            awaitTemplate(expected);
+            JSONObject resumed = readJSONObject(receipt);
+            assertEquals(ack.getString("job"), resumed.getString("job"));
+            assertEquals(ack.getString("source_sha256"), resumed.getString("source_sha256"));
+            assertEquals(ack.getString("skill_sha256"), resumed.getString("skill_sha256"));
+            assertEquals(pcm.getString("sha256"), resumed.getJSONObject("source_audio").getString("sha256"));
+            assertArrayEquals(decoded, java.nio.file.Files.readAllBytes(wav.toPath()));
+
+            File savedSource = new File(job, "source.mp4");
+            byte[] sourceBytes = subtitleAsset("p0-source.mp4");
+            try {
+                try (java.io.RandomAccessFile out = new java.io.RandomAccessFile(savedSource, "rw")) {
+                    out.seek(0);
+                    out.write(sourceBytes[0] ^ 1);
+                }
+                reopenTemplate();
+                awaitTemplate("预检未通过：已保存的预检证据缺失或被修改");
+                assertNull(device.findObject(By.res(app.getPackageName(), "resume_template_audio")));
+            } finally {
+                java.nio.file.Files.write(savedSource.toPath(), sourceBytes);
+            }
+            reopenTemplate();
+            awaitTemplate("上次任务：" + expected);
         } finally {
             TemplatePreparation.nativeDiagnostic = null;
             resolver.delete(original, null, null);
         }
+    }
+
+    private void reopenTemplate() {
+        device.pressBack();
+        click("open_template_job");
+    }
+
+    private static JSONObject readJSONObject(File file) throws Exception {
+        return new JSONObject(new String(java.nio.file.Files.readAllBytes(file.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private void awaitTemplate(String wanted) {
