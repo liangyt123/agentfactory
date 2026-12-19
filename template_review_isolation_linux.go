@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -93,10 +94,7 @@ func freshProcNetwork(dev, fib, ip6 string) bool {
 	if !ok || strings.TrimSpace(name) != "lo" || len(strings.Fields(info)) != 16 {
 		return false
 	}
-	// The restricted route is for a freshly created namespace; it does
-	// not try to interpret a configured or delegated shared IPv4 FIB.
-	routes := strings.Fields(fib)
-	if len(routes) != 0 && (len(routes) != 2 || routes[0] != "Main:" || routes[1] != "Local:") {
+	if !onlyLoopbackIPv4FIB(fib) {
 		return false
 	}
 	for _, line := range strings.Split(ip6, "\n") {
@@ -106,6 +104,63 @@ func freshProcNetwork(dev, fib, ip6 string) bool {
 		}
 	}
 	return true
+}
+
+// The loopback-only browser renderer may activate its own lo device. Accept
+// only kernel trie entries wholly inside 127/8; /proc/net/route still must
+// name no forwarding route. This parses no delegated or external network.
+func onlyLoopbackIPv4FIB(fib string) bool {
+	if strings.TrimSpace(fib) == "" {
+		return true
+	}
+	section, afterLeaf := 0, false
+	for _, row := range strings.Split(fib, "\n") {
+		f := strings.Fields(row)
+		if len(f) == 0 {
+			continue
+		}
+		switch f[0] {
+		case "Main:", "Local:":
+			if len(f) != 1 || section == 0 && f[0] != "Main:" || section == 1 && f[0] != "Local:" || section >= 2 {
+				return false
+			}
+			section++
+			afterLeaf = false
+		case "+--":
+			if section == 0 || len(f) != 5 {
+				return false
+			}
+			p, err := netip.ParsePrefix(f[1])
+			if err != nil || !p.Addr().Is4() || !p.Addr().IsLoopback() || p.Bits() < 8 || p.Masked() != p {
+				return false
+			}
+			for _, count := range f[2:] {
+				if _, err := strconv.ParseUint(count, 10, 32); err != nil {
+					return false
+				}
+			}
+			afterLeaf = false
+		case "|--":
+			if section == 0 || len(f) != 2 {
+				return false
+			}
+			ip, err := netip.ParseAddr(f[1])
+			if err != nil || !ip.Is4() || !ip.IsLoopback() {
+				return false
+			}
+			afterLeaf = true
+		default:
+			if !afterLeaf || len(f) != 3 || !strings.HasPrefix(f[0], "/") ||
+				!(f[1] == "host" && f[2] == "LOCAL" || f[1] == "link" && f[2] == "BROADCAST") {
+				return false
+			}
+			mask, err := strconv.ParseUint(f[0][1:], 10, 8)
+			if err != nil || mask < 8 || mask > 32 {
+				return false
+			}
+		}
+	}
+	return section == 2
 }
 
 func reviewNetworkOwnedBySelfUserNS() bool {
