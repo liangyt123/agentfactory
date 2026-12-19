@@ -167,7 +167,7 @@ func compileOpeningLedgerExhibit(b io.Writer, p EditingPlan) {
 		box := openingLedgerPropBox
 		fmt.Fprintf(b, `<img id="opening-ledger-exhibit" class="clip" data-start="0" data-duration="%s" data-track-index="72" data-layout-allow-overlap="true" src="assets/%s" alt="实物示意，非所述厂商" style="left:%dpx;top:%dpx;width:%dpx;height:%dpx;z-index:28">`,
 			hfSeconds(clear), openingLedgerExhibitFilename, box.X, box.Y, box.W, box.H)
-		fmt.Fprintf(b, `<div id="opening-ledger-illustration-note" class="clip" data-start="0" data-duration="%s" data-track-index="73" data-layout-allow-overlap="true" style="right:12px;top:491px;width:194px;z-index:29;color:#F1EBE1;text-shadow:0 1px 4px #101722;font-size:20px;text-align:right">实物示意 · 非所述厂商</div>`, hfSeconds(clear))
+		fmt.Fprintf(b, `<div id="opening-ledger-illustration-note" class="clip" data-start="0" data-duration="%s" data-track-index="73" data-layout-allow-overlap="true" style="right:94px;top:493px;width:124px;z-index:29;color:#FFFFFF;background:#1B201F;border-radius:4px;padding:3px 4px;line-height:1.1;font-size:20px;text-align:center">实物示意<br>非所述厂商</div>`, hfSeconds(clear))
 	}
 }
 
