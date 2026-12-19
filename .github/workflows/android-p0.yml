@@ -54,33 +54,6 @@ jobs:
           ffmpeg -hide_banner -loglevel error -i android/app/src/androidTest/assets/p0-source.mp4 -f lavfi -i sine=frequency=440:sample_rate=48000 -f lavfi -i sine=frequency=880:sample_rate=48000 -filter_complex '[1:a][2:a]amerge=inputs=2[a]' -map 0:v:0 -map '[a]' -c:v copy -c:a aac -t 3 android/app/src/androidTest/assets/p0-stereo.mp4
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 2>&1 | tee -a android/results/sdk.log
           AF_ANDROID_SYNTHETIC_RELEASE_DIR="$PWD/android/app/src/androidTest/assets" go test -mod=readonly . -count=1 -run '^TestFrozenYAMLReleaseCatalogAndProductionResolution$' -v 2>&1 | tee android/results/frozen-reader-tests.log
-      - name: Record the actual installed-code APK entries
-        run: |
-          set -euo pipefail
-          cp android/app/build/outputs/apk/debug/app-debug.apk android/results/agentfactory-debug.apk
-          python3 android/ci/verify-native.py android/results/agentfactory-debug.apk android/generated-native | tee android/results/apk-native.json
-      - name: Enable KVM on the hosted runner
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Run complete Android UI round-trip on API 30
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 30
-          target: default
-          arch: x86_64
-          disable-animations: true
-          script: bash android/ci/emulator-p0.sh
-      - name: Preserve real results and diagnostics
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: android-p0-${{ github.run_id }}-${{ github.run_attempt }}
-          path: android/results/
-          if-no-files-found: warn
-          retention-days: 14
- -v 2>&1 | tee android/results/frozen-reader-tests.log
           gradle -p android :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --console=plain 2>&1 | tee android/results/build.log
       - name: Record the actual installed-code APK entries
         run: |
