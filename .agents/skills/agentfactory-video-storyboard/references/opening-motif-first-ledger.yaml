@@ -1,0 +1,45 @@
+schema: agentfactory.storyboard-opening-motif-fixtures/v1
+scope: required_physical_opening_to_first_native_table
+examples_are_synthetic: true
+fps: 30
+frames: 36
+authoring:
+  positive:
+    - approved_recognizable_physical_subject_with_contact_depth_and_light
+    - same_visible_scene_anchor_across_the_non_numeric_first_table_lead
+    - only_the_approved_fact_enters_at_the_exact_narration_anchor
+    - exactly_one_visible_presenter_on_the_original_source_frame
+  negative:
+    - floating_top_of_head_photo_or_separate_dark_panel
+    - real_but_disconnected_intro_that_cuts_to_an_unrelated_scene
+    - overlapping_unintentional_presenter_faces_or_ghosting
+    - presenter_video_uses_local_layer_clock_instead_of_source_frame
+  required_witnesses:
+    - source_bound_subject_and_anchor_before_lead_at_lead_and_in_stable_hold
+    - decoded_phone_presenter_region_and_independent_same_clock_source_frames
+    - readable_non_numeric_lead_value_before_on_and_after_clearance
+    - ordered_normal_speed_comparison_against_equivalent_selected_template_role
+  preserve: [facts, fact_onset_and_reading_time, source_video_clock, original_audio, captions, other_windows]
+  limits:
+    - technical_frame_witnesses_do_not_certify_visual_taste_or_automatically_detect_faces
+    - ambiguous_or_unavailable_witnesses_cannot_pass_as_real_release_evidence
+    - actual_release_requires_existing_media_and_template_acceptance
+# Small synthetic regions at frameproof's analysis raster, not product framing defaults.
+checks:
+  - {id: motif_contact_through_lead, check: visible, start: 0, end: 14, roi: [49, 136, 25, 6], witness: motif_contact, min_frames: 14}
+  - {id: detached_top_insert_absent, check: absent, start: 0, end: 14, roi: [76, 28, 28, 8], witness: detached_top, min_frames: 0}
+  - {id: extra_face_absent, check: absent, start: 7, end: 14, roi: [69, 83, 14, 8], witness: extra_face, min_frames: 0}
+  - {id: closed_mouth_at_source_frame, check: visible, start: 11, end: 12, roi: [122, 107, 13, 5], witness: mouth_closed, min_frames: 1}
+  - {id: open_mouth_at_source_frame, check: visible, start: 12, end: 13, roi: [122, 107, 13, 5], witness: mouth_open, min_frames: 1}
+  - {id: first_non_numeric_lead_visible, check: visible, start: 7, end: 14, roi: [32, 220, 21, 6], witness: table_lead, min_frames: 7}
+  - {id: value_absent_before_anchor, check: absent, start: 0, end: 14, roi: [122, 232, 24, 8], witness: table_value, min_frames: 0}
+  - {id: value_visible_at_anchor_and_held, check: visible, start: 14, end: 30, roi: [122, 232, 24, 8], witness: table_value, min_frames: 16}
+  - {id: value_clears, check: absent, start: 30, end: 36, roi: [122, 232, 24, 8], witness: table_value, min_frames: 0}
+regressions:
+  - {id: coherent_grounded_opening, expect_failed: []}
+  - {id: floating_top_insert, expect_failed: [motif_contact_through_lead, detached_top_insert_absent]}
+  - {id: disconnected_first_table, expect_failed: [motif_contact_through_lead]}
+  - {id: face_ghost, expect_failed: [extra_face_absent]}
+  - {id: wrong_mouth_frame, expect_failed: [closed_mouth_at_source_frame, open_mouth_at_source_frame]}
+  - {id: premature_fact, expect_failed: [value_absent_before_anchor]}
+  - {id: stale_fact, expect_failed: [value_clears]}

@@ -16,3 +16,16 @@ Edit for what the viewer should understand, not for how many cuts or overlays yo
 Return only the existing typed designs. Keep every assigned slot and use only supported layer timing and geometry. Do not add rationale, handoff fields, or slot frame boundaries. Where the generic output guide permits an empty layer, the distinction in step 3 still applies.
 
 **Texture and exhibit grounding for a native route.** Before composing, name one primary object group, a supporting surface, the near foreground that can occlude the set, the far background, and the direction of the key light. Screen for a recognizable contact edge or shadow on the supporting surface and a primary object with a readable silhouette. A full-width enclosed dashboard can have bevels and motion yet still hide the primary object's silhouette. In an open exhibit, place the supporting object behind the primary object, keep the earned route and labels secondary, and let the same ledge continue into the shot foreground. A rectangular card, glow, and animated line are not adequate. Keep camera, object placement, substrate and light stable across the spoken change, with only the earned route or focus changing. A stylized module is an explicitly marked conceptual object, not product footage. In actual decoded phone frames compare establishment, the accepted spoken change, and the first clear frame against the selected template’s analogous scene role. Use [the native route texture acceptance contract](native-route-texture-contract.yaml) as named evidence checks, not a global beauty score.
+
+**Opening physical motif into the first native table.** Apply
+[the opening acceptance cases](opening-motif-first-ledger.yaml) only for a
+required opening-to-table handoff. Start with a licensed or already approved
+physical subject the viewer can recognize, anchored with scale, light and
+contact or motivated occlusion. Keep a visible anchor across the first table
+lead, not a new top compartment, a duplicate face or a disconnected stock
+cut. The lead may introduce provenance, not the later value. Retain the
+existing caption, spoken trigger, reading interval and clear frame. A
+composited or transformed presenter still needs the exact source video frame,
+not the media element's independent playback time. If the supported renderer
+or approved material cannot preserve this handoff, report the specific gap;
+do not choose an unrelated image and mark opening acceptance complete.

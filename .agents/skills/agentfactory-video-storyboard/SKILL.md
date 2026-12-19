@@ -21,3 +21,10 @@ without stale evidence. A slot boundary between identical compositions is not
 a hard cut; neither are an entry fade or an exiting layer that remains active.
 
 For an explicitly selected continuous foreground ledger, follow [this evidence-surface contract](references/continuous-foreground-ledger.yaml). On a factual insert, keep the same camera, visible presenter and room before, during and after the verified numeric window. Scope the scrim to the foreground copy; never cut the speaker into a top half or reserve an empty dark panel during a proof gap. Only decorative cues may animate at a word-bound reveal, not facts or their required reading time.
+
+When an opening physical motif is required before the first native table, read
+[opening-to-table acceptance](references/opening-motif-first-ledger.yaml).
+Establish a sourced visible object in a coherent space, then bring in the first
+table as evidence in that space. A floating image above the presenter or a
+brief macro that cuts to an unrelated room does not satisfy that requirement.
+Keep one presenter source clock; a visual inset cannot play its own timeline.

@@ -22,21 +22,7 @@ import (
 // Independently specified specimen, not generated from the verifier, its masks, or director output.
 func renderFrameSpecimen(t *testing.T, ctx context.Context, kind string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), kind+".mp4")
-	cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "180x320", "-framerate", "30", "-i", "pipe:0", "-an", "-threads", "1", "-filter_threads", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p", p)
-	w, e := cmd.StdinPipe()
-	if e != nil {
-		t.Fatal(e)
-	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if e = cmd.Start(); e != nil {
-		t.Fatal(e)
-	}
-	im := image.NewRGBA(image.Rect(0, 0, 180, 320))
-	fill := func(r image.Rectangle, c color.Color) { draw.Draw(im, r, image.NewUniform(c), image.Point{}, draw.Src) }
-	for n := 0; n < 90; n++ {
-		fill(im.Bounds(), color.Black)
+	return renderDecodedFrameSpecimen(t, ctx, kind, 90, func(n int, fill func(image.Rectangle, color.Color)) {
 		if kind == "lingering" || n < 10 {
 			fill(image.Rect(4, 4, 16, 16), color.RGBA{255, 255, 0, 255})
 		}
@@ -56,6 +42,27 @@ func renderFrameSpecimen(t *testing.T, ctx context.Context, kind string) string 
 			}
 			fill(image.Rect(x, 100, x+10, 112), color.RGBA{255, 0, 0, 255})
 		}
+	})
+}
+
+func renderDecodedFrameSpecimen(t *testing.T, ctx context.Context, kind string, frames int, paint func(int, func(image.Rectangle, color.Color))) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), kind+".mp4")
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "180x320", "-framerate", "30", "-i", "pipe:0", "-an", "-threads", "1", "-filter_threads", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p", p)
+	w, e := cmd.StdinPipe()
+	if e != nil {
+		t.Fatal(e)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if e = cmd.Start(); e != nil {
+		t.Fatal(e)
+	}
+	im := image.NewRGBA(image.Rect(0, 0, 180, 320))
+	fill := func(r image.Rectangle, c color.Color) { draw.Draw(im, r, image.NewUniform(c), image.Point{}, draw.Src) }
+	for n := 0; n < frames; n++ {
+		fill(im.Bounds(), color.Black)
+		paint(n, fill)
 		if _, e = w.Write(im.Pix); e != nil {
 			t.Fatalf("%v: %s", e, stderr.String())
 		}
