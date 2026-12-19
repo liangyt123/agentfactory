@@ -238,8 +238,8 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		var rref artifact.Ref
 		prior := resources.ReviewRender
 		if prior != nil && candidate == initial {
-			if prior.Plan != candidate || len(record.Plan.SourceTables) == 0 {
-				return v, errors.New("rendered-candidate resume does not match this exact initial source-table plan")
+			if prior.Plan != candidate || record.ParagraphEvidence == nil || record.AssetLock == nil {
+				return v, errors.New("rendered-candidate resume requires the exact initial locked editorial plan")
 			}
 			rref = prior.Render
 		} else {
@@ -435,23 +435,27 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		if err != nil || a.Plan != candidate {
 			return artifact.Ref{}, errors.New("repair requires actual candidate evidence")
 		}
+		localized, err := playbackRepairTargets(ctx, store, record.Plan, a)
+		if err != nil {
+			return artifact.Ref{}, err
+		}
 		for _, v := range a.Editorial {
-			if v.StoryStatus == "uncertain" {
-				return artifact.Ref{}, fmt.Errorf("full normal-speed phone playback not established; keep rendered candidate pending review: %s", v.Reason)
-			}
-			if v.StoryStatus == "repair" {
-				return artifact.Ref{}, errors.New("actual full-story playback found a defect; route the saved editorial evidence to Skill feedback before retry")
-			}
-			if v.Sound != "pass" {
+			// These are explicitly synthesized nonpassing placeholders when the
+			// whole-film reviewer found a localized defect. Do not treat all of
+			// them as failed scenes, nor a missing capability as an audio defect.
+			if localized == nil && v.Sound != "pass" {
 				return artifact.Ref{}, fmt.Errorf("scene %d requires audio capability or review: %s", v.Scene, v.Reason)
 			}
 		}
-		if policy == cadenceDiagnostic && (a.Frames == nil || a.Frames.Passed) {
+		if localized == nil && policy == cadenceDiagnostic && (a.Frames == nil || a.Frames.Passed) {
 			// Numeric cadence does not open this repair path. A real hard-gate
 			// rejection must not silently retry the same Skill.
 			return artifact.Ref{}, errors.New("fixed-rule render failed required quality review; route to Skill feedback before retry")
 		}
-		targets := templateRepairTargets(*record.Plan.SceneProgram, a, ref, policy)
+		targets := localized
+		if targets == nil {
+			targets = templateRepairTargets(*record.Plan.SceneProgram, a, ref, policy)
+		}
 		if len(targets) == 0 {
 			return artifact.Ref{}, errors.New("no actionable scene interval")
 		}
@@ -459,6 +463,9 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			map[string]any{"rhythm": a.Rhythm, "visual": a.Visual, "editorial": a.Editorial, "frame_defects": repairFrameDefects(a.Frames)})
 		if err != nil {
 			return artifact.Ref{}, err
+		}
+		if sameRecipeJSON(record.Plan.SceneProgram, updated.Plan.SceneProgram) {
+			return artifact.Ref{}, errors.New("targeted repair produced no observable scene change; do not rerender identical media")
 		}
 		return saveJSON(ctx, store, updated)
 	}
