@@ -66,7 +66,14 @@ func focusFrameMatches(rgb, oracle []byte, f videoingest.SemanticFocus, frame in
 		// A presenter frame after the exact cut can be bright. Never mistake
 		// all light pixels for the accent: verify the rounded meter's actual
 		// housing and its distinct palette colors at the rendered coordinates.
-		for _, y := range []int{59, 68} {
+		rows := [2]int{59, 68}
+		if f.Integrated {
+			// The wider physical line uses the same palette, but the row
+			// directly next to it can carry codec tint. Check the actual
+			// upper housing interior (SVG y=116), not the colored fringe.
+			rows[0] = 58
+		}
+		for _, y := range rows {
 			housing := 0
 			for x := 10; x < 74; x++ {
 				i := (y*focusW + x) * 3

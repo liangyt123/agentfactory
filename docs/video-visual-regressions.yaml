@@ -30,3 +30,8 @@ cases:
     contract: one physical comparison stage; explicitly pinned source-bound outlines in private YAML; unchanged licensed subject pixels and original attribution with background concealment disclosed; independent decoded interior and exterior checks
     limit: a source-bound outline is a reviewed input; no autonomous segmentation claim
     regression: TestPhotoMatteDecodedRequiresBothExactSubjectAndNewExterior
+  - id: accent-survives-phone-chroma
+    symptom: the cue-correct accent passed HTML construction but failed real phone color or housing
+    cause: a subpixel stroke lost color; thickening it revealed codec fringe in the adjacent read row
+    contract: enforce a three-phone-pixel physical stroke for integrated motion and measure solid housing away from the fringe; keep the hue, width, time, absence and lower-housing requirements
+    regression: TestIntegratedFocusReadsTheHousingOutsideTheChromaFringe

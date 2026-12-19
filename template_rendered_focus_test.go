@@ -99,3 +99,28 @@ func phoneFilmFocusFixture(t *testing.T, f videoingest.SemanticFocus) {
 		})
 	}
 }
+
+func TestIntegratedFocusReadsTheHousingOutsideTheChromaFringe(t *testing.T) {
+	f := videoingest.SemanticFocus{MaterialOnly: true, Integrated: true, Start: 10, Enter: 4,
+		Palette: templaterules.Palette{Background: "#101722", Primary: "#FFFFFF", Body: "#E5EEF4", Accent: "#8EE8D4"}}
+	raster := make([]byte, focusW*focusH*3)
+	for i := 0; i < len(raster); i += 3 {
+		copy(raster[i:], []byte{16, 23, 34})
+	}
+	for x := 5; x < 79; x++ {
+		mark := (63*focusW + x) * 3
+		copy(raster[mark:], []byte{142, 232, 212})
+		fringe := (59*focusW + x) * 3
+		copy(raster[fringe:], []byte{47, 62, 66})
+	}
+	if !focusFrameMatches(raster, raster, f, 14) {
+		t.Fatal("valid integrated color stroke failed on the adjacent chroma fringe")
+	}
+	for x := 10; x < 74; x++ {
+		housing := (58*focusW + x) * 3
+		copy(raster[housing:], []byte{47, 62, 66})
+	}
+	if focusFrameMatches(raster, raster, f, 14) {
+		t.Fatal("a visible line without its physical upper housing passed")
+	}
+}
