@@ -21,5 +21,15 @@ class ProcessorMessageTest(unittest.TestCase):
         self.assertIs(messages[1]["content"][0]["image"], image)
 
 
+class StrictResponseTest(unittest.TestCase):
+    def test_recovers_only_a_complete_single_json_fence(self):
+        self.assertEqual(worker.parse_model_response('```json\n{"preferred":"B"}\n```'), {"preferred": "B"})
+        self.assertEqual(worker.parse_model_response('{"result": "uncertain"}'), {"result": "uncertain"})
+        for bad in ('before\n```json\n{"x":1}\n```', '```json\n{"x":1}\n```\nafter',
+                    '{"x": 1, "x": 2}', '{"outer":{"x":1,"x":2}}', '{"x": NaN}', '{} {}', '[]'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                worker.parse_model_response(bad)
+
+
 if __name__ == "__main__":
     unittest.main()
