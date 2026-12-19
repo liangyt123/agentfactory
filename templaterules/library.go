@@ -229,6 +229,10 @@ func (r Resolved) Verify() error {
 func hash(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 func open(path string, write bool) (*sql.DB, error) {
+	return openWithDriver(path, write, "sqlite", url.Values{"_pragma": {"busy_timeout(5000)"}})
+}
+
+func openWithDriver(path string, write bool, driver string, query url.Values) (*sql.DB, error) {
 	p, err := filepath.Abs(path)
 	if path == "" || err != nil {
 		return nil, errors.New("template rule database path is required")
@@ -256,14 +260,12 @@ func open(path string, write bool) (*sql.DB, error) {
 		uriPath = "/" + uriPath
 	}
 	u := url.URL{Scheme: "file", Path: uriPath}
-	q := u.Query()
-	q.Set("mode", "ro")
+	query.Set("mode", "ro")
 	if write {
-		q.Set("mode", "rw")
+		query.Set("mode", "rw")
 	}
-	q.Set("_pragma", "busy_timeout(5000)")
-	u.RawQuery = q.Encode()
-	db, err := sql.Open("sqlite", u.String())
+	u.RawQuery = query.Encode()
+	db, err := sql.Open(driver, u.String())
 	if err != nil {
 		return nil, err
 	}

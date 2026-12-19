@@ -11,7 +11,7 @@ build() {
   local dest="android/generated-native/$abi/libagentfactory.so"
   mkdir -p "$(dirname "$dest")"
   # Despite the APK packaging suffix, this is an Android process executable (PIE), not a JNI library.
-  GOOS=android GOARCH="$arch" CGO_ENABLED=1 CC="$toolchain/${triple}29-clang" go build \
+  GOOS=android GOARCH="$arch" CGO_ENABLED=1 CC="$toolchain/${triple}29-clang" go build -mod=readonly -tags=sqlite_omit_load_extension \
     -trimpath -buildmode=pie -ldflags='-s -w -linkmode=external -extldflags=-Wl,-z,max-page-size=16384' \
     -o "$dest" .
   "$toolchain/llvm-readelf" --file-header --program-headers "$dest"

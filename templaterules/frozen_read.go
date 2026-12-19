@@ -80,7 +80,7 @@ func ResolveYAMLRule(ctx context.Context, path string, s Selection) (Resolved, Y
 	if _, err := Parse(s.String()); err != nil {
 		return Resolved{}, out, err
 	}
-	db, err := open(path, false)
+	db, err := openFrozen(path)
 	if err != nil {
 		return Resolved{}, out, err
 	}
@@ -100,7 +100,7 @@ func ReadReleaseYAML(ctx context.Context, path, pin string) ([]byte, error) {
 	if !shaFormat.MatchString(pin) {
 		return nil, errors.New("frozen release requires an external SHA-256 pin")
 	}
-	db, err := open(path, false)
+	db, err := openFrozen(path)
 	if err != nil {
 		return nil, err
 	}
