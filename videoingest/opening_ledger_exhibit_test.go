@@ -38,7 +38,7 @@ func openingShelfFixture(t *testing.T) EditingPlan {
 				Schema: OpeningLedgerExhibitSchema, Roughcut: source, Rule: rule, Placement: "right_room_shelf",
 				Photo: NativeRoutePhotoSource{
 					Original: NativeRoutePhotoFile{SHA256: strings.Repeat("c", 64), Size: 12345, MediaType: "image/jpeg"},
-					Page: "https://example.com/source", Title: "Synthetic exhibit fixture", Author: "Fixture",
+					Page:     "https://example.com/source", Title: "Synthetic exhibit fixture", Author: "Fixture",
 					License: "CC0-1.0", LicenseURL: "https://creativecommons.org/publicdomain/zero/1.0/",
 					Changes: "Independently constructed shape", Crop: [4]int{0, 0, 220, 200}, Use: "generic_illustration_not_supplier",
 				},

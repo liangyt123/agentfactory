@@ -183,6 +183,8 @@ func runPrivateCandidateResume(args []string, out io.Writer) error {
 	cas := fs.String("artifacts", "", "original private CAS")
 	hf := fs.String("hf-executable", "", "absolute local HyperFrames runtime")
 	entry := fs.String("hf-entry", "", "absolute HyperFrames entry")
+	openingSample := fs.String("opening-sample", "", "independently approved opening exhibit YAML; render a non-release five-second prefix only")
+	openingPin := fs.String("opening-sample-sha256", "", "exact opening exhibit YAML digest")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -219,6 +221,12 @@ func runPrivateCandidateResume(args []string, out io.Writer) error {
 	}
 	if err := os.Mkdir(*root, 0700); err != nil {
 		return err
+	}
+	if *openingSample != "" || *openingPin != "" {
+		if *renderRun != "" || music != nil || !filepath.IsAbs(*openingSample) || !canonicalEditorialHash(*openingPin) {
+			return errors.New("opening sample requires the pinned private opening exhibit and cannot mix or restore a finished film")
+		}
+		return renderPrivateOpeningSample(ctx, store, c, roots, *openingSample, *openingPin, *root, videoingest.HyperFrames{Executable: *hf, Entry: *entry}, out)
 	}
 	if *renderRun != "" {
 		r, err := restorePrivateCandidateMedia(ctx, store, c, *check, roots, *renderRun, *renderPin, *root)

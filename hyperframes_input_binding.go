@@ -61,7 +61,7 @@ func verifyHFInputBinding(ctx context.Context, store artifact.Store, r hfPlanRec
 		return b, err
 	}
 	if r.SceneEvidence == nil {
-		if r.TemplateRule != nil || r.ReplicaApproval != nil {
+		if r.TemplateRule != nil || r.ReplicaApproval != nil || r.OpeningExhibit != nil {
 			return b, errors.New("fixed rule or replica requires source-bound scene evidence")
 		}
 		return b, nil
@@ -87,6 +87,11 @@ func verifyHFInputBinding(ctx context.Context, store artifact.Store, r hfPlanRec
 		}
 		b.RegisteredRuleSHA = f.Selection.Digest
 		observedRule = &f
+	}
+	if r.OpeningExhibit != nil {
+		if err := verifyPinnedOpeningExhibit(ctx, store, *r.OpeningExhibit, r.Plan, b.RegisteredRuleSHA); err != nil {
+			return b, err
+		}
 	}
 	for _, f := range p.KnowledgeFacts {
 		if f.Validate() != nil {

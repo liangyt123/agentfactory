@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"image/png"
 	"io"
 	"net/url"
@@ -33,6 +32,9 @@ type OpeningLedgerSpec struct {
 type OpeningLedgerExhibit struct {
 	Spec OpeningLedgerSpec `json:"spec"`
 	PNG  []byte            `json:"verified_png"`
+
+	// Host-only after the private prefix's original A/V has been verified.
+	previewParent string
 }
 
 var openingLedgerPropBox = SceneBox{X: 512, Y: 316, W: 204, H: 172}
@@ -55,7 +57,7 @@ func (s OpeningLedgerSpec) Validate() error {
 
 func (e *OpeningLedgerExhibit) window(p EditingPlan) (int64, error) {
 	if !p.LedgerContinuity || !p.SceneImagesOnly || p.SceneProgram == nil || !EditingLayoutValid(p.Layout) ||
-		p.SourceSHA256 != e.Spec.Roughcut || len(p.SourceTables) == 0 ||
+		(p.SourceSHA256 != e.Spec.Roughcut && (e.previewParent != e.Spec.Roughcut || p.Frames != openingLedgerSampleFrames)) || len(p.SourceTables) == 0 ||
 		len(p.SourceTables[0].Rows) == 0 || p.OpeningBackdrop != nil || p.ChapterPreview != nil || p.DataCardPreview != nil {
 		return 0, errors.New("opening prop requires the matching private same-camera native first table")
 	}
