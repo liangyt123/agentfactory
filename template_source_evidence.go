@@ -10,6 +10,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"net/url"
+	"strings"
 
 	"github.com/liangyt123/agentfactory/fineassets"
 	"github.com/liangyt123/agentfactory/videoingest"
@@ -39,6 +40,22 @@ func verifySourceEvidenceScenes(ctx context.Context, store artifact.Store, p *pa
 	return compileSourceEvidenceScenes(ctx, store, p, plan, reveal)
 }
 
+func canCompactEvidencePublisher(d videoingest.SourceEvidenceScene, origin string) bool {
+	if !d.CanUsePublisherTitle() {
+		return false
+	}
+	if venue, _, ok := strings.Cut(d.Source, " · "); ok && videoingest.IsHKEXEvidenceVenue(venue) {
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.User != nil {
+			return false
+		}
+		host := strings.ToLower(u.Hostname())
+		return host == "hkexnews.hk" || strings.HasSuffix(host, ".hkexnews.hk") ||
+			host == "hkex.com.hk" || strings.HasSuffix(host, ".hkex.com.hk")
+	}
+	return true
+}
+
 func compileSourceEvidenceScenes(ctx context.Context, store artifact.Store, p *paragraphVisualPlan, plan videoingest.EditingPlan, reveal assetRevealApproval) (map[int]*videoingest.SourceEvidenceScene, error) {
 	out := map[int]*videoingest.SourceEvidenceScene{}
 	byCue := map[int]assetRevealImage{}
@@ -63,7 +80,7 @@ func compileSourceEvidenceScenes(ctx context.Context, store artifact.Store, p *p
 				return nil, fmt.Errorf("source evidence cue %d: approval must keep the original unprojected fields", want.Cue)
 			}
 			if want.PublisherAsTitle {
-				if p.LocalDirector != localDirectorPolicy || !e.CanUsePublisherTitle() {
+				if p.LocalDirector != localDirectorPolicy || !canCompactEvidencePublisher(e, job.Origin) {
 					return nil, fmt.Errorf("source evidence cue %d: publisher heading loses an approved field", want.Cue)
 				}
 				e.PublisherAsTitle = true

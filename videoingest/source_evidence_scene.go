@@ -88,13 +88,31 @@ func (e SourceEvidenceScene) CanUsePublisherTitle() bool {
 	if e.Title == "" || strings.IndexFunc(e.Title, func(r rune) bool { return !unicode.IsLetter(r) }) >= 0 {
 		return false
 	}
-	trailing, ok := strings.CutPrefix(e.Source, e.Title)
+	issuer := e.Source
+	if venue, name, ok := strings.Cut(e.Source, " · "); ok && IsHKEXEvidenceVenue(venue) {
+		issuer = name
+	}
+	trailing, ok := strings.CutPrefix(issuer, e.Title)
 	if !ok || trailing == "" {
 		return false
 	}
-	match := false
-	for _, descriptor := range []string{"投资者日", "官方公告", "财报", "年度报告", "季度报告", " investor day", " annual report", " quarterly report", " · "} {
-		match = match || strings.HasPrefix(strings.ToLower(trailing), descriptor)
+	isSourceDescriptor := func(s string) bool {
+		s = strings.TrimSpace(strings.ToLower(s))
+		for _, d := range []string{"投资者日", "官方公告", "港交所公告", "财报", "年度报告", "季度报告", "报告第", "investor day", "annual report", "quarterly report", "· ", "— "} {
+			if strings.HasPrefix(s, d) {
+				return true
+			}
+		}
+		return false
+	}
+	match := isSourceDescriptor(trailing)
+	// The exact leading name remains in the rendered source label. Permit a
+	// literal organizational suffix before the source descriptor, never an
+	// arbitrary intervening word, edited name or guessed abbreviation.
+	for _, suffix := range []string{"国际", "集团", "控股", "股份有限公司", "有限公司", "公司", " Inc.", " Ltd."} {
+		if rest, ok := strings.CutPrefix(trailing, suffix); ok {
+			match = match || isSourceDescriptor(rest)
+		}
 	}
 	width := 0
 	for _, r := range e.Source {
@@ -104,6 +122,14 @@ func (e SourceEvidenceScene) CanUsePublisherTitle() bool {
 		}
 	}
 	return match && width <= 600
+}
+
+func IsHKEXEvidenceVenue(s string) bool {
+	switch strings.ToLower(s) {
+	case "港交所", "香港交易所", "hkex":
+		return true
+	}
+	return false
 }
 
 func (e SourceEvidenceScene) PublisherHeading() TableState {

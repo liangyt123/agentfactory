@@ -389,6 +389,7 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 		return answer, err
 	}
 	attachPhotoWindows(windows, reveal)
+	var sourceBudgets []error
 	for j, w := range windows {
 		i := w.Cue
 		a := &p.CueActions[i]
@@ -419,12 +420,14 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 		if im := images[i]; im.SourceEvidence != nil {
 			d := im.SourceEvidence.Display
 			if err := validateSourceReading(m, d, display); err != nil {
-				if !d.CanUsePublisherTitle() || m.Readable == d.Title {
-					return answer, fmt.Errorf("cue %d: %w", i, err)
+				if !canCompactEvidencePublisher(d, im.SourceEvidence.Origin) || m.Readable == d.Title {
+					sourceBudgets = append(sourceBudgets, fmt.Errorf("cue %d: %w", i, err))
+					continue
 				}
 				d.PublisherAsTitle = true
 				if err = validateSourceReading(m, d, display); err != nil {
-					return answer, fmt.Errorf("cue %d, after removing duplicated publisher copy: %w", i, err)
+					sourceBudgets = append(sourceBudgets, fmt.Errorf("cue %d, after removing duplicated publisher copy: %w", i, err))
+					continue
 				}
 				for bi := range p.Beats {
 					for si := range p.Beats[bi].ImageSlots {
@@ -479,9 +482,12 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 				found = true
 			}
 			if !found {
-				return answer, fmt.Errorf("cue %d: visibly distinct emphasis cannot fit the approved spoken-onset interval", i)
+				sourceBudgets = append(sourceBudgets, fmt.Errorf("cue %d: visibly distinct emphasis cannot fit the approved spoken-onset interval", i))
 			}
 		}
+	}
+	if err := errors.Join(sourceBudgets...); err != nil {
+		return answer, err
 	}
 	at := func(f int64) *privateCarryWindow {
 		for j := range windows {

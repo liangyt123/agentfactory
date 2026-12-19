@@ -374,7 +374,8 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 				for _, slot := range b.ImageSlots {
 					if slot.PublisherAsTitle {
 						d, ok := readingEvidence[slot.Cue]
-						if !ok || !d.CanUsePublisherTitle() {
+						ai := slices.IndexFunc(reveal.Images, func(x assetRevealImage) bool { return x.Cue == slot.Cue })
+						if !ok || ai < 0 || reveal.Images[ai].SourceEvidence == nil || !canCompactEvidencePublisher(d, reveal.Images[ai].SourceEvidence.Origin) {
 							return fmt.Errorf("cue %d: compact publisher is not the full original source label", slot.Cue)
 						}
 						d.PublisherAsTitle = true

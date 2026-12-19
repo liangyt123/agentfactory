@@ -190,6 +190,18 @@ func TestLocalCompactPublisherKeepsAllSourceSemantics(t *testing.T) {
 	if err != nil || before-after != 2 || strings.Join(fields, "|") != "2028–2030|operating margin|indicative target, not actual|about 25%" || !strings.Contains(d.PublisherHeading().SVG, "Acme annual report") {
 		t.Fatalf("dedup must retain all quantities, qualifiers, periods, and exact visible source: %v (%v)", fields, err)
 	}
+	d.Source = "Acme Inc. quarterly report"
+	if !d.CanUsePublisherTitle() {
+		t.Fatal("exact publisher label may preserve the longer registered entity name")
+	}
+	d.Source = "HKEX · Acme国际报告第3页"
+	if !canCompactEvidencePublisher(d, "https://www1.hkexnews.hk/reports/fixture") || canCompactEvidencePublisher(d, "https://hkexnews.hk.example.org/reports/fixture") {
+		t.Fatal("venue prefix must be the exact approved publisher from the official origin")
+	}
+	d.Source = "Acme Peer quarterly report"
+	if d.CanUsePublisherTitle() {
+		t.Fatal("an unverified intervening company name may not disguise a different publisher")
+	}
 	d.Title = "Acme2"
 	if _, _, err := sourceReadingFrames(d, nil, 0, 70); err == nil {
 		t.Fatal("an unbound original title may not be removed")
