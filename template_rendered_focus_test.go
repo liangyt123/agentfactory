@@ -15,11 +15,22 @@ import (
 // Decode real, lossy phone videos. These three independent timing mutations
 // represent a late visual, a fixed highlight that never draws, and stale copy.
 func TestPhoneFilmVerifiesWhenBothLabelsAndTheChangeAreVisible(t *testing.T) {
-	ctx := context.Background()
 	f := videoingest.SemanticFocus{
 		Before: "冬季", After: "夏季", Start: 2, Enter: 3, Hold: 3,
 		Palette: templaterules.Palette{Background: "#FAF8F2", Primary: "#1B2428", Body: "#283044", Accent: "#47327C"},
 	}
+	phoneFilmFocusFixture(t, f)
+}
+
+func TestPhoneMaterialEmphasisDistinguishesARealMeterFromTheBrightNextScene(t *testing.T) {
+	f := videoingest.SemanticFocus{Start: 2, Enter: 3, Hold: 3, MaterialOnly: true,
+		Palette: templaterules.Palette{Background: "#101722", Primary: "#FFFFFF", Body: "#E9F0F4", Accent: "#8FECD0"}}
+	phoneFilmFocusFixture(t, f)
+}
+
+func phoneFilmFocusFixture(t *testing.T, f videoingest.SemanticFocus) {
+	t.Helper()
+	ctx := context.Background()
 	r := videoingest.PrivateImageRange{Asset: 2, Start: 1, End: 10, Focus: &f}
 	p := videoingest.EditingPlan{Frames: 12, PrivateImageRanges: []videoingest.PrivateImageRange{r}}
 	box := r.FocusBox()
@@ -50,6 +61,13 @@ func TestPhoneFilmVerifiesWhenBothLabelsAndTheChangeAreVisible(t *testing.T) {
 			var frames bytes.Buffer
 			for n := int64(0); n < p.Frames; n++ {
 				data := make([]byte, width*height*3)
+				if f.MaterialOnly {
+					// A bright plain presenter frame had matched a relative color
+					// test, despite there being no actual green marker or housing.
+					for i := range data {
+						data[i] = 239
+					}
+				}
 				start, end := f.Start, r.End
 				if name == "late" {
 					start++

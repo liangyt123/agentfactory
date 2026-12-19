@@ -62,10 +62,31 @@ func focusFrameMatches(rgb, oracle []byte, f videoingest.SemanticFocus, frame in
 			}
 		}
 	}
+	if f.MaterialOnly {
+		// A presenter frame after the exact cut can be bright. Never mistake
+		// all light pixels for the accent: verify the rounded meter's actual
+		// housing and its distinct palette colors at the rendered coordinates.
+		for _, y := range []int{59, 68} {
+			housing := 0
+			for x := 10; x < 74; x++ {
+				i := (y*focusW + x) * 3
+				if dist(rgb[i:i+3], bg) <= 30*30 {
+					housing++
+				}
+			}
+			if housing < 56 {
+				return false
+			}
+		}
+	}
 	marker := 0
 	for x := 5; x < 79; x++ {
 		i := (63*focusW + x) * 3
-		if dist(rgb[i:i+3], accent) < dist(rgb[i:i+3], bg) {
+		markerColor := dist(rgb[i:i+3], accent) < dist(rgb[i:i+3], bg)
+		if f.MaterialOnly {
+			markerColor = dist(rgb[i:i+3], accent) <= 35*35
+		}
+		if markerColor {
 			marker++
 		}
 	}
