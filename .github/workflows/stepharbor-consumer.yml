@@ -67,9 +67,11 @@ jobs:
           set -euo pipefail
           dest="$RUNNER_TEMP/af-verified"
           mkdir -p "$dest"
+          python3 -m py_compile tools/video/local-aesthetic-qwen.py
+          install -m 0644 tools/video/local-aesthetic-qwen.py "$dest/local-aesthetic-qwen.py"
           GOOS=linux GOARCH=amd64 go build -trimpath -mod=readonly -o "$dest/agentfactory" .
           cd "$dest"
-          sha256sum agentfactory > SHA256SUMS
+          sha256sum agentfactory local-aesthetic-qwen.py > SHA256SUMS
           printf '%s\n' "$GITHUB_SHA" > COMMIT
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/native-bgm'
