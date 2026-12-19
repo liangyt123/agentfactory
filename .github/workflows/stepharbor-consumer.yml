@@ -59,7 +59,7 @@ jobs:
         shell: bash
         run: |
           gofmt -d $(git ls-files '*.go')
-          go test -count=1 . -run '^(TestPhoneFilmVerifiesWhenBothLabelsAndTheChangeAreVisible|TestLocalAestheticDecoderChecksEveryFrameAndFullPCM)
+          go test -count=1 . -run '^(TestPhoneFilmVerifiesWhenBothLabelsAndTheChangeAreVisible|TestLocalAestheticDecoderChecksEveryFrameAndFullPCM)$'
       - name: Build tested offline Linux CLI (no inputs or production data)
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/native-bgm'
         shell: bash
@@ -69,27 +69,6 @@ jobs:
           mkdir -p "$dest"
           python3 -m py_compile tools/video/local-aesthetic-qwen.py
           python3 tools/video/test_local_aesthetic_qwen.py
-          install -m 0644 tools/video/local-aesthetic-qwen.py "$dest/local-aesthetic-qwen.py"
-          GOOS=linux GOARCH=amd64 go build -trimpath -mod=readonly -o "$dest/agentfactory" .
-          cd "$dest"
-          sha256sum agentfactory local-aesthetic-qwen.py > SHA256SUMS
-          printf '%s\n' "$GITHUB_SHA" > COMMIT
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/native-bgm'
-        with:
-          name: verified-video-cli-linux-amd64-${{ github.sha }}
-          path: ${{ runner.temp }}/af-verified
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Build tested offline Linux CLI (no inputs or production data)
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/native-bgm'
-        shell: bash
-        run: |
-          set -euo pipefail
-          dest="$RUNNER_TEMP/af-verified"
-          mkdir -p "$dest"
-          python3 -m py_compile tools/video/local-aesthetic-qwen.py
           install -m 0644 tools/video/local-aesthetic-qwen.py "$dest/local-aesthetic-qwen.py"
           GOOS=linux GOARCH=amd64 go build -trimpath -mod=readonly -o "$dest/agentfactory" .
           cd "$dest"
