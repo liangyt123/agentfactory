@@ -151,7 +151,7 @@ func TestPrivatePhotoAlternateSelectsOnlyExactApprovedExpansion(t *testing.T) {
 	second := first
 	first.Cue, second.Cue = 3, 4
 	first.Anchors = []assetRevealAnchor{{Claim: "Rather, the clock", Words: "the clock", Frame: 120, First: 5, Last: 6}}
-	second.Anchors = []assetRevealAnchor{{Claim: "Rather, the clock", Words: "the clock", Frame: 220, First: 15, Last: 16}}
+	second.Anchors = []assetRevealAnchor{{Claim: "the clock", Words: "the clock", Frame: 220, First: 15, Last: 16}}
 	base := assetRevealApproval{Schema: assetRevealSchema, Images: []assetRevealImage{first, second}}
 	alt := base
 	alt.Images = append([]assetRevealImage(nil), base.Images...)
@@ -160,6 +160,10 @@ func TestPrivatePhotoAlternateSelectsOnlyExactApprovedExpansion(t *testing.T) {
 	out, err := selectedLicensedReveal(base, alt, sel)
 	if err != nil || out.Images[0].Anchors[0] != base.Images[0].Anchors[0] || out.Images[1].Anchors[0] != alt.Images[1].Anchors[0] {
 		t.Fatalf("approved selection must not touch the other cue: %+v (%v)", out, err)
+	}
+	alt.Images[1].Anchors[0].Claim, alt.Images[1].Anchors[0].Words = "Not the clock", "Not the clock"
+	if _, err = selectedLicensedReveal(base, alt, sel); err == nil {
+		t.Fatal("accepted a leading negation instead of a connective")
 	}
 	alt.Images[1].Anchors[0].Claim = "This changes the approved statement."
 	if _, err = selectedLicensedReveal(base, alt, sel); err == nil {

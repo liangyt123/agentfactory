@@ -62,8 +62,9 @@ func selectedLicensedReveal(base, alt assetRevealApproval, selection privateReve
 		}
 		before, after := a.Anchors[0], b.Anchors[0]
 		b.Anchors = a.Anchors
-		if !sameRecipeJSON(a, b) || after.Claim != before.Claim || before.Words == "" ||
-			after.Words == before.Words || !strings.Contains(after.Words, before.Words) ||
+		prefix, expands := strings.CutSuffix(after.Words, before.Words)
+		sameClaim := after.Claim == before.Claim || (before.Claim == before.Words && after.Claim == after.Words)
+		if !sameRecipeJSON(a, b) || !sameClaim || !expands || !photoTransitionConnector(prefix) || before.Words == "" ||
 			after.Frame >= before.Frame || after.First >= before.First || after.Last != before.Last {
 			return base, fmt.Errorf("cue %d: alternate is not a verified expansion of the same exact licensed photo and claim", cue)
 		}
@@ -71,6 +72,16 @@ func selectedLicensedReveal(base, alt assetRevealApproval, selection privateReve
 	}
 	base.PrivateSelection = &selection
 	return base, nil
+}
+
+// An exact conjunction can lead an illustrated example. Never accept a
+// new proposition, negation, quantity, supplier name or qualifier as a lead.
+func photoTransitionConnector(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "而是", "比如", "例如", "rather,", "rather", "instead,", "instead", "such as", "for example,":
+		return true
+	}
+	return false
 }
 
 func privatePhotoAlternate(ctx context.Context, store artifact.Store, primaryPath, primaryPin, altPath, altPin, cues string) (artifact.Ref, error) {
