@@ -168,7 +168,7 @@ func runObservedRuleStore(command string, args []string, w io.Writer) error {
 			return err
 		}
 	}
-	store, err := artifact.NewFilesystem(*cas, maxArtifact)
+	store, err := newTemplateRuleArtifactStore(*cas, *pin != "")
 	if err != nil {
 		return err
 	}
