@@ -48,7 +48,9 @@ public final class EmulatorFlowTest {
             Set<Long> prior = outputs();
             Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
             assertNotNull("app has no launcher activity", launch);
-            app.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+            android.app.Activity original = instrumentation.startActivitySync(
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
             click("import_video");
             // Exercise the real system document picker, not a fake ActivityResult.
             UiObject2 file = device.wait(Until.findObject(By.textContains(name)), 6000);
@@ -65,9 +67,13 @@ public final class EmulatorFlowTest {
             // A recreated Activity must restore the selected document and its durable read grant.
             Intent relaunch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
             assertNotNull(relaunch);
-            app.startActivity(relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            android.app.Activity restored = instrumentation.startActivitySync(
+                    relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            assertNotSame("the document must survive Activity recreation", original, restored);
+            instrumentation.waitForIdleSync();
             awaitStatus("导入视频已出画");
-            click("prepare_audio");
+            assertTrue("recreated Activity never exposed the audio control",
+                    clickFresh(By.res(app.getPackageName(), "prepare_audio").enabled(true), TIMEOUT));
             awaitStatus("离线识别音频已就绪");
             File wave = new File(app.getFilesDir(), "asr-input.wav");
             assertTrue("no decoded WAV", wave.length() > 44);

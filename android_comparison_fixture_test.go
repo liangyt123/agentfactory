@@ -88,7 +88,7 @@ func TestAndroidComparisonRenderFixture(t *testing.T) {
 	}
 	kind := templaterules.PatternSameObject
 	observation := save(map[string]any{"fixture_scope": "owned-test-only",
-		"subject_pixels": []string{digest(firstSubject), digest(secondSubject)},
+		"subject_pixels":   []string{digest(firstSubject), digest(secondSubject)},
 		"condition_pixels": []string{digest(firstLabel), digest(secondLabel)}})
 	support := save(observedPatternReceipt{Schema: observedPatternReceiptSchema, TemplateSHA: referenceSHA,
 		Kind: templaterules.SupportOriginal, PatternIDs: []string{kind}, Observation: observation})
