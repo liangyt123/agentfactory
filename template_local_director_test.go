@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 )
 
@@ -66,5 +67,44 @@ func TestLocalDirectorBindsEveryRequiredWordWithoutSubstitutingCopy(t *testing.T
 	m, err := localMoment(0, cue, intent, inv, &im)
 	if err != nil || m.Anchor != exact || strings.Join(m.CoverageIDs, ",") != "cover-001,cover-002" {
 		t.Fatalf("incorrect source coverage: %+v (%v)", m, err)
+	}
+}
+
+func TestLocalDirectorProducesExactYAMLAndBlocksAnUnreadableSlot(t *testing.T) {
+	h, err := decodeVideoProject([]byte(videoProjectSample()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	im, photo, _ := fixturePhoto(t)
+	im.Anchors[0].Frame = 10
+	i := 0
+	cues := []videoingest.EditingCaption{{StartFrame: 0, EndFrame: 100, Text: "这是这个机械轮的用途"}}
+	clock := directorClock{Cues: cues, Words: []sourceOnset{{0, "这是"}, {10, "这个机械轮"}, {54, "的用途"}}}
+	inv := filmCoverageInventory{Items: []filmCoverageItem{{Cue: 0, Anchor: "这个机械轮", Channel: licensedPhoto}},
+		CueIntents: []cueVisualIntent{{Cue: &i, Kind: cueScene, Material: licensedPhoto, Anchor: "这个机械轮", Subject: "Show the verified example"}}}
+	h.Paragraph.LocalDirector, h.Paragraph.Beats = localDirectorPolicy, nil
+	h.Paragraph.CaptionSHA, _ = captionClockSHA(cues)
+	photo.Start, photo.End, photo.Text = 0, 100, cues[0].Text
+	p := videoingest.EditingPlan{SourceSHA256: h.Paragraph.SourceSHA, Captions: cues, Frames: 100, Layout: h.Layout}
+	p.Assets = append(p.Assets, photo)
+	r := assetRevealApproval{Images: []assetRevealImage{im}}
+	rule := templaterules.Rule{}
+	out, err := compileLocalDirector(h, p, clock, inv, r, nil, nil, map[int]int64{1: 10}, nil, rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := validateDirectorProjectAnswer(out, h, p, rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = bindFilmCoverageParagraph(y.Paragraph, inv); err != nil {
+		t.Fatal(err)
+	}
+	got := y.Paragraph.Beats[0].Audience.Moments[0]
+	if got.Treatment != licensedPhoto || got.Readable != "机械轮" || *got.ProjectProof.Window.Open != 10 || *got.ProjectProof.Window.Close != 100 {
+		t.Fatalf("director changed the approved subject or editing clock: %+v", got)
+	}
+	if _, err = compileLocalDirector(h, p, clock, inv, r, nil, nil, map[int]int64{1: 90}, nil, rule); err == nil || !strings.Contains(err.Error(), "cue 0") {
+		t.Fatalf("a too-short required slot should block, got %v", err)
 	}
 }

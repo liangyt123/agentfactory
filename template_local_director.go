@@ -393,7 +393,9 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 					}
 					if a.Material == licensedPhoto {
 						f.Composition = "circle_and_subject"
-						if !slices.ContainsFunc(rule.Mechanisms, func(m templaterules.Mechanism) bool { return (m.Role == "explain" || m.Role == "compare") && m.Structure == "presenter-with-graphic" }) {
+						if !slices.ContainsFunc(rule.Mechanisms, func(m templaterules.Mechanism) bool {
+							return (m.Role == "explain" || m.Role == "compare") && m.Structure == "presenter-with-graphic"
+						}) {
 							f.Composition = "subject_takeover"
 						}
 					}

@@ -100,7 +100,7 @@ func TestDirectorClassifiesWithStableOrderedSourceClaims(t *testing.T) {
 	required := reservedStoryboardShot{Scene: videoingest.Scene{
 		StartFrame: 90, EndFrame: 180, Layers: []videoingest.SceneLayer{{Kind: "image", Asset: 1}},
 	}}
-	reserved, err := fixedStoryboardReservations(c, slots, templaterules.Rule{}, audienceSkillStoryboardPolicy, map[int]reservedStoryboardShot{1: required})
+	reserved, err := fixedStoryboardReservations(c, slots, templaterules.Rule{}, audienceSkillStoryboardPolicy, map[int]reservedStoryboardShot{1: required}, nil)
 	if err != nil || len(reserved) != 1 || !sameRecipeJSON(reserved[1], required) {
 		t.Fatalf("required exhibit lost, or a partial inferred sequence remains: %+v, %v", reserved, err)
 	}
