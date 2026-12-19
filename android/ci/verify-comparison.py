@@ -112,9 +112,18 @@ def verify(source, video, plan_file, proof_file, device_file):
           "Go comparison compiler did not retain the independent cue oracle")
 
     stream, = probe(video, "-select_streams", "v:0", "-count_frames", "-show_streams")["streams"]
-    check((stream["codec_name"], stream["width"], stream["height"], int(stream["nb_read_frames"]))
-          == ("h264", 720, 1280, 192) and Fraction(stream["avg_frame_rate"]) == 30,
-          "wrong encoded dimensions, frame count or fps")
+    rotations = [int(d["rotation"]) for d in stream.get("side_data_list", []) if "rotation" in d]
+    check(len(rotations) <= 1, "ambiguous output display rotation")
+    angle = (rotations[0] if rotations else 0) % 360
+    coded = (stream["width"], stream["height"])
+    device_angle = device["rotation_degrees"]
+    check(coded == (device["coded_width"], device["coded_height"])
+          and (angle == device_angle or angle == (360 - device_angle) % 360)
+          and ((coded == (720, 1280) and angle == 0) or (coded == (1280, 720) and angle in (90, 270))),
+          f"wrong coded/display geometry: {coded}, rotation={angle}, device rotation={device_angle}")
+    check(stream["codec_name"] == "h264" and int(stream["nb_read_frames"]) == 192
+          and Fraction(stream["avg_frame_rate"]) == 30,
+          f"wrong codec, frame count or fps: {stream['codec_name']}, {stream['nb_read_frames']}, {stream['avg_frame_rate']}")
     pictures = probe(video, "-select_streams", "v:0", "-show_frames",
                      "-show_entries", "frame=best_effort_timestamp_time")["frames"]
     check(len(pictures) == 192 and all(abs(float(f["best_effort_timestamp_time"]) - i / 30) < 0.00005
@@ -153,7 +162,9 @@ def verify(source, video, plan_file, proof_file, device_file):
 
     return {"scope": "owned-comparison-device-proof", "pattern": proof["pattern"],
             "source_sha256": sha(source), "mp4_sha256": sha(video), "raster_sha256": sha(plan_file),
-            "frames": 192, "fps": 30, "encoder": device["video_encoder"], "aac_packets_unchanged": len(ap),
+            "frames": 192, "fps": 30, "encoder": device["video_encoder"],
+            "coded_size": coded, "display_size": [720, 1280], "rotation_degrees": device_angle,
+            "aac_packets_unchanged": len(ap),
             "decoded_audio_sha256": pcm_a, "pixel_witnesses": list(decoded),
             "label_entry_and_hold_centroids": samples, "cue_schedule": schedule}
 

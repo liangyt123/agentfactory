@@ -66,8 +66,7 @@ final class ComparisonRenderer {
         File staged = Files.createTempFile(output.getParentFile().toPath(), "comparison-", ".mp4").toFile();
         try {
             ExportResult result = encode(context, source, staged, plan);
-            if (result.videoFrameCount != plan.frames || result.width != WIDTH || result.height != HEIGHT
-                    || !MimeTypes.VIDEO_H264.equals(result.videoMimeType)
+            if (result.videoFrameCount != plan.frames || !MimeTypes.VIDEO_H264.equals(result.videoMimeType)
                     || !MimeTypes.AUDIO_AAC.equals(result.audioMimeType)
                     || result.audioConversionProcess != ExportResult.CONVERSION_PROCESS_TRANSMUXED
                     || result.videoEncoderName == null || staged.length() < 1) {
@@ -76,6 +75,7 @@ final class ComparisonRenderer {
                         + ", encoder=" + result.videoEncoderName + ", audio=" + result.audioMimeType
                         + ", audio conversion=" + result.audioConversionProcess + ", empty=" + (staged.length() < 1));
             }
+            outputRotation(staged, result);
             if (!sourceSHA(source).equals(plan.sourceSHA)) throw new IOException("Comparison source changed during encoding");
             Files.move(staged.toPath(), output.toPath());
             return result;
@@ -94,9 +94,9 @@ final class ComparisonRenderer {
             try {
                 Transformer encoder = new Transformer.Builder(context.getApplicationContext())
                         .setVideoMimeType(MimeTypes.VIDEO_H264)
-                        // The default writes rotated landscape samples plus portrait metadata.
-                        // Our raster and independently decoded witnesses require native portrait samples.
-                        .setPortraitEncodingEnabled(true)
+                        // Keep the documented landscape-codec / portrait-display path for older AVC encoders.
+                        // Backpressure the codec; preserve actual frames instead of skipping or padding them.
+                        .experimentalSetMaxFramesInEncoder(1)
                         .addListener(new Transformer.Listener() {
                             @Override public void onCompleted(Composition composition, ExportResult report) {
                                 result.set(report);
@@ -141,6 +141,32 @@ final class ComparisonRenderer {
         if (failure.get() != null) throw failure.get();
         if (result.get() == null) throw new IOException("Android encoder returned no comparison output");
         return result.get();
+    }
+
+    static int outputRotation(File output, ExportResult result) throws IOException {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(output.getPath());
+            if (extractor.getTrackCount() != 2) throw new IOException("Comparison output track count changed");
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat info = extractor.getTrackFormat(i);
+                if (!MimeTypes.VIDEO_H264.equals(info.getString(MediaFormat.KEY_MIME))) continue;
+                int width = info.getInteger(MediaFormat.KEY_WIDTH);
+                int height = info.getInteger(MediaFormat.KEY_HEIGHT);
+                int rotation = info.containsKey(MediaFormat.KEY_ROTATION)
+                        ? info.getInteger(MediaFormat.KEY_ROTATION) : 0;
+                boolean portrait = width == WIDTH && height == HEIGHT && rotation == 0;
+                boolean rotated = width == HEIGHT && height == WIDTH && (rotation == 90 || rotation == 270);
+                if (width != result.width || height != result.height || (!portrait && !rotated)) {
+                    throw new IOException("Comparison portrait presentation lost: coded=" + width + "x" + height
+                            + ", rotation=" + rotation + ", codec=" + result.width + "x" + result.height);
+                }
+                return rotation;
+            }
+            throw new IOException("Comparison output lacks its AVC track");
+        } finally {
+            extractor.release();
+        }
     }
 
     private static void checkSource(File source, Plan plan) throws Exception {

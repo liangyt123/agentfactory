@@ -77,7 +77,8 @@ public final class ComparisonRenderTest {
         JSONObject report = new JSONObject()
                 .put("scope", "owned-test-only").put("renderer", "android-media3")
                 .put("video_encoder", result.videoEncoderName).put("frames", result.videoFrameCount)
-                .put("width", result.width).put("height", result.height)
+                .put("coded_width", result.width).put("coded_height", result.height)
+                .put("rotation_degrees", ComparisonRenderer.outputRotation(output, result))
                 .put("audio_conversion", "transmuxed").put("source_sha256", proof.getString("source_sha256"))
                 .put("raster_sha256", proof.getString("raster_sha256"))
                 .put("output_sha256", ComparisonRenderer.sourceSHA(output));
