@@ -8,6 +8,8 @@ permissions:
 
 jobs:
   arm64-emulator-boot:
+    # Only the specifically authorized retry, never future pushes or reruns.
+    if: github.event.before == '89b549af841aab076f12436eb313ea6965965ae0' && github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 18
     steps:
@@ -33,7 +35,42 @@ jobs:
           file "$emu"
           "$emu" -accel-check || true
           image='system-images;android-35;google_apis;arm64-v8a'
-          "$cmdline/sdkmanager" --install "$image" </dev/null
+          python3 - "$cmdline/sdkmanager" "$image" <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+
+          sdkmanager, image = sys.argv[1:]
+          allowed = b"android-sdk-arm-dbt-license"
+          prompt = b"Accept? (y/N):"
+          history = bytearray()
+          offset = 0
+          accepted = False
+          with subprocess.Popen(
+              [sdkmanager, "--install", image], stdin=subprocess.PIPE,
+              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0,
+          ) as installer:
+              while chunk := os.read(installer.stdout.fileno(), 4096):
+                  sys.stdout.buffer.write(chunk)
+                  sys.stdout.buffer.flush()
+                  history.extend(chunk)
+                  if len(history) > 4 * 1024 * 1024:
+                      installer.kill()
+                      raise SystemExit("SDK output limit exceeded")
+                  while (at := history.find(prompt, offset)) >= 0:
+                      licenses = re.findall(rb"(?:^|[\r\n])License ([a-z0-9_.-]+):", history[:at])
+                      if accepted or not licenses or licenses[-1] != allowed:
+                          installer.kill()
+                          raise SystemExit("Refused an unapproved SDK license prompt")
+                      installer.stdin.write(b"y\n")
+                      installer.stdin.close()
+                      accepted = True
+                      offset = at + len(prompt)
+              if installer.wait() != 0:
+                  raise SystemExit("SDK installation failed")
+          PY
+          test -f "$sdk/system-images/android-35/google_apis/arm64-v8a/package.xml"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/arm64-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'no\n' | "$cmdline/avdmanager" create avd --name af-arm64-probe --package "$image"
