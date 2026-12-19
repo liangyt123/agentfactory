@@ -70,10 +70,13 @@ final class ComparisonRenderer {
                     || !MimeTypes.VIDEO_H264.equals(result.videoMimeType)
                     || !MimeTypes.AUDIO_AAC.equals(result.audioMimeType)
                     || result.audioConversionProcess != ExportResult.CONVERSION_PROCESS_TRANSMUXED
-                    || result.videoEncoderName == null || staged.length() < 1
-                    || !sourceSHA(source).equals(plan.sourceSHA)) {
-                throw new IOException("Comparison encode did not preserve its frame or original AAC contract");
+                    || result.videoEncoderName == null || staged.length() < 1) {
+                throw new IOException("Comparison codec contract: frames=" + result.videoFrameCount + "/" + plan.frames
+                        + ", dimensions=" + result.width + "x" + result.height + ", video=" + result.videoMimeType
+                        + ", encoder=" + result.videoEncoderName + ", audio=" + result.audioMimeType
+                        + ", audio conversion=" + result.audioConversionProcess + ", empty=" + (staged.length() < 1));
             }
+            if (!sourceSHA(source).equals(plan.sourceSHA)) throw new IOException("Comparison source changed during encoding");
             Files.move(staged.toPath(), output.toPath());
             return result;
         } finally {
@@ -91,6 +94,9 @@ final class ComparisonRenderer {
             try {
                 Transformer encoder = new Transformer.Builder(context.getApplicationContext())
                         .setVideoMimeType(MimeTypes.VIDEO_H264)
+                        // The default writes rotated landscape samples plus portrait metadata.
+                        // Our raster and independently decoded witnesses require native portrait samples.
+                        .setPortraitEncodingEnabled(true)
                         .addListener(new Transformer.Listener() {
                             @Override public void onCompleted(Composition composition, ExportResult report) {
                                 result.set(report);
