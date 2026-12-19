@@ -8,10 +8,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -131,19 +129,6 @@ func isolatedTemplateReview(p *decisionProvider) bool {
 		return false
 	}
 	return isolatedReviewNetwork()
-}
-
-func isolatedReviewNetwork() bool {
-	if runtime.GOOS != "linux" {
-		return false
-	}
-	devs, err := net.Interfaces()
-	if err != nil || len(devs) != 1 || devs[0].Flags&net.FlagLoopback == 0 {
-		return false
-	}
-	self, e1 := os.Readlink("/proc/self/ns/net")
-	init, e2 := os.Readlink("/proc/1/ns/net")
-	return e1 == nil && e2 == nil && self != "" && self != init
 }
 
 var errReferencePreflight = errors.New("private automatic template review unavailable")
