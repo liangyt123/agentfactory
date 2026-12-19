@@ -24,3 +24,39 @@ agentfactory video-aesthetic-trial -db /private/release.sqlite -pin <release-sha
 Save the actual positive qualification result and separately pin it using `AF_LOCAL_AESTHETIC_QUALIFICATION` and `AF_LOCAL_AESTHETIC_QUALIFICATION_SHA256`. A missing result, invalid observation, or dependency failure cannot unlock final. No human approval is used in a customer's normal job. Requalify a new model/worker/template version pre-production.
 
 The FFmpeg host measures the continuous 30 fps phone raster and 48 kHz decoded audio clock on the exact mixed MP4 and every selected reference clip. The independently pinned local model receives ordered 360 × 640 **sampled pixels**, not audio. Each compared beat is cited in candidate and reference frames; construction shifts samples at holdout and calls out scope separately from a continuous multimodal verdict. The model does not hear audio, infer words or certify what happens between samples. If an edit or dimension cannot be established, no film is released. The recognized output is a bounded engineering verdict, not a replacement for human taste research.
+
+## Private candidates without an aesthetic qualification
+
+Choose the same production inputs, add `-private-candidate`, run inside the verified private Linux namespace. This keeps the source-caption, clean roughcut, primary-source/licensed material, reading and director locks. It runs the same registered HyperFrames and optional approved BGM capabilities, but does not run the consumer release cycle. The only exported private media name is `candidate-not-for-delivery.mp4`; Studio neither exposes it nor accepts its record for release. Do not publish files found inside working directories.
+
+If resuming from a previously verified roughcut, pass the same original source, CAS, immutable template pin, `-resume-from <prior-run>`, and exact script/evidence options. Use an autonomous local stdio decision provider if the source, project or a scene still needs a decision. Users can instead supply an existing pinned SQLite YAML project and exact independent coverage inventory with the verified roughcut. Fully deterministic existing slots are allowed; any remaining decision fails by purpose instead of opening a manual inbox. An arbitrary roughcut/video, legacy unbound caption file, or partial storyboard cannot stand in for that project.
+
+```sh
+agentfactory video-produce -execute -cuts autonomous -private-candidate -private-candidate-plan-only \
+  -source <exact-original-from-the-roughcut-receipt> -resume-from <verified-prior> \
+  -model-dir <asr-model> -python <asr-python> -template-rule-db <frozen-sqlite> \
+  -template-rule <selector> -frozen-template-sha256 <pin> \
+  -project <existing-project-version> -project-sha256 <body-pin> -project-db <target-sqlite> \
+  -coverage-inventory <exact-ref> -artifacts <private-cas> -output <new-planning-dir> \
+  -hf-executable <absolute-node> -hf-entry <absolute-hyperframes-entry>
+```
+
+For a new authored project, instead use `-decision-mcp <authorized offline automatic bridge>` and the existing project author flags. Omit `-private-candidate-plan-only` to render immediately. Preserve the planning directory with its complete approved ISO/CAS/media ancestry, authoritative SQLite files and the reported `checkpoint_sha256` in an authorized private persistent location to survive executor recovery. Never put private inputs on public CI.
+
+```sh
+agentfactory video-private-candidate-resume -prior <planning-dir> \
+  -checkpoint-sha256 <plan-pin> -template-rule-db <frozen-sqlite> -project-db <target-sqlite> \
+  -artifacts <private-cas> -output <new-render-dir> \
+  -hf-executable <absolute-node> -hf-entry <absolute-hyperframes-entry>
+```
+
+The resume command checks the selected template, original caption review, roughcut audio receipt, registered YAML (when used), exact material and scene locks; it does not rerun ASR or solicit a decision. Keep approval flags for any recorded BGM. Optional private comparison uses the exact plan pin and emitted `private_render_checkpoint_sha256`, the selected template's private enrolled witnesses, and the isolated local Qwen worker:
+
+```sh
+agentfactory video-private-candidate-review -prior <planning-dir> -checkpoint-sha256 <plan-pin> \
+  -candidate-run <render-dir> -render-checkpoint-sha256 <render-pin> \
+  -template-rule-db <frozen-sqlite> -project-db <target-sqlite> \
+  -artifacts <private-cas> -out <new-private-review.json>
+```
+
+This yields a distinct **diagnostic-only** schema even if the model reports a match. It is not an aesthetic qualification or a release receipt; no command promotes it. The final-delivery graph retains its earlier qualification and independent evaluation gates.

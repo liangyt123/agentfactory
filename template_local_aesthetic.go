@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +18,7 @@ import (
 type qualifiedQwen struct {
 	q             qwenEnvironment
 	qualification string
+	diagnostic    io.Writer
 }
 
 type localAestheticKey struct{}
@@ -65,8 +68,14 @@ func reviewLocalAesthetics(ctx context.Context, store artifact.Store, q *qualifi
 	e := &storyplayback.LocalEvidence{ModelRevision: storyplayback.QwenRevision, Weights: storyplayback.QwenWeights,
 		Worker: digest([]byte(qwenWorker)), Qualification: q.qualification}
 	r.Local = e
+	if q.diagnostic != nil {
+		r.Schema = storyplayback.PrivateDiagnosticSchema
+	}
 	save := func(status, why string) (storyPlaybackVerdict, error) {
 		r.Verdict.Access, r.Verdict.Status, r.Verdict.Reason = storyplayback.LocalAccess, status, why
+		if q.diagnostic != nil {
+			return r.Verdict, json.NewEncoder(q.diagnostic).Encode(r)
+		}
 		ref, err := saveJSON(ctx, store, r)
 		if err == nil {
 			r.Verdict.Receipt = &ref
@@ -179,7 +188,7 @@ func reviewLocalAesthetics(ctx context.Context, store artifact.Store, q *qualifi
 	r.Verdict.Aspects = e.Spans[0].Aspects
 	r.Verdict.Access, r.Verdict.Status = storyplayback.LocalAccess, "pass"
 	r.Verdict.Reason = "Continuous media clocks decoded; separate sampled vision comparisons cite each beat. Audio semantics and subjective mix taste were not modeled."
-	if !r.Accepted(sha, plan.Frames, holdout) {
+	if !r.Accepted(sha, plan.Frames, holdout) && (q.diagnostic == nil || !r.DiagnosticVisualEvidence()) {
 		return save("uncertain", "Candidate did not establish all beat-scoped sampled comparisons and decoded-media integrity.")
 	}
 	return save("pass", r.Verdict.Reason)

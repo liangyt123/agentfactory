@@ -3,6 +3,7 @@ package storyplayback
 import "slices"
 
 const LocalSchema = "agentfactory.story-playback/local-split/v1"
+const PrivateDiagnosticSchema = "agentfactory.private-aesthetic-diagnostic/v1"
 const LocalAccess = "sampled_visual_with_full_media_decode"
 const QwenRevision = "89644892e4d85e24eaac8bacfd4f463576704203"
 const QwenWeights = "7de1838c87a5349b016c26a1c3f7d2bc400a3d485f95ef39a7059ffd734977a0"
@@ -68,9 +69,20 @@ func samplesWithin(ss []PhoneSample, start, end, gap int64) bool {
 }
 
 func (r Receipt) localValid() bool {
+	return r.Schema == LocalSchema && r.Local != nil && hexSHA(r.Local.Qualification) && r.localVisualEvidence()
+}
+
+// DiagnosticVisualEvidence never implies release. It checks model citations
+// for a separately typed private comparison without a qualification.
+func (r Receipt) DiagnosticVisualEvidence() bool {
+	return r.Schema == PrivateDiagnosticSchema && r.Local != nil && r.Local.Qualification == "" && r.Reference != nil &&
+		r.Reference.Comparisons(r.Verdict, r.Frames) && r.localVisualEvidence()
+}
+
+func (r Receipt) localVisualEvidence() bool {
 	e := r.Local
-	if r.Schema != LocalSchema || e == nil || r.Reference == nil || r.Verdict.Access != LocalAccess ||
-		e.ModelRevision != QwenRevision || e.Weights != QwenWeights || !hexSHA(e.Worker) || !hexSHA(e.Qualification) ||
+	if e == nil || r.Reference == nil || r.Verdict.Access != LocalAccess ||
+		e.ModelRevision != QwenRevision || e.Weights != QwenWeights || !hexSHA(e.Worker) ||
 		!e.Candidate.Valid(r.Video, r.Frames) || len(e.Reference) != len(r.Reference.Clips) ||
 		len(e.Spans) != len(r.Beats) || len(r.Verdict.Observations) != len(r.Beats) {
 		return false

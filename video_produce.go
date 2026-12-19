@@ -378,9 +378,12 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if (*privatePlanOnly && !*privateCandidate) || *privateCandidate &&
 		(!sourceOnly || *templateRule == "" || *releaseSHA == "" || *projectPreview || *reviewRenderPath != "" ||
-			*replicaComparison != "" || *frameSpec != "" || *agentPull || *decisionMCP == "" || *assetCommons != "" ||
+			*replicaComparison != "" || *frameSpec != "" || *agentPull || *assetCommons != "" ||
 			*imageProvider != "" || *imageEndpoint != "" || *assetModel != "" || !isolatedReviewNetwork()) {
 		return errors.New("private-candidate requires a frozen autonomous pipeline, isolated local automatic decisions, and existing evidence gates")
+	}
+	if *privateCandidate && *decisionMCP == "" && (*projectVersion == "" || *resumeFrom == "" || *decisionKind != "external") {
+		return errors.New("private candidate blocked before ASR: configure an automatic local director with -decision-mcp, or provide both a reverified roughcut and a pinned SQLite YAML -project")
 	}
 	if *captionScript != "" && !sourceOnly {
 		return errors.New("caption script requires the original-source autonomous workflow")
@@ -401,12 +404,12 @@ func runVideoProduce(args []string) (retErr error) {
 		var err error
 		authorRevision, err = templaterules.Parse(*authorProject)
 		if err != nil || *authorEvidenceRule == "" || *templateRule == "" || *templateRuleDB == "" ||
-			!*execute || !*agentPull || *mode != "autonomous" || *projectVersion != "" || *projectSHA != "" ||
+			!*execute || (!*agentPull && !*privateCandidate) || *mode != "autonomous" || *projectVersion != "" || *projectSHA != "" ||
 			*paragraphPath != "" || *paragraphSHA != "" || *candidateSkillPath != "" || *candidateSkillSHA != "" ||
 			(*layout != "explain-semantic" && *layout != "explain-semantic-large-caption") || *assetMotion || *autoAssets || *allowUnverifiedASRCandidate ||
 			*captionAuditOnly || *captionPreflightOnly || *captionResolutionOnly || *observedReveal || *replicaComparison != "" ||
 			*reuseEditingPath != "" {
-			return errors.New("native YAML author requires fixed-rule agent-pull with independent caption checks and no supplied director plan")
+			return errors.New("native YAML author requires fixed-rule agent-pull or an isolated automatic private candidate, independent caption checks, and no supplied director plan")
 		}
 	}
 	pinnedCoverage, err := parseRecipeArtifactRef(*projectCoverage)
@@ -523,7 +526,7 @@ func runVideoProduce(args []string) (retErr error) {
 		} else if reuseEditing == "" {
 			reuseEditing = resume.FinePlan
 		}
-		if *directorSkill && (resume.Roughcut == "" || filepath.Base(resume.TemplateProfile) != videoResumeTemplateProfileFile ||
+		if *directorSkill && (resume.Roughcut == "" && (!*privateCandidate || resume.ASRPlan == "") || filepath.Base(resume.TemplateProfile) != videoResumeTemplateProfileFile ||
 			*allowUnverifiedASRCandidate) {
 			return errors.New("director Skill resume requires completed fixed-rule and reviewed roughcut checkpoints; publication gates cannot be skipped")
 		}
@@ -626,6 +629,7 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		retakeModel.directorSkill = *directorSkill
 		retakeModel.agentPull = *agentPull
+		retakeModel.noNewDecisions = *privateCandidate && *decisionMCP == ""
 	}
 	if *candidateSkillPath != "" || *candidateSkillSHA != "" {
 		if retakeModel == nil || !*directorSkill || !*execute || *mode != "autonomous" || *templateRule == "" ||
@@ -835,6 +839,16 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	report := localVideoRun{SourceSHA256: identity.SHA256, SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", ResumedFrom: resume.Root}
+	var localCandidateResume bool
+	if *privateCandidate {
+		route := runtimeRelease(ctx)
+		state := privateCandidateStart{Schema: "agentfactory.private-candidate-start/v1", Source: identity.SHA256, Pin: route.pin, Selection: route.active.entry.Selector}
+		var err error
+		localCandidateResume, err = rememberPrivateCandidateStart(root, resume.Root, state)
+		if err != nil {
+			return err
+		}
+	}
 	if *execute && *mode == "keep" && *allowUnverifiedASRCandidate {
 		report.ASRReviewStatus = "not_run_candidate_only_all_source_content_retained"
 		report.ASRReviewFailure = "semantic source review was not run; source content is retained without content cuts"
@@ -1411,13 +1425,13 @@ func runVideoProduce(args []string) (retErr error) {
 	if priorAssetWait != nil && (!*directorSkill || reuseEditing != "" || !hasTemplate) {
 		return errors.New("resume the waiting asset checkpoint with its fixed director and without replacing the editing plan")
 	}
-	if resume.Root != "" && projectAuthor != nil && (priorAssetWait == nil || priorAssetWait.Coverage == nil) {
+	if resume.Root != "" && projectAuthor != nil && !localCandidateResume && (priorAssetWait == nil || priorAssetWait.Coverage == nil) {
 		return errors.New("native YAML author only resumes from its durable asset wait checkpoint")
 	}
 	var workflowDatabase string
 	if hasTemplate {
 		ledgerRoot := resume.Root
-		if priorAssetWait == nil && (retakeModel.bridge == nil || reuseEditing != "" || *directorSkill) {
+		if priorAssetWait == nil && !localCandidateResume && (retakeModel.bridge == nil || reuseEditing != "" || *directorSkill) {
 			ledgerRoot = ""
 		}
 		workflowDatabase, err = videoWorkflowDatabase(root, ledgerRoot)
@@ -1892,6 +1906,9 @@ func runVideoProduce(args []string) (retErr error) {
 				"caption_policy":      captionAutomationSchema,
 				"capability_versions": capabilityVersions,
 				"asr_device":          asrDevice, "asr_compute_type": asrComputeType,
+			}
+			if *privateCandidate {
+				planIdentity["private_candidate_scope"] = "no-release/v1"
 			}
 			if resources.TemplateRule != nil {
 				planIdentity["template_rule"] = resources.TemplateRule

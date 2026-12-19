@@ -28,6 +28,14 @@ func TestLocalSplitReceiptCannotClaimContinuousModelPlaybackOrUnseenFrames(t *te
 	if !r.Accepted(candidate, 30, true) {
 		t.Fatal("properly scoped proof fixture rejected")
 	}
+	private := r
+	cp := *r.Local
+	cp.Qualification = ""
+	private.Local = &cp
+	private.Schema = PrivateDiagnosticSchema
+	if !private.DiagnosticVisualEvidence() || private.Accepted(candidate, 30, true) {
+		t.Fatal("private diagnostic evidence must validate on its own but can never release")
+	}
 	for _, name := range []string{"pretend_continuous", "unseen_frame", "missing_audio", "skipped_visual_interval", "wrong_model"} {
 		t.Run(name, func(t *testing.T) {
 			bad := r

@@ -34,6 +34,7 @@ type decisionProvider struct {
 	singleAttempt          bool
 	directorSkill          bool
 	agentPull              bool
+	noNewDecisions         bool
 	paragraphSkill         string
 	paragraphSkillAccepted atomic.Bool
 }
@@ -59,6 +60,9 @@ func newDecisionProvider(kind string, wait time.Duration) (*decisionProvider, er
 }
 
 func (p *decisionProvider) identity() string {
+	if p.noNewDecisions {
+		return "private-locked-project:no-new-decisions"
+	}
 	if p.local != nil {
 		return "local:" + p.local.Model
 	}
@@ -198,6 +202,9 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 	}
 	if err := ctx.Err(); err != nil {
 		return out, err
+	}
+	if p.noNewDecisions {
+		return out, fmt.Errorf("verified project is not complete without new automatic decision %s; no manual handoff was created", purpose)
 	}
 	if p.bridge != nil {
 		hasAudio, hasVisual := false, false

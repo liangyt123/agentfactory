@@ -19,23 +19,23 @@ const privateCandidateMediaFile = "candidate-not-for-delivery.mp4"
 const privateCandidateRenderFile = "private-candidate-render.json"
 
 type privateCandidatePlan struct {
-	Schema       string       `json:"schema"`
-	Source       string       `json:"original_source_sha256"`
-	Pin          string       `json:"frozen_release_sha256"`
-	Selector     string       `json:"selection"`
-	Plan         artifact.Ref `json:"editing_plan"`
-	Rule         artifact.Ref `json:"resolved_rule"`
-	Caption      artifact.Ref `json:"original_caption_review"`
-	Rough        artifact.Ref `json:"roughcut_review"`
-	Audio        string       `json:"bgm_approval_sha256,omitempty"`
+	Schema   string       `json:"schema"`
+	Source   string       `json:"original_source_sha256"`
+	Pin      string       `json:"frozen_release_sha256"`
+	Selector string       `json:"selection"`
+	Plan     artifact.Ref `json:"editing_plan"`
+	Rule     artifact.Ref `json:"resolved_rule"`
+	Caption  artifact.Ref `json:"original_caption_review"`
+	Rough    artifact.Ref `json:"roughcut_review"`
+	Audio    string       `json:"bgm_approval_sha256,omitempty"`
 }
 
 type privateCandidateRender struct {
-	Schema     string       `json:"schema"`
-	PlanSHA    string       `json:"plan_checkpoint_sha256"`
-	Render     artifact.Ref `json:"structural_render_evidence"`
-	VideoSHA   string       `json:"candidate_sha256"`
-	Frames     int64        `json:"candidate_frames_30fps"`
+	Schema   string       `json:"schema"`
+	PlanSHA  string       `json:"plan_checkpoint_sha256"`
+	Render   artifact.Ref `json:"structural_render_evidence"`
+	VideoSHA string       `json:"candidate_sha256"`
+	Frames   int64        `json:"candidate_frames_30fps"`
 }
 
 func newPrivateCandidatePlan(ctx context.Context, plan artifact.Ref, r localVideoRun, music *backgroundMusic) (privateCandidatePlan, error) {
@@ -253,9 +253,13 @@ func readPrivateCandidatePlan(prior, sha string) (privateCandidatePlan, error) {
 }
 
 func emitPrivateCandidate(out io.Writer, r privateCandidateRender, root string) error {
+	raw, err := readVideoResumeFile(filepath.Join(root, privateCandidateRenderFile))
+	if err != nil {
+		return err
+	}
 	return json.NewEncoder(out).Encode(map[string]any{"status": "private_candidate_not_for_delivery",
 		"candidate": filepath.Join(root, privateCandidateMediaFile), "candidate_sha256": r.VideoSHA, "frames": r.Frames,
-		"candidate_plan_checkpoint_sha256": r.PlanSHA, "release_receipt": false})
+		"candidate_plan_checkpoint_sha256": r.PlanSHA, "private_render_checkpoint_sha256": digest(raw), "release_receipt": false})
 }
 
 func savePrivateCandidatePlan(root string, c privateCandidatePlan) (string, error) {
@@ -270,4 +274,29 @@ func savePrivateCandidatePlan(root string, c privateCandidatePlan) (string, erro
 	sha := digest(raw)
 	fmt.Fprintln(os.Stderr, "Private storyboard checkpoint:", sha)
 	return sha, nil
+}
+
+type privateCandidateStart struct {
+	Schema    string `json:"schema"`
+	Source    string `json:"source_sha256"`
+	Pin       string `json:"release_sha256"`
+	Selection string `json:"selection"`
+}
+
+func rememberPrivateCandidateStart(root, prior string, state privateCandidateStart) (bool, error) {
+	const file = "private-candidate-scope.json"
+	continued := false
+	if prior != "" {
+		raw, err := readVideoResumeFile(filepath.Join(prior, file))
+		if err == nil {
+			var before privateCandidateStart
+			if decodeDecision(raw, &before) != nil || before != state {
+				return false, errors.New("private recovery changed the original template or source")
+			}
+			continued = true
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+	}
+	return continued, writeDecision(filepath.Join(root, file), state)
 }
