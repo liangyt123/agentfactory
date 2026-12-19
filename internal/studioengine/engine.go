@@ -143,6 +143,18 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 		if err = e.publishFrozen(ctx, r, v, rules, cas, stage); err != nil {
 			return empty, blocked("template_freeze_failed")
 		}
+		// Enroll once, from the owner's original template. A render job never
+		// requests the template from a customer or treats a target as a reference.
+		frozen := filepath.Join(r.Workspace, "frozen-rules", v.Digest)
+		proof, err := frozenProof(ctx, frozen, v)
+		if err != nil {
+			return empty, blocked("template_freeze_failed")
+		}
+		args := []string{"template-review-enroll", "-db", filepath.Join(frozen, "rules.sqlite"), "-pin", proof.Pin, "-rule", r.Selection,
+			"-source", r.SourcePath, "-library", filepath.Join(r.Workspace, "private-template-review")}
+		if err = e.run(ctx, r.Workspace, r.OutputDir, args, stage); err != nil {
+			return empty, blocked("template_reference_unavailable")
+		}
 		production, err := artifact.NewFilesystem(filepath.Join(r.Workspace, "rule-cas"), 64<<20)
 		if err != nil {
 			return empty, blocked("storage_unavailable")
@@ -456,10 +468,13 @@ func (e engine) runOutput(ctx context.Context, dir, out string, args []string, s
 	cmd.Dir = dir
 	cmd.WaitDelay = 3 * time.Second
 	for _, v := range os.Environ() {
-		if strings.HasPrefix(v, "AF_STUDIO_FRAME_CONTRACTS=") || strings.HasPrefix(v, "AF_DECISION_REPLAY_") || strings.HasPrefix(v, "AF_RESOURCE2SKILL_") {
+		if strings.HasPrefix(v, "AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY=") || strings.HasPrefix(v, "AF_STUDIO_FRAME_CONTRACTS=") || strings.HasPrefix(v, "AF_DECISION_REPLAY_") || strings.HasPrefix(v, "AF_RESOURCE2SKILL_") {
 			continue
 		}
 		cmd.Env = append(cmd.Env, v)
+	}
+	if args[0] == "video-produce" {
+		cmd.Env = append(cmd.Env, "AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY="+filepath.Join(dir, "private-template-review"))
 	}
 	writer := &progressWriter{stage: stage, diagnostic: diagnostic, budget: 512 << 10, cancel: cancel}
 	cmd.Stderr = writer

@@ -2,7 +2,7 @@
 
 A render, a storyboard, a test pass, and a releasable MP4 are different things. Production checks the delivered MP4 after its final audio mix. Only a full continuous 1× phone playback, role-matched comparison with that run's selected template, and two bound verdicts can open the CLI/Studio release gate. Reports are machine evidence, not a guarantee that every viewer will like the cut.
 
-**One-time private template enrollment (template administrator, not a step in a customer's job):**
+Studio enrolls the private reference during its template learning job and selects that owner's private witness library automatically on generation. The equivalent standalone CLI setup is a one-time template enrollment, never a customer approval step:
 
 1. With the original kept outside public repositories, run `agentfactory template-review-enroll -db production.sqlite -pin <frozen manifest SHA> -rule name@version -source /private/reference.mp4 -library /private/review-witnesses`. The source hash must match the selected rule. The command stores limited actual MP4 clips, source clock, hashes and selector under the private library. Optional `-windows 0:450,450:900,...` uses disjoint reference *frames*, never candidate times. Sparse sampling does not certify missing roles.
 2. Mount that library read-only for the private comparator and configure `AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY` in the production process (not a field in a user project). The generator reads the frozen rule; only the editorial comparison operation opens these source witnesses. Protect the directory and the local process workspace; do not publish them in CI, Studio, Git or HTTP.
