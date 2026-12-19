@@ -382,11 +382,11 @@ func applicationProductionCatalog(store artifact.Store, resources productionReso
 				if err != nil {
 					return nil, err
 				}
-				rule, err := templaterules.Resolve(ctx, resources.TemplateRuleDB, sel)
+				rule, err := resolveProductionTemplateRow(ctx, resources.TemplateRuleDB, sel)
 				if err != nil {
 					return nil, err
 				}
-				evidence, err := verifyRegisteredTemplate(ctx, store, rule)
+				evidence, err := prepareProductionTemplate(ctx, store, rule)
 				if err != nil {
 					return nil, err
 				}

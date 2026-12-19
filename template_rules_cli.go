@@ -122,8 +122,9 @@ func templateStructuralDetails(findings []visualFinding) ([]templaterules.Detail
 }
 
 type ruleEvidence struct {
-	Profile   artifact.Ref           `json:"template_profile"`
-	Selection templaterules.Resolved `json:"template_rule"`
+	FrozenRelease string                 `json:"frozen_release_sha256,omitempty"`
+	Profile       artifact.Ref           `json:"template_profile"`
+	Selection     templaterules.Resolved `json:"template_rule"`
 }
 
 func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selection templaterules.Resolved) (ruleEvidence, error) {
@@ -477,6 +478,21 @@ func readRuleResolution(ctx context.Context, store artifact.Store, ref artifact.
 	}
 	if err = out.Selection.Verify(); err != nil {
 		return out, err
+	}
+	if rel := runtimeRelease(ctx); rel != nil || out.FrozenRelease != "" {
+		if rel == nil || out.FrozenRelease != rel.pin {
+			return out, errors.New("cached template is not bound to this frozen release")
+		}
+		selected := out.Selection.Name + "@" + out.Selection.Version.Version
+		rr, ok := rel.rules[selected]
+		if !ok || selected != rel.active || !sameRecipeJSON(rr.rule, out.Selection) || rr.profileRef() != out.Profile {
+			return out, errors.New("cached frozen rule or aggregate differs")
+		}
+		profile, err := readProductionBlob(ctx, store, out.Profile, maxArtifact)
+		if err != nil || digest(profile) != out.Profile.SHA256 {
+			return out, errors.New("frozen aggregate profile is absent or corrupt")
+		}
+		return out, nil
 	}
 	e := out.Selection.Evidence
 	if out.Profile.SHA256 != e.SHA256 || out.Profile.Size != e.Size || out.Profile.MediaType != e.MediaType {

@@ -28,3 +28,14 @@ MediaCodec 在设备内解码 PCM；按解码时间戳填补间隙、处理重�
 检查原素材 SHA-256；另测 48 kHz 双声道及缺失音轨时的原子写入回滚。
 独立主机读取模拟器导出的两个 WAV，验证 PCM 格式、时长、频率、音量和双声道贡献，
 输出 `asr-audio-verification.json`。仅对应提交的绿色 CI 可作为本阶段实测证据。
+
+## 冻结模板（Go 验证入口）
+
+从发布方取得独立的发布清单 SHA-256，再用本地冻结 SQLite 校验库内 YAML。
+此入口仅读取发布库，不创建、迁移或改写库内记录。
+
+- 查可选版本：`template-rule-inspect -template-rule-db <release.sqlite> -template-release-sha256 <sha256>`。
+- 走现有 StepHarbor 模板验证节点：在前述命令加 `-template-rule <name@version> -artifacts <private-cas>`。
+- 编译固定版本的工作流 Skill：保持参数，将命令改为 `template-workflow-skill`。
+
+合成回归库不代表《兔子念经》。此入口不做音频转写、剪辑或成片。

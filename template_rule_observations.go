@@ -134,6 +134,7 @@ func runObservedRuleStore(command string, args []string, w io.Writer) error {
 	cas := f.String("artifacts", "data/artifacts", "verified private immutable artifact store")
 	db := f.String("template-rule-db", "", "existing AgentFactory template rule SQLite")
 	target := f.String("template-rule", "", "exact name@version")
+	pin := f.String("template-release-sha256", "", "externally pinned frozen YAML release digest")
 	base := f.String("base-rule", "", "existing exact name@version to inherit without modifying it")
 	manifest := f.String("observed-manifest", "", "private approved research manifest, never per-order input")
 	if err := f.Parse(args); err != nil {
@@ -142,14 +143,31 @@ func runObservedRuleStore(command string, args []string, w io.Writer) error {
 		}
 		return err
 	}
-	if f.NArg() != 0 || *db == "" || *target == "" {
-		return errors.New("need an explicit local DB and exact version")
+	if f.NArg() != 0 || *db == "" {
+		return errors.New("need an explicit local template database")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if command == "template-rule-inspect" && *target == "" && *pin != "" && *manifest == "" && *base == "" {
+		entries, err := catalogFrozenTemplates(ctx, *db, *pin)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(w).Encode(frozenRelease{Schema: frozenReleaseSchema, Entries: entries})
 	}
 	if _, err := templaterules.Parse(*target); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
+	if *pin != "" {
+		if command != "template-rule-inspect" && command != "template-workflow-skill" {
+			return errors.New("frozen releases are read-only")
+		}
+		var err error
+		ctx, err = bindFrozenTemplate(ctx, *db, *pin, *target)
+		if err != nil {
+			return err
+		}
+	}
 	store, err := artifact.NewFilesystem(*cas, maxArtifact)
 	if err != nil {
 		return err

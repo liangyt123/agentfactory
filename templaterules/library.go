@@ -76,6 +76,8 @@ type Detail struct {
 }
 
 type Rule struct {
+	EvidenceStudy    *EvidenceStudy    `json:"evidence_study,omitempty"`
+	ExhibitTiming    *ExhibitTiming    `json:"exhibit_timing,omitempty"`
 	Narrative        *NarrativeGroup   `json:"narrative_group,omitempty"`
 	Policy           string            `json:"policy"`
 	MedianShotFrames int64             `json:"median_shot_frames"`
@@ -111,6 +113,9 @@ func (v Version) validate(sel Selection) error {
 	if r := v.ContinuityTrialEvidence; r != nil && (!shaFormat.MatchString(r.SHA256) || r.Size < 1 || r.Size > 2<<20 || r.MediaType != "application/json") {
 		return errors.New("invalid continuity trial evidence")
 	}
+	if err := v.Rule.EvidenceStudy.Validate(); err != nil {
+		return err
+	}
 	if v.Rule.Policy != Policy || v.Rule.MedianShotFrames < 12 || v.Rule.MedianShotFrames > 240 || len(v.Rule.Mechanisms) < 1 || len(v.Rule.Mechanisms) > 8 {
 		return errors.New("invalid rule policy or bounded cadence")
 	}
@@ -141,6 +146,9 @@ func (v Version) validate(sel Selection) error {
 		return err
 	}
 	if err := v.Rule.Style.validate(); err != nil {
+		return err
+	}
+	if err := v.Rule.ExhibitTiming.validate(); err != nil {
 		return err
 	}
 	if err := v.Rule.Observed.validate(); err != nil {
