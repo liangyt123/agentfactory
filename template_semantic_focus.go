@@ -33,7 +33,7 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 			return fmt.Errorf("cue %d: layer replacement needs two readable, distinct, source-bound focus labels", i)
 		}
 		at := action
-		at.Anchor, at.EntryAnchor, at.Clock = f.After, "", "word"
+		at.Anchor, at.EntryAnchor, at.Clock, at.MaterialTrigger = f.After, "", "word", nil
 		// The focus phrase is independent from the material availability onset.
 		start, err := cueActionFrame(at, clock)
 		if err != nil || start < w.Start {

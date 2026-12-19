@@ -36,8 +36,8 @@ type cueFocusChange struct {
 }
 
 type cueVisualAction struct {
-	FactTrigger *assetRevealAnchor `json:"private_fact_trigger,omitempty"`
-	Focus *cueFocusChange `json:"focus_change,omitempty"`
+	MaterialTrigger *assetRevealAnchor `json:"private_material_trigger,omitempty"`
+	Focus           *cueFocusChange    `json:"focus_change,omitempty"`
 
 	EntryAnchor string `json:"entry_spoken_anchor,omitempty"`
 	cueVisualIntent
@@ -133,8 +133,8 @@ func bindCueActions(p paragraphVisualPlan, inv filmCoverageInventory) error {
 		if (a.Clock != "cue" && a.Clock != "word") || a.In != nil && !validCueLayer(a.In) || a.Out != nil && !validCueLayer(a.Out) {
 			return bad("invalid cue action clock or exact asset identity")
 		}
-		if a.FactTrigger != nil && (p.LocalDirector != localDirectorPolicy || a.EntryAnchor != "" || a.Kind != cueScene || a.Material != "evidence" || a.In == nil || a.Clock != "word") {
-			return bad("only private primary-source evidence can use its separate independent fact trigger")
+		if a.MaterialTrigger != nil && (p.LocalDirector != localDirectorPolicy || a.EntryAnchor != "" || (a.Kind != cueScene && a.Kind != cueReplace) || a.Material == "" || a.In == nil || a.Clock != "word") {
+			return bad("only a private sourced material action can use a separate independent trigger")
 		}
 		if a.EntryAnchor != "" && (a.In == nil || a.Kind != cueScene || a.Clock != "word" || !strings.Contains(a.EntryAnchor, a.Anchor)) {
 			return bad("independent material entry must include the locked spoken anchor")
@@ -182,12 +182,12 @@ func cueActionFrame(a cueVisualAction, c directorClock) (int64, error) {
 	}
 	i := *a.Cue
 	q := c.Cues[i]
-	if a.FactTrigger != nil {
-		f := *a.FactTrigger
-		if a.Clock != "word" || a.Kind != cueScene || a.Material != "evidence" || a.In == nil || !matchPrivateCarryWord(q, c.Words, privateCarryReveal{
+	if a.MaterialTrigger != nil {
+		f := *a.MaterialTrigger
+		if a.Clock != "word" || (a.Kind != cueScene && a.Kind != cueReplace) || a.Material == "" || a.In == nil || !matchPrivateCarryWord(q, c.Words, privateCarryReveal{
 			Claim: f.Claim, Anchor: f.Words, FirstWord: f.First, LastWord: f.Last, Frame: f.Frame,
 		}) {
-			return 0, fmt.Errorf("cue %d lacks its verified primary-source fact onset", i)
+			return 0, fmt.Errorf("cue %d lacks its independently verified material word onset", i)
 		}
 		return f.Frame, nil
 	}

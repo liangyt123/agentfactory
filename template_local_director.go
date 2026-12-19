@@ -130,15 +130,11 @@ func localFramePtr(n int64) *int64 { return &n }
 func localMoment(i int, cue videoingest.EditingCaption, intent cueVisualIntent, inventory filmCoverageInventory, im *assetRevealImage) (audienceMoment, error) {
 	m := audienceMoment{Cue: i, Anchor: intent.Anchor, Treatment: "presenter", ProjectProof: &projectMomentProof{Asset: "not_applicable"}}
 	required := []string{intent.Anchor}
-	if im != nil && im.SourceEvidence != nil {
-		// Independently bind rhetorical subject (action) and documentary claim
-		// (coverage). A sentence can ask a question before it speaks the amount.
+	if im != nil {
+		// The rehearsal clock places the picture at its independently
+		// verified phrase; the outline and content coverage still keep
+		// their own exact anchors, even when the portrait starts earlier.
 		required = nil
-		for _, n := range inventory.Items {
-			if n.Cue == i && n.Channel != "caption" && n.Channel != "evidence" {
-				return m, fmt.Errorf("cue %d source image cannot meet %s", i, n.Channel)
-			}
-		}
 	}
 	for j, item := range inventory.Items {
 		if item.Cue == i {
@@ -160,9 +156,9 @@ func localMoment(i int, cue videoingest.EditingCaption, intent cueVisualIntent, 
 				return m, nil
 			}
 		}
-		if im.SourceEvidence == nil || !slices.ContainsFunc(im.Anchors, func(a assetRevealAnchor) bool {
+		if !slices.ContainsFunc(im.Anchors, func(a assetRevealAnchor) bool {
 			return a.Frame == latest && slices.ContainsFunc(inventory.Items, func(x filmCoverageItem) bool {
-				return x.Cue == i && x.Channel == "evidence" && strings.Contains(a.Claim, x.Anchor)
+				return x.Cue == i && x.Channel == intent.Material && strings.Contains(a.Claim, x.Anchor)
 			})
 		}) {
 			return m, fmt.Errorf("cue %d: no approved material word onset contains the locked narration and all its coverage anchors", i)
@@ -187,16 +183,22 @@ func localMoment(i int, cue videoingest.EditingCaption, intent cueVisualIntent, 
 	return m, nil
 }
 
-func verifyLocalFactTrigger(p paragraphVisualPlan, m audienceMoment, im assetRevealImage) error {
-	if p.LocalDirector != localDirectorPolicy || m.Treatment != "evidence" {
+func verifyLocalMaterialTrigger(p paragraphVisualPlan, m audienceMoment, im assetRevealImage) error {
+	if p.LocalDirector != localDirectorPolicy {
 		return nil
 	}
-	bad := fmt.Errorf("cue %d: local documentary onset differs from the original licensed material claim and word proof", m.Cue)
-	if m.Cue < 0 || m.Cue >= len(p.CueActions) || m.ProjectProof == nil || m.ProjectProof.Window == nil || im.SourceEvidence == nil {
+	bad := fmt.Errorf("cue %d: local visual onset differs from the original material claim and word proof", m.Cue)
+	if m.Cue < 0 || m.Cue >= len(p.CueActions) || m.ProjectProof == nil || m.ProjectProof.Window == nil {
 		return bad
 	}
 	a := p.CueActions[m.Cue]
-	f := a.FactTrigger
+	if im.Mode == "no_timed_claim" {
+		if a.MaterialTrigger != nil || m.ProjectProof.Window.Trigger != "" {
+			return bad
+		}
+		return nil
+	}
+	f := a.MaterialTrigger
 	if f == nil || a.In == nil || *a.In != (cueLayerRef{ID: im.ID, SHA: im.SHA}) ||
 		m.ProjectProof.Window.Trigger != f.Words || m.ProjectProof.Window.Open == nil || *m.ProjectProof.Window.Open != f.Frame ||
 		!slices.Contains(im.Anchors, *f) {
@@ -297,18 +299,14 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 			a.MinStable, a.Exit = 30, "cue_end"
 			if im.Mode != "no_timed_claim" {
 				a.Clock = "word"
-				if im.SourceEvidence != nil {
-					ix := slices.IndexFunc(im.Anchors, func(f assetRevealAnchor) bool {
-						return !slices.ContainsFunc(im.Anchors, func(other assetRevealAnchor) bool { return other.Frame > f.Frame })
-					})
-					if ix < 0 {
-						return answer, fmt.Errorf("cue %d is missing the independently approved fact onset", i)
-					}
-					f := im.Anchors[ix]
-					a.FactTrigger = &f
-				} else if a.Kind == cueScene && a.Anchor != m.Anchor {
-					a.EntryAnchor = m.Anchor
+				ix := slices.IndexFunc(im.Anchors, func(f assetRevealAnchor) bool {
+					return !slices.ContainsFunc(im.Anchors, func(other assetRevealAnchor) bool { return other.Frame > f.Frame })
+				})
+				if ix < 0 {
+					return answer, fmt.Errorf("cue %d is missing the independently approved material onset", i)
 				}
+				f := im.Anchors[ix]
+				a.MaterialTrigger = &f
 			}
 			switch {
 			case im.Photo != nil:
@@ -322,6 +320,9 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 				m.Treatment, m.Readable, m.ProjectProof.Asset = "diagram", standalone[i], "illustration"
 			case family[i].Family != "":
 				m.Treatment, m.Readable, m.ProjectProof.Asset = "diagram", m.Anchor, "illustration"
+				if a.MaterialTrigger != nil {
+					m.Readable = a.MaterialTrigger.Words
+				}
 			default:
 				return answer, fmt.Errorf("cue %d: illustration lacks an independent visual or sequence proof", i)
 			}
@@ -400,8 +401,8 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 		bounds[i] = w.Start
 		m.ProjectProof.Window = &projectReadingWindow{Open: localFramePtr(w.Start), Ready: localFramePtr(ready), Until: localFramePtr(until),
 			Close: localFramePtr(w.End), Clock: a.Clock, Exit: exit}
-		if a.FactTrigger != nil {
-			m.ProjectProof.Window.Trigger = a.FactTrigger.Words
+		if a.MaterialTrigger != nil {
+			m.ProjectProof.Window.Trigger = a.MaterialTrigger.Words
 		}
 		if until-ready < a.MinStable {
 			return answer, fmt.Errorf("cue %d: needs %d stable frames after entry, has %d; no legal same-subject extension", i, a.MinStable, until-ready)
@@ -420,7 +421,7 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 			found := false
 			for _, after := range localFocusLabels(m.Readable, a.Anchor, m.Anchor) {
 				k := *a
-				k.Anchor, k.EntryAnchor = after, ""
+				k.Anchor, k.EntryAnchor, k.MaterialTrigger = after, "", nil
 				start, resolveErr := cueActionFrame(k, clock)
 				if resolveErr != nil || start < w.Start {
 					continue

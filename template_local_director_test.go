@@ -83,6 +83,9 @@ func TestLocalDirectorProducesExactYAMLAndBlocksAnUnreadableSlot(t *testing.T) {
 	inv := filmCoverageInventory{Items: []filmCoverageItem{{Cue: 0, Anchor: "这个机械轮", Channel: licensedPhoto}},
 		CueIntents: []cueVisualIntent{{Cue: &i, Kind: cueScene, Material: licensedPhoto, Anchor: "这个机械轮", Subject: "Show the verified example"}}}
 	h.Paragraph.LocalDirector, h.Paragraph.Beats = localDirectorPolicy, nil
+	coverage := *h.Paragraph.EvidenceStudy
+	coverage.MediaType = filmCoverageMedia
+	h.Paragraph.CoverageInventory = &coverage
 	h.Paragraph.CaptionSHA, _ = captionClockSHA(cues)
 	photo.Start, photo.End, photo.Text = 0, 100, cues[0].Text
 	p := videoingest.EditingPlan{SourceSHA256: h.Paragraph.SourceSHA, Captions: cues, Frames: 100, Layout: h.Layout}
@@ -121,7 +124,7 @@ func TestLocalDirectorSeparatesApprovedFactOnsetFromRhetoricalAnchor(t *testing.
 	if err != nil || m.Anchor != intent.Anchor {
 		t.Fatalf("lost rhetorical anchor while binding documentary proof: %+v (%v)", m, err)
 	}
-	a := cueVisualAction{cueVisualIntent: intent, In: &cueLayerRef{ID: im.ID, SHA: im.SHA}, Clock: "word", FactTrigger: &f}
+	a := cueVisualAction{cueVisualIntent: intent, In: &cueLayerRef{ID: im.ID, SHA: im.SHA}, Clock: "word", MaterialTrigger: &f}
 	clock := directorClock{Cues: []videoingest.EditingCaption{c}, Words: []sourceOnset{{3, "Can the future margin reach"}, {67, "80"}, {68, "%"}}}
 	at, err := cueActionFrame(a, clock)
 	if err != nil || at != 67 {
@@ -130,14 +133,14 @@ func TestLocalDirectorSeparatesApprovedFactOnsetFromRhetoricalAnchor(t *testing.
 	m.Treatment = "evidence"
 	m.ProjectProof.Window = &projectReadingWindow{Trigger: f.Words, Open: &at}
 	p := paragraphVisualPlan{LocalDirector: localDirectorPolicy, CueActions: []cueVisualAction{a}}
-	if err := verifyLocalFactTrigger(p, m, im); err != nil {
+	if err := verifyLocalMaterialTrigger(p, m, im); err != nil {
 		t.Fatal(err)
 	}
 	f.Frame = 3
 	if cue, err := cueActionFrame(a, clock); err == nil {
 		t.Fatalf("moving the amount to rhetorical opening unexpectedly passed: f%d", cue)
 	}
-	if err := verifyLocalFactTrigger(p, m, im); err == nil {
+	if err := verifyLocalMaterialTrigger(p, m, im); err == nil {
 		t.Fatal("changing the actual approved asset onset unexpectedly passed")
 	}
 }

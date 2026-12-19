@@ -42,7 +42,7 @@ type projectMomentProof struct {
 }
 
 type projectReadingWindow struct {
-	Trigger string `json:"private_fact_words,omitempty"`
+	Trigger string `json:"private_material_words,omitempty"`
 	Open    *int64 `json:"open_frame"`
 	Ready   *int64 `json:"stable_from_frame"`
 	Until   *int64 `json:"stable_until_frame"`
@@ -97,8 +97,8 @@ func decodeVideoProject(raw []byte) (videoProject, error) {
 			return p, fmt.Errorf("cue %d video project requires audience purpose, moments and any applicable continuity approval", b.FirstCue)
 		}
 		for _, m := range b.Audience.Moments {
-			if m.ProjectProof != nil && m.ProjectProof.Window != nil && m.ProjectProof.Window.Trigger != "" && (m.Treatment != "evidence" || p.Paragraph.LocalDirector != localDirectorPolicy) {
-				return p, fmt.Errorf("cue %d: separate spoken trigger is private primary-source evidence only", m.Cue)
+			if m.ProjectProof != nil && m.ProjectProof.Window != nil && m.ProjectProof.Window.Trigger != "" && ((m.Treatment != "evidence" && m.Treatment != "diagram" && m.Treatment != licensedPhoto) || p.Paragraph.LocalDirector != localDirectorPolicy) {
+				return p, fmt.Errorf("cue %d: separate spoken trigger is for verified private material only", m.Cue)
 			}
 			if err := validateProjectMoment(m); err != nil {
 				return p, fmt.Errorf("cue %d video project: %w", m.Cue, err)
@@ -230,7 +230,7 @@ func checkProjectRenderWindows(ctx context.Context, store artifact.Store, p *par
 			}
 			w := windows[i]
 			a := approved[m.Cue]
-			if err := verifyLocalFactTrigger(*p, m, a); err != nil {
+			if err := verifyLocalMaterialTrigger(*p, m, a); err != nil {
 				return err
 			}
 			if err := verifyProjectShot(m, w, a, windows[i+1:], clip.Frames); err != nil {
