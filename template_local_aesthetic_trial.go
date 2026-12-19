@@ -39,8 +39,8 @@ type qwenTrialResult struct {
 }
 
 type trialOutcome struct {
-	Dimension string              `json:"dimension"`
-	Evidence  [3]string           `json:"sample_set_digests"`
+	Dimension string             `json:"dimension"`
+	Evidence  [3]string          `json:"sample_set_digests"`
 	Swaps     [2]qwenTrialResult `json:"swaps"`
 }
 
