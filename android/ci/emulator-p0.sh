@@ -55,3 +55,13 @@ job=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["job"])' 
 [[ $job =~ ^job-[0-9]+$ ]]
 adb exec-out run-as "$pkg" cat "files/template-preflights/$job/source-asr.wav" >results/template-source-asr.wav
 python3 ci/verify-asr-audio.py --job app/src/androidTest/assets/p0-source.mp4 results/template-preflight.json results/template-source-asr.wav | tee results/template-audio-verification.json
+
+# The renderer proof uses owned test input only; the ordinary P0 and relaunch
+# tests above are unchanged. adb only retrieves the real device's output.
+timeout 180 adb shell am instrument -w -r -e class "$pkg.ComparisonRenderTest" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee results/instrumentation-comparison.txt
+grep -Exq 'OK \(1 test\)' results/instrumentation-comparison.txt
+grep -Fxq 'INSTRUMENTATION_CODE: -1' results/instrumentation-comparison.txt
+adb exec-out run-as "$pkg" cat files/comparison-render-proof/comparison-output.mp4 >results/comparison-output.mp4
+adb exec-out run-as "$pkg" cat files/comparison-render-proof/device-render.json >results/comparison-device-render.json
+cp app/src/androidTest/assets/comparison-plan{,-proof}.json results/
+python3 ci/verify-comparison.py app/src/androidTest/assets/comparison-input.mp4 results/comparison-output.mp4 results/comparison-plan.json results/comparison-plan-proof.json results/comparison-device-render.json | tee results/comparison-decoded-verification.json

@@ -631,9 +631,8 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 		compileSceneFlash(b, &js, i, s)
 		for j, l := range s.Layers {
 			id := fmt.Sprintf("scene-%03d-layer-%02d", i, j)
-			start := s.StartFrame + int64(l.Delay)
-			box := l.Box
-			end := s.StartFrame + sceneLayerEnd(l, s.EndFrame-s.StartFrame)
+			span := playbackForLayer(s, l)
+			start, end, box := span.start, span.end, l.Box
 			roleAttr := ""
 			if l.AssetRole != "" {
 				roleAttr = fmt.Sprintf(` data-asset-role="%s"`, l.AssetRole)
@@ -645,9 +644,9 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			} else {
 				compileSceneLayerBody(b, l)
 			}
-			if box.Entry > 0 {
-				fmt.Fprintf(&js, "tl.fromTo('#%s-inner',{x:%d,y:%d,rotation:%d,opacity:0},{x:0,y:0,rotation:0,opacity:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
-					id, l.MoveX, l.MoveY, box.Rotation, hfSeconds(int64(box.Entry)), gsapFrameTime(start))
+			if span.entry > 0 {
+				fmt.Fprintf(&js, "tl.fromTo('#%s-inner',{x:%d,y:%d,rotation:%d,opacity:0},{x:0,y:0,rotation:0,opacity:1,duration:%s,ease:'%s',immediateRender:false},%s);",
+					id, span.fromX, span.fromY, span.rotation, hfSeconds(span.entry), sceneLayerEntryEase, gsapFrameTime(start))
 			}
 			compileSceneKeys(&js, id+"-inner", start, l.Keyframes)
 		}

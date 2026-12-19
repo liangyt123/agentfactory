@@ -22,6 +22,20 @@ type SceneKey struct {
 	Ease    string `json:"ease"`
 }
 
+const sceneLayerEntryEase = "power2.out"
+
+type sceneLayerPlayback struct {
+	start, end, entry      int64
+	fromX, fromY, rotation int
+}
+
+func playbackForLayer(s Scene, l SceneLayer) sceneLayerPlayback {
+	return sceneLayerPlayback{
+		start: s.StartFrame + int64(l.Delay), end: s.StartFrame + sceneLayerEnd(l, s.EndFrame-s.StartFrame),
+		entry: int64(l.Box.Entry), fromX: l.MoveX, fromY: l.MoveY, rotation: l.Box.Rotation,
+	}
+}
+
 func sceneLayerEnd(l SceneLayer, n int64) int64 {
 	if l.End == 0 {
 		return n
