@@ -42,6 +42,7 @@ type productionResources struct {
 	PhotoMattes        *artifact.Ref
 	NativeRoute        *artifact.Ref
 	LedgerContinuity   bool
+	OpeningExhibit     *artifact.Ref
 	ProjectAuthor      *directorProjectAuthor
 	ProjectDB          string
 	AuthorSourceTables bool

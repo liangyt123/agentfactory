@@ -315,6 +315,8 @@ func runVideoProduce(args []string) (retErr error) {
 	privateCandidate := fs.Bool("private-candidate", false, "render a private MP4 after full evidence and storyboard validation, never publish")
 	ledgerContinuity := fs.Bool("private-ledger-continuity", false, "preserve the full presenter camera through verified private spoken tables")
 	privatePlanOnly := fs.Bool("private-candidate-plan-only", false, "save a validated private storyboard checkpoint before rendering")
+	openingExhibit := fs.String("private-opening-exhibit", "", "exact independently approved CC0 physical prop for the first native table only; private candidate")
+	openingExhibitPin := fs.String("private-opening-exhibit-sha256", "", "independent private opening exhibit YAML SHA-256")
 	nativeRoute := fs.String("private-native-route", "", "approved evidence-bound source illustrations projected as one private native route scene")
 	nativeRoutePin := fs.String("private-native-route-sha256", "", "independent private native route YAML SHA-256")
 	photoMattes := fs.String("private-photo-mattes", "", "exact local source-bound YAML outlines for an authorized photo comparison, never automatic segmentation")
@@ -393,6 +395,9 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if *ledgerContinuity && (!*localDirector || !*privateCandidate || !*authorTables) {
 		return errors.New("ledger continuity requires private local director and verified source tables")
+	}
+	if (*openingExhibit != "" || *openingExhibitPin != "") && (!*ledgerContinuity || !*privateCandidate || !filepath.IsAbs(*openingExhibit) || !canonicalEditorialHash(*openingExhibitPin)) {
+		return errors.New("opening exhibit requires verified private ledger continuity and an exact approved YAML pin")
 	}
 	if (*nativeRoute != "" || *nativeRoutePin != "") && (!*localDirector || !*privateCandidate || !*authorTables || !filepath.IsAbs(*nativeRoute) || !canonicalEditorialHash(*nativeRoutePin)) {
 		return errors.New("native route needs the exact approved YAML and private local director")
@@ -986,6 +991,13 @@ func runVideoProduce(args []string) (retErr error) {
 			assetConfig.CarryApproval = &carryRef
 		}
 	}
+	var openingRef *artifact.Ref
+	if *openingExhibit != "" {
+		openingRef, err = pinPrivateOpeningExhibit(ctx, store, *openingExhibit, *openingExhibitPin)
+		if err != nil {
+			return err
+		}
+	}
 	var routeRef *artifact.Ref
 	if *nativeRoute != "" {
 		routeRef, err = pinPrivateNativeRoute(ctx, store, *nativeRoute, *nativeRoutePin)
@@ -1505,7 +1517,7 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	resources := productionResources{BGM: approvedBGM, Source: absSource, OutputRoot: root, RuntimeCatalog: *catalogPath, SourceOnlyCaptions: sourceOnly, SourceCaptionRef: report.ASRReview,
 		MediaRoots: mediaRoots,
-		ASRPython:  py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, PhotoMattes: matteRef, NativeRoute: routeRef, LedgerContinuity: *ledgerContinuity, RetakeGate: *retakeGate,
+		ASRPython:  py, ASRModel: absModel, HFExecutable: *executable, HFEntry: *entry, FineAssets: assetConfig, PhotoMattes: matteRef, NativeRoute: routeRef, LedgerContinuity: *ledgerContinuity, OpeningExhibit: openingRef, RetakeGate: *retakeGate,
 		TemplateProfile: profileRef, TemplateModel: retakeModel, ParagraphPlan: paragraphRef, ProjectAuthor: projectAuthor, ReadingRepair: readingRepair, ReviewRender: reviewRender, AuthorSourceTables: *authorTables, ProjectCoverage: pinnedCoverage, TemplateRuleDB: *templateRuleDB, ExperienceRoot: experienceRoot}
 	if runtimeRelease(ctx) != nil && projectAuthor != nil {
 		resources.ProjectDB = targetDB

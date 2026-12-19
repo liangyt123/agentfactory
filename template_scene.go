@@ -201,6 +201,7 @@ func sceneBaseDigest(record hfPlanRecord) (string, error) {
 	// The approved NativeRoute ref remains in record; materialized media is rebuilt from that pin.
 	record.Plan.NativeRouteMotionMP4 = ""
 	record.Plan.LedgerContinuity = false
+	record.Plan.OpeningLedgerExhibit = nil
 	record.Plan.SourceTables = nil
 	raw, err := json.Marshal(record)
 	if err != nil {

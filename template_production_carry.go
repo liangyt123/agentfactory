@@ -17,6 +17,7 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 	r.Plan.PrivateImageRanges = nil
 	r.Plan.NativeRouteMotionMP4 = ""
 	r.Plan.LedgerContinuity = false
+	r.Plan.OpeningLedgerExhibit = nil
 	r.Plan.SourceTables = nil
 	var e fineAssetEvidence
 	if r.AssetEvidence != nil {
@@ -30,7 +31,7 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 	if err != nil {
 		return nil, nil, err
 	}
-	if r.LedgerContinuity && (paragraph == nil || paragraph.LocalDirector != localDirectorPolicy || paragraph.SourcePresentation != spokenTablePolicy) {
+	if (r.LedgerContinuity || r.OpeningExhibit != nil) && (paragraph == nil || paragraph.LocalDirector != localDirectorPolicy || paragraph.SourcePresentation != spokenTablePolicy) {
 		return nil, nil, errors.New("ledger continuity lacks authoritative private source-table planning")
 	}
 	slots = editorialCutSlots(slots, paragraph, c.Cues, c)
@@ -133,6 +134,15 @@ func productionCarry(ctx context.Context, store artifact.Store, r *hfPlanRecord,
 		return nil, nil, errors.New("ledger continuity requires approved source rows")
 	}
 	r.Plan.LedgerContinuity = r.LedgerContinuity
+	if r.OpeningExhibit != nil {
+		if !phoneEditorial || !r.LedgerContinuity || rule == nil || paragraph.Project == nil {
+			return nil, nil, errors.New("opening shelf requires the bound private authored first source table")
+		}
+		r.Plan.OpeningLedgerExhibit, err = bindPrivateOpeningExhibit(ctx, store, *r.OpeningExhibit, r.Plan.SourceSHA256, rule.Selection.Digest)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := checkProjectRenderWindows(ctx, store, paragraph, e, r.Plan, windows); err != nil {
 		return nil, nil, err
 	}

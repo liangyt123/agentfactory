@@ -350,5 +350,6 @@ func storyboardFromPreparedAssets(ctx context.Context, store artifact.Store, bas
 	base.PhotoMattes = r.PhotoMattes
 	base.NativeRoute = r.NativeRoute
 	base.LedgerContinuity = r.LedgerContinuity
+	base.OpeningExhibit = r.OpeningExhibit
 	return buildTemplateScenes(ctx, store, base, *r.TemplateProfile, r.TemplateModel)
 }

@@ -130,7 +130,11 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyLedgerPresenterContinuity(ctx, ffmpeg, video, filepath.Join(output, "assets", "presenter.mp4"), p); err != nil {
+	source := filepath.Join(output, "assets", "presenter.mp4")
+	if err := verifyLedgerPresenterContinuity(ctx, ffmpeg, video, source, p); err != nil {
+		return nil, err
+	}
+	if err := verifyOpeningLedgerExhibit(ctx, ffmpeg, video, source, p); err != nil {
 		return nil, err
 	}
 	for _, s := range states {

@@ -82,6 +82,7 @@ type EditingPlan struct {
 	PrivateImageRanges    []PrivateImageRange    `json:"private_image_ranges,omitempty"`
 	NativeRouteMotionMP4  string                 `json:"verified_native_route_motion_mp4,omitempty"`
 	LedgerContinuity      bool                   `json:"verified_ledger_continuity,omitempty"`
+	OpeningLedgerExhibit  *OpeningLedgerExhibit  `json:"verified_opening_ledger_exhibit,omitempty"`
 	SceneProgram          *SceneProgram          `json:"scene_program,omitempty"`
 }
 
@@ -249,6 +250,9 @@ func (p EditingPlan) Validate() error {
 			return err
 		}
 	}
+	if err := p.OpeningLedgerExhibit.validate(p); err != nil {
+		return err
+	}
 	return validateEditingAssets(p)
 }
 
@@ -301,6 +305,7 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 			i+1, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), html.EscapeString(c.Text))
 	}
 	compileEditingAssets(&b, p)
+	compileOpeningLedgerExhibit(&b, p)
 	display, err := p.DisplayCaptions()
 	if err != nil {
 		return "", err
@@ -760,6 +765,9 @@ func prepareHyperFramesProject(ctx context.Context, h HyperFrames, tools FFmpegT
 	if err := stageEditingAssets(assets, p); err != nil {
 		return out, err
 	}
+	if err := p.OpeningLedgerExhibit.stage(assets, false); err != nil {
+		return out, err
+	}
 	if err := p.ChapterPreview.stage(assets, false); err != nil {
 		return out, err
 	}
@@ -870,6 +878,9 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 		if err != nil || finalHash != rendered.SHA256 {
 			return out, errors.New("rendered video changed during asset verification")
 		}
+	}
+	if err := p.OpeningLedgerExhibit.stage(assets, true); err != nil {
+		return out, err
 	}
 	if err := p.ChapterPreview.stage(assets, true); err != nil {
 		return out, err

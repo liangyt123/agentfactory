@@ -31,6 +31,7 @@ type hfPlanRecord struct {
 	DirectorPolicy      string        `json:"director_policy,omitempty"`
 	NativeRoute         *artifact.Ref `json:"private_native_route,omitempty"`
 	LedgerContinuity    bool          `json:"private_ledger_continuity,omitempty"`
+	OpeningExhibit      *artifact.Ref `json:"private_opening_exhibit,omitempty"`
 	PhotoMattes         *artifact.Ref `json:"private_photo_mattes,omitempty"`
 	ReplicaApproval     *artifact.Ref `json:"replica_comparison_approval,omitempty"`
 }
@@ -108,6 +109,7 @@ func verifyAndBindHFPlanForRender(ctx context.Context, store artifact.Store, rec
 	rebuilt.PhotoMattes = record.PhotoMattes
 	rebuilt.NativeRoute = record.NativeRoute
 	rebuilt.LedgerContinuity = record.LedgerContinuity
+	rebuilt.OpeningExhibit = record.OpeningExhibit
 	if record.SceneEvidence != nil {
 		rebuilt, err = replayTemplateScenes(ctx, store, rebuilt, *record.SceneEvidence)
 		if err != nil {
