@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Schema = "agentfactory.story-playback/v2"
+const Schema = "agentfactory.story-playback/v3"
 
 type Beat struct {
 	Cue   int   `json:"first_cue"`
@@ -16,11 +16,18 @@ type Beat struct {
 	End   int64 `json:"end_exclusive"`
 }
 type Observation struct {
+	ReferenceClip  string `json:"reference_clip_sha256,omitempty"`
+	ReferenceFrame *int64 `json:"reference_frame,omitempty"`
+	Role           string `json:"comparable_role,omitempty"`
+
 	Issue  bool   `json:"issue,omitempty"`
 	Frame  int64  `json:"frame"`
 	Reason string `json:"reason"`
 }
 type Verdict struct {
+	Reference string   `json:"reference_manifest_sha256,omitempty"`
+	Aspects   []Aspect `json:"aesthetic_comparisons,omitempty"`
+
 	Receipt      *artifact.Ref `json:"-"`
 	Access       string        `json:"access"`
 	Status       string        `json:"status"`
@@ -35,6 +42,8 @@ type Clip struct {
 	SHA   string `json:"sha256"`
 }
 type Receipt struct {
+	Reference *Reference `json:"template_reference,omitempty"`
+
 	Schema  string  `json:"schema"`
 	Video   string  `json:"video_sha256"`
 	Frames  int64   `json:"frame_count"`
@@ -48,7 +57,7 @@ type Receipt struct {
 // a scene's claimed "pass". The host creates the manifest, never the reviewer.
 func (r Receipt) Accepted(video string, frames int64, holdout bool) bool {
 	v := r.Verdict
-	if r.Schema != Schema || r.Video != video || len(video) != 64 || frames <= 0 || r.Frames != frames || r.Holdout != holdout || v.Access != "continuous_av" || v.Status != "pass" || strings.TrimSpace(v.Reason) == "" || len(r.Beats) == 0 || len(r.Beats) != len(v.Observations) || len(r.Clips) == 0 || len(r.Clips) > 6 || len(r.Clips) != len(v.Media) {
+	if r.Reference == nil || !r.Reference.Comparisons(v, frames) || r.Schema != Schema || r.Video != video || len(video) != 64 || frames <= 0 || r.Frames != frames || r.Holdout != holdout || v.Access != "continuous_av" || v.Status != "pass" || strings.TrimSpace(v.Reason) == "" || len(r.Beats) == 0 || len(r.Beats) != len(v.Observations) || len(r.Clips) == 0 || len(r.Clips) > 6 || len(r.Clips) != len(v.Media) {
 		return false
 	}
 	last := int64(0)

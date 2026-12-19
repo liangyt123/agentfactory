@@ -611,7 +611,15 @@ func VerifyPlaybackPair(ctx context.Context, store artifact.Store, plan, render,
 	if next != len(edit.Plan.Captions) || len(beats) == 0 {
 		return artifact.Ref{}, bad
 	}
+	var selected struct {
+		Rule    templaterules.Resolved `json:"template_rule"`
+		Profile artifact.Ref           `json:"template_profile"`
+	}
+	if edit.Rule == nil || !readHandoff(ctx, store, *edit.Rule, &selected) || selected.Rule.Verify() != nil || selected.Profile.Validate() != nil {
+		return artifact.Ref{}, bad
+	}
 	var accepted artifact.Ref
+	var baseline string
 	for i, scenes := range [][]deliveryVerdict{development.Scenes, editorial.Scenes} {
 		ref := scenes[0].Story
 		for _, scene := range scenes {
@@ -623,6 +631,11 @@ func VerifyPlaybackPair(ctx context.Context, store artifact.Store, plan, render,
 		if !readHandoff(ctx, store, ref, &story) || !story.Accepted(video, edit.Plan.Frames, i == 1) || !story.MatchesBeats(beats) {
 			return artifact.Ref{}, bad
 		}
+		r := story.Reference
+		if r == nil || r.Rule != selected.Rule.Digest || r.Selector != selected.Rule.Name+"@"+selected.Rule.Version.Version || r.Source != selected.Rule.TemplateSHA256 || r.Profile != selected.Profile.SHA256 || i != 0 && r.Digest() != baseline {
+			return artifact.Ref{}, bad
+		}
+		baseline = r.Digest()
 		accepted = ref
 	}
 	return accepted, nil

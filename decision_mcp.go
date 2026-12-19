@@ -16,6 +16,8 @@ import (
 )
 
 type decisionBridge struct {
+	privateTemplateReview bool
+
 	configDigest        string
 	stageTurns          int
 	slots               chan struct{}
@@ -58,6 +60,8 @@ func (b *decisionBridge) supportsAttachment(mediaType string) bool {
 
 func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider) (func() error, error) {
 	var cfg struct {
+		PrivateTemplateReview bool
+
 		Command, Revision, Tool, AudioTool, Transport string
 		Args                                          []string
 		Parallel                                      int
@@ -76,7 +80,7 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 	}
 	// Reject mixed ACP/MCP configuration before probing any executable. A
 	// malformed config must never cause an external process to start.
-	if cfg.Transport == "acp" && (cfg.ACP == nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" || cfg.AudioTool != "" || len(cfg.Args) != 0 || cfg.SupportsVideo || cfg.SupportsMixedMedia) {
+	if cfg.Transport == "acp" && (cfg.ACP == nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" || cfg.AudioTool != "" || len(cfg.Args) != 0 || cfg.SupportsVideo || cfg.SupportsMixedMedia || cfg.PrivateTemplateReview) {
 		return nil, errors.New("ACP-only bridge requires ACP config and no MCP fields")
 	}
 	// Bind the decoded bridge settings without persisting command arguments.
@@ -119,6 +123,10 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 	if (cfg.Transport != "" && cfg.Transport != "mcp") || cfg.Tool == "" || cfg.Revision == "" {
 		return nil, errors.New("decision MCP requires revision and tool")
 	}
+	if cfg.PrivateTemplateReview && (!cfg.SupportsVideo || cfg.ACP != nil || !filepath.IsAbs(cfg.Command)) {
+		return nil, errors.New("private template review requires an explicit trusted local video-capable MCP executable, not ACP or a file handoff")
+	}
+	b.privateTemplateReview = cfg.PrivateTemplateReview
 	b.supportsVideo = cfg.SupportsVideo
 	c, err := mcpclient.Connect(ctx, mcpclient.Config{Name: "decision", Revision: cfg.Revision, Transport: mcpclient.TransportStdio, Command: cfg.Command, Args: cfg.Args, Timeout: min(p.wait, 5*time.Minute), MaxResponseBytes: decisionLimit})
 	if err != nil {

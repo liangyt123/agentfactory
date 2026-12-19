@@ -98,6 +98,15 @@ func TestVerifyFinalUsesPinnedRuleAndRealArtifactHash(t *testing.T) {
 		Legibility: "pass", Style: "pass", Motion: "pass", Sound: "pass", Continuity: "pass"}}
 	clip := strings.Repeat("d", 64)
 	rep := storyplayback.Receipt{Schema: storyplayback.Schema, Video: id, Frames: 30, Beats: []storyplayback.Beat{{Cue: 0, Start: 0, End: 30}}, Clips: []storyplayback.Clip{{Start: 0, End: 30, SHA: clip}}, Verdict: storyplayback.Verdict{Access: "continuous_av", Status: "pass", Reason: "Synthetic release-gate fixture only.", Media: []string{clip}, Observations: []storyplayback.Observation{{Frame: 17, Reason: "Synthetic observation for the complete test beat."}}}}
+	refClip := strings.Repeat("1", 64)
+	rep.Reference = &storyplayback.Reference{Schema: "agentfactory.reference-playback/v1", Selector: v.Name + "@" + v.Version.Version, Rule: v.Digest, Source: v.TemplateSHA256, Profile: profile.SHA256, Frames: 60, Clips: []storyplayback.Clip{{Start: 0, End: 30, SHA: refClip}}}
+	refFrame := int64(12)
+	rep.Verdict.Reference = rep.Reference.Digest()
+	rep.Verdict.Observations[0].Role = "introduce"
+	rep.Verdict.Observations[0].ReferenceClip, rep.Verdict.Observations[0].ReferenceFrame = refClip, &refFrame
+	for _, dimension := range storyplayback.Dimensions() {
+		rep.Verdict.Aspects = append(rep.Verdict.Aspects, storyplayback.Aspect{Dimension: dimension, Role: "introduce", Witness: refClip, FilmFrame: 17, ReferenceFrame: 12, Result: "matches", ReferenceFact: "Synthetic original observation.", CandidateFact: "Synthetic different observed frame.", Rationale: "Receipt replay fixture, not a visual qualification."})
+	}
 	passed[0].StoryStatus = "pass"
 	passed[0].Story = mockPut(t, store, rep)
 	development := mockPut(t, store, map[string]any{"plan": plan, "render": render, "editorial": passed, "visual": map[string]any{"passed": true, "video_sha256": id}})
@@ -129,11 +138,26 @@ func TestVerifyFinalUsesPinnedRuleAndRealArtifactHash(t *testing.T) {
 		t.Fatalf("verifyFinal=%q, %v", found, err)
 	}
 	t.Run("publish exact full normal-speed review only", func(t *testing.T) {
-		for _, tc := range []string{"missing", "stale", "uncertain", "stills", "unreviewed-tail", "wrong-beat", "wrong-stage", "wrong-clip"} {
+		for _, tc := range []string{"missing", "stale", "uncertain", "stills", "unreviewed-tail", "wrong-beat", "wrong-stage", "wrong-clip", "missing-template", "other-selector", "missing-type", "out-of-witness", "wrong-film-frame"} {
 			bad := rep
 			bad.Clips = append([]storyplayback.Clip(nil), rep.Clips...)
 			bad.Beats = append([]storyplayback.Beat(nil), rep.Beats...)
 			switch tc {
+			case "missing-template":
+				bad.Reference = nil
+			case "other-selector":
+				foreign := *bad.Reference
+				foreign.Selector = "another-template@v1"
+				bad.Reference, bad.Verdict.Reference = &foreign, foreign.Digest()
+			case "missing-type":
+				bad.Verdict.Aspects = bad.Verdict.Aspects[1:]
+			case "out-of-witness", "wrong-film-frame":
+				bad.Verdict.Aspects = append([]storyplayback.Aspect(nil), rep.Verdict.Aspects...)
+				if tc == "out-of-witness" {
+					bad.Verdict.Aspects[0].ReferenceFrame = 30
+				} else {
+					bad.Verdict.Aspects[0].FilmFrame = 30
+				}
 			case "stale":
 				bad.Video = roughSHA
 			case "uncertain":

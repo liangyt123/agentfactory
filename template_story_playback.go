@@ -34,8 +34,10 @@ func reviewSpokenStory(ctx context.Context, store artifact.Store, p *decisionPro
 		beatClock = append(beatClock, storyPlaybackBeat{Cue: b.FirstCue, Start: plan.Captions[b.FirstCue].StartFrame, End: plan.Captions[b.LastCue].EndFrame})
 	}
 	var segments []storyplayback.Clip
+	var baseline *storyplayback.Reference
+	var witnesses []decisionMedia
 	save := func(v storyPlaybackVerdict) (storyPlaybackVerdict, error) {
-		ref, err := saveJSON(ctx, store, storyplayback.Receipt{Schema: storyplayback.Schema, Video: sha, Holdout: holdout, Frames: plan.Frames, Beats: beatClock, Clips: segments, Verdict: v})
+		ref, err := saveJSON(ctx, store, storyplayback.Receipt{Schema: storyplayback.Schema, Reference: baseline, Video: sha, Holdout: holdout, Frames: plan.Frames, Beats: beatClock, Clips: segments, Verdict: v})
 		if err == nil {
 			v.Receipt = &ref
 			fmt.Fprintf(os.Stderr, "Story normal-speed editorial review: status=%s evidence=%s\n", v.Status, ref.SHA256)
@@ -45,7 +47,21 @@ func reviewSpokenStory(ctx context.Context, store artifact.Store, p *decisionPro
 	blocked := func(reason string) (storyPlaybackVerdict, error) {
 		return save(storyPlaybackVerdict{Access: "unavailable", Status: "uncertain", Reason: reason})
 	}
-	if !p.bridge.supportsAttachment("video/mp4") {
+	// A native frozen-rule producer must never wait for a human to assert a
+	// pass. Only an explicitly provisioned, isolated automatic reviewer receives
+	// any private reference. Diagnostics outside this path cannot produce a
+	// publishable receipt without the selected-template comparison.
+	if rel := runtimeRelease(ctx); rel != nil {
+		if !isolatedTemplateReview(p) {
+			return blocked("No configured isolated automatic 1x MP4 comparator; private source was not dispatched.")
+		}
+		var err error
+		baseline, witnesses, err = privateReferenceWitnesses(rel.active, os.Getenv("AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY"))
+		if err != nil {
+			return blocked(err.Error())
+		}
+	}
+	if p == nil || !p.bridge.supportsAttachment("video/mp4") {
 		return blocked("Selected reviewer cannot play continuous MP4; stills and separate audio cannot establish full-story, normal-speed continuity.")
 	}
 	const segment int64 = 1800
@@ -78,16 +94,33 @@ func reviewSpokenStory(ctx context.Context, store artifact.Store, p *decisionPro
 			"repair_requires_localized_observed_issue":                               true,
 		},
 	}
-	input, err := decisionInput(map[string]any{"clips": segments, "beats": beatClock, "review_at": "360x640 at 1x with embedded sound", "candidate_sha256": sha}, spec)
+	fields := map[string]any{"clips": segments, "beats": beatClock, "review_at": "360x640 at 1x with embedded sound", "candidate_sha256": sha}
+	if baseline != nil {
+		media = append(media, witnesses...)
+		spec.RequiredInputFields = append(spec.RequiredInputFields, "selected_reference")
+		fields["selected_reference"] = map[string]any{"manifest": baseline, "manifest_sha256": baseline.Digest(), "required_dimensions": storyplayback.Dimensions(), "measured_rule": runtimeRelease(ctx).active.rule.Rule}
+	}
+	input, err := decisionInput(fields, spec)
 	if err != nil {
 		return empty, err
 	}
 	prompt := `Play every attached 360x640 clip fully, with embedded audio at 1x without interruption or skipped portions, in exact order. If you cannot truly play the media that way, return unavailable and uncertain; frames, filenames, transcript, or another reviewer cannot substitute. Report an actual timed observation in each approved beat interval, not a restatement of a planned cue. Judge the opening question, meaningful on-speech updates, evidence as it is spoken, contrast and payoff together; flag readability of the full picture at phone scale and whether the music/timing/joins support the meaning. Useful holds are fine. More motion or decorative changes are not proof. Distinguish an unavailable playback from a defect. Do not copy example placeholders. Return the exact result object: {"access":"continuous_av","status":"repair","played_clip_sha256":["<copy exact hash of each fully played clip in order>"],"beat_observations":[{"frame":123,"issue":true,"reason":"<actual timed observation for this beat; one per beat, in order>"}],"reason":"<actual decision reason>"}; statuses pass|repair|uncertain. Set issue=true only on an actually observed defect; repair requires at least one. If no continuous playback possible return {"access":"unavailable","status":"uncertain","played_clip_sha256":[],"reason":"<actual limitation>"}. INPUT:\n` + string(input)
+	if baseline != nil {
+		prompt += `\nIn addition to the unbroken CANDIDATE playback, play the separately labeled reference witnesses from the exact selected template. Compare like editorial roles rather than timestamps, matching subjects or identical pixels. For EACH beat observation also give comparable_role, reference_clip_sha256, reference_frame (original reference timeline). For a passing film, include reference_manifest_sha256 plus aesthetic_comparisons (one object per required dimension): dimension, comparable_role, reference_clip_sha256, reference_frame, candidate_frame, result ("matches" or "intentional_improvement"), observed_reference, observed_candidate, reason. Show what held attention or obscured it in each actual shot: foreground/background hierarchy and negative space; readable text scale and hold; color, light, depth; whether insert, presenter and graphics belong to one composition; what moves or holds and why; continuity between ideas. Cite actual observations in both films. Improvement must explain preserved template language and audience benefit. If any dimension or role lacks a comparable reference or cannot be seen, return uncertain, not pass. If an observed wrong treatment occurs, return repair and mark its precise candidate frame in beat_observations. A palette match, an opening shell, matching text, a global score or green tests alone do not establish taste. Never accept a deliberate substitution of a static photo for an evidenced in-scene transformation.`
+	}
 	purpose := "scene-visual-full-story"
 	if holdout {
 		purpose = "scene-visual-full-story-holdout"
 	}
-	v, err := externalMediaDecision(ctx, p, purpose, prompt, media, func(v storyPlaybackVerdict) error { return validateStoryPlayback(v, hashes, beatClock) }, spec)
+	v, err := externalMediaDecision(ctx, p, purpose, prompt, media, func(v storyPlaybackVerdict) error {
+		if err := validateStoryPlayback(v, hashes, beatClock); err != nil {
+			return err
+		}
+		if baseline != nil && v.Status == "pass" && !baseline.Comparisons(v, plan.Frames) {
+			return errors.New("missing role-matched observations of the exact selected template in the final film")
+		}
+		return nil
+	}, spec)
 	if err != nil {
 		return empty, err
 	}
