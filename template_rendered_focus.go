@@ -90,7 +90,7 @@ func focusFrameMatches(rgb, oracle []byte, f videoingest.SemanticFocus, frame in
 	for x := 5; x < 79; x++ {
 		i := (63*focusW + x) * 3
 		markerColor := dist(rgb[i:i+3], accent) < dist(rgb[i:i+3], bg)
-		if f.MaterialOnly {
+		if f.MaterialOnly || f.WitnessedAccent {
 			markerColor = dist(rgb[i:i+3], accent) <= 35*35
 		}
 		if markerColor {

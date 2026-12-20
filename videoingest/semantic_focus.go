@@ -15,7 +15,8 @@ import (
 // Host-generated focus at a spoken change of exhibit state. It is separate
 // from source artwork, the licensed-photo attribution and the subtitle track.
 type SemanticFocus struct {
-	Integrated bool `json:"integrated_photo_edge,omitempty"`
+	WitnessedAccent bool `json:"witnessed_accent,omitempty"`
+	Integrated      bool `json:"integrated_photo_edge,omitempty"`
 
 	MaterialOnly bool `json:"material_only,omitempty"`
 

@@ -131,7 +131,7 @@ func (u *templateAnalysisResume) validate(ctx context.Context, store artifact.St
 			still := p.Visual.Stills[sample]
 			evidence = append(evidence, map[string]any{"sample_id": sample, "source_frame_30fps": still.Frame, "attachment_index": sample, "media_type": still.Image.MediaType, "media_sha256": still.Image.SHA256, "evidence_artifact_sha256": still.Image.SHA256})
 		}
-		visualDraft[i] = templateFindingReviewItem{Finding: i, Observation: f.Observation, Conclusion: f.Transfer, Applicability: f.Applicability, Predictions: f.Predictions, Falsifiers: f.Falsifiers, Status: f.Status, UncertaintyReason: f.UncertaintyReason, Evidence: map[string]any{"source_sha256": src.SHA256, "samples": evidence}}
+		visualDraft[i] = templateFindingReviewItem{Finding: i, Observation: f.Observation, Conclusion: f.Transfer, Applicability: f.Applicability, Predictions: f.Predictions, Falsifiers: f.Falsifiers, Status: f.Status, UncertaintyReason: f.UncertaintyReason, Evidence: visualFindingEvidence(src.SHA256, evidence, f.ColorProbes)}
 	}
 	if err = u.validateJournal(prior, "template-visual", src.SHA256, p.Visual.ReviewHistory, visualDraft, refs); err != nil {
 		return err

@@ -147,8 +147,14 @@ func ForegroundLedgerValueVisible(actual, expected []byte) bool {
 // Resizing the native SVG directly to the analysis grid biases the glyphs in
 // an 88px lead, even when the exact attribution is present and readable.
 func (s TableState) ForegroundLedgerReference(ctx context.Context, ffmpeg string, refJPEG []byte) ([]byte, error) {
+	if !s.Continuous {
+		return nil, fmt.Errorf("requires a continuous ledger")
+	}
+	return s.ledgerReferencePixels(ctx, ffmpeg, refJPEG)
+}
+func (s TableState) ledgerReferencePixels(ctx context.Context, ffmpeg string, refJPEG []byte) ([]byte, error) {
 	box := s.Box()
-	if !s.Continuous || box.W%2 != 0 || box.H%2 != 0 {
+	if box.W%2 != 0 || box.H%2 != 0 {
 		return nil, fmt.Errorf("invalid continuous ledger phone witness geometry")
 	}
 	vf := fmt.Sprintf("scale=%d:%d:flags=area,scale=%d:%d:flags=area", box.W/2, box.H/2, foregroundLedgerPixelW, foregroundLedgerPixelH)
@@ -177,7 +183,7 @@ func measureContinuousLedgerRow(ctx context.Context, ffmpeg, video string, s Tab
 			sum += max(d, -d)
 		}
 		o.MeanError = sum / len(actual)
-		o.Passed = ForegroundLedgerWordsVisible(actual, ref, false, false)
+		o.Passed = ForegroundLedgerWordsVisible(actual, ref, false, false) && (s.WitnessedAccent == "" || ledgerAccentVisible(actual, ref, s.WitnessedAccent, foregroundLedgerValueBand))
 	}
 	return o, nil
 }

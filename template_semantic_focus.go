@@ -49,7 +49,8 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 		if err != nil || start < w.Start || materialOnly && start != w.Start {
 			return fmt.Errorf("cue %d: incoming focus has no independent spoken onset", i)
 		}
-		if rule.Style == nil || rule.Style.Palette == nil || !rule.Style.Palette.Safe() {
+		palette := rule.Style.PaletteFor(templaterules.RevealAccent)
+		if palette == nil || !palette.Safe() {
 			return fmt.Errorf("cue %d: selected template lacks a verified readable palette", i)
 		}
 		timing := rule.ExhibitTiming
@@ -96,7 +97,7 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 			if err != nil {
 				return err
 			}
-			stage := &videoingest.PhotoStage{Spatial: phone, FirstAsset: first, Base: rule.Style.Palette.Background, Light: light, Treatment: f.Composition}
+			stage := &videoingest.PhotoStage{Spatial: phone, FirstAsset: first, Base: palette.Background, Light: light, Treatment: f.Composition}
 			ranges[j-1].Stage, ranges[j].Stage = stage, stage
 		} else if f.Composition != "" {
 			return fmt.Errorf("cue %d: preserve the illustrated exhibit's own group rather than imposing a photo stage", i)
@@ -108,8 +109,8 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 			// unchanged: add visual emphasis, not competing duplicate copy.
 			materialOnly, before, after = true, "", ""
 		}
-		ranges[j].Focus = &videoingest.SemanticFocus{Palette: *rule.Style.Palette, Before: before, After: after, Start: start, Enter: enter, Hold: hold, MaterialOnly: materialOnly,
-			Integrated: materialOnly && phone}
+		ranges[j].Focus = &videoingest.SemanticFocus{Palette: *palette, Before: before, After: after, Start: start, Enter: enter, Hold: hold, MaterialOnly: materialOnly,
+			Integrated: materialOnly && phone, WitnessedAccent: rule.Style.SceneColors != nil}
 	}
 	return nil
 }

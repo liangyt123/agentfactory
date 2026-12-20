@@ -57,10 +57,13 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 	var palette *templaterules.Palette
 	localLedger := p.LocalDirector == localDirectorPolicy
 	if localLedger {
-		if len(rules) != 1 || rules[0].Style == nil || rules[0].Style.Palette == nil || !rules[0].Style.Palette.Safe() {
+		if len(rules) != 1 {
+			return nil, errors.New("native phone ledger needs one selected template")
+		}
+		palette = rules[0].Style.PaletteFor(templaterules.EvidenceMain)
+		if palette == nil || !palette.Safe() {
 			return nil, errors.New("native phone ledgers need the selected template's measured palette")
 		}
-		palette = rules[0].Style.Palette
 	}
 	required := map[int]audienceMoment{}
 	for _, b := range p.Beats {
@@ -91,6 +94,9 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 		first := *g.Intro
 		var firstDoc *sourceEvidenceApproval
 		t := videoingest.SourceTable{Title: g.Title, Open: edit.Captions[*g.Intro].StartFrame, LedgerPalette: palette}
+		if palette != nil && rules[0].Style.SceneColors != nil {
+			t.WitnessedAccent = true
+		}
 		if g.Entry != "" {
 			if *g.Intro >= len(clock.Cues) || !strings.Contains(g.Entry, g.Title) {
 				return nil, errors.New("table entry must name the ledger in a locked spoken phrase")

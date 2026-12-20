@@ -9,9 +9,10 @@ import (
 // Style is an executable, evidence-bound extension; absence retains v1 behavior.
 // Reference evidence IDs are private provenance, never target scene times.
 type Style struct {
-	Palette    *Palette    `json:"palette,omitempty"`
-	Asset      *AssetRule  `json:"asset_takeover,omitempty"`
-	Continuity *Continuity `json:"continuity,omitempty"`
+	SceneColors *SceneColors `json:"scene_colors,omitempty"`
+	Palette     *Palette     `json:"palette,omitempty"`
+	Asset       *AssetRule   `json:"asset_takeover,omitempty"`
+	Continuity  *Continuity  `json:"continuity,omitempty"`
 }
 type Palette struct {
 	Background string `json:"background"`
@@ -83,8 +84,16 @@ func (s *Style) validate() error {
 	if s == nil {
 		return nil
 	}
-	if s.Palette == nil && s.Asset == nil && s.Continuity == nil {
+	if s.SceneColors == nil && s.Palette == nil && s.Asset == nil && s.Continuity == nil {
 		return errors.New("style package has no reviewed mechanism")
+	}
+	if s.SceneColors != nil {
+		if s.Palette != nil {
+			return errors.New("a calibrated scene-color rule cannot have a fallback global hue")
+		}
+		if err := s.SceneColors.validate(); err != nil {
+			return err
+		}
 	}
 	if p := s.Palette; p != nil && (!shaColor(p.Background) || !shaColor(p.Primary) || !shaColor(p.Body) || !shaColor(p.Accent) || p.Still < 0 || p.Still >= 18) {
 		return errors.New("invalid palette or palette evidence")

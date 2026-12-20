@@ -17,8 +17,9 @@ import (
 // Each row references an existing independently bound SourceEvidenceScene.
 // Original source pixels remain evidence; they are not the product artwork.
 type SourceTable struct {
-	LedgerPalette *templaterules.Palette `json:"ledger_palette,omitempty"`
-	LedgerSource  string                 `json:"ledger_source_lead,omitempty"`
+	WitnessedAccent bool                   `json:"witnessed_accent,omitempty"`
+	LedgerPalette   *templaterules.Palette `json:"ledger_palette,omitempty"`
+	LedgerSource    string                 `json:"ledger_source_lead,omitempty"`
 
 	LeadUntil int64 `json:"lead_until_exclusive,omitempty"`
 
@@ -44,13 +45,14 @@ type SourceTableRow struct {
 	Until  int64 `json:"authorized_until"`
 }
 type TableState struct {
-	Start, End int64
-	Asset      int
-	Context    string
-	SVG        string
-	Ledger     bool
-	LedgerLead bool
-	Continuous bool
+	Start, End      int64
+	Asset           int
+	Context         string
+	SVG             string
+	WitnessedAccent string
+	Ledger          bool
+	LedgerLead      bool
+	Continuous      bool
 }
 
 func SourceTableBox() SceneBox { return SceneBox{X: 48, Y: 42, W: 624, H: 325} }
@@ -115,6 +117,9 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 			return nil, errors.New("invalid table interval, title or size")
 		}
 		ledger := t.LedgerPalette != nil
+		if t.WitnessedAccent && !ledger {
+			return nil, errors.New("witnessed numeric color requires a native ledger")
+		}
 		if p.LedgerContinuity && (!ledger || p.Width != 720 || p.Height != 1280) {
 			return nil, errors.New("continuity is limited to verified native ledger foreground in 720x1280 portrait")
 		}
@@ -136,6 +141,9 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 				var d *SourceEvidenceScene
 				if len(docs) != 0 {
 					d = docs[len(docs)-1]
+				}
+				if d != nil && t.WitnessedAccent {
+					s.WitnessedAccent = t.LedgerPalette.Accent
 				}
 				s.LedgerLead = d == nil && t.LedgerSource != ""
 				if s.Continuous {

@@ -55,7 +55,11 @@ func phoneFilmFocusFixture(t *testing.T, f videoingest.SemanticFocus) {
 		}
 		patch = append(patch, row)
 	}
-	for _, name := range []string{"correct", "late", "static", "stale"} {
+	cases := []string{"correct", "late", "static", "stale"}
+	if f.WitnessedAccent {
+		cases = append(cases, "wrong-blue-green")
+	}
+	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "film.mp4")
 			var frames bytes.Buffer
@@ -83,6 +87,14 @@ func phoneFilmFocusFixture(t *testing.T, f videoingest.SemanticFocus) {
 					for y := range focusH {
 						at := ((box.Y/2+y)*width + box.X/2) * 3
 						copy(data[at:at+3*focusW], patch[step][y*3*focusW:(y+1)*3*focusW])
+						if name == "wrong-blue-green" && y >= 60 && y <= 65 {
+							for i := at; i < at+3*focusW; i += 3 {
+								if data[i] > 100 && int(data[i]) > int(data[i+2])+50 {
+									copy(data[i:], []byte{42, 200, 196})
+								}
+							}
+						}
+
 					}
 				}
 				frames.Write(data)

@@ -156,6 +156,11 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 			obs = append(obs, o)
 			continue
 		}
+		if s.WitnessedAccent != "" {
+			if err := checkPhoneLedgerAccent(ctx, ffmpeg, video, s, raw); err != nil {
+				return nil, err
+			}
+		}
 		box := s.Box()
 		measured, err := fineassets.MeasureRect(ctx, ffmpeg, video, []fineassets.Placement{a}, box.X, box.Y, box.W, box.H)
 		if err != nil {

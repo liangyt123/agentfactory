@@ -35,6 +35,21 @@ func DirectorStyle(r Rule) map[string]any {
 		return nil
 	}
 	s := map[string]any{}
+	if c := r.Style.SceneColors; c != nil {
+		colors := map[string]any{"unknown_policy": "preserve source light and material; do not invent a replacement accent"}
+		for _, k := range []string{RevealAccent, EvidenceMain} {
+			if p := r.Style.PaletteFor(k); p != nil {
+				colors[k] = map[string]string{"background": p.Background, "accent": p.Accent}
+			}
+		}
+		if c.Environment != "" {
+			colors[PresenterEnvironment] = "observation only; no recoloring"
+		}
+		if c.Secondary != "" {
+			colors[EvidenceSecondary] = "observation only; distinct from the main value"
+		}
+		s["scene_color_roles"] = colors
+	}
 	if p := r.Style.Palette; p != nil {
 		c := p.Fallback()
 		s["semantic_palette"] = map[string]string{"background": c.Background, "primary": c.Primary, "body": c.Body, "accent": c.Accent}

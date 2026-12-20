@@ -149,7 +149,11 @@ func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selecti
 	}
 	projected, err := projectTemplateRule(templaterules.Selection{Name: selection.Name, Version: selection.Version.Version}, ref, p)
 	if err == nil && selection.Rule.Style != nil {
-		projected.Rule.Style, err = projectTemplateStyleWithMeasuredPalette(ctx, store, p)
+		if colors := selection.Rule.Style.SceneColors; colors != nil {
+			projected.Rule.Style, err = projectSceneColorStyle(ctx, store, p, colors.Calibration)
+		} else {
+			projected.Rule.Style, err = projectTemplateStyleWithMeasuredPalette(ctx, store, p)
+		}
 		if err == nil && selection.Rule.Style.Continuity != nil && selection.Rule.Style.Continuity.Origin == "editorial-override" {
 			err = styleHandoffOverride(projected.Rule.Style)
 		}
@@ -339,6 +343,8 @@ func runTemplateRules(command string, args []string) error {
 	narrative := fs.String("narrative-evidence", "", "checked private opening manifest")
 	fused := fs.String("narrative-fused", "", "private registration_ref JSON from template-opening-fuse")
 	narrativeImages := fs.String("narrative-images", "", "optional directory of hash-named JPEG/PNG evidence for offline import")
+	probes := fs.String("scene-color-probes", "", "optional private curated color witness JSON")
+	refSource := fs.String("scene-color-reference", "", "exact source MP4 for private color calibration")
 	checkpoint := fs.String("analysis", "", "completed template-rule-analyze profile checkpoint")
 	observedExecution := fs.String("observed-execution-contract", "", "explicit target-independent scoped compiler contract for a new version")
 	observed := fs.String("observed-manifest", "", "private evidence-backed candidate principles; never auto-promoted")
@@ -387,8 +393,18 @@ func runTemplateRules(command string, args []string) error {
 	if *ease && !*style {
 		return errors.New("presenter handoff override requires -style-package")
 	}
+	if (*probes == "") != (*refSource == "") || *probes != "" && !*style {
+		return errors.New("color calibration requires probes, matching reference and -style-package")
+	}
 	if *style {
-		spec.Rule.Style, err = projectTemplateStyleWithMeasuredPalette(ctx, store, p)
+		var cal *templaterules.Ref
+		if *probes != "" {
+			cal, err = registerSceneCalibration(ctx, store, profileRef.TemplateSHA, *refSource, *probes)
+			if err != nil {
+				return err
+			}
+		}
+		spec.Rule.Style, err = projectSceneColorStyle(ctx, store, p, cal)
 		if err == nil && *ease {
 			err = styleHandoffOverride(spec.Rule.Style)
 		}
