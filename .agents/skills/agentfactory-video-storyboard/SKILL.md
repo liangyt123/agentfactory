@@ -56,3 +56,18 @@ word onset, including any silent gap (whole cue on rejection); `candidate_stable
 same ROI/witness and cover all stable frames. Don't derive these witnesses
 or the expected narrative function from the candidate. A pass measures this
 one window, not general style quality. See the [synthetic positive and negative cases](references/sentence-function-candidates.yaml). No automatic admission or promotion.
+
+### Opt-in whole-film beat handoff
+
+When the caller supplies a validated planning projection of prelocked
+[whole-film beats](../../../docs/template-frame-proof.md#整片风格连续性仅供独立复验),
+read the early, middle and late beat sequence **before** designing the assigned
+slots. Use its sentence purpose, reference role, shared composition family,
+visual obligation (or explicit presenter-only reason), and enter/release
+anchors. Do not read or change the independent verifier's masks, expected
+results, measurements or thresholds. This opt-in handoff does not add fields
+to the current typed slot response or change the default route.
+
+- Check how the same rhetorical role was handled in other chapters before assigning its visual treatment. A required parallel list uses one stable stage and reveals each named item as it is spoken. A related cause and effect stay in one visual system, with the next state entering only at its supported cue. Do not turn either beat into generic text on the presenter or add an unsupported claim just to repeat a reference effect.
+- Keep a presenter-only beat intentional. On a return, protect the whole crown and preserve visible hair and margin; if the approved source evidence marks a distracting hand action, use a supported clean return or continuous diegetic cover in that interval. Preserve speech, source-preserving performance and the approved boundaries.
+- If the assigned beat cannot support its required action or continuity, report the unsupported role and its target interval to planning. On a bounded repair, change only the failed interval, preserving the accepted neighbors and checking both seams. Do not return success for a plan-only comparison.
