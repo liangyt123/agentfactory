@@ -561,7 +561,7 @@ func runVideoProduce(args []string) (retErr error) {
 		} else if reuseEditing == "" {
 			reuseEditing = resume.FinePlan
 		}
-		if *directorSkill && (resume.Roughcut == "" && (!*privateCandidate || resume.ASRPlan == "") || filepath.Base(resume.TemplateProfile) != videoResumeTemplateProfileFile ||
+		if *directorSkill && (resume.Roughcut == "" && ((!*privateCandidate && *independentMCP == "") || resume.ASRPlan == "") || filepath.Base(resume.TemplateProfile) != videoResumeTemplateProfileFile ||
 			*allowUnverifiedASRCandidate) {
 			return errors.New("director Skill resume requires completed fixed-rule and reviewed roughcut checkpoints; publication gates cannot be skipped")
 		}
@@ -2134,7 +2134,10 @@ func runVideoProduce(args []string) (retErr error) {
 			journalCapability += ":" + spokenStoryReviewVersion
 		}
 		journalPath := filepath.Join(root, "template-finecut-cycle-journal")
-		if paragraphStageRequired(resources) {
+		// The durable planning graph is keyed to the stable order. Fresh
+		// independent-review attempts must not replay a previous verdict or
+		// contend for its review journal on an eligible private resume.
+		if paragraphStageRequired(resources) && splitCandidateReview(ctx) == nil {
 			journalPath = filepath.Join(filepath.Dir(workflowDatabase), "template-finecut-cycle-"+initial.SHA256+"-"+digest([]byte(journalCapability))[:12])
 		}
 		journal, err := productioncycle.OpenJournal(journalPath, fineIdentity)
@@ -2253,7 +2256,7 @@ func runVideoProduce(args []string) (retErr error) {
 	var finalSpeechRef artifact.Ref
 	var review any
 	tokenMedia := video
-	if *directorSkill && resources.ProjectAuthor != nil {
+	if *directorSkill && (resources.ProjectAuthor != nil || splitCandidateReview(ctx) != nil) {
 		if editingAtReview.CaptionEvidence == nil || editingAtReview.CaptionTextEvidence != nil || editingAtReview.Transcript != transcript {
 			return errors.New("native final review lacks the approved exact source transcript")
 		}

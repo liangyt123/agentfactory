@@ -336,6 +336,48 @@ func TestStudioRejectsUnacceptedFilm(t *testing.T) {
 		})
 	}
 }
+
+// The version is seeded by the existing test fixture; the render job goes
+// through real Studio HTTP, SQLite, StepHarbor and the real engine guard.
+type privateSerialStudioTestEngine struct {
+	learn, render studioengine.Engine
+}
+
+func (e privateSerialStudioTestEngine) Run(ctx context.Context, request studioengine.Request, stage func(string) error) (studioengine.Result, error) {
+	if request.Kind == "learn" {
+		return e.learn.Run(ctx, request, stage)
+	}
+	return e.render.Run(ctx, request, stage)
+}
+
+func TestStudioPrivateSerialMissingReviewerCannotOpenFilm(t *testing.T) {
+	t.Setenv("AF_STUDIO_PRIVATE_SERIAL", "1")
+	t.Setenv("AF_STUDIO_INDEPENDENT_REVIEW_MCP", filepath.Join(t.TempDir(), "missing-reviewer.json"))
+	learn := &signedTestEngine{}
+	s, c, closeServer := setup(t, filepath.Join(t.TempDir(), "store"),
+		privateSerialStudioTestEngine{learn: learn, render: studioengine.New()})
+	defer closeServer()
+	c.get("/api/state", 200)
+	template := c.wait(c.post(movie(t), randomHex(16), "", 202), "ready")
+	key, source := randomHex(16), coloredMovie(t, "red")
+	id := c.post(source, key, template.Selection, 202)
+	q := c.wait(id, "blocked")
+	if q.Reason != "blocked_review" || q.Bytes != 0 {
+		t.Fatalf("missing reviewer state = %#v", q)
+	}
+	if c.post(source, key, template.Selection, 202) != id {
+		t.Fatal("repeated submission forked the blocked order")
+	}
+	var owner string
+	if err := s.db.QueryRow("SELECT owner FROM studio_projects WHERE id=?", id).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.output(owner, id)); !os.IsNotExist(err) {
+		t.Fatalf("review prerequisite should stop before any output, got %v", err)
+	}
+	c.get("/api/jobs/"+id+"/film", 404)
+}
+
 func TestStudioRealEngineUnavailableAndBadInput(t *testing.T) {
 	t.Setenv("AF_STUDIO_CLI", "")
 	s, c, close1 := setup(t, filepath.Join(t.TempDir(), "store"), studioengine.New())

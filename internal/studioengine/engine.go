@@ -41,11 +41,19 @@ type Blocked struct{ Code string }
 func (b *Blocked) Error() string { return b.Code }
 func blocked(code string) error  { return &Blocked{Code: code} }
 
-type engine struct{ cli, python, model, hyperframes, entry, decisions string }
+type engine struct {
+	cli, python, model, hyperframes, entry, decisions string
+	privateSerial                                     bool
+	independentReview                                 string
+}
+
+const privateReviewedFilm = "independently-reviewed-candidate.mp4"
+const privateReviewedStatus = "independently_reviewed_private_candidate_not_for_delivery"
 
 func New() Engine {
-	return engine{os.Getenv("AF_STUDIO_CLI"), os.Getenv("AF_STUDIO_PYTHON"), os.Getenv("AF_STUDIO_ASR_MODEL"),
-		os.Getenv("AF_STUDIO_HF_EXECUTABLE"), os.Getenv("AF_STUDIO_HF_ENTRY"), os.Getenv("AF_STUDIO_DECISION_MCP")}
+	return engine{cli: os.Getenv("AF_STUDIO_CLI"), python: os.Getenv("AF_STUDIO_PYTHON"), model: os.Getenv("AF_STUDIO_ASR_MODEL"),
+		hyperframes: os.Getenv("AF_STUDIO_HF_EXECUTABLE"), entry: os.Getenv("AF_STUDIO_HF_ENTRY"), decisions: os.Getenv("AF_STUDIO_DECISION_MCP"),
+		privateSerial: os.Getenv("AF_STUDIO_PRIVATE_SERIAL") == "1", independentReview: os.Getenv("AF_STUDIO_INDEPENDENT_REVIEW_MCP")}
 }
 
 var selectorPattern = regexp.MustCompile(`^tmpl_[a-f0-9]{32}@[1-9][0-9]{0,15}$`)
@@ -54,7 +62,8 @@ var hashPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 const receiptLimit = 4 << 20
 
 func (e engine) configured(kind string) bool {
-	if !fileConfig(e.cli, false) || !fileConfig(e.hyperframes, false) || !fileConfig(e.entry, false) || !fileConfig(e.decisions, false) {
+	if !fileConfig(e.cli, false) || !fileConfig(e.hyperframes, false) || !fileConfig(e.entry, false) ||
+		((kind != "render" || !e.privateSerial) && !fileConfig(e.decisions, false)) {
 		return false
 	}
 	return kind != "render" || filepath.IsAbs(e.model) && fileConfig(e.python, false) && fileConfig(filepath.Join(e.model, "model.bin"), false)
@@ -72,6 +81,10 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	if r.Kind != "learn" && r.Kind != "render" || !selectorPattern.MatchString(r.Selection) ||
 		!hashPattern.MatchString(r.SourceSHA256) || !privatePath(r.Workspace, r.SourcePath) || !privatePath(r.Workspace, r.OutputDir) {
 		return empty, blocked("invalid_job")
+	}
+	privateSerial := r.Kind == "render" && e.privateSerial
+	if privateSerial && !fileConfig(e.independentReview, false) {
+		return empty, blocked("blocked_review")
 	}
 	if !e.configured(r.Kind) {
 		return empty, blocked("engine_unavailable")
@@ -102,7 +115,12 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 		return empty, blocked("storage_unavailable")
 	}
 	sel, _ := templaterules.Parse(r.Selection)
-	hf := []string{"-artifacts", cas, "-hf-executable", e.hyperframes, "-hf-entry", e.entry, "-decision-mcp", e.decisions}
+	hf := []string{"-artifacts", cas, "-hf-executable", e.hyperframes, "-hf-entry", e.entry}
+	if privateSerial {
+		hf = append(hf, "-agent-pull", "-independent-review-mcp", e.independentReview)
+	} else {
+		hf = append(hf, "-decision-mcp", e.decisions)
+	}
 	if r.Kind == "learn" {
 		if err = stage("analyze"); err != nil {
 			return empty, err
@@ -195,17 +213,48 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	if err = stage("verify"); err != nil {
 		return empty, err
 	}
-	result.FinalSHA256, err = verifyFinalBound(ctx, store, r.OutputDir, v, "", "", &result.Playback, fp)
+	film := "final.mp4"
+	if privateSerial {
+		film = privateReviewedFilm
+		result.FinalSHA256, err = verifyBoundFilm(ctx, store, r.OutputDir, v, r.SourceSHA256, "", film, &result.Playback, fp)
+	} else {
+		result.FinalSHA256, err = verifyFinalBound(ctx, store, r.OutputDir, v, "", "", &result.Playback, fp)
+	}
 	if err != nil {
+		if privateSerial && waitsForLocalAssets(r.OutputDir, r.SourceSHA256) {
+			return empty, blocked("waiting_assets")
+		}
 		return empty, blocked("quality_not_accepted")
 	}
 	if locked != nil {
-		proof, err := locked.Verify(ctx, filepath.Join(r.OutputDir, "final.mp4"))
+		proof, err := locked.Verify(ctx, filepath.Join(r.OutputDir, film))
 		if err != nil || !proof.Passed || proof.Video != result.FinalSHA256 {
 			return empty, blocked("frame_contract_failed")
 		}
 	}
+	if privateSerial {
+		// The existing Studio download endpoint is owner-bound, verifies the
+		// digest and receipt again, and never publishes a candidate publicly.
+		if err := os.Link(filepath.Join(r.OutputDir, film), filepath.Join(r.OutputDir, "final.mp4")); err != nil {
+			return empty, blocked("storage_unavailable")
+		}
+	}
 	return result, nil
+}
+
+func waitsForLocalAssets(output, source string) bool {
+	path := filepath.Join(output, "run.json")
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, receiptLimit+1))
+	var r finalReport
+	return err == nil && len(b) <= receiptLimit && json.Unmarshal(b, &r) == nil &&
+		r.Schema == "agentfactory.local-video-run/v1" && r.SourceSHA256 == source &&
+		r.Status == "waiting_for_editorial_assets" && r.Stage == "prepare_assets_wait" &&
+		r.Final == "" && r.Candidate == "" && r.Failure == ""
 }
 
 // templateSkill pins the closed, typed style the built-in director consumes.
@@ -310,6 +359,7 @@ type finalReport struct {
 	Stage                string                  `json:"stage"`
 	Status               string                  `json:"status"`
 	Final                string                  `json:"final"`
+	Candidate            string                  `json:"candidate"`
 	Failure              string                  `json:"failure"`
 	SkipAudio            bool                    `json:"caption_audio_review_skipped"`
 	TemplateCheck        artifact.Ref            `json:"template_check"`
@@ -333,7 +383,15 @@ func VerifyCandidateVideo(ctx context.Context, store artifact.Store, output stri
 }
 
 func verifyFinalBound(ctx context.Context, store artifact.Store, output string, v templaterules.Resolved, sourceSHA, skillSHA string, release *artifact.Ref, frozen ...FrozenProof) (string, error) {
+	return verifyBoundFilm(ctx, store, output, v, sourceSHA, skillSHA, "final.mp4", release, frozen...)
+}
+
+func verifyBoundFilm(ctx context.Context, store artifact.Store, output string, v templaterules.Resolved, sourceSHA, skillSHA, film string, release *artifact.Ref, frozen ...FrozenProof) (string, error) {
 	bad := errors.New("missing, mismatched or unaccepted production receipt")
+	privateSerial := film == privateReviewedFilm
+	if !privateSerial && film != "final.mp4" {
+		return "", bad
+	}
 	var r finalReport
 	f, err := os.Open(filepath.Join(output, "run.json"))
 	if err != nil {
@@ -341,10 +399,17 @@ func verifyFinalBound(ctx context.Context, store artifact.Store, output string, 
 	}
 	b, err := io.ReadAll(io.LimitReader(f, receiptLimit+1))
 	f.Close()
-	final := filepath.Join(output, "final.mp4")
+	final := filepath.Join(output, film)
 	if err != nil || len(b) > receiptLimit || json.Unmarshal(b, &r) != nil ||
-		r.Schema != "agentfactory.local-video-run/v1" || r.Stage != "complete" || r.Status != "template_editorial_checks_passed" ||
-		r.Final != final || r.Failure != "" || r.SkipAudio {
+		r.Schema != "agentfactory.local-video-run/v1" || r.Stage != "complete" || r.Failure != "" || r.SkipAudio {
+		return "", bad
+	}
+	if privateSerial {
+		if len(frozen) != 1 || r.Status != privateReviewedStatus || r.Candidate != final ||
+			r.Final != "" || r.SourceSHA256 != sourceSHA || !hashPattern.MatchString(sourceSHA) {
+			return "", bad
+		}
+	} else if r.Status != "template_editorial_checks_passed" || r.Final != final {
 		return "", bad
 	}
 	if skillSHA != "" && (r.ResumedFrom != "" || r.SourceSHA256 != sourceSHA || r.CandidateSkillSHA256 != skillSHA) {
@@ -427,7 +492,7 @@ func verifyFinalBound(ctx context.Context, store artifact.Store, output string, 
 	}
 	switch speech.Review.Status {
 	case "retained_text_agrees_with_output_asr":
-		if measuredSpeech.SourceSHA != editorial.VideoSHA {
+		if privateSerial || measuredSpeech.SourceSHA != editorial.VideoSHA {
 			return "", bad
 		}
 	case videoingest.ExactNarrationStatus:
@@ -552,6 +617,9 @@ func (p *progressWriter) parse(line string) {
 	}
 	if s == "Editorial hook blocked: required_visual_needs_sourcing" {
 		p.blocker = "required_visual_needs_sourcing"
+	}
+	if strings.Contains(s, "private automatic template review unavailable:") {
+		p.blocker = "blocked_review"
 	}
 	if strings.HasPrefix(s, "Video run ended: status=external_decision_incomplete ") {
 		p.blocker = "decision_unavailable"
