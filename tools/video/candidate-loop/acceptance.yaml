@@ -1,0 +1,12 @@
+schema: agentfactory.candidate-loop-acceptance/v1
+scope: private_development_candidate_only
+reference_clock: normalized_30fps_half_open
+constraints:
+  - Scan every decoded normalized reference frame in the requested prefix without a manual cut list.
+  - Report before/after analysis-frame hashes, bands of visual change, exact frame intervals and uncertainty; a pixel change is not an editorial purpose.
+  - Bind every structural observation to the reference bytes; do not let the planner read holdout expected results.
+  - The matching provider gets the approved narration and reference evidence, never a hand-authored target shot list. Unknown or no_match is not a render success.
+  - Reuse the native plan validators and HyperFrames render; do not invent missing assets or produce presenter-only video on failed matches.
+  - Lock the independently prepared frame contract before generating a candidate, verify the exact rendered artifact, and report failed rule and interval.
+  - Technical pass, editorial pass and independent transfer are different results; no automatic promotion or publication.
+regression_cases: [localized_change, identical_frames, phase_preserving_cut_range, changed_input_digest, invalid_source_clock, rejected_match, forbidden_manual_role_mix]

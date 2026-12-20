@@ -379,6 +379,12 @@ func runArgs(args []string) error {
 	if len(args) > 0 && args[0] == directorOutlinePurpose {
 		return runTemplateDirectorOutline(args[1:], os.Stdout)
 	}
+	if len(args) > 0 && args[0] == "template-candidate-loop" {
+		return runCandidateLoop(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "template-candidate-observe" {
+		return runCandidateObserve(args[1:], os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "template-narrative-plan" {
 		return runNarrativePlan(args[1:], os.Stdout)
 	}
