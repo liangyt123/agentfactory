@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/liangyt123/agentfactory/internal/videoproduction"
 	"io"
 	"os"
 	"path/filepath"
@@ -54,14 +55,14 @@ func selectSerialAttempt(ctx context.Context, r Request) (serialAttempt, error) 
 		var report finalReport
 		endErr := readSerialJSON(filepath.Join(out.prior, "run.json"), receiptLimit, &report)
 		if endErr == nil {
-			if report.SourceSHA256 != r.SourceSHA256 || report.Schema != "agentfactory.local-video-run/v1" {
+			if report.SourceSHA256 != r.SourceSHA256 || report.SchemaVersion != videoproduction.RunSchema {
 				return out, blocked("interrupted_unverified")
 			}
-			if report.Status == privateReviewedStatus || report.Stage == "complete" {
+			if report.Status == privateReviewedStatus || report.Stage == videoproduction.StageComplete {
 				out.output, out.finished = out.prior, true
 				return out, nil // all receipts are independently checked again
 			}
-			if !isAssetWait(report, r.SourceSHA256) {
+			if !report.WaitingForAssets(r.SourceSHA256) {
 				return out, blocked("quality_not_accepted")
 			}
 		} else if !errors.Is(endErr, os.ErrNotExist) || !serialProcessLifetimeBound() {
@@ -81,9 +82,8 @@ func selectSerialAttempt(ctx context.Context, r Request) (serialAttempt, error) 
 		// An interrupted ASR call without a committed reference is ambiguous.
 		// Stop rather than running ASR again. Existing CLI revalidates these
 		// checkpoint bytes, original media, ASR provenance and rule on resume.
-		if !fileConfig(filepath.Join(out.prior, "source-asr-plan-ref.json"), false) &&
-			!fileConfig(filepath.Join(out.prior, "accepted-roughcut-ref.json"), false) &&
-			!fileConfig(filepath.Join(out.prior, "single-pass-original-asr-ref.json"), false) {
+		checkpoint, checkpointErr := videoproduction.HasSourceCheckpoint(out.prior)
+		if checkpointErr != nil || !checkpoint {
 			return out, blocked("interrupted_unverified")
 		}
 	}

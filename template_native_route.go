@@ -48,7 +48,7 @@ func pinPrivateNativeRoute(ctx context.Context, store artifact.Store, path, sha 
 	return &ref, err
 }
 
-func bindNativeRouteDiagram(ctx context.Context, store artifact.Store, ref artifact.Ref, plan *videoingest.EditingPlan, ranges []videoingest.PrivateImageRange, privatePhone bool) error {
+func bindNativeRouteDiagram(ctx context.Context, store artifact.Store, ref artifact.Ref, plan *videoingest.EditingPlan, ranges []videoingest.PrivateImageRange, privatePhone bool, recovered ...bool) error {
 	if !privatePhone || ref.MediaType != "application/yaml" {
 		return errors.New("native diagram projection is available only to the fixed private local director")
 	}
@@ -80,6 +80,9 @@ func bindNativeRouteDiagram(ctx context.Context, store artifact.Store, ref artif
 	}
 	d := &videoingest.NativeRouteDiagram{Spec: m, Start: first.Start, Switch: next.Start, End: next.End,
 		Entry: next.Focus.Enter, Palette: next.Focus.Palette}
+	if len(recovered) == 1 && recovered[0] && m.Texture == videoingest.MotionExhibitTexture() {
+		d.SharedApparatus = true
+	}
 	if m.Texture == videoingest.PhotographicExhibitTexture() {
 		for _, proof := range []videoingest.NativeRoutePhotoSource{m.Photos.Hero, m.Photos.Context} {
 			original, err := readProductionBlob(ctx, store, proof.Original.Ref(), videoingest.MaxNativeRoutePhotoOriginal)

@@ -92,7 +92,7 @@ func TestChapterDocumentIsHostOnlyAndRestoresPresenter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, editingDocumentFilename(0)), photo, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyEditingAssets(context.Background(), "", out, "", p); err == nil || !strings.Contains(err.Error(), "chapter document changed") {
+	if _, err := verifyEditingAssets(context.Background(), "", out, "", p, nil); err == nil || !strings.Contains(err.Error(), "chapter document changed") {
 		t.Fatalf("modified derivative was not rejected before measurement: %v", err)
 	}
 }

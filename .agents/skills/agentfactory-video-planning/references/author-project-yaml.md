@@ -23,3 +23,9 @@ For a real-photo `replace_layer`, set `focus_change.composition` to the selected
 
 ### Scene-scoped color
 Apply verified scene colors only to their named layer: reveal-accent for a spoken reveal, evidence-main for a native evidence number. The presenter's room and any secondary numbers are distinct observations, not a global color style. Never tint a source image, face, subtitles or other unrelated marks. Unwitnessed color does not authorize a default accent; stay on the supported presenter or omit the effect. Readability correction may brighten the measured hue, never swap to a different hue. Inspect decoded pixels, not merely CSS.
+
+### 否定旧答案，再揭晓新答案
+
+只有冻结规则中存在完整、可执行的 `exclude_then_reveal`，且目标原音有唯一词位的否定、转折和新答案证据时，才适用这个真人主导的表现。程序从独立词位生成推近、回中景和强调字义务；导演不能通过省略声明、替换名词、用细线或改成素材主导使义务消失。已独立锁定的主体证据窗不被该表现覆盖；普通并列和证据不明不得强套。母版时码只作证据，不写进目标分镜。
+
+验收检查实际编码视频的摄像尺度、准确显字、可读停留和清场，并继续验证原声、素材和字幕。旧冻库没有这一结构时仍按其原规处理；不能把默认动作声明为已从母版学到。

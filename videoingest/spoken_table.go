@@ -40,9 +40,10 @@ type SourceTableContext struct {
 	Period         string `json:"spoken_period,omitempty"`
 }
 type SourceTableRow struct {
-	Asset  int   `json:"asset"`
-	Reveal int64 `json:"reveal_frame"`
-	Until  int64 `json:"authorized_until"`
+	Treatment *SourceMetricTreatment `json:"metric_treatment,omitempty"`
+	Asset     int                    `json:"asset"`
+	Reveal    int64                  `json:"reveal_frame"`
+	Until     int64                  `json:"authorized_until"`
 }
 type TableState struct {
 	Start, End      int64
@@ -53,6 +54,7 @@ type TableState struct {
 	Ledger          bool
 	LedgerLead      bool
 	Continuous      bool
+	MetricMode      string
 }
 
 func SourceTableBox() SceneBox { return SceneBox{X: 48, Y: 42, W: 624, H: 325} }
@@ -147,7 +149,14 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 				}
 				s.LedgerLead = d == nil && t.LedgerSource != ""
 				if s.Continuous {
-					s.SVG = continuousLedgerSVG(t.Title, d, *t.LedgerPalette, t.LedgerSource)
+					var m *SourceMetricTreatment
+					if d != nil && len(t.Rows) == 1 {
+						m = t.Rows[0].Treatment
+					}
+					if m != nil {
+						s.MetricMode = m.Mode
+					}
+					s.SVG = continuousLedgerSVG(t.Title, d, *t.LedgerPalette, t.LedgerSource, m)
 				} else {
 					s.SVG = phoneLedgerSVG(t.Title, d, *t.LedgerPalette, t.LedgerSource)
 				}
@@ -178,6 +187,9 @@ func (p EditingPlan) TableStates() ([]TableState, error) {
 			w := privateImageRangeAt(p, r.Asset, r.Reveal, r.Until)
 			if seen[r.Asset] || w.EvidenceScene == nil || w.EvidenceScene.Validate() != nil || w.ExhibitInset || r.Asset < 1 || r.Asset > len(p.Assets) || r.Reveal < start || r.Until <= r.Reveal || r.Until > p.Frames {
 				return nil, errors.New("table row needs exact verified source scene and cue range")
+			}
+			if r.Treatment != nil && (!p.LedgerContinuity || !ledger || r.Treatment.Validate(*w.EvidenceScene) != nil) {
+				return nil, errors.New("metric-specific table treatment was not proved from the exact approved evidence row")
 			}
 			if len(docs) == 0 && t.LedgerSource != "" && t.LedgerSource != w.EvidenceScene.Source {
 				return nil, errors.New("native ledger lead differs from the exact original verified source")
@@ -363,64 +375,18 @@ func ledgerSVGHeight(row, lead bool) int {
 	return 84
 }
 
-func compilePhoneLedgerFraming(b, js *strings.Builder, p EditingPlan) {
-	if p.SceneProgram == nil {
+// Table foreground/backdrop does not own presenter geometry.
+func compilePhoneLedgerBackground(b *strings.Builder, p EditingPlan) {
+	if p.LedgerContinuity {
 		return
 	}
 	for i, t := range p.SourceTables {
 		if t.LedgerPalette == nil {
 			continue
 		}
-		end := t.Rows[len(t.Rows)-1].Until
-		if p.LedgerContinuity {
-			// Keep the live, unmasked source camera on the exact same axis.
-			// Only override reserved table cut geometry, never the following shot.
-			framePresenter := func(at int64) {
-				fmt.Fprintf(js, "tl.set('#presenter-wrap',{left:0,top:0,width:720,height:1280,borderRadius:0,x:0,y:0,z:0,scale:1,rotation:0,opacity:1,maskImage:'none'},%s);tl.set('#presenter',{left:'0%%',top:'0%%',width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 50%%'},%s);", gsapFrameTime(at), gsapFrameTime(at))
-			}
-			framePresenter(t.Open)
-			for _, s := range p.SceneProgram.Scenes {
-				if t.Open < s.StartFrame && s.StartFrame < end {
-					framePresenter(s.StartFrame)
-				}
-			}
-			continue
-		}
-		fmt.Fprintf(b, `<div id="ledger-stage-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="37" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:2;background:%s"></div>`, i, hfSeconds(t.Open), hfSeconds(end-t.Open), t.LedgerPalette.Background)
-		framePresenter := func(at int64) {
-			fmt.Fprintf(js, "tl.set('#presenter-wrap',{left:0,top:0,width:720,height:%d,borderRadius:0,x:0,y:0,z:0,scale:1,rotation:0,opacity:1,maskImage:'linear-gradient(#000 92%%,transparent)'},%s);tl.set('#presenter',{left:'0%%',top:'0%%',width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 45%%'},%s);", ledgerPresenterHeight, gsapFrameTime(at), gsapFrameTime(at))
-		}
-		framePresenter(t.Open)
-		resetAtCut := false
-		for _, s := range p.SceneProgram.Scenes {
-			if s.StartFrame > t.Open && s.StartFrame < end {
-				framePresenter(s.StartFrame)
-			}
-			resetAtCut = resetAtCut || s.StartFrame == end
-		}
-		// At a cut the next scene already owns its geometry and fit; only the
-		// ledger-specific matte needs to be removed. Within a table scene
-		// the clean presenter gets the same framing as the unstyled compiler.
-		fmt.Fprintf(js, "tl.set('#presenter-wrap',{maskImage:'none'},%s);", gsapFrameTime(end))
-		if !resetAtCut {
-			fmt.Fprintf(js, "tl.set('#presenter-wrap',{height:1280},%s);", gsapFrameTime(end))
-		}
-		// Regular scenes may not manage video fit. A subsequent photo/inset
-		// sets its own position at the cut and must retain it.
-		if !resetAtCut || !ledgerNextHasPresenterFit(p, end) {
-			fmt.Fprintf(js, "tl.set('#presenter',{objectPosition:'50%% 50%%'},%s);", gsapFrameTime(end))
-		}
+		start, end, _ := tablePresenterWindow(t)
+		fmt.Fprintf(b, `<div id="ledger-stage-%d" class="clip" aria-hidden="true" data-start="%s" data-duration="%s" data-track-index="37" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:2;background:%s"></div>`, i, hfSeconds(start), hfSeconds(end-start), t.LedgerPalette.Background)
 	}
-}
-
-func ledgerNextHasPresenterFit(p EditingPlan, end int64) bool {
-	for _, s := range p.SceneProgram.Scenes {
-		if s.StartFrame == end {
-			r := privateImageRangeScene(p, s)
-			return r.Stage != nil || r.ExhibitInset || s.PresenterContinuity != nil || s.StylePresenterFit
-		}
-	}
-	return false
 }
 
 func compileSourceTables(b, js *strings.Builder, p EditingPlan) {

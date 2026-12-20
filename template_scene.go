@@ -198,6 +198,8 @@ func sceneBaseDigest(record hfPlanRecord) (string, error) {
 	record.Plan.StoryboardCarries = nil
 	record.Plan.SceneProgram = nil
 	record.Plan.PrivateImageRanges = nil
+	record.Plan.PresenterLocalGrade = nil
+	record.Plan.RhetoricalPresentation = nil // Re-derived from the pinned director and verified word clock during replay.
 	// The approved NativeRoute ref remains in record; materialized media is rebuilt from that pin.
 	record.Plan.NativeRouteMotionMP4 = ""
 	record.Plan.LedgerContinuity = false
@@ -330,7 +332,7 @@ func replayTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 				if err != nil {
 					return record, err
 				}
-				reserved, err = fixedStoryboardReservations(c, from, fixedRule.Selection.Rule, e.StoryboardPolicy, carryScenes, paragraph)
+				reserved, err = fixedStoryboardReservations(c, from, fixedRule.Selection.Rule, e.StoryboardPolicy, carryScenes, paragraph, record.Plan.RhetoricalPresentation)
 				if err != nil {
 					return record, err
 				}
@@ -647,7 +649,7 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 		if err != nil {
 			return record, err
 		}
-		reserved, err = fixedStoryboardReservations(clock, slots, fixedRule.Selection.Rule, storyboardPolicy, carryScenes, paragraph)
+		reserved, err = fixedStoryboardReservations(clock, slots, fixedRule.Selection.Rule, storyboardPolicy, carryScenes, paragraph, record.Plan.RhetoricalPresentation)
 		if err != nil {
 			return record, err
 		}
@@ -831,6 +833,8 @@ func reviseTemplateScenes(ctx context.Context, store artifact.Store, record hfPl
 			// Validate the prefix on its own timeline after shifting, without
 			// modifying the source-bound timing of the returned program.
 			local := record.Plan
+			local.PresenterLocalGrade = nil
+			local.RhetoricalPresentation = nil
 			local.StoryboardCarries = nil
 			local.SourceTables = nil
 			local.PrivateImageRanges = nil // Authorized continuity slots are host-owned, never in a model batch.

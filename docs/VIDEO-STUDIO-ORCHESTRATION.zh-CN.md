@@ -89,3 +89,9 @@ SkillOpt 候选可以交给 [媒体验收入口](../tools/video/EDITORIAL-REGRES
 新版本注册时，已评审的解释性图形机制会生成 SQLite 中的 `quality_checks: ["fact-image-spoken-anchor/v1"]`。这是 Go 校验器的封闭标识，不接受 Shell、SQL、URL 或模型代码。这不声称原模板的图文帧已经精确对齐。冻结版本描述**检查什么**，目标片的私有审批描述**这次检查哪些词、哪张图**，二者不混存。旧版本不会被自动覆盖。
 
 审批 JSON 使用 `agentfactory.asset-reveal-approval/v1`，包含 `source_sha256`、`speech`、`caption_audio_review`、`asset_library` 及 `images`。引用用 CAS 的 `sha256/size/media_type`。每条图片记录包含 `asset_id`、`asset_sha256`、从零开始的 `cue` 和 `mode`：无口播时序事实填 `no_timed_claim`；有新事实填 `facts` 并逐项列出 `anchors`（`approved_claim_excerpt`、`exact_spoken_anchor`、从零开始的 `first_word/last_word`、`reveal_frame_30fps`）。按该图所有受保护事实的最晚起音限定入场，不延长素材原有效期。程序不会读图猜审批，也不会将该检查当成画面可读或全片交付合格。
+
+### 制作与续跑使用同一状态合约
+
+Studio 负责订单、私有工作区和隔离子进程；制作和续跑都调用同一个 `agentfactory video-produce`。尝试续跑仍使用 `-resume-from` 指向旧检查点，并使用新的输出目录。生产程序按原规则校验原片、规则库、原始 ASR 和授权证据；Studio 不重新选择 ASR 或执行节点，StepHarbor 仍负责工作流恢复。
+
+匹配版本的 Studio 向子进程传入 `-stage-events <原片 SHA-256>`，读取与该输入绑定的结构化阶段事件。普通 CLI 不加此参数时，原有 stdout 和人工日志不变。人可读 stderr 不再被 Studio 用作状态或错误分类；事件只用于展示进度和已知阻塞，`run.json` 与原有独立验收收据仍决定是否能续跑或交付。

@@ -355,7 +355,9 @@ func PrivateScenePresenterClear(s Scene) bool {
 // decoded pixel verification. A styled material may not inherit a legacy crop.
 func (r PrivateImageRange) LockedImageBoxes() (image, presenter SceneBox) {
 	image, presenter = PrivateScenePhotoBoxes()
-	if r.Stage != nil {
+	if r.RhetoricalInset {
+		image, presenter = RhetoricalEvidenceInsetBox(), FullScenePresenter()
+	} else if r.Stage != nil {
 		image, presenter = r.Stage.Boxes()
 	} else if r.EvidenceScene != nil {
 		image, presenter = SourceEvidenceBoxes(r.ExhibitInset)
@@ -399,6 +401,7 @@ func PrivateScenePhotoEnd(plan EditingPlan, a fineassets.Placement) int64 {
 // PrivateImageRange is a render projection, not an authorization. The
 // production entry point reconstructs it from pinned evidence before rendering.
 type PrivateImageRange struct {
+	RhetoricalInset bool `json:"rhetorical_evidence_inset,omitempty"`
 	CenteredExhibit bool `json:"centered_exhibit,omitempty"`
 
 	NativeRoute *NativeRouteDiagram `json:"verified_native_route,omitempty"`
@@ -656,91 +659,44 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 
 // Keep a continuous presenter and its audio. Animate its containing box and
 // independent timed foreground objects; the renderer owns the timeline clock.
-func compileSceneProgram(b *strings.Builder, p EditingPlan) {
+func compileSceneProgram(b *strings.Builder, p EditingPlan) error {
 	var js strings.Builder
 	js.WriteString("const tl=gsap.timeline({paused:true});")
+	if p.PresenterLocalGrade != nil {
+		markup, timeline, err := CompilePresenterGrade(*p.PresenterLocalGrade)
+		if err != nil {
+			return err
+		}
+		b.WriteString(markup)
+		js.WriteString(timeline)
+	}
 	compileSceneBackdrop(b, &js, p)
 	compilePhotoStages(b, p)
-	fit, exhibitInset, photoStage := false, false, false
-	for _, r := range p.PrivateImageRanges {
-		exhibitInset = exhibitInset || r.ExhibitInset
-		photoStage = photoStage || r.Stage != nil
-	}
-	for _, s := range p.SceneProgram.Scenes {
-		fit = fit || s.PresenterContinuity != nil || s.StylePresenterFit
-	}
+	presenter := buildPresenterTimeline(p)
 	groupEnds := exhibitProgressionEnds(p.PrivateImageRanges)
 	for i, s := range p.SceneProgram.Scenes {
 		t := gsapFrameTime(s.StartFrame)
-		box := s.Presenter
 		fmt.Fprintf(&js, "tl.set('#root',{backgroundColor:'%s'},%s);", s.Background, t)
-		setPresenter := func(b SceneBox, at int64) {
-			fmt.Fprintf(&js, "tl.set('#presenter-wrap',{left:%d,top:%d,width:%d,height:%d,borderRadius:%d,x:0,y:0,z:0,rotationX:0,rotationY:0,rotation:0,scale:1,opacity:1},%s);", b.X, b.Y, b.W, b.H, b.Radius, gsapFrameTime(at))
-		}
 		visual := privateImageRangeScene(p, s)
-		if p.IsTableAsset(visual.Asset) {
-			setPresenter(FullScenePresenter(), s.StartFrame)
-		} else if visual.Stage != nil {
-			setPresenter(box, s.StartFrame)
-			if visual.Stage.Treatment == "subject_takeover" {
-				fmt.Fprintf(&js, "tl.set('#presenter-wrap',{opacity:0},%s);", t)
-			} else {
-				fmt.Fprintf(&js, "tl.set('#presenter',{left:'0%%',top:'0%%',width:'100%%',height:'100%%',objectFit:'cover',objectPosition:'50%% 48%%'},%s);", t)
-			}
-		} else if visual.EvidenceScene != nil {
-			compileSourceEvidenceScene(b, visual, i)
-			if visual.ExhibitInset {
-				setPresenter(box, s.StartFrame)
-				compilePrivateExhibitInset(b, &js, visual, i)
-			} else {
-				fmt.Fprintf(&js, "tl.set('#presenter-wrap',{opacity:0},%s);", t)
-			}
-		} else if visual.ExhibitInset {
-			if visual.ExhibitTiming != nil {
-				setPresenter(box, s.StartFrame)
+		camera := presenter.scenes[i]
+		emitPresenterOps(&js, camera.before)
+		if !p.IsTableAsset(visual.Asset) && visual.Stage == nil {
+			if visual.EvidenceScene != nil {
+				compileSourceEvidenceScene(b, visual, i)
+				if visual.ExhibitInset {
+					compilePrivateExhibitInset(b, &js, visual, i)
+				}
+			} else if visual.ExhibitInset && visual.ExhibitTiming != nil {
 				if visual.ExhibitGroup != "" {
 					visual.End = groupEnds[visual.ExhibitGroup]
 				}
 				compilePrivateExhibitInset(b, &js, visual, i)
 				if visual.NativeRoute != nil {
-					compileNativeRouteDiagram(b, *visual.NativeRoute)
+					compileNativeRouteDiagram(b, &js, *visual.NativeRoute)
 				}
 			}
-		} else if visual.FullGraphic || visual.Document != nil && !visual.Comparison {
-			// Hide only the visual wrapper. The one continuous presenter
-			// clip and its narration still own the source clock.
-			fmt.Fprintf(&js, "tl.set('#presenter-wrap',{opacity:0},%s);", t)
-		} else if s.PrivatePresenterDuringVisual {
-			l := s.Layers[0]
-			at := s.StartFrame + int64(l.Delay)
-			until := s.StartFrame + sceneLayerEnd(l, s.EndFrame-s.StartFrame)
-			if at > s.StartFrame {
-				setPresenter(FullScenePresenter(), s.StartFrame)
-			}
-			setPresenter(box, at)
-			if until < s.EndFrame {
-				setPresenter(FullScenePresenter(), until)
-			}
-		} else {
-			setPresenter(box, s.StartFrame)
 		}
-		if box.Entry > 0 {
-			fmt.Fprintf(&js, "tl.fromTo('#presenter-wrap',{rotation:%d,scale:0.8},{rotation:0,scale:1,duration:%s,ease:'power2.out',immediateRender:false},%s);",
-				box.Rotation, hfSeconds(int64(box.Entry)), t)
-		}
-		// This stage owns its fit. An unrelated circular inset elsewhere in
-		// the film must not shrink this presenter back into a rectangle.
-		if !visual.ExhibitInset && visual.Stage == nil {
-			if exhibitInset || photoStage {
-				fmt.Fprintf(&js, "tl.set('#presenter',{objectPosition:'50%% 50%%'},%s);", t)
-			}
-			if fit {
-				compilePresenterContinuity(&js, s)
-			} else if exhibitInset {
-				fmt.Fprintf(&js, "tl.set('#presenter-wrap',{backgroundColor:'transparent'},%s);", t)
-			}
-		}
-		compileSceneKeys(&js, "presenter-wrap", s.StartFrame, s.PresenterMotion)
+		emitPresenterOps(&js, camera.after)
 		compileSceneFlash(b, &js, i, s)
 		for j, l := range s.Layers {
 			if p.IsTableAsset(l.Asset) || visual.NativeRoute != nil && l.Kind == "image" {
@@ -761,7 +717,13 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 			} else if visual.Photo != nil && visual.Matte != nil {
 				fmt.Fprintf(b, `overflow:visible"><div style="width:100%%;height:100%%;filter:drop-shadow(8px 13px 13px #020606c0)"><img src="assets/%s" style="width:100%%;height:100%%;object-fit:contain;clip-path:%s" alt="%s"></div>%s</div></div>`, editingAssetFilename(l.Asset-1), visual.Matte.polygon(), html.EscapeString(visual.Photo.Subject), visual.Photo.renderCredit(true))
 			} else if visual.Photo != nil {
-				fmt.Fprintf(b, `overflow:visible"><img src="assets/%s" style="width:100%%;height:100%%;object-fit:contain" alt="%s">%s</div></div>`, editingAssetFilename(l.Asset-1), html.EscapeString(visual.Photo.Subject), visual.Photo.credit())
+				credit := visual.Photo.credit()
+				if visual.RhetoricalInset {
+					// Same trusted attribution and source link; display in a
+					// readable three-line lane that ends above the protected head.
+					credit = strings.Replace(credit, "font:20px/1.2", "font:18px/1.15", 1)
+				}
+				fmt.Fprintf(b, `overflow:visible"><img src="assets/%s" style="width:100%%;height:100%%;object-fit:contain" alt="%s">%s</div></div>`, editingAssetFilename(l.Asset-1), html.EscapeString(visual.Photo.Subject), credit)
 			} else if visual.Comparison {
 				fmt.Fprintf(b, "overflow:visible\"><span data-documentary-comparison=\"true\" style=\"position:absolute;top:-30px;left:16px;color:#fff;font-size:26px;line-height:30px;white-space:nowrap\">资料对照</span><img src=\"assets/%s\" style=\"width:100%%;height:100%%;object-fit:contain\" alt=\"资料对照\"></div></div>", editingDocumentFilename(l.Asset-1))
 			} else if visual.Document != nil {
@@ -777,7 +739,11 @@ func compileSceneProgram(b *strings.Builder, p EditingPlan) {
 		}
 	}
 	compileSemanticFocus(b, p)
-	compilePhoneLedgerFraming(b, &js, p)
+	emitPresenterOps(&js, presenter.reveals)
+	compileRhetoricalPresentation(b, &js, p)
+	compilePhoneLedgerBackground(b, p)
+	emitPresenterOps(&js, presenter.tables)
 	compileSourceTables(b, &js, p)
 	fmt.Fprintf(b, "<script src=\"assets/gsap.min.js\"></script><script>window.__timelines=window.__timelines||{};%swindow.__timelines.root=tl;</script>", js.String())
+	return nil
 }

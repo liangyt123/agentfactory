@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/liangyt123/agentfactory/internal/videoproduction"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -115,8 +116,8 @@ func TestVerifyFinalUsesPinnedRuleAndRealArtifactHash(t *testing.T) {
 	editorial := mockPut(t, store, map[string]any{"reference": profile, "candidate": plan, "video_sha256": id, "development": development, "editorial": passed})
 	finalSpeech := mockPut(t, store, map[string]string{"source_sha256": id})
 	review := mockPut(t, store, map[string]any{"render": render, "transcript": finalSpeech, "review": map[string]string{"status": "retained_text_agrees_with_output_asr"}})
-	r := finalReport{Schema: "agentfactory.local-video-run/v1", Stage: "complete", Status: "template_editorial_checks_passed",
-		SourceSHA256: sourceSHA, Final: final, TemplateCheck: editorial, FinalReview: review, Rule: selected, RoughReview: rough, Steps: steps}
+	r := finalReport{State: videoproduction.State{SchemaVersion: videoproduction.RunSchema, Stage: videoproduction.StageComplete, Status: "template_editorial_checks_passed",
+		SourceSHA256: sourceSHA, Final: final}, TemplateCheck: editorial, FinalReview: review, Rule: selected, RoughReview: rough, Steps: steps}
 
 	write := func(path string, b []byte) {
 		t.Helper()
@@ -328,14 +329,21 @@ func TestMissingEngineDoesNotAdvanceJob(t *testing.T) {
 
 func TestProgressUsesOnlyKnownStages(t *testing.T) {
 	var got []string
-	p := &progressWriter{stage: func(s string) error { got = append(got, s); return nil }}
-	for _, s := range []string{"private log\nVideo stage sta", "rted: original_offline_asr\nVideo stage started: source_asr_window_review\n", strings.Repeat("X", 3000) + "\nVideo stage started: template_scene_planning\n", "Video stage started: production_dag\nVideo stage started: template_quality_review\n"} {
-		if _, err := p.Write([]byte(s)); err != nil {
-			t.Fatal(err)
-		}
+	var transport bytes.Buffer
+	transport.WriteString("Video stage started: original_offline_asr\n" + strings.Repeat("X", 3000) + "\n")
+	source := strings.Repeat("a", 64)
+	unrelated := videoproduction.Begin(&videoproduction.State{SourceSHA256: strings.Repeat("b", 64)}, nil, &transport)
+	unrelated.Enter("original_offline_asr")
+	r := videoproduction.Begin(&videoproduction.State{SourceSHA256: source}, nil, &transport)
+	for _, stage := range []string{"roughcut_checkpoint_verify", "template_scene_planning", "template_scene_planning", "production_dag", "template_quality_review"} {
+		r.Enter(stage)
 	}
-	if want := []string{"transcribe", "direct", "render", "verify"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v want %v", got, want)
+	if err := r.Finish(videoproduction.BlockReview, true); err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := videoproduction.Observe(&transport, source, func(s string) error { got = append(got, s); return nil })
+	if want := []string{"direct", "render", "verify"}; err != nil || !reflect.DeepEqual(got, want) || blocker != videoproduction.BlockReview {
+		t.Fatalf("got %v/%v/%v want %v", got, blocker, err, want)
 	}
 }
 

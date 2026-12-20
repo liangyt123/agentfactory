@@ -71,7 +71,7 @@ func (e engine) publishFrozen(ctx context.Context, r Request, v templaterules.Re
 	defer os.RemoveAll(tmp)
 	var stdout bytes.Buffer
 	args := []string{"template-rule-freeze", "-db", learningDB, "-artifacts", learningCAS, "-out", filepath.Join(tmp, "rules.sqlite"), "-rules", r.Selection}
-	if err = e.runOutput(ctx, r.Workspace, r.OutputDir, args, stage, &stdout); err != nil {
+	if err = e.runOutput(ctx, r.Workspace, r.OutputDir, args, &stdout, "", stage); err != nil {
 		return err
 	}
 	var receipt struct {

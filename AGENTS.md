@@ -35,6 +35,10 @@ The production task is complete only when the actual requested artifact passes i
 
 Every video status report must separate three tracks and mark each **completed**, **unverified**, **blocked**, or **still running**: (1) **Sample**: state its origin, whether it was delivered, and whether it is a private editorial sample rather than factory output; (2) **Rules and acceptance**: give the branch, commit, CI status, and exact scope checked, without claiming aesthetic parity or generalization from technical evidence; (3) **Unattended pipeline**: give the entry point, actual run and verified artifact, or the exact blocker. Do not fill missing decisions by hand or substitute a hand-edited MP4, unit tests, or a commit for an unattended run. Say “跑通” only for the specific scope actually run and verified.
 
+## New template release evidence
+
+Verify new behavior through the same production chain: reference evidence → pinned frozen template YAML → a newly generated and registered director YAML for this run → the actual encoded MP4 → same-run decoded and independent acceptance. Bind the rule, director, media and acceptance to exact identities. Reusing a prior verified roughcut or authorized media is allowed; rendering the old director instructions again is a replay or a scoped experiment, not validation of the new production chain or generalization. Replay from documented clean inputs without requiring chat history. Report the build and each pinned version, outputs actually checked, and any missing step explicitly.
+
 ## Intelligence provider
 
 For autonomous video production, External Agent is the default decision provider. Do not introduce a mandatory local LLM or API credential. Keep the existing StepHarbor lifecycle, use source-bound decision requests, validate every response, and distinguish live host handoff from durable process resume. Local model execution is explicit opt-in only. See docs/EXTERNAL-DECISIONS.md.

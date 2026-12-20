@@ -21,16 +21,18 @@ const privateCarryCommand = "template-private-carry-check"
 const privateCarrySchema = "agentfactory.private-scene-carry-approval/v1"
 
 type privateCarryApproval struct {
-	Schema     string               `json:"schema"`
-	Approved   string               `json:"approved_scope"`
-	Rule       artifact.Ref         `json:"resolved_rule"`
-	RuleSHA    string               `json:"rule_sha256"`
-	SourceSHA  string               `json:"target_media_sha256"`
-	Speech     artifact.Ref         `json:"target_speech"`
-	Caption    artifact.Ref         `json:"caption_audio_review"`
-	CaptionSHA string               `json:"caption_clock_sha256"`
-	Library    artifact.Ref         `json:"approved_asset_library"`
-	Families   []privateCarryFamily `json:"families"`
+	PresenterLocalGrade *videoingest.PresenterGrade `json:"source_bound_presenter_local_grade,omitempty"`
+	PresenterInset      *rhetoricalInsetApproval    `json:"presenter_rhetorical_inset,omitempty"`
+	Schema              string                      `json:"schema"`
+	Approved            string                      `json:"approved_scope"`
+	Rule                artifact.Ref                `json:"resolved_rule"`
+	RuleSHA             string                      `json:"rule_sha256"`
+	SourceSHA           string                      `json:"target_media_sha256"`
+	Speech              artifact.Ref                `json:"target_speech"`
+	Caption             artifact.Ref                `json:"caption_audio_review"`
+	CaptionSHA          string                      `json:"caption_clock_sha256"`
+	Library             artifact.Ref                `json:"approved_asset_library"`
+	Families            []privateCarryFamily        `json:"families"`
 }
 
 type privateCarryFamily struct {
@@ -51,6 +53,7 @@ type privateCarryReveal struct {
 }
 
 type privateCarryWindow struct {
+	RhetoricalInset bool
 	CenteredExhibit bool `json:"centered_exhibit,omitempty"`
 
 	Photo          *videoingest.LicensedPhoto        `json:"licensed_photo,omitempty"`

@@ -18,6 +18,30 @@ const (
 
 // NativeRouteMotion is source evidence, not a model-authored video or an
 // instruction to retrieve a URL. The linked page is used only for attribution.
+type PresenterQuestion struct {
+	Cue    int    `json:"cue"`
+	Anchor string `json:"exact_question_words"`
+	From   int64  `json:"soften_from_frame"`
+	Onset  int64  `json:"question_word_onset_frame"`
+	Until  int64  `json:"exit_frame_exclusive"`
+}
+
+func (q PresenterQuestion) Empty() bool { return q == (PresenterQuestion{}) }
+
+func (q PresenterQuestion) valid(p EditingPlan, d NativeRouteDiagram) bool {
+	if q.Empty() {
+		return true
+	}
+	if !d.SharedApparatus || !d.Spec.hasMotion() || q.Cue < 1 || q.Cue >= len(p.Captions)-1 ||
+		q.From <= d.Start || q.From > q.Onset-6 || q.Onset-q.From > 18 || q.Until-q.Onset < 24 ||
+		q.Until-q.Onset > 120 || q.Until >= d.Switch || !evidenceText(q.Anchor, 24) {
+		return false
+	}
+	c := p.Captions[q.Cue]
+	return q.Onset >= c.StartFrame && q.Onset <= c.StartFrame+3 && q.Until == c.EndFrame &&
+		q.Until == p.Captions[q.Cue+1].StartFrame && q.From >= p.Captions[q.Cue-1].EndFrame
+}
+
 type NativeRouteMotion struct {
 	Original   NativeRoutePhotoFile `json:"original" yaml:"original"`
 	Clip       NativeRoutePhotoFile `json:"clip" yaml:"clip"`
@@ -100,6 +124,12 @@ func (d NativeRouteDiagram) motionOverlaySVG(after bool, step int64) string {
 	}
 	fmt.Fprintf(&b, `<defs><clipPath id="live-route-reveal"><rect x="116" y="660" width="%d" height="344"/></clipPath></defs><path d="M38 679h29" stroke="%s" stroke-width="3"/><circle cx="118" cy="790" r="6" fill="#223138" stroke="#D0DFDB" stroke-width="2"/><path d="%s" stroke="#0C171B" stroke-width="10" fill="none" opacity=".77"/><path d="%s" stroke="%s" stroke-width="7" fill="none" opacity=".94" clip-path="url(#live-route-reveal)"/><circle cx="632" cy="%d" r="8" fill="#11272D" stroke="%s" stroke-width="3"/>`,
 		w, color, lane, lane, color, nodeY, color)
+	if d.SharedApparatus {
+		// Keep the route-accent hue in the actual lane; the factual glyphs
+		// need the template's primary ink on a controlled backing.
+		fmt.Fprintf(&b, `<rect x="31" y="686" width="650" height="80" rx="12" fill="#13232B" fill-opacity=".94"/><rect x="412" y="%d" width="274" height="88" rx="13" fill="#13232B" fill-opacity=".95"/><rect x="30" y="906" width="371" height="87" rx="12" fill="#13232B" fill-opacity=".93"/><rect x="415" y="%d" width="3" height="54" fill="%s"/>`, fy-45, fy-36, color)
+		color = d.Palette.Primary
+	}
 	diagramText(&b, 42, 720, 32, 720, "#F3F9FA", label.Heading)
 	diagramText(&b, 42, 756, 24, 600, "#DFECEC", strings.Join(d.Spec.Inputs[:], " / "))
 	diagramText(&b, 424, fy, 39, 750, color, label.Focus)
@@ -111,7 +141,12 @@ func (d NativeRouteDiagram) motionOverlaySVG(after bool, step int64) string {
 	return b.String()
 }
 
-func compileNativeRouteMotion(b *strings.Builder, d NativeRouteDiagram) {
+func compileNativeRouteMotion(b *strings.Builder, d NativeRouteDiagram, timeline ...*strings.Builder) {
+	if q := d.Question; !q.Empty() && len(timeline) == 1 {
+		// Reuse the native stock layer and its existing background. Only the
+		// competing motion recedes; the presenter's camera and audio never pause.
+		fmt.Fprintf(timeline[0], "tl.to('#native-route-motion',{opacity:0,duration:%s,ease:'none'},%s);tl.set('#native-route-motion',{opacity:1},%s);", hfSeconds(6), gsapFrameTime(q.From), gsapFrameTime(q.Until))
+	}
 	fmt.Fprintf(b, `<video id="native-route-motion" class="clip" src="assets/%s" muted playsinline preload="auto" data-has-audio="false" data-volume="0" data-start="%s" data-duration="%s" data-track-index="43" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:1;object-fit:cover"></video>`,
 		NativeRouteMotionFilename, hfSeconds(d.Start), hfSeconds(d.End-d.Start))
 	fmt.Fprintf(b, `<div id="native-route-motion-grade" class="clip" data-start="%s" data-duration="%s" data-track-index="44" data-layout-allow-overlap="true" style="inset:0;width:720px;height:1280px;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(12,22,28,.04) 37%%,rgba(8,18,23,.28) 60%%,rgba(8,18,23,.60) 82%%,rgba(12,20,29,.75) 100%%)"></div>`,

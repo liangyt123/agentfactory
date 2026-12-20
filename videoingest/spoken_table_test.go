@@ -26,7 +26,7 @@ func TestSpokenSourceTableNoEarlyRowsOrRasterFallback(t *testing.T) {
 		return &SourceEvidenceScene{Job: EvidenceActual, Title: title, Source: "审定公报", Period: "本季", Metric: "美元", Value: v, Context: "约数", Crop: data, CropSHA: fineassets.Digest(data)}
 	}
 	a, b := mk("总量", "40.17万亿"), mk("分类", "32.4万亿美元")
-	p := EditingPlan{Frames: 1000, SceneImagesOnly: true, Assets: make([]fineassets.Placement, 2), PrivateImageRanges: []PrivateImageRange{{Start: 80, End: 212, Asset: 1, EvidenceScene: a}, {Start: 250, End: 371, Asset: 2, EvidenceScene: b}}, SourceTables: []SourceTable{{Title: "总账", Open: 11, Rows: []SourceTableRow{{1, 80, 212}, {2, 250, 371}}}}}
+	p := EditingPlan{Frames: 1000, SceneImagesOnly: true, Assets: make([]fineassets.Placement, 2), PrivateImageRanges: []PrivateImageRange{{Start: 80, End: 212, Asset: 1, EvidenceScene: a}, {Start: 250, End: 371, Asset: 2, EvidenceScene: b}}, SourceTables: []SourceTable{{Title: "总账", Open: 11, Rows: []SourceTableRow{{Asset: 1, Reveal: 80, Until: 212}, {Asset: 2, Reveal: 250, Until: 371}}}}}
 	states, err := p.TableStates()
 	if err != nil || len(states) != 3 {
 		t.Fatal(states, err)
@@ -72,7 +72,7 @@ func TestSpokenSourceTableHeaderAndExactDisclosures(t *testing.T) {
 	}
 	e := SourceEvidenceScene{Job: EvidenceActual, Title: "本地用水", Source: "水务局·用水公报", Period: "2025.9.30", Value: "23吨", Metric: "户均", Context: "全市", Crop: crop.Bytes(), CropSHA: fineassets.Digest(crop.Bytes())}
 	period := int64(248)
-	p := EditingPlan{Frames: 447, Assets: make([]fineassets.Placement, 1), PrivateImageRanges: []PrivateImageRange{{Asset: 1, Start: 350, End: 430, EvidenceScene: &e}}, SourceTables: []SourceTable{{Title: "用水", Open: 0, Rows: []SourceTableRow{{1, 350, 430}}, Context: &SourceTableContext{PublisherFrame: 207, PeriodFrame: &period, Period: "二零二五年九月末"}}}}
+	p := EditingPlan{Frames: 447, Assets: make([]fineassets.Placement, 1), PrivateImageRanges: []PrivateImageRange{{Asset: 1, Start: 350, End: 430, EvidenceScene: &e}}, SourceTables: []SourceTable{{Title: "用水", Open: 0, Rows: []SourceTableRow{{Asset: 1, Reveal: 350, Until: 430}}, Context: &SourceTableContext{PublisherFrame: 207, PeriodFrame: &period, Period: "二零二五年九月末"}}}}
 	a, err := p.TableStates()
 	if err != nil || len(a) != 4 {
 		t.Fatal(a, err)
@@ -143,7 +143,8 @@ func TestNativePhoneLedgerVerifiesEncodedProjection(t *testing.T) {
 		t.Fatalf("native states: %v, %v", states, err)
 	}
 	var markup, timeline strings.Builder
-	compilePhoneLedgerFraming(&markup, &timeline, p)
+	compilePhoneLedgerBackground(&markup, p)
+	emitPresenterOps(&timeline, buildPresenterTimeline(p).tables)
 	if strings.Count(markup.String(), "ledger-stage-") != 1 || strings.Contains(markup.String(), "<video") ||
 		strings.Count(timeline.String(), "height:590") != 2 ||
 		!strings.Contains(timeline.String(), "maskImage:'none'},"+gsapFrameTime(60)) {
@@ -189,7 +190,7 @@ func TestNativePhoneLedgerVerifiesEncodedProjection(t *testing.T) {
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("encode %v: %s", err, out)
 			}
-			got, err := verifyEditingAssets(ctx, ff, dir, mp4, p)
+			got, err := verifyEditingAssets(ctx, ff, dir, mp4, p, nil)
 			if tc.pass {
 				if err != nil || len(got) != 1 || !got[0].Passed {
 					t.Fatalf("actual compressed table did not verify: %v, %v", got, err)

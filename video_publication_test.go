@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"github.com/liangyt123/agentfactory/internal/videoproduction"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,7 @@ func TestVideoPublicationHoldsUnverifiedASR(t *testing.T) {
 		{"", false, ""},
 	} {
 		report := localVideoRun{ASRReviewStatus: tc.status}
-		if got := applyVideoPublicationHold(&report); got != tc.blocked || report.Status != tc.want || report.Final != "" {
+		if got := applyVideoPublicationHold(&report, videoproduction.Begin(&report.State, nil, nil).Enter); got != tc.blocked || report.Status != tc.want || report.Final != "" {
 			t.Errorf("ASR status %q: got %t, %+v", tc.status, got, report)
 		}
 	}
@@ -52,7 +53,7 @@ func TestRoughcutASRPublicationSurvivesReuseWithoutExitReport(t *testing.T) {
 			if err := restoreVideoASRPublication(&report, resumed, source, attempt); err != nil {
 				t.Fatal(err)
 			}
-			hold := applyVideoPublicationHold(&report)
+			hold := applyVideoPublicationHold(&report, videoproduction.Begin(&report.State, nil, nil).Enter)
 			if report.ASRReviewStatus != original || hold != (original != "reviewed") {
 				t.Fatalf("wrong state after two restarts: %+v, hold=%v", report, hold)
 			}
@@ -66,7 +67,7 @@ func TestRoughcutASRPublicationSurvivesReuseWithoutExitReport(t *testing.T) {
 	}
 
 	legacy := localVideoRun{}
-	if err := restoreVideoASRPublication(&legacy, t.TempDir(), source, attempt); err != nil || !applyVideoPublicationHold(&legacy) {
+	if err := restoreVideoASRPublication(&legacy, t.TempDir(), source, attempt); err != nil || !applyVideoPublicationHold(&legacy, videoproduction.Begin(&legacy.State, nil, nil).Enter) {
 		t.Fatalf("legacy receipt without ASR provenance must stay a candidate: %+v %v", legacy, err)
 	}
 	bad := t.TempDir()
@@ -114,8 +115,8 @@ func TestVideoPublicationVerifiedAndNoClobber(t *testing.T) {
 
 func TestUnregisteredReferenceStudyNeverBecomesConsumerDelivery(t *testing.T) {
 	for _, tc := range []struct{ template, fixed, held bool }{{true, false, true}, {true, true, false}, {false, false, false}} {
-		r := localVideoRun{ASRReviewStatus: "reviewed", Candidate: "private-render"}
-		if holdTemplateStudy(&r, tc.template, tc.fixed) != tc.held || r.Final != "" || r.Candidate != "private-render" || tc.held && r.Status != "internal_template_study_not_deliverable" {
+		r := localVideoRun{ASRReviewStatus: "reviewed", State: videoproduction.State{Candidate: "private-render"}}
+		if holdTemplateStudy(&r, tc.template, tc.fixed, videoproduction.Begin(&r.State, nil, nil).Enter) != tc.held || r.Final != "" || r.Candidate != "private-render" || tc.held && r.Status != "internal_template_study_not_deliverable" {
 			t.Fatalf("unexpected result for %+v: %+v", tc, r)
 		}
 	}

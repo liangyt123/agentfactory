@@ -34,8 +34,9 @@ var standaloneDiagramOfferSkill string
 var spokenTableSkill string
 
 type directorProjectAuthor struct {
-	Revision templaterules.Selection
-	Header   videoProject
+	Revision     templaterules.Selection
+	Header       videoProject
+	WordPriority bool
 }
 
 type directorProjectAnswer struct {
@@ -213,6 +214,46 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 	for _, w := range clock.Words {
 		words = append(words, wordClockInput{w.Frame, w.Text})
 	}
+	if r.ProjectAuthor.WordPriority {
+		if r.NativeRoute == nil || carry == nil || carry.PresenterLocalGrade == nil || !editorialRecoveryRule(fixed.Selection.Rule) {
+			return empty, errors.New("word priority is only allowed on the independently source-bound recovery route")
+		}
+		question, err := derivePresenterQuestion(clock, inventory)
+		if err != nil {
+			return empty, err
+		}
+		header.Paragraph.PresenterQuestion = &question
+	}
+	if fixed.Selection.Rule.RhetoricalPresentation.PresenterOnly() {
+		beats, e := deriveRhetoricalObligations(fixed.Selection.Rule, clock, base.Plan, header.Paragraph.PresenterQuestion != nil)
+		if e != nil {
+			return empty, e
+		}
+		for _, beat := range beats {
+			for _, offer := range reveal.Images {
+				cue := clock.Cues[offer.Cue]
+				if cue.StartFrame < beat.Exit && cue.EndFrame > beat.Exclusion {
+					return empty, fmt.Errorf("presenter-only exclude_then_reveal cue %d conflicts with independently approved offer at cue %d; update the scoped upstream coverage and approval, not the screen geometry", beat.Cue, offer.Cue)
+				}
+			}
+		}
+		header.Paragraph.PresenterComposition = directorPresentation(fixed.Selection.Rule, beats)
+	}
+	if carry != nil && carry.PresenterLocalGrade != nil {
+		if header.Paragraph.LocalDirector != localDirectorPolicy || !recoveryGradeAuthorized(fixed.Selection.Rule, base.Plan.SourceSHA256, carry.PresenterLocalGrade) {
+			return empty, errors.New("presenter grade lacks its frozen policy and independently reviewed source track")
+		}
+		header.Paragraph.PresenterLocalGrade = carry.PresenterLocalGrade
+	}
+	if carry != nil && carry.PresenterInset != nil {
+		if header.Paragraph.LocalDirector != localDirectorPolicy {
+			return empty, errors.New("reviewed rhetorical inset layout requires the private source-bound director")
+		}
+		header.Paragraph.RhetoricalLayout, err = planRhetoricalInset(carry.PresenterInset, fixed.Selection.Rule, clock, base.Plan)
+		if err != nil {
+			return empty, err
+		}
+	}
 	workflow, err := templaterules.CompileWorkflowSkill(fixed.Selection)
 	if err != nil {
 		return empty, err
@@ -389,6 +430,9 @@ func decideDirectorProjectYAML(ctx context.Context, store artifact.Store, base h
 			return err
 		}
 		attachPhotoWindows(windows, reveal)
+		if err := bindRhetoricalInsetWindows(project.Paragraph.RhetoricalLayout, windows); err != nil {
+			return err
+		}
 		tables, err := bindSpokenTables(project.Paragraph, base.Plan, reveal, windows, clock, fixed.Selection.Rule)
 		if err != nil {
 			return err

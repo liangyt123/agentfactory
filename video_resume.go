@@ -4,34 +4,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/liangyt123/agentfactory/internal/videoproduction"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
 
 const (
-	videoResumeIdentityFile         = "resume-source.json"
-	videoResumeASRFile              = "source-asr-plan-ref.json"
-	videoResumeRoughFile            = "accepted-roughcut-ref.json"
-	videoResumeTemplateMeasuredFile = "template-measured-ref.json"
-	videoResumeTemplateVisualFile   = "template-visual-ref.json"
-	videoResumeTemplateMotionFile   = "template-motion-ref.json"
-	videoResumeTemplateProfileFile  = "template-profile-ref.json"
-	videoResumeFinePlanFile         = "accepted-editing-plan-ref.json"
+	videoResumeIdentityFile         = videoproduction.ResumeIdentityFile
+	videoResumeASRFile              = videoproduction.ResumeASRFile
+	videoResumeRoughFile            = videoproduction.ResumeRoughFile
+	videoResumeTemplateMeasuredFile = videoproduction.ResumeTemplateMeasuredFile
+	videoResumeTemplateVisualFile   = videoproduction.ResumeTemplateVisualFile
+	videoResumeTemplateMotionFile   = videoproduction.ResumeTemplateMotionFile
+	videoResumeTemplateProfileFile  = videoproduction.ResumeTemplateProfileFile
+	videoResumeFinePlanFile         = videoproduction.ResumeFinePlanFile
 )
 
-type videoResumeIdentity struct {
-	Schema       string  `json:"schema"`
-	SourceSHA256 string  `json:"source_sha256"`
-	Language     string  `json:"language"`
-	ResumedFrom  *string `json:"resumed_from,omitempty"`
-}
-
-type videoResumeSelection struct {
-	Root, ASRPlan, OriginalASR, Roughcut, TemplateProfile, FinePlan string
-}
+type videoResumeIdentity = videoproduction.ResumeIdentity
+type videoResumeSelection = videoproduction.ResumeSelection
 
 type videoTemplateCheckpoint struct {
 	Schema      string       `json:"schema"`
@@ -40,84 +32,9 @@ type videoTemplateCheckpoint struct {
 	Profile     artifact.Ref `json:"profile"`
 }
 
-// Use a new output directory, never resume by overwriting an old render.
-// Prefer the most advanced completed checkpoint, not a run report's status.
+// Route policy stays here; checkpoint selection has one implementation.
 func selectVideoResume(prior, output string) (videoResumeSelection, error) {
-	var out videoResumeSelection
-	if !filepath.IsAbs(prior) {
-		return out, errors.New("resume-from requires an absolute prior run directory")
-	}
-	prior = filepath.Clean(prior)
-	info, err := os.Lstat(prior)
-	if err != nil || !info.IsDir() {
-		return out, errors.New("prior video run must be a real directory")
-	}
-	resolved, err := filepath.EvalSymlinks(prior)
-	if err != nil {
-		return out, err
-	}
-	absOutput, err := filepath.Abs(output)
-	if err != nil {
-		return out, err
-	}
-	if absOutput == prior || absOutput == resolved {
-		return out, errors.New("resume requires a fresh output directory")
-	}
-	if _, err := os.Lstat(filepath.Join(prior, "final.mp4")); !errors.Is(err, os.ErrNotExist) {
-		return out, errors.New("prior run already has final.mp4 or its status cannot be determined")
-	}
-	if err := blockVideoSkillRetry(resolved); err != nil {
-		return out, err
-	}
-	out.Root = resolved
-	// Missing checkpoints are normal after interruption; malformed ones are
-	// not a reason to silently execute a more expensive earlier stage.
-	if _, err := readVideoResumeFile(filepath.Join(resolved, videoResumeIdentityFile)); err != nil {
-		return videoResumeSelection{}, fmt.Errorf("prior run identity: %w", err)
-	}
-	for _, item := range []struct {
-		name string
-		dest *string
-	}{
-		{videoResumeRoughFile, &out.Roughcut},
-		{videoResumeASRFile, &out.ASRPlan},
-	} {
-		path := filepath.Join(resolved, item.name)
-		if _, err := readVideoResumeFile(path); err == nil {
-			*item.dest = path
-			break
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return videoResumeSelection{}, fmt.Errorf("invalid video checkpoint %s: %w", item.name, err)
-		}
-	}
-	if out.Roughcut == "" && out.ASRPlan == "" {
-		path := filepath.Join(resolved, originalASRRefFile)
-		if _, err := readVideoResumeFile(path); err == nil {
-			out.OriginalASR = path
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return videoResumeSelection{}, fmt.Errorf("invalid single-pass ASR checkpoint: %w", err)
-		}
-	}
-	for _, name := range []string{videoResumeTemplateProfileFile, videoResumeTemplateMotionFile, videoResumeTemplateVisualFile, videoResumeTemplateMeasuredFile} {
-		path := filepath.Join(resolved, name)
-		if _, err := readVideoResumeFile(path); err == nil {
-			out.TemplateProfile = path
-			break
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return videoResumeSelection{}, fmt.Errorf("invalid video checkpoint %s: %w", name, err)
-		}
-	}
-	fine := filepath.Join(resolved, videoResumeFinePlanFile)
-	if _, err := readVideoResumeFile(fine); err == nil {
-		if out.Roughcut == "" || filepath.Base(out.TemplateProfile) != videoResumeTemplateProfileFile {
-			return videoResumeSelection{}, errors.New("editing checkpoint requires accepted roughcut and complete template evidence")
-		}
-		out.FinePlan = fine
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return videoResumeSelection{}, fmt.Errorf("invalid editing checkpoint: %w", err)
-	}
-
-	return out, nil
+	return videoproduction.SelectResume(prior, output, blockVideoSkillRetry)
 }
 
 // Include earlier run directories in source-bound media lookup. A resumed
@@ -290,41 +207,8 @@ func writeVideoTemplateCheckpoint(root, stage, templateSHA string, ref artifact.
 	return nil
 }
 
-func readVideoResumeFile(path string) ([]byte, error) {
-	const limit = 64 << 10
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > limit {
-		return nil, errors.New("checkpoint must be a bounded regular file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err := errors.Join(err, f.Close()); err != nil {
-		return nil, err
-	}
-	if int64(len(raw)) != info.Size() || !json.Valid(raw) {
-		return nil, errors.New("checkpoint changed or is not valid JSON")
-	}
-	return raw, nil
-}
-
+// These root commands keep their route-specific guards but use the same reader.
+func readVideoResumeFile(path string) ([]byte, error) { return videoproduction.ReadCheckpoint(path) }
 func checkVideoResumeIdentity(prior string, current videoResumeIdentity) error {
-	raw, err := readVideoResumeFile(filepath.Join(prior, videoResumeIdentityFile))
-	if err != nil {
-		return err
-	}
-	var previous videoResumeIdentity
-	if err := json.Unmarshal(raw, &previous); err != nil {
-		return err
-	}
-	if previous.Schema != current.Schema || previous.SourceSHA256 != current.SourceSHA256 || previous.Language != current.Language ||
-		current.Schema != "agentfactory.video-resume/v1" || len(current.SourceSHA256) != 64 || current.Language == "" {
-		return errors.New("prior video source or ASR language differs")
-	}
-	return nil
+	return videoproduction.CheckResumeIdentity(prior, current)
 }

@@ -17,20 +17,24 @@ const paragraphEditorialSchema = "agentfactory.paragraph-visual-plan/v2"
 // display media. The existing private carry, exact captions and word proofs
 // determine what the renderer may show.
 type paragraphVisualPlan struct {
-	LocalDirector      string                    `json:"private_local_director,omitempty"`
-	SourcePresentation string                    `json:"source_presentation,omitempty"`
-	SpokenTables       []projectSpokenTable      `json:"spoken_tables,omitempty"`
-	CoverageInventory  *artifact.Ref             `json:"film_coverage_inventory,omitempty"`
-	ProjectEntry       *templaterules.YAMLRecord `json:"project_sqlite_row,omitempty"`
-	Project            *artifact.Ref             `json:"project_yaml,omitempty"`
-	EvidenceStudy      *artifact.Ref             `json:"evidence_study_rule,omitempty"`
-	Schema             string                    `json:"schema"`
-	SourceSHA          string                    `json:"source_sha256"`
-	CaptionSHA         string                    `json:"caption_clock_sha256"`
-	RuleSHA            string                    `json:"resolved_rule_sha256"`
-	CueActions         []cueVisualAction         `json:"cue_actions,omitempty"`
-	Beats              []paragraphVisualBeat     `json:"beats"`
-	Joins              []paragraphJoin           `json:"joins,omitempty"`
+	PresenterQuestion    *videoingest.PresenterQuestion `json:"word_bound_presenter_question,omitempty"`
+	PresenterLocalGrade  *videoingest.PresenterGrade    `json:"source_bound_presenter_local_grade,omitempty"`
+	PresenterComposition *directorPresenterComposition  `json:"rhetorical_presenter_composition,omitempty"`
+	RhetoricalLayout     *directorRhetoricalLayout      `json:"rhetorical_layout,omitempty"`
+	LocalDirector        string                         `json:"private_local_director,omitempty"`
+	SourcePresentation   string                         `json:"source_presentation,omitempty"`
+	SpokenTables         []projectSpokenTable           `json:"spoken_tables,omitempty"`
+	CoverageInventory    *artifact.Ref                  `json:"film_coverage_inventory,omitempty"`
+	ProjectEntry         *templaterules.YAMLRecord      `json:"project_sqlite_row,omitempty"`
+	Project              *artifact.Ref                  `json:"project_yaml,omitempty"`
+	EvidenceStudy        *artifact.Ref                  `json:"evidence_study_rule,omitempty"`
+	Schema               string                         `json:"schema"`
+	SourceSHA            string                         `json:"source_sha256"`
+	CaptionSHA           string                         `json:"caption_clock_sha256"`
+	RuleSHA              string                         `json:"resolved_rule_sha256"`
+	CueActions           []cueVisualAction              `json:"cue_actions,omitempty"`
+	Beats                []paragraphVisualBeat          `json:"beats"`
+	Joins                []paragraphJoin                `json:"joins,omitempty"`
 }
 
 type paragraphVisualBeat struct {

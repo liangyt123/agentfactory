@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/liangyt123/agentfactory/internal/videoproduction"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,7 +47,7 @@ func TestSerialUsesSameOrderAcrossCheckpointAndAuthorizedAssetArrival(t *testing
 			t.Fatal(err)
 		}
 	}
-	report, _ := json.Marshal(finalReport{SourceSHA256: source, Schema: "agentfactory.local-video-run/v1", Stage: "prepare_assets_wait", Status: "waiting_for_editorial_assets"})
+	report, _ := json.Marshal(finalReport{State: videoproduction.State{SourceSHA256: source, SchemaVersion: videoproduction.RunSchema, Stage: videoproduction.StageAssetWait, Status: videoproduction.WaitingAssets}})
 	write(filepath.Join(before.output, "run.json"), string(report))
 	if _, err = selectSerialAttempt(ctx, req); !IsWaitingForLocalAssets(err) {
 		t.Fatalf("no retry without changed approved inputs: %v", err)

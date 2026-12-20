@@ -96,7 +96,7 @@ func stageEditingAssets(dir string, p EditingPlan) error {
 	}
 	return nil
 }
-func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p EditingPlan) ([]fineassets.Observation, error) {
+func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p EditingPlan, route *nativeRouteMeasurement) ([]fineassets.Observation, error) {
 	for i, a := range p.Assets {
 		path := filepath.Join(output, "assets", editingAssetFilename(i))
 		h, _, err := hashSource(path, 96<<10)
@@ -121,7 +121,7 @@ func verifyEditingAssets(ctx context.Context, ffmpeg, output, video string, p Ed
 	if err != nil {
 		return nil, err
 	}
-	native, err := VerifyNativeRoutePixels(ctx, ffmpeg, video, p)
+	native, err := route.measure(ctx, ffmpeg, output, video, p)
 	if err != nil {
 		return nil, err
 	}

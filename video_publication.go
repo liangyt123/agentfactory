@@ -68,10 +68,10 @@ func restoreVideoASRPublication(report *localVideoRun, prior, sourceSHA string, 
 // Called immediately after recording the render as a candidate, before any
 // path can publish final.mp4. Later checks cannot upgrade a candidate-only ASR
 // run, even when they pass on the rendered audio.
-func applyVideoPublicationHold(report *localVideoRun) bool {
+func applyVideoPublicationHold(report *localVideoRun, stage func(string)) bool {
 	if report.ASRReviewStatus != "" && report.ASRReviewStatus != "reviewed" && report.ASRReviewStatus != "source_words_reviewed" {
 		report.Status = "candidate_source_asr_unverified"
-		setLocalVideoStage(report, "source_asr_review_pending")
+		stage("source_asr_review_pending")
 		return true
 	}
 	return false
@@ -79,11 +79,11 @@ func applyVideoPublicationHold(report *localVideoRun) bool {
 
 // A study of an unregistered reference or a replica experiment can render
 // internal diagnostics but is never a verified release of a selected template.
-func holdTemplateStudy(report *localVideoRun, hasTemplate, fixedDirector bool) bool {
+func holdTemplateStudy(report *localVideoRun, hasTemplate, fixedDirector bool, stage func(string)) bool {
 	if !hasTemplate || fixedDirector {
 		return false
 	}
 	report.Status = "internal_template_study_not_deliverable"
-	setLocalVideoStage(report, "template_study_complete")
+	stage("template_study_complete")
 	return true
 }

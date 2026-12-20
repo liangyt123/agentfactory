@@ -69,6 +69,14 @@ func bindSemanticFocus(actions []cueVisualAction, clock directorClock, windows [
 		if w.End-start-enter < hold {
 			return fmt.Errorf("cue %d: focus needs %d stable frames after entry, has %d; shorten exact labels or extend only within authorized same-subject speech", i, hold, w.End-start-enter)
 		}
+		if ranges[j].RhetoricalInset || ranges[j-1].RhetoricalInset {
+			if !ranges[j].RhetoricalInset || !ranges[j-1].RhetoricalInset || !materialOnly || action.Material != licensedPhoto {
+				return fmt.Errorf("cue %d: rhetorical inset can only preserve the exact verified licensed photo pair", i)
+			}
+			// Its independent large-letter obligation replaces this material's
+			// optional accent, not the already verified asset or provenance.
+			continue
+		}
 		if action.Material == licensedPhoto {
 			structure := ""
 			switch f.Composition {

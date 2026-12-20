@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/liangyt123/agentfactory/internal/studioengine"
+	"github.com/liangyt123/agentfactory/internal/videoproduction"
 	"github.com/liangyt123/agentfactory/productioncycle"
 	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
@@ -29,31 +30,24 @@ import (
 )
 
 type localVideoRun struct {
+	videoproduction.State
 	FrameProof            *artifact.Ref           `json:"frame_proof,omitempty"`
 	AssetWait             *editorialAssetWait     `json:"asset_wait,omitempty"`
 	SkillFeedbackStatus   string                  `json:"skill_feedback_status,omitempty"`
-	SourceSHA256          string                  `json:"source_sha256,omitempty"`
 	CandidateSkillSHA256  string                  `json:"candidate_skill_sha256,omitempty"`
-	StageRuntime          []videoStageRuntime     `json:"stage_runtime,omitempty"`
 	RenderNodeInvocations int                     `json:"render_node_invocations"`
 	TemplateRule          *artifact.Ref           `json:"resolved_template_rule,omitempty"`
-	SchemaVersion         string                  `json:"schema_version"`
-	Status                string                  `json:"status"`
-	Stage                 string                  `json:"stage"`
 	Plan                  *artifact.Ref           `json:"plan,omitempty"`
 	Approval              *artifact.Ref           `json:"approval,omitempty"`
 	SkippedCuts           []string                `json:"skipped_pause_candidates,omitempty"`
 	Steps                 map[string]artifact.Ref `json:"step_outputs,omitempty"`
 	Versions              map[string]string       `json:"capability_versions,omitempty"`
-	Candidate             string                  `json:"candidate,omitempty"`
-	Final                 string                  `json:"final,omitempty"`
 	FinalReview           *artifact.Ref           `json:"final_review,omitempty"`
 	RoughReview           *artifact.Ref           `json:"roughcut_review,omitempty"`
 	FineCatalog           *artifact.Ref           `json:"finecut_catalog,omitempty"`
 	FineVersion           *int                    `json:"finecut_version,omitempty"`
 	FineLayout            string                  `json:"finecut_layout,omitempty"`
 	FineVisual            *artifact.Ref           `json:"finecut_visual,omitempty"`
-	Failure               string                  `json:"failure,omitempty"`
 	Template              *artifact.Ref           `json:"template,omitempty"`
 	TemplateCheck         *artifact.Ref           `json:"template_check,omitempty"`
 	ASRReview             *artifact.Ref           `json:"asr_window_review,omitempty"`
@@ -63,9 +57,7 @@ type localVideoRun struct {
 	CaptionPreflight      *artifact.Ref           `json:"caption_preflight,omitempty"`
 	CaptionHypotheses     *artifact.Ref           `json:"caption_hypotheses,omitempty"`
 	ReusedRoughcut        *artifact.Ref           `json:"reused_roughcut_attempt,omitempty"`
-	ResumedFrom           string                  `json:"resumed_from,omitempty"`
 	ObservedExperiment    map[string]any          `json:"observed_experiment,omitempty"`
-	stageStartedAt        time.Time
 }
 
 func writeLocalVideoJSON(path string, value any) error {
@@ -74,32 +66,6 @@ func writeLocalVideoJSON(path string, value any) error {
 		return err
 	}
 	return os.WriteFile(path, append(raw, '\n'), 0600)
-}
-
-type videoStageRuntime struct {
-	Stage        string `json:"stage"`
-	Milliseconds int64  `json:"elapsed_ms"`
-	Completed    bool   `json:"completed"`
-}
-
-func (r *localVideoRun) endStage(now time.Time, completed bool) {
-	if r.Stage != "" && !r.stageStartedAt.IsZero() {
-		r.StageRuntime = append(r.StageRuntime, videoStageRuntime{r.Stage, now.Sub(r.stageStartedAt).Milliseconds(), completed})
-	}
-}
-
-func setLocalVideoStage(report *localVideoRun, stage string) {
-	if report == nil || stage == "" || report.Stage == stage {
-		return
-	}
-	now := time.Now()
-	report.endStage(now, true)
-	if report.Stage != "" && !report.stageStartedAt.IsZero() {
-		fmt.Fprintf(os.Stderr, "Video stage completed: stage=%s elapsed=%s\n", report.Stage, now.Sub(report.stageStartedAt).Round(time.Second))
-	}
-	report.Stage = stage
-	report.stageStartedAt = now
-	fmt.Fprintln(os.Stderr, "Video stage started:", stage)
 }
 
 func localVideoASR(ctx context.Context, store artifact.Store, python, model, source, root, name, language string, preview ...videoingest.ASRAudioInput) (artifact.Ref, videoingest.Speech, error) {
@@ -259,6 +225,7 @@ func localVideoGraph(catalog []productionHandler) (recipeProposal, error) {
 
 func runVideoProduce(args []string) (retErr error) {
 	fs := flag.NewFlagSet("video-produce", flag.ContinueOnError)
+	stageSource := fs.String(videoproduction.ProgressFlag, "", "write stage events before the optional JSON result on stdout, bound to this expected source SHA-256")
 	bgm := addBGMFlags(fs)
 	source := fs.String("source", "", "private original oral-presentation video")
 	template := fs.String("template", "", "private reference video for measured experimental scene planning")
@@ -325,6 +292,7 @@ func runVideoProduce(args []string) (retErr error) {
 	altReveal := fs.String("private-local-alternative-reveal", "", "second exact original photo approval, never a newly authored approval")
 	altRevealPin := fs.String("private-local-alternative-reveal-sha256", "", "independent digest of the original alternate photo approval")
 	altRevealCues := fs.String("private-local-alternative-reveal-cues", "", "comma-separated independently approved photo cues to select")
+	wordPriority := fs.Bool("private-word-priority", false, "bind local private emphasis and presenter-led questions to approved words")
 	localDirector := fs.Bool("private-local-director", false, "compile the locked cue outline and verified materials without a model; private candidate only")
 	paragraphPath := fs.String("paragraph-visual-plan", "", "reviewed source-bound paragraph-to-visual handoff; required assets gate scene planning")
 	paragraphSHA := fs.String("paragraph-visual-sha256", "", "independently pinned SHA-256 of the paragraph visual plan")
@@ -378,6 +346,23 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		return err
 	}
+	var stageOutput io.Writer
+	var stageStarted bool
+	if *stageSource != "" {
+		if !canonicalEditorialHash(*stageSource) {
+			return errors.New("stage-events needs the exact expected source SHA-256")
+		}
+		stageOutput = os.Stdout
+		defer func() {
+			// Preflight can reject before it opens a durable run. Do not
+			// lose this explicit blocked status or pretend ASR has started.
+			if !stageStarted && errors.Is(retErr, errReferencePreflight) {
+				state := videoproduction.State{SourceSHA256: *stageSource, Status: "incomplete"}
+				preflight := videoproduction.Begin(&state, nil, stageOutput)
+				retErr = errors.Join(retErr, preflight.Finish(videoproduction.BlockReview, true))
+			}
+		}()
+	}
 	if fs.NArg() != 0 || *source == "" || *output == "" || (!*localDirector && *model == "") || *prepare == *execute ||
 		(*prepare && (*from != "" || *approvalPath != "")) ||
 		(*mode != "pauses" && *mode != "keep" && *mode != "reviewed" && *mode != "runtime" && *mode != "autonomous") ||
@@ -405,6 +390,9 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if (*photoMattes != "" || *photoMattePin != "") && (!*localDirector || !*privateCandidate || !*authorTables || !filepath.IsAbs(*photoMattes) || !canonicalEditorialHash(*photoMattePin)) {
 		return errors.New("photo matte requires exact authorized YAML and pinned private local director")
+	}
+	if *wordPriority && (!*localDirector || !*privateCandidate || !*authorTables || !*ledgerContinuity || *nativeRoute == "" || *authorProject == "") {
+		return errors.New("word priority requires a fresh private source-bound director and its verified native route")
 	}
 	directRoughcut := *reuseRough != "" && *reuseRoot != ""
 	if (*altReveal != "" || *altRevealPin != "" || *altRevealCues != "") && (!*localDirector || *altReveal == "" || *altRevealCues == "" || !canonicalEditorialHash(*altRevealPin)) {
@@ -822,8 +810,11 @@ func runVideoProduce(args []string) (retErr error) {
 	if err != nil {
 		return err
 	}
+	if *stageSource != "" && identity.SHA256 != *stageSource {
+		return errors.New("stage-events source differs from the original media")
+	}
 	recoveryEnabled := retakeModel != nil && retakeModel.kind == "external"
-	resumeIdentity := videoResumeIdentity{Schema: "agentfactory.video-resume/v1", SourceSHA256: identity.SHA256, Language: *language}
+	resumeIdentity := videoResumeIdentity{Schema: videoproduction.ResumeSchema, SourceSHA256: identity.SHA256, Language: *language}
 	if resume.Root != "" {
 		if !recoveryEnabled {
 			return errors.New("resume-from requires an external provider")
@@ -895,7 +886,7 @@ func runVideoProduce(args []string) (retErr error) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		return err
 	}
-	report := localVideoRun{SourceSHA256: identity.SHA256, SchemaVersion: "agentfactory.local-video-run/v1", Status: "incomplete", ResumedFrom: resume.Root}
+	report := localVideoRun{State: videoproduction.State{SourceSHA256: identity.SHA256, SchemaVersion: videoproduction.RunSchema, Status: "incomplete", ResumedFrom: resume.Root}}
 	var localCandidateResume bool
 	if *privateCandidate {
 		route := runtimeRelease(ctx)
@@ -910,8 +901,9 @@ func runVideoProduce(args []string) (retErr error) {
 		report.ASRReviewStatus = "not_run_candidate_only_all_source_content_retained"
 		report.ASRReviewFailure = "semantic source review was not run; source content is retained without content cuts"
 	}
-	runStartedAt := time.Now()
-	setLocalVideoStage(&report, "prepare")
+	stageStarted = true
+	lifecycle := videoproduction.Begin(&report.State, os.Stderr, stageOutput)
+	lifecycle.Enter("prepare")
 	if retakeModel != nil {
 		if err := retakeModel.bind(root); err != nil {
 			return err
@@ -932,7 +924,7 @@ func runVideoProduce(args []string) (retErr error) {
 		if retErr != nil {
 			report.Failure = retErr.Error()
 			if retakeModel != nil && retakeModel.pending.Load() != 0 {
-				report.Status = "external_decision_incomplete"
+				report.Status = videoproduction.DecisionIncomplete
 			}
 		}
 		if *directorSkill && !*privateCandidate && retErr != nil && !errors.Is(retErr, errReferencePreflight) {
@@ -967,16 +959,24 @@ func runVideoProduce(args []string) (retErr error) {
 				}
 			}
 		}
-		report.endStage(time.Now(), retErr == nil && report.AssetWait == nil)
-		fmt.Fprintf(os.Stderr, "Video run ended: status=%s stage=%s elapsed=%s error=%t\n", report.Status, report.Stage, time.Since(runStartedAt).Round(time.Second), retErr != nil)
-		retErr = errors.Join(retErr, writeLocalVideoJSON(filepath.Join(root, "run.json"), report))
-		fmt.Fprintln(os.Stderr, "Local run report:", filepath.Join(root, "run.json"))
+		lifecycle.EndStage(time.Now(), retErr == nil && report.AssetWait == nil)
+		runPath := filepath.Join(root, "run.json")
+		retErr = errors.Join(retErr, writeLocalVideoJSON(runPath, report))
+		blocker := ""
+		switch {
+		case errors.Is(retErr, errReferencePreflight):
+			blocker = videoproduction.BlockReview
+		case report.Status == videoproduction.DecisionIncomplete:
+			blocker = videoproduction.BlockDecision
+		}
+		retErr = errors.Join(retErr, lifecycle.Finish(blocker, retErr != nil))
+		fmt.Fprintln(os.Stderr, "Local run report:", runPath)
 	}()
 	// Do not transcribe, generate assets or render when this selected template
 	// cannot be privately reviewed. Explicit preparation/preview modes remain
 	// non-deliverables and cannot enter the shared publication path.
 	if !*privateCandidate && *execute && runtimeRelease(ctx) != nil && *mode == "autonomous" && !*prepare && !*projectPreview && !*captionAuditOnly && !*captionPreflightOnly && !*captionResolutionOnly {
-		setLocalVideoStage(&report, "private_template_review_preflight")
+		lifecycle.Enter("private_template_review_preflight")
 		if os.Getenv("AF_LOCAL_AESTHETIC_MODEL") != "" {
 			q, err := loadQualifiedQwen(ctx)
 			if err != nil {
@@ -1045,6 +1045,7 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	if *localDirector {
 		projectAuthor.Header.Paragraph.LocalDirector = localDirectorPolicy
+		projectAuthor.WordPriority = *wordPriority
 	}
 	var paragraphRef *artifact.Ref
 	if projectRaw != nil {
@@ -1071,7 +1072,7 @@ func runVideoProduce(args []string) (retErr error) {
 	}
 	var fixedRuleRef, fixedProfileRef *artifact.Ref
 	if *templateRule != "" {
-		setLocalVideoStage(&report, "resolve_template_rule")
+		lifecycle.Enter("resolve_template_rule")
 		ref, evidence, err := resolveTemplateRuleProduction(ctx, store, *templateRuleDB, *templateRule)
 		if err != nil {
 			return fmt.Errorf("resolve fixed template rule: %w", err)
@@ -1129,7 +1130,7 @@ func runVideoProduce(args []string) (retErr error) {
 		return errors.New("private local director has no accepted roughcut checkpoint; it will not rerun speech analysis")
 	}
 	if *reuseRough != "" {
-		setLocalVideoStage(&report, "roughcut_checkpoint_verify")
+		lifecycle.Enter("roughcut_checkpoint_verify")
 		r, err := parseRecipeArtifactRef(*reuseRough)
 		if err != nil || r == nil {
 			return errors.New("invalid roughcut attempt reference")
@@ -1171,7 +1172,7 @@ func runVideoProduce(args []string) (retErr error) {
 				}
 				// Rebind new text against the exact reverified original ledger. No
 				// recognition is repeated to replace a stale editorial decision.
-				setLocalVideoStage(&report, "original_caption_text_review")
+				lifecycle.Enter("original_caption_text_review")
 				ref, err := reviewSourceCaptionWords(ctx, store, retakeModel, plan, captionScriptRef)
 				if err != nil {
 					return err
@@ -1187,7 +1188,7 @@ func runVideoProduce(args []string) (retErr error) {
 		report.Plan, report.Approval, report.RoughReview, report.ReusedRoughcut = &planRef, &approvalRef, &review, r
 	} else {
 		if *from == "" {
-			setLocalVideoStage(&report, "original_offline_asr")
+			lifecycle.Enter("original_offline_asr")
 			var ref artifact.Ref
 			var speech videoingest.Speech
 			if *reuseASR != "" {
@@ -1268,7 +1269,7 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		if *execute && *mode == "autonomous" {
 			if sourceOnly {
-				setLocalVideoStage(&report, "original_caption_text_review")
+				lifecycle.Enter("original_caption_text_review")
 				ref, err := reuseSourceCaptionReview(ctx, store, resume.Root, plan, captionScriptRef)
 				if err != nil {
 					return err
@@ -1285,7 +1286,7 @@ func runVideoProduce(args []string) (retErr error) {
 					return err
 				}
 			} else {
-				setLocalVideoStage(&report, "source_asr_window_review")
+				lifecycle.Enter("source_asr_window_review")
 				var revised, evidence artifact.Ref
 				if *reuseASRReview != "" {
 					r, parseErr := parseRecipeArtifactRef(*reuseASRReview)
@@ -1332,13 +1333,13 @@ func runVideoProduce(args []string) (retErr error) {
 					}
 				}
 			}
-			setLocalVideoStage(&report, "source_retake_review")
+			lifecycle.Enter("source_retake_review")
 			// Preserve the remeasured base even when the external review stops.
 			if err := writeLocalVideoJSON(filepath.Join(root, "base-plan-ref.json"), planRef); err != nil {
 				return err
 			}
 			if *seamReview != "" {
-				setLocalVideoStage(&report, "source_asr_seam_review")
+				lifecycle.Enter("source_asr_seam_review")
 				var m roughcutSeamManifest
 				if err := decodeCutFile(*seamReview, &m); err != nil {
 					return err
@@ -1369,10 +1370,10 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 		if *prepare {
 			report.Status = "prepared_for_review"
-			setLocalVideoStage(&report, "prepared")
+			lifecycle.Enter("prepared")
 			return json.NewEncoder(os.Stdout).Encode(planRef)
 		}
-		setLocalVideoStage(&report, "approval")
+		lifecycle.Enter("approval")
 		approved := videoingest.CutApproval{Plan: planRef, IDs: []string{}}
 		switch *mode {
 		case "pauses":
@@ -1425,7 +1426,7 @@ func runVideoProduce(args []string) (retErr error) {
 		// correction, one preflight of the new plan. Never re-edit a seam.
 		for pass := 0; pass < 2; pass++ {
 			if *execute && *mode == "autonomous" {
-				setLocalVideoStage(&report, "roughcut_projected_preflight")
+				lifecycle.Enter("roughcut_projected_preflight")
 				plan, planRef, approved, err = preflightRoughcut(ctx, store, retakeModel, absSource, root, tools, plan, planRef, approved)
 				if err != nil {
 					return err
@@ -1452,7 +1453,7 @@ func runVideoProduce(args []string) (retErr error) {
 			if sourceOnly || pass > 0 || !*screenSeams || !*execute || *mode != "autonomous" || plan.SeamReview != nil {
 				break
 			}
-			setLocalVideoStage(&report, "source_retake_seam_screen")
+			lifecycle.Enter("source_retake_seam_screen")
 			proposal, err := screenOriginalRetakeSeams(ctx, store, retakeModel, absSource, root, plan, planRef, approved, approvalRef)
 			if err != nil {
 				return err
@@ -1460,7 +1461,7 @@ func runVideoProduce(args []string) (retErr error) {
 			if proposal == nil {
 				break
 			}
-			setLocalVideoStage(&report, "source_asr_seam_review")
+			lifecycle.Enter("source_asr_seam_review")
 			plan, planRef, approved, err = reviewRoughcutSeams(ctx, store, retakeModel, py, absModel, absSource, root, *proposal, plan.Source, plan.Transcript)
 			if err != nil {
 				return err
@@ -1556,7 +1557,7 @@ func runVideoProduce(args []string) (retErr error) {
 		resources.ProjectDB = targetDB
 	}
 	if *mode == "autonomous" && acceptedRough == nil {
-		setLocalVideoStage(&report, "autonomous_roughcut")
+		lifecycle.Enter("autonomous_roughcut")
 		cycle, selected, review, err := runAutoRoughcut(ctx, store, resources, planRef, approvalRef, retakeModel, *repairs)
 		if err != nil {
 			return err
@@ -1602,7 +1603,7 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	if *captionAuditOnly || *captionPreflightOnly || *captionResolutionOnly {
-		setLocalVideoStage(&report, "caption_hypothesis_alignment")
+		lifecycle.Enter("caption_hypothesis_alignment")
 		m, err := capabilityRef(acceptedRough["roughcut"], "media")
 		if err != nil {
 			return err
@@ -1632,7 +1633,7 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		if *captionResolutionOnly {
-			setLocalVideoStage(&report, "caption_focused_resolution")
+			lifecycle.Enter("caption_focused_resolution")
 			prior, err := parseRecipeArtifactRef(*reuseCaption)
 			if err != nil || prior == nil {
 				return errors.New("invalid caption preflight reference")
@@ -1643,11 +1644,11 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			report.CaptionPreflight, report.CaptionResolution = prior, &ref
 			report.Status = "caption_resolution_ready_not_approved"
-			setLocalVideoStage(&report, "caption_review_pending")
+			lifecycle.Enter("caption_review_pending")
 			return json.NewEncoder(os.Stdout).Encode(report)
 		}
 		if *captionPreflightOnly {
-			setLocalVideoStage(&report, "caption_text_preflight")
+			lifecycle.Enter("caption_text_preflight")
 			draft, draftRef, err := buildCaptionPreflight(ctx, store, retakeModel, record, e, video, root, py, absModel)
 			if err != nil {
 				return err
@@ -1661,7 +1662,7 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 		}
 		report.Status = "caption_hypotheses_ready_not_approved"
-		setLocalVideoStage(&report, "caption_review_pending")
+		lifecycle.Enter("caption_review_pending")
 		if *captionPreflightOnly {
 			report.Status = "caption_preflight_ready_not_approved"
 		}
@@ -1728,7 +1729,7 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			fmt.Fprintf(os.Stderr, "Resuming template production checkpoint: stage=%s sha256=%s\n", checkpointStage, templateSource.SHA256)
 		} else if checkpointStage == "" {
-			setLocalVideoStage(&report, "template_measurement")
+			lifecycle.Enter("template_measurement")
 			profile, err = measureTemplateReference(ctx, videoingest.HyperFrames{Executable: *executable, Entry: *entry}, *template)
 			if err != nil {
 				return err
@@ -1765,7 +1766,7 @@ func runVideoProduce(args []string) (retErr error) {
 				return err
 			}
 			if checkpointStage == "measured" {
-				setLocalVideoStage(&report, "template_visual_study")
+				lifecycle.Enter("template_visual_study")
 				profile.Visual, err = studyTemplateVisual(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
 				if err != nil {
 					return err
@@ -1780,7 +1781,7 @@ func runVideoProduce(args []string) (retErr error) {
 				checkpointStage = "visual"
 			}
 			if checkpointStage == "visual" {
-				setLocalVideoStage(&report, "template_motion_study")
+				lifecycle.Enter("template_motion_study")
 				profile.Motion, err = studyTemplateMotion(ctx, store, retakeModel, *template, profile.Rhythm.SourceSHA)
 				if err != nil {
 					return err
@@ -1800,7 +1801,7 @@ func runVideoProduce(args []string) (retErr error) {
 				}
 			}
 			if checkpointStage != "profile" {
-				setLocalVideoStage(&report, "template_skill_discovery")
+				lifecycle.Enter("template_skill_discovery")
 				profile.Wiki, err = loadSceneWiki(ctx, store, py, *wikiCheckout, *wikiRoot, root)
 				if err != nil {
 					return err
@@ -1966,11 +1967,10 @@ func runVideoProduce(args []string) (retErr error) {
 		in["media"] = acceptedRough["roughcut"]["media"]
 		in["transcript"] = acceptedRough["reasr"]["transcript"]
 	}
-	setLocalVideoStage(&report, "production_dag")
 	var results map[string]productionValues
 	var versions map[string]string
 	if profileRef != nil && !*observedReveal {
-		setLocalVideoStage(&report, "template_scene_planning")
+		lifecycle.Enter("template_scene_planning")
 		var initial artifact.Ref
 		if reuseEditing != "" {
 			priorRef, err := parseRecipeArtifactRef(reuseEditing)
@@ -2040,9 +2040,9 @@ func runVideoProduce(args []string) (retErr error) {
 				return err
 			}
 			if waiting != nil {
-				report.Status = "waiting_for_editorial_assets"
+				report.Status = videoproduction.WaitingAssets
 				report.AssetWait = waiting
-				setLocalVideoStage(&report, "prepare_assets_wait")
+				lifecycle.Enter(videoproduction.StageAssetWait)
 				return json.NewEncoder(os.Stdout).Encode(report)
 			}
 			initial, err = capabilityRef(results["editing"], "editing_plan")
@@ -2074,12 +2074,12 @@ func runVideoProduce(args []string) (retErr error) {
 			}
 			fmt.Fprintf(os.Stderr, "Private same-plan timeline (not released): hyperframes preview --foreground --no-open --no-proxy %q\n", previewDir)
 			report.Status = "project_preflight_passed_not_rendered"
-			setLocalVideoStage(&report, "project_preview")
+			lifecycle.Enter("project_preview")
 			return json.NewEncoder(os.Stdout).Encode(report)
 		}
 
 		if *privateCandidate {
-			setLocalVideoStage(&report, "private_candidate_checkpoint")
+			lifecycle.Enter("private_candidate_checkpoint")
 			c, err := newPrivateCandidatePlan(ctx, initial, report, approvedBGM)
 			if err != nil {
 				return err
@@ -2095,7 +2095,7 @@ func runVideoProduce(args []string) (retErr error) {
 				report.Status = "private_storyboard_checkpoint_no_render"
 				return json.NewEncoder(os.Stdout).Encode(map[string]string{"status": report.Status, "checkpoint_sha256": pin})
 			}
-			setLocalVideoStage(&report, "private_candidate_render")
+			lifecycle.Enter("private_candidate_render")
 			result, err := renderPrivateCandidate(ctx, store, resources, handlers, c, pin)
 			if err != nil {
 				return err
@@ -2105,7 +2105,7 @@ func runVideoProduce(args []string) (retErr error) {
 			return emitPrivateCandidate(os.Stdout, result, root)
 		}
 
-		setLocalVideoStage(&report, "template_finecut_cycle")
+		lifecycle.Enter("template_finecut_cycle")
 		fineIdentity := map[string]any{
 			"schema": "agentfactory.template-finecut-cycle/v1", "initial": initial, "profile": *resources.TemplateProfile,
 			"decision_provider": retakeModel.identity(), "repairs": *fineRepairs, "caption_policy": captionAutomationSchema,
@@ -2167,6 +2167,7 @@ func runVideoProduce(args []string) (retErr error) {
 		results["render"] = productionValues{"render": selected["render"]}
 		versions["render"] = renderCapabilityVersion
 	} else {
+		lifecycle.Enter("production_dag")
 		results, versions, err = executeVideoProductionGraph(ctx, graph, in, handlers)
 		if err != nil {
 			return err
@@ -2226,11 +2227,11 @@ func runVideoProduce(args []string) (retErr error) {
 		return err
 	}
 	report.Candidate = video
-	if holdTemplateStudy(&report, hasTemplate, *directorSkill) || applyVideoPublicationHold(&report) {
+	if holdTemplateStudy(&report, hasTemplate, *directorSkill, lifecycle.Enter) || applyVideoPublicationHold(&report, lifecycle.Enter) {
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	report.Status = "candidate_needs_review"
-	setLocalVideoStage(&report, "independent_verification")
+	lifecycle.Enter("independent_verification")
 	mediaRef, err := capabilityRef(results["roughcut"], "media")
 	if err != nil {
 		return err
@@ -2337,7 +2338,7 @@ func runVideoProduce(args []string) (retErr error) {
 		}
 	}
 	if profileRef != nil {
-		setLocalVideoStage(&report, "template_quality_review")
+		lifecycle.Enter("template_quality_review")
 		if report.TemplateCheck == nil {
 			return errors.New("template acceptance receipt missing")
 		}
@@ -2397,7 +2398,8 @@ func runVideoProduce(args []string) (retErr error) {
 		if err := copyAcceptedVideoVerified(video, dest, render.Receipt.VideoSHA256); err != nil {
 			return err
 		}
-		report.Candidate, report.Stage, report.Status = dest, "complete", "independently_reviewed_private_candidate_not_for_delivery"
+		report.Candidate, report.Status = dest, videoproduction.PrivateReviewed
+		lifecycle.Enter(videoproduction.StageComplete)
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	dest := filepath.Join(root, "final.mp4")
@@ -2408,7 +2410,8 @@ func runVideoProduce(args []string) (retErr error) {
 	if err != nil || accepted.SHA256 != render.Receipt.VideoSHA256 {
 		return errors.New("published video verification failed; destination not removed")
 	}
-	report.Final, report.Stage, report.Status = dest, "complete", "scoped_checks_passed"
+	report.Final, report.Status = dest, "scoped_checks_passed"
+	lifecycle.Enter(videoproduction.StageComplete)
 	if profileRef != nil {
 		report.Status = "template_editorial_checks_passed"
 	}

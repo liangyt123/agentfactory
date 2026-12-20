@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
 )
@@ -20,10 +21,14 @@ const editorialPixelW, editorialPixelH = 144, 75
 // Verify every required frame against the same staged image at its exact
 // compile/replay-owned crop. Never substitute chapter derivatives for this gate.
 func verifyEditorialImagePixels(ctx context.Context, path string, plan videoingest.EditingPlan) error {
+	return verifyEditorialImagePixelsWithRoute(ctx, path, plan, nil)
+}
+
+func verifyEditorialImagePixelsWithRoute(ctx context.Context, path string, plan videoingest.EditingPlan, facts *videoingest.NativeRoutePixelFacts) error {
 	if _, err := videoingest.VerifySpatialPhotoPixels(ctx, "ffmpeg", path, plan); err != nil {
 		return err
 	}
-	if _, err := videoingest.VerifyNativeRoutePixels(ctx, "ffmpeg", path, plan); err != nil {
+	if _, err := videoingest.CheckNativeRoutePixels(ctx, "ffmpeg", path, plan, facts); err != nil {
 		return err
 	}
 	if err := verifyRenderedFocus(ctx, path, plan); err != nil {
@@ -188,6 +193,18 @@ func editorialPixelChecks(plan videoingest.EditingPlan) ([]editorialPixelCheck, 
 		g.ranges = append(g.ranges, r)
 		g.refs = append(g.refs, ref)
 		g.pred = append(g.pred, fmt.Sprintf("between(n,%d,%d)", r.Start, r.End-1))
+		if r.RhetoricalInset {
+			absence := editorialPixelCheck{box: box, absent: true}
+			for _, n := range []int64{r.Start - 1, r.End} {
+				if n < 0 || n >= plan.Frames {
+					continue
+				}
+				absence.ranges = append(absence.ranges, videoingest.PrivateImageRange{Start: n, End: n + 1, Asset: r.Asset})
+				absence.refs = append(absence.refs, ref)
+				absence.pred = append(absence.pred, fmt.Sprintf("eq(n,%d)", n))
+			}
+			groups = append(groups, absence)
+		}
 	}
 	return groups, nil
 }
@@ -431,15 +448,36 @@ func editorialReferenceRGB(raw []byte) ([]byte, error) {
 	return out, nil
 }
 
-func afterRenderEditorialHook(ctx context.Context, store artifact.Store, record hfPlanRecord, path string) error {
+func afterRenderEditorialHook(ctx context.Context, store artifact.Store, record hfPlanRecord, path, source string, facts *videoingest.NativeRoutePixelFacts) error {
 	p, err := editorialPlanForReplay(ctx, store, record)
 	if err != nil {
+		return err
+	}
+	var fixedRule templaterules.Rule
+	if record.TemplateRule != nil {
+		rule, err := readRuleResolution(ctx, store, *record.TemplateRule)
+		if err != nil {
+			return err
+		}
+		fixedRule = rule.Selection.Rule
+	}
+	var clock directorClock
+	if fixedRule.RhetoricalPresentation.Executable() {
+		clock, err = loadDirectorClock(ctx, store, record)
+		if err != nil {
+			return err
+		}
+	}
+	if err := checkRhetoricalHandoff(fixedRule, clock, record.Plan, p != nil && p.PresenterQuestion != nil); err != nil {
+		return err
+	}
+	if err := verifyRenderedRhetoric(ctx, path, source, record.Plan); err != nil {
 		return err
 	}
 	if p == nil {
 		return nil
 	}
-	if err := verifyEditorialImagePixels(ctx, path, record.Plan); err != nil {
+	if err := verifyEditorialImagePixelsWithRoute(ctx, path, record.Plan, facts); err != nil {
 		return fmt.Errorf("rendered required visuals: %w", err)
 	}
 	return nil

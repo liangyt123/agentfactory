@@ -20,7 +20,11 @@ func continuousLedgerBox(row bool) SceneBox {
 	return SceneBox{X: 24, Y: 804, W: 672, H: h}
 }
 
-func continuousLedgerSVG(title string, d *SourceEvidenceScene, p templaterules.Palette, earlySource string) string {
+func continuousLedgerSVG(title string, d *SourceEvidenceScene, p templaterules.Palette, earlySource string, treatments ...*SourceMetricTreatment) string {
+	var treatment *SourceMetricTreatment
+	if len(treatments) == 1 && d != nil {
+		treatment = treatments[0]
+	}
 	var b strings.Builder
 	box := continuousLedgerBox(d != nil)
 	estimate := func(text string, px int) int {
@@ -53,7 +57,11 @@ func continuousLedgerSVG(title string, d *SourceEvidenceScene, p templaterules.P
 	}
 	label(31, 40, 40, 690, p.Primary, title, 460)
 	if d != nil {
-		label(518, 38, 28, 650, p.Body, "原文数据", 118)
+		header := "原文数据"
+		if treatment != nil && treatment.Mode == MetricForwardTarget {
+			header = "目标值"
+		}
+		label(518, 38, 28, 650, p.Body, header, 118)
 		b.WriteString(`<path d="M30 53H629 M30 114H629 M30 157H629" stroke="url(#edge)" stroke-width="1"/>`)
 		value, period := d.Value, d.Period
 		if d.Job == EvidenceCompare {
@@ -61,8 +69,25 @@ func continuousLedgerSVG(title string, d *SourceEvidenceScene, p templaterules.P
 			period = d.PriorPeriod + " → " + period
 		}
 		label(31, 97, 36, 700, p.Primary, d.Metric, 330)
-		label(388, 99, 50, 740, p.Accent, value, 240)
-		label(31, 144, 32, 535, p.Primary, period+" · "+d.Context, 598)
+		switch {
+		case treatment != nil && treatment.Mode == MetricFloorFootnote:
+			// The original caption is the only prominent spoken number.
+			// Exact source notation remains a readable, quiet attribution.
+			label(391, 97, 26, 530, p.Body, "原文", 76)
+			// Small source footnote, still in the independently checked native
+			// evidence hue. The original narration subtitle remains the focal number.
+			label(458, 97, 35, 570, p.Accent, value, 169)
+			label(31, 144, 32, 535, p.Primary, period+" · "+d.Context, 598)
+		case treatment != nil && treatment.Mode == MetricFixedUtilized:
+			label(388, 99, 50, 740, p.Accent, value, 240)
+			fill := 594 * treatment.UsedTenths / 1000
+			fmt.Fprintf(&b, `<path d="M31 119H625" stroke="#41575A" stroke-width="6"/><path d="M31 119h%d" stroke="%s" stroke-width="6"/><path d="M625 114v10" stroke="#DCE9E8" stroke-width="2"/>`, fill, p.Accent)
+			label(31, 152, 28, 535, p.Primary, period+" · "+d.Context, 348)
+			label(394, 152, 26, 570, p.Body, fmt.Sprintf("余 %.1f 个百分点 / 满载 100%%", float64(treatment.RemainingTenths)/10), 232)
+		default:
+			label(388, 99, 50, 740, p.Accent, value, 240)
+			label(31, 144, 32, 535, p.Primary, period+" · "+d.Context, 598)
+		}
 		label(31, 184, 29, 510, p.Body, d.Source, 598)
 	} else if earlySource != "" {
 		label(31, 76, 29, 510, p.Body, earlySource, width-46)

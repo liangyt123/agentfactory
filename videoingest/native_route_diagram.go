@@ -58,13 +58,15 @@ type NativeRouteLabel struct {
 }
 
 type NativeRouteDiagram struct {
-	Spec      NativeRouteSpec       `json:"spec"`
-	Start     int64                 `json:"start_frame"`
-	Switch    int64                 `json:"switch_frame"`
-	End       int64                 `json:"end_exclusive"`
-	Entry     int64                 `json:"route_entry_frames"`
-	Palette   templaterules.Palette `json:"palette"`
-	PhotoJPEG string                `json:"photographic_projection_jpeg,omitempty"`
+	Spec            NativeRouteSpec       `json:"spec"`
+	Start           int64                 `json:"start_frame"`
+	Switch          int64                 `json:"switch_frame"`
+	End             int64                 `json:"end_exclusive"`
+	Entry           int64                 `json:"route_entry_frames"`
+	Palette         templaterules.Palette `json:"palette"`
+	PhotoJPEG       string                `json:"photographic_projection_jpeg,omitempty"`
+	Question        PresenterQuestion     `json:"word_bound_presenter_question,omitzero"`
+	SharedApparatus bool                  `json:"witnessed_shared_apparatus,omitempty"`
 }
 
 func (s NativeRouteSpec) Validate() error {
@@ -101,6 +103,12 @@ func (d NativeRouteDiagram) valid(p EditingPlan) error {
 	if d.Spec.Validate() != nil || d.Spec.Roughcut != p.SourceSHA256 || !d.Palette.Safe() ||
 		d.Start < 1 || d.Switch <= d.Start || d.Entry < 2 || d.Entry > 12 || d.End-d.Switch < d.Entry+24 || p.Frames <= d.End {
 		return errors.New("native diagram needs exact bounded spoken states and a clear following frame")
+	}
+	if d.SharedApparatus && (!d.Spec.hasMotion() || d.Switch-d.Start < 75) {
+		return errors.New("shared apparatus needs both the approved motion plate and room for the physical cause")
+	}
+	if !d.Question.valid(p, d) {
+		return errors.New("question priority is outside the authorized native scene or its exact spoken window")
 	}
 	if _, err := d.photoProjection(); err != nil {
 		return err
@@ -266,9 +274,12 @@ func (d NativeRouteDiagram) stageSVG() string {
 	return b.String()
 }
 
-func compileNativeRouteDiagram(b *strings.Builder, d NativeRouteDiagram) {
+func compileNativeRouteDiagram(b, js *strings.Builder, d NativeRouteDiagram) {
 	if d.Spec.hasMotion() {
-		compileNativeRouteMotion(b, d)
+		compileNativeRouteMotion(b, d, js)
+		if d.SharedApparatus {
+			compileNativeRouteApparatus(b, js, d)
+		}
 		return
 	}
 	if d.Spec.hasPhotos() {

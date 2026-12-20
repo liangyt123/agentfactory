@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/liangyt123/agentfactory/internal/videoproduction"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -499,7 +500,7 @@ func captionSpeechForPlanning(ctx context.Context, store artifact.Store, r hfPla
 }
 
 const sourceCaptionReviewFile = "source-caption-review-ref.json"
-const originalASRRefFile = "single-pass-original-asr-ref.json"
+const originalASRRefFile = videoproduction.OriginalASRRefFile
 
 func validateSourceCaptionEvidence(ctx context.Context, store artifact.Store, ref artifact.Ref, plan videoingest.RoughCutPlan, expected ...*artifact.Ref) error {
 	e, err := artifact.ReadJSON[sourceCaptionEvidence](ctx, store, ref, maxArtifact)

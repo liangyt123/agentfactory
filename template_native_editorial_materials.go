@@ -298,6 +298,13 @@ func lockPreparedStoryboard(ctx context.Context, store artifact.Store, b hfPlanR
 			return b, err
 		}
 		b.AssetEvidence = &finalAssets
+		// Revised metric treatment is the rendered layout, not a legacy
+		// placeholder. Lock the requested private geometry before storyboard;
+		// predecessor checkpoints retain their original lock inputs.
+		if editorialRecoveryRule(rule.Selection.Rule) {
+			b.PhotoMattes, b.NativeRoute = r.PhotoMattes, r.NativeRoute
+			b.LedgerContinuity, b.OpeningExhibit = r.LedgerContinuity, r.OpeningExhibit
+		}
 		if err := writeEditorialParagraph(r.OutputRoot, p); err != nil {
 			return b, err
 		}

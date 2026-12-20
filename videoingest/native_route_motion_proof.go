@@ -97,6 +97,25 @@ func routeMotionDistance(a, b []byte) float64 {
 	return float64(sum) / (60 * 139 * 3)
 }
 
+// Compare stock scenery only, outside the presenter circle, diagram and text.
+func questionExteriorDistance(a, b []byte) float64 {
+	sum, n := 0, 0
+	for y := 109; y < 162; y++ {
+		for x := 8; x < 173; x++ {
+			if x >= 34 && x < 146 {
+				continue
+			}
+			i := (y*routeMotionWidth + x) * 3
+			for k := 0; k < 3; k++ {
+				v := int(a[i+k]) - int(b[i+k])
+				sum += max(v, -v)
+				n++
+			}
+		}
+	}
+	return float64(sum) / float64(n)
+}
+
 func motionRouteReference(ctx context.Context, ffmpeg string, d NativeRouteDiagram, after bool, step int64) ([]byte, error) {
 	raw, err := (TableState{SVG: d.motionOverlaySVG(after, step)}).ReferenceJPEG(ctx, ffmpeg)
 	if err != nil {
@@ -180,6 +199,8 @@ func verifyMotionRoutePixels(ctx context.Context, ffmpeg, path string, p Editing
 	if err := verifyRouteMotionStreams(ctx, ffmpeg, source, d.End-d.Start); err != nil {
 		return err
 	}
+	var questionFirst []byte
+	zeroExterior := make([]byte, routeMotionFrameBytes)
 	before, err := motionRouteReference(ctx, ffmpeg, d, false, 0)
 	if err != nil {
 		return err
@@ -204,7 +225,8 @@ func verifyMotionRoutePixels(ctx context.Context, ffmpeg, path string, p Editing
 	got, licensed := make([]byte, routeMotionFrameBytes), make([]byte, routeMotionFrameBytes)
 	prevGot, prevLicensed := make([]byte, routeMotionFrameBytes), make([]byte, routeMotionFrameBytes)
 	lead := make([]byte, routeMotionFrameBytes)
-	var exact, moved, optChanged int64
+	var exact, moved, optChanged, live int64
+	lastLiveSample := int64(-1)
 	for n := d.Start - 1; n <= d.End; n++ {
 		if _, err := io.ReadFull(render.out, got); err != nil {
 			return fmt.Errorf("decode phone raster for motion scene frame %d: %w", n, err)
@@ -216,7 +238,7 @@ func verifyMotionRoutePixels(ctx context.Context, ffmpeg, path string, p Editing
 		band := got[motionRouteOverlay.Y/4*routeMotionWidth*3 : (motionRouteOverlay.Y+motionRouteOverlay.H)/4*routeMotionWidth*3]
 		if n == d.End {
 			if motionRouteLabels(band, after[d.Entry], true) || routeMotionDistance(got, licensed) < 18 {
-				return fmt.Errorf("repair motion or explanatory route remains at its exact exit frame %d", n)
+				return routeVisualRejection("motion_route_exit", n, fmt.Sprintf("repair motion or explanatory route remains at its exact exit frame %d", n))
 			}
 			break
 		}
@@ -229,35 +251,54 @@ func verifyMotionRoutePixels(ctx context.Context, ffmpeg, path string, p Editing
 			ref, other, color, otherColor = after[min(n-d.Switch, d.Entry)], before, d.Palette.Accent, diagramRouteBefore
 		}
 		if !motionRouteLabels(band, ref, isAfter) {
-			return fmt.Errorf("motion route wording, credit or focus unreadable at phone frame %d", n)
+			return routeVisualRejection("motion_route_readability", n, fmt.Sprintf("motion route wording, credit or focus unreadable at phone frame %d", n))
 		}
 		hit, full := motionRoutePath(band, ref, routeColor(color))
 		oldHit, oldFull := motionRoutePath(band, other, routeColor(otherColor))
 		if full < 12 || hit*100 < 48*full || oldHit*100 > 55*oldFull && motionRouteLabels(band, other, !isAfter) {
-			return fmt.Errorf("motion route timing or path is wrong at phone frame %d (%d/%d; other %d/%d)", n, hit, full, oldHit, oldFull)
+			return routeVisualRejection("motion_route_timing", n, fmt.Sprintf("motion route timing or path is wrong at phone frame %d (%d/%d; other %d/%d)", n, hit, full, oldHit, oldFull))
 		}
 		if n == d.Start {
 			oldBand := lead[motionRouteOverlay.Y/4*routeMotionWidth*3 : (motionRouteOverlay.Y+motionRouteOverlay.H)/4*routeMotionWidth*3]
 			if motionRouteLabels(oldBand, before, false) || routeMotionDistance(lead, licensed) < 18 {
-				return errors.New("licensed motion or explanatory route appears before its approved anchor")
+				return routeVisualRejection("motion_route_early", n-1, "licensed motion or explanatory route appears before its approved anchor")
 			}
 		}
+		q := d.Question
+		if !q.Empty() && q.From <= n && n < q.Until {
+			// The lead crossfades only during verified silence; through the words
+			// every exterior frame must remain a quiet existing background,
+			// and pass the unchanged line/copy checks just above.
+			if n >= q.Onset {
+				exteriorLuma := questionExteriorDistance(got, zeroExterior)
+				if questionFirst == nil {
+					questionFirst = append([]byte(nil), got...)
+				}
+				motionDelta := questionExteriorDistance(got, questionFirst)
+				if exteriorLuma > 58 || motionDelta > 3.4 {
+					return routeVisualRejection("motion_route_question_priority", n, fmt.Sprintf("background competes with spoken question at frame %d (exterior light %.2f, movement %.2f)", n, exteriorLuma, motionDelta))
+				}
+			}
+			continue
+		}
+		live++
 		if routeMotionDistance(got, licensed) <= 26 {
 			exact++
 		}
 		if (n-d.Start)%15 == 0 {
-			if n != d.Start && routeMotionDistance(prevLicensed, licensed) > 3.5 {
+			if lastLiveSample == n-15 && routeMotionDistance(prevLicensed, licensed) > 3.5 {
 				optChanged++
 				if routeMotionDistance(prevGot, got) > 3.5 {
 					moved++
 				}
 			}
+			lastLiveSample = n
 			copy(prevLicensed, licensed)
 			copy(prevGot, got)
 		}
 	}
-	if exact*100 < 87*(d.End-d.Start) || optChanged < 2 || moved*100 < 76*optChanged {
-		return fmt.Errorf("rendered motion does not visibly retain the reviewed moving optics: source match %d/%d, actual movement %d/%d", exact, d.End-d.Start, moved, optChanged)
+	if exact*100 < 87*live || optChanged < 2 || moved*100 < 76*optChanged {
+		return fmt.Errorf("rendered motion does not visibly retain the reviewed moving optics: source match %d/%d, actual movement %d/%d", exact, live, moved, optChanged)
 	}
 	if err := original.done(); err != nil {
 		return err

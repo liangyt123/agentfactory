@@ -217,7 +217,14 @@ func bindSpokenTables(p paragraphVisualPlan, edit videoingest.EditingPlan, offer
 			} else if err := validateSourceReading(m, d, displays); err != nil {
 				return nil, err
 			}
-			t.Rows = append(t.Rows, videoingest.SourceTableRow{Asset: w.Asset, Reveal: w.Start, Until: w.End})
+			row := videoingest.SourceTableRow{Asset: w.Asset, Reveal: w.Start, Until: w.End}
+			if len(rules) > 0 && rules[0].RhetoricalPresentation != nil && rules[0].RhetoricalPresentation.Recovery == templaterules.EditorialRecoveryV1 {
+				row.Treatment, err = sourceMetricTreatment(a, r.Anchor, edit.Captions[k].Text)
+				if err != nil {
+					return nil, fmt.Errorf("cue %d: %w", k, err)
+				}
+			}
+			t.Rows = append(t.Rows, row)
 			delete(required, k)
 			prev = k
 		}

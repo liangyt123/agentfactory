@@ -389,6 +389,9 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 		return answer, err
 	}
 	attachPhotoWindows(windows, reveal)
+	if err := bindRhetoricalInsetWindows(p.RhetoricalLayout, windows); err != nil {
+		return answer, err
+	}
 	if p.SourcePresentation == spokenTablePolicy {
 		for _, w := range windows {
 			im := images[w.Cue]
@@ -466,6 +469,10 @@ func compileLocalDirector(header videoProject, edit videoingest.EditingPlan, clo
 			}
 			prev := windows[j-1].Cue
 			a.Out, a.Keep = p.CueActions[prev].In, "exhibit_backdrop"
+			if w.RhetoricalInset {
+				a.Focus = &cueFocusChange{Style: "measured_material", Composition: localPhotoComposition(rule)}
+				continue
+			}
 			found := false
 			for _, after := range localFocusLabels(m.Readable, a.Anchor, m.Anchor) {
 				k := *a

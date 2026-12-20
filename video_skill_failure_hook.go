@@ -40,9 +40,25 @@ func videoSkillFailureHook(root string, run *localVideoRun, baseline string, fai
 	default:
 		return nil
 	}
-	cases, err := videoSkillFailureCases(root, run.Stage)
-	if err != nil || len(cases) == 0 {
-		return err
+	var route *boundNativeRouteFailure
+	var cases []videoSkillFailureCase
+	routeObservation := errors.As(failure, &route)
+	if routeObservation {
+		if run.Stage != "template_finecut_cycle" || route.rule != *run.TemplateRule || route.plan.Validate() != nil ||
+			!route.evidence.IsVisualRejection() {
+			return errors.New("native route rejection does not bind the current render and template")
+		}
+		raw, err := json.MarshalIndent(route.evidence, "", "  ")
+		if err != nil {
+			return err
+		}
+		cases = []videoSkillFailureCase{{Phase: "rendered-quality", Observation: route.evidence.Defect.Code, EvidenceSHA: digest(append(raw, '\n')), InputSHA: route.plan.SHA256}}
+	} else {
+		var err error
+		cases, err = videoSkillFailureCases(root, run.Stage)
+		if err != nil || len(cases) == 0 {
+			return err
+		}
 	}
 	record := videoSkillFailure{
 		Schema: "agentfactory.video-skill-failure/v1", Source: run.SourceSHA256,
@@ -58,7 +74,13 @@ func videoSkillFailureHook(root string, run *localVideoRun, baseline string, fai
 	} else if err != nil {
 		return err
 	}
-	run.SkillFeedbackStatus = "optimization_pending"
+	if routeObservation {
+		// Evidence for the existing SkillOpt reader, not a dispatch or
+		// an invitation to replace a skill in this running order.
+		run.SkillFeedbackStatus = "rendered_visual_observed"
+	} else {
+		run.SkillFeedbackStatus = "optimization_pending"
+	}
 	return nil
 }
 

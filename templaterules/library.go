@@ -77,18 +77,19 @@ type Detail struct {
 }
 
 type Rule struct {
-	EvidenceStudy    *EvidenceStudy    `json:"evidence_study,omitempty"`
-	ExhibitTiming    *ExhibitTiming    `json:"exhibit_timing,omitempty"`
-	Narrative        *NarrativeGroup   `json:"narrative_group,omitempty"`
-	Policy           string            `json:"policy"`
-	MedianShotFrames int64             `json:"median_shot_frames"`
-	Mechanisms       []Mechanism       `json:"mechanisms"`
-	Cadence          *Cadence          `json:"sustained_cadence,omitempty"`
-	Details          []Detail          `json:"reviewed_structural_details,omitempty"`
-	Unknown          []string          `json:"unknown_details,omitempty"`
-	Style            *Style            `json:"style_package,omitempty"`
-	Observed         *ObservedPatterns `json:"observed_patterns,omitempty"`
-	QualityChecks    []string          `json:"quality_checks,omitempty"`
+	RhetoricalPresentation *RhetoricalPresentation `json:"rhetorical_presentation,omitempty"`
+	EvidenceStudy          *EvidenceStudy          `json:"evidence_study,omitempty"`
+	ExhibitTiming          *ExhibitTiming          `json:"exhibit_timing,omitempty"`
+	Narrative              *NarrativeGroup         `json:"narrative_group,omitempty"`
+	Policy                 string                  `json:"policy"`
+	MedianShotFrames       int64                   `json:"median_shot_frames"`
+	Mechanisms             []Mechanism             `json:"mechanisms"`
+	Cadence                *Cadence                `json:"sustained_cadence,omitempty"`
+	Details                []Detail                `json:"reviewed_structural_details,omitempty"`
+	Unknown                []string                `json:"unknown_details,omitempty"`
+	Style                  *Style                  `json:"style_package,omitempty"`
+	Observed               *ObservedPatterns       `json:"observed_patterns,omitempty"`
+	QualityChecks          []string                `json:"quality_checks,omitempty"`
 }
 type Version struct {
 	Name                    string `json:"name"`
@@ -148,6 +149,12 @@ func (v Version) validate(sel Selection) error {
 	}
 	if err := v.Rule.ExhibitTiming.validate(); err != nil {
 		return err
+	}
+	if err := v.Rule.RhetoricalPresentation.Validate(); err != nil {
+		return err
+	}
+	if r := v.Rule.RhetoricalPresentation; r != nil && r.Color.State == "learned" && (v.Rule.Style == nil || v.Rule.Style.SceneColors == nil || v.Rule.Style.PaletteFor(RevealAccent) == nil) {
+		return errors.New("rhetorical emphasis needs a verified scene-role color")
 	}
 	if err := v.Rule.Style.validate(); err != nil {
 		return err

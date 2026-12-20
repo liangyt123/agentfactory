@@ -160,6 +160,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 	if resources.FrameAcceptance != nil {
 		opt.Development.CaseIDs = append(opt.Development.CaseIDs, "locked_frame_behavior")
 	}
+	var routeFailure *boundNativeRouteFailure
 	opt.Verify = func(ctx context.Context, candidate, suite artifact.Ref) (productioncycle.Verification, error) {
 		v := productioncycle.Verification{Candidate: candidate, Suite: suite}
 		record, err := load(ctx, candidate)
@@ -238,6 +239,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		} else {
 			rref, err = runRegisteredProductionRender(ctx, renderer, candidate)
 			if err != nil {
+				errors.As(err, &routeFailure)
 				return v, err
 			}
 		}
@@ -264,7 +266,7 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 			if verifyErr != nil || rechecked.SHA256 != prior.Video {
 				return v, errors.New("rendered-candidate resume could not verify actual MP4 identity")
 			}
-			if err := afterRenderEditorialHook(ctx, store, record, path); err != nil {
+			if err := afterRenderEditorialHook(ctx, store, record, path, source, nil); err != nil {
 				return v, err
 			}
 			fmt.Fprintf(os.Stderr, "Reviewing exact previously rendered candidate without re-encoding: %s\n", prior.Video)
@@ -462,6 +464,12 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		return saveJSON(ctx, store, updated)
 	}
 	report, err := productioncycle.Run(ctx, opt)
+	if routeFailure != nil && report.Status != "holdout_passed" {
+		var alreadyBound *boundNativeRouteFailure
+		if !errors.As(err, &alreadyBound) {
+			err = errors.Join(err, routeFailure)
+		}
+	}
 	if experienceErr := recordSceneExperience(ctx, store, resources.ExperienceRoot, profile.Rhythm.SourceSHA, report); experienceErr != nil {
 		err = errors.Join(err, experienceErr)
 	}

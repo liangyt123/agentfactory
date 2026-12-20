@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"github.com/liangyt123/agentfactory/internal/videoproduction"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,7 +76,7 @@ func TestVideoSkillFailureHookDistinguishesSuccessPendingAndTamperedEvidence(t *
 }
 
 func testSkillFailureRun() localVideoRun {
-	return localVideoRun{Stage: "template_scene_planning", SourceSHA256: strings.Repeat("a", 64),
+	return localVideoRun{State: videoproduction.State{Stage: "template_scene_planning", SourceSHA256: strings.Repeat("a", 64)},
 		TemplateRule: &artifact.Ref{SHA256: strings.Repeat("b", 64), Size: 30, MediaType: "application/json"}}
 }
 

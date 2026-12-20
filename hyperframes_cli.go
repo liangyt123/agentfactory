@@ -90,8 +90,13 @@ func verifyAndBindHFPlanForRender(ctx context.Context, store artifact.Store, rec
 		if record.SceneEvidence == nil {
 			return empty, errors.New("fixed rule requires source-bound scene evidence")
 		}
-		if _, err = readRuleResolution(ctx, store, *record.TemplateRule); err != nil {
-			return empty, fmt.Errorf("replay fixed template rule: %w", err)
+		rule, readErr := readRuleResolution(ctx, store, *record.TemplateRule)
+		if readErr != nil {
+			return empty, fmt.Errorf("replay fixed template rule: %w", readErr)
+		}
+		if editorialRecoveryRule(rule.Selection.Rule) {
+			rebuilt.PhotoMattes, rebuilt.NativeRoute = record.PhotoMattes, record.NativeRoute
+			rebuilt.LedgerContinuity, rebuilt.OpeningExhibit = record.LedgerContinuity, record.OpeningExhibit
 		}
 		rebuilt.TemplateRule = record.TemplateRule
 	}
@@ -140,6 +145,19 @@ func replayRenderAssets(ctx context.Context, store artifact.Store, base, record 
 func renderHFPlan(ctx context.Context, store artifact.Store, ref artifact.Ref, record hfPlanRecord, source, output string, provider videoingest.HyperFrames) (hfRenderRecord, error) {
 	return renderHFPlanWithRenderer(ctx, store, ref, record, source, output, provider, videoingest.RenderHyperFrames)
 }
+
+// boundNativeRouteFailure carries only the trusted producer's typed, decoded
+// observation. The framework may serialize its error string; the live
+// finecut caller preserves the bound cause separately when needed.
+type boundNativeRouteFailure struct {
+	cause      error
+	rule, plan artifact.Ref
+	evidence   videoingest.NativeRoutePixelReport
+}
+
+func (e *boundNativeRouteFailure) Error() string { return e.cause.Error() }
+func (e *boundNativeRouteFailure) Unwrap() error { return e.cause }
+
 func renderHFPlanWithRenderer(ctx context.Context, store artifact.Store, ref artifact.Ref, record hfPlanRecord, source, output string, provider videoingest.HyperFrames, render hfRenderer) (hfRenderRecord, error) {
 	out := hfRenderRecord{SchemaVersion: "agentfactory.hyperframes-export/v2", Plan: ref}
 	actual, err := artifact.ReadJSON[hfPlanRecord](ctx, store, ref, maxArtifact)
@@ -160,9 +178,15 @@ func renderHFPlanWithRenderer(ctx context.Context, store artifact.Store, ref art
 	}
 	out.Receipt, err = render(ctx, provider, videoingest.FFmpegToolchain{}, record.Plan, source, output)
 	if err != nil {
+		if facts := out.Receipt.NativeRouteFacts; facts != nil && record.TemplateRule != nil {
+			evidence := facts.Report()
+			if evidence.IsVisualRejection() {
+				return out, &boundNativeRouteFailure{cause: err, rule: *record.TemplateRule, plan: ref, evidence: evidence}
+			}
+		}
 		return out, err
 	}
-	return out, afterRenderEditorialHook(ctx, store, record, filepath.Join(output, "final.mp4"))
+	return out, afterRenderEditorialHook(ctx, store, record, filepath.Join(output, "final.mp4"), source, out.Receipt.NativeRouteFacts)
 }
 
 func runHyperFrames(command string, args []string) error {

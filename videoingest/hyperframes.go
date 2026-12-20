@@ -75,15 +75,17 @@ type EditingPlan struct {
 	Captions          []EditingCaption    `json:"captions"`
 	Cards             []EditingCard       `json:"cards,omitempty"`
 
-	Assets                []fineassets.Placement `json:"assets,omitempty"`
-	SceneImagesOnly       bool                   `json:"scene_images_only,omitempty"`
-	SceneAssetQueryPolicy string                 `json:"scene_asset_query_policy,omitempty"`
-	SourceTables          []SourceTable          `json:"source_tables,omitempty"`
-	PrivateImageRanges    []PrivateImageRange    `json:"private_image_ranges,omitempty"`
-	NativeRouteMotionMP4  string                 `json:"verified_native_route_motion_mp4,omitempty"`
-	LedgerContinuity      bool                   `json:"verified_ledger_continuity,omitempty"`
-	OpeningLedgerExhibit  *OpeningLedgerExhibit  `json:"verified_opening_ledger_exhibit,omitempty"`
-	SceneProgram          *SceneProgram          `json:"scene_program,omitempty"`
+	Assets                 []fineassets.Placement   `json:"assets,omitempty"`
+	SceneImagesOnly        bool                     `json:"scene_images_only,omitempty"`
+	SceneAssetQueryPolicy  string                   `json:"scene_asset_query_policy,omitempty"`
+	PresenterLocalGrade    *PresenterGrade          `json:"presenter_local_grade,omitempty"`
+	SourceTables           []SourceTable            `json:"source_tables,omitempty"`
+	PrivateImageRanges     []PrivateImageRange      `json:"private_image_ranges,omitempty"`
+	NativeRouteMotionMP4   string                   `json:"verified_native_route_motion_mp4,omitempty"`
+	LedgerContinuity       bool                     `json:"verified_ledger_continuity,omitempty"`
+	OpeningLedgerExhibit   *OpeningLedgerExhibit    `json:"verified_opening_ledger_exhibit,omitempty"`
+	RhetoricalPresentation []RhetoricalPresentation `json:"rhetorical_obligations,omitempty"`
+	SceneProgram           *SceneProgram            `json:"scene_program,omitempty"`
 }
 
 func BuildEditingPlan(source Source, speech Speech, frames int64, title, layout string) (EditingPlan, error) {
@@ -250,7 +252,18 @@ func (p EditingPlan) Validate() error {
 			return err
 		}
 	}
+	if p.PresenterLocalGrade != nil {
+		if err := p.PresenterLocalGrade.validateFor(p); err != nil {
+			return err
+		}
+	}
 	if err := p.OpeningLedgerExhibit.validate(p); err != nil {
+		return err
+	}
+	if err := p.validateRhetoricalPresentation(); err != nil {
+		return err
+	}
+	if err := p.validatePresenterOwnership(); err != nil {
 		return err
 	}
 	return validateEditingAssets(p)
@@ -322,7 +335,9 @@ func CompileHyperFrames(p EditingPlan) (string, error) {
 		fmt.Fprintf(&b, "<div id=\"caption-%04d\" class=\"%s\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"2\" data-layout-allow-overlap=\"true\">%s</div>", i+1, class, hfSeconds(c.StartFrame), hfSeconds(c.EndFrame-c.StartFrame), rendered)
 	}
 	if p.SceneProgram != nil {
-		compileSceneProgram(&b, p)
+		if err := compileSceneProgram(&b, p); err != nil {
+			return "", err
+		}
 	} else if p.ChapterPreview != nil {
 		compileChapterPreview(&b, p)
 	} else if p.OpeningBackdrop != nil {
@@ -593,20 +608,21 @@ func validHyperFramesChecks(lint, check []byte) error {
 }
 
 type HyperFramesReceipt struct {
-	SchemaVersion string                     `json:"schema_version"`
-	Version       string                     `json:"hyperframes_version"`
-	Status        string                     `json:"status"`
-	SourceSHA256  string                     `json:"source_sha256"`
-	FontSHA256    string                     `json:"font_sha256"`
-	HTMLSHA256    string                     `json:"html_sha256"`
-	VideoSHA256   string                     `json:"video_sha256"`
-	VideoFrames   int64                      `json:"video_frames"`
-	VideoMS       int64                      `json:"video_ms"`
-	AudioMS       int64                      `json:"audio_ms"`
-	Runtime       HyperFramesRuntimeEvidence `json:"runtime"`
-	Lint          json.RawMessage            `json:"lint"`
-	Check         json.RawMessage            `json:"check"`
-	Limitations   []string                   `json:"limitations"`
+	NativeRouteFacts *NativeRoutePixelFacts     `json:"-"`
+	SchemaVersion    string                     `json:"schema_version"`
+	Version          string                     `json:"hyperframes_version"`
+	Status           string                     `json:"status"`
+	SourceSHA256     string                     `json:"source_sha256"`
+	FontSHA256       string                     `json:"font_sha256"`
+	HTMLSHA256       string                     `json:"html_sha256"`
+	VideoSHA256      string                     `json:"video_sha256"`
+	VideoFrames      int64                      `json:"video_frames"`
+	VideoMS          int64                      `json:"video_ms"`
+	AudioMS          int64                      `json:"audio_ms"`
+	Runtime          HyperFramesRuntimeEvidence `json:"runtime"`
+	Lint             json.RawMessage            `json:"lint"`
+	Check            json.RawMessage            `json:"check"`
+	Limitations      []string                   `json:"limitations"`
 
 	Music     *MusicMixReceipt         `json:"background_music,omitempty"`
 	Narration *NarrationReceipt        `json:"narration,omitempty"`
@@ -870,7 +886,9 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	}
 	var assetObservations []fineassets.Observation
 	if len(p.Assets) > 0 {
-		assetObservations, err = verifyEditingAssets(ctx, ffmpeg, output, video, p)
+		measurement := nativeRouteMeasurement{expectedMedia: rendered.SHA256}
+		assetObservations, err = verifyEditingAssets(ctx, ffmpeg, output, video, p, &measurement)
+		out.NativeRouteFacts = measurement.facts
 		if err != nil {
 			return out, err
 		}
@@ -891,7 +909,7 @@ func RenderHyperFrames(ctx context.Context, h HyperFrames, tools FFmpegToolchain
 	if err := os.Rename(video, filepath.Join(output, "final.mp4")); err != nil {
 		return out, err
 	}
-	out = HyperFramesReceipt{SchemaVersion: "agentfactory.hyperframes-render/v1", Version: HyperFramesVersion,
+	out = HyperFramesReceipt{SchemaVersion: "agentfactory.hyperframes-render/v1", Version: HyperFramesVersion, NativeRouteFacts: out.NativeRouteFacts,
 		Narration: &narration,
 		Assets:    assetObservations,
 		Status:    "rendered_structural_checks_passed", SourceSHA256: p.SourceSHA256, HTMLSHA256: pageHash, FontSHA256: project.font,

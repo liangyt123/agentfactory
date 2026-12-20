@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/liangyt123/agentfactory/internal/storyplayback"
+	"github.com/liangyt123/agentfactory/internal/videoproduction"
 	"github.com/liangyt123/agentfactory/templaterules"
 	"github.com/liangyt123/agentfactory/videoingest"
 	"github.com/liangyt123/stepharbor/plugins/artifact"
@@ -48,7 +49,7 @@ type engine struct {
 }
 
 const privateReviewedFilm = "independently-reviewed-candidate.mp4"
-const privateReviewedStatus = "independently_reviewed_private_candidate_not_for_delivery"
+const privateReviewedStatus = videoproduction.PrivateReviewed
 
 func New() Engine {
 	return engine{cli: os.Getenv("AF_STUDIO_CLI"), python: os.Getenv("AF_STUDIO_PYTHON"), model: os.Getenv("AF_STUDIO_ASR_MODEL"),
@@ -190,9 +191,6 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 		return empty, blocked("template_unavailable")
 	}
 	// Selection is immutable; the target-side CLI never receives the reference path.
-	if err = stage("transcribe"); err != nil {
-		return empty, err
-	}
 	fp, err := frozenProof(ctx, filepath.Dir(rules), v)
 	if err != nil {
 		return empty, blocked("template_release_unavailable")
@@ -221,9 +219,12 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	}
 	args = append(args, serial.assetArgs...)
 	if !serial.finished {
-		if err = e.run(ctx, r.Workspace, output, args, stage); err != nil {
+		if err = e.runOutput(ctx, r.Workspace, output, args, io.Discard, r.SourceSHA256, stage); err != nil {
 			return empty, err
 		}
+	}
+	if privateSerial && waitsForLocalAssets(output, r.SourceSHA256) {
+		return empty, blocked("waiting_assets")
 	}
 	if err = stage("verify"); err != nil {
 		return empty, err
@@ -236,9 +237,6 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 		result.FinalSHA256, err = verifyFinalBound(ctx, store, r.OutputDir, v, "", "", &result.Playback, fp)
 	}
 	if err != nil {
-		if privateSerial && waitsForLocalAssets(output, r.SourceSHA256) {
-			return empty, blocked("waiting_assets")
-		}
 		return empty, blocked("quality_not_accepted")
 	}
 	if locked != nil {
@@ -264,21 +262,8 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 }
 
 func waitsForLocalAssets(output, source string) bool {
-	path := filepath.Join(output, "run.json")
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, receiptLimit+1))
-	var r finalReport
-	return err == nil && len(b) <= receiptLimit && json.Unmarshal(b, &r) == nil && isAssetWait(r, source)
-}
-
-func isAssetWait(r finalReport, source string) bool {
-	return r.Schema == "agentfactory.local-video-run/v1" && r.SourceSHA256 == source &&
-		r.Status == "waiting_for_editorial_assets" && r.Stage == "prepare_assets_wait" &&
-		r.Final == "" && r.Candidate == "" && r.Failure == ""
+	var state videoproduction.State
+	return readSerialJSON(filepath.Join(output, "run.json"), receiptLimit, &state) == nil && state.WaitingForAssets(source)
 }
 
 // templateSkill pins the closed, typed style the built-in director consumes.
@@ -376,15 +361,8 @@ func verifiedBlobUpTo(ctx context.Context, store artifact.Store, ref artifact.Re
 }
 
 type finalReport struct {
-	SourceSHA256         string                  `json:"source_sha256"`
+	videoproduction.State
 	CandidateSkillSHA256 string                  `json:"candidate_skill_sha256"`
-	ResumedFrom          string                  `json:"resumed_from"`
-	Schema               string                  `json:"schema_version"`
-	Stage                string                  `json:"stage"`
-	Status               string                  `json:"status"`
-	Final                string                  `json:"final"`
-	Candidate            string                  `json:"candidate"`
-	Failure              string                  `json:"failure"`
 	SkipAudio            bool                    `json:"caption_audio_review_skipped"`
 	TemplateCheck        artifact.Ref            `json:"template_check"`
 	RoughReview          artifact.Ref            `json:"roughcut_review"`
@@ -425,7 +403,7 @@ func verifyBoundFilm(ctx context.Context, store artifact.Store, output string, v
 	f.Close()
 	final := filepath.Join(output, film)
 	if err != nil || len(b) > receiptLimit || json.Unmarshal(b, &r) != nil ||
-		r.Schema != "agentfactory.local-video-run/v1" || r.Stage != "complete" || r.Failure != "" || r.SkipAudio {
+		r.SchemaVersion != videoproduction.RunSchema || r.Stage != videoproduction.StageComplete || r.Failure != "" || r.SkipAudio {
 		return "", bad
 	}
 	if privateSerial {
@@ -538,9 +516,9 @@ func verifyBoundFilm(ctx context.Context, store artifact.Store, output string, v
 }
 
 func (e engine) run(ctx context.Context, dir, out string, args []string, stage func(string) error) error {
-	return e.runOutput(ctx, dir, out, args, stage, io.Discard)
+	return e.runOutput(ctx, dir, out, args, io.Discard, "", stage)
 }
-func (e engine) runOutput(ctx context.Context, dir, out string, args []string, stage func(string) error, stdout io.Writer) error {
+func (e engine) runOutput(ctx context.Context, dir, out string, args []string, stdout io.Writer, source string, stage func(string) error) error {
 	// Keep bounded private operator diagnostics outside the fresh output
 	// directory. They are never exposed through the Studio HTTP API.
 	path := filepath.Join(filepath.Dir(out), filepath.Base(out)+"."+args[0]+".stderr")
@@ -553,6 +531,9 @@ func (e engine) runOutput(ctx context.Context, dir, out string, args []string, s
 	defer cancel()
 	// Inherit operator configuration only. Developer replay controls are never
 	// accepted as substitutes for the live decision provider in Studio.
+	if source != "" {
+		args = append(append([]string(nil), args...), "-"+videoproduction.ProgressFlag, source)
+	}
 	cmd := exec.CommandContext(ctx, e.cli, args...)
 	if e.privateSerial && args[0] == "video-produce" {
 		bindSerialProcessLifetime(cmd)
@@ -568,95 +549,61 @@ func (e engine) runOutput(ctx context.Context, dir, out string, args []string, s
 	if args[0] == "video-produce" {
 		cmd.Env = append(cmd.Env, "AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY="+filepath.Join(dir, "private-template-review"))
 	}
-	writer := &progressWriter{stage: stage, diagnostic: diagnostic, budget: 512 << 10, cancel: cancel}
-	cmd.Stderr = writer
+	// Stderr is private diagnostics. Production progress uses bounded,
+	// source-bound events from the matched CLI build's opt-in stdout.
+	cmd.Stderr = &boundedDiagnostic{dst: diagnostic, remaining: 512 << 10}
 	cmd.Stdout = stdout
-	if err := cmd.Run(); err != nil {
-		if writer.err != nil {
-			return writer.err
+	var stream *io.PipeWriter
+	type progressResult struct {
+		blocker string
+		err     error
+	}
+	var progress chan progressResult
+	if source != "" {
+		reader, writer := io.Pipe()
+		stream, progress = writer, make(chan progressResult, 1)
+		cmd.Stdout = io.MultiWriter(stdout, writer)
+		go func() {
+			blocker, err := videoproduction.Observe(reader, source, stage)
+			_ = reader.CloseWithError(err)
+			if err != nil {
+				cancel()
+			}
+			progress <- progressResult{blocker, err}
+		}()
+	}
+	err = cmd.Run()
+	if stream != nil {
+		_ = stream.Close()
+		state := <-progress
+		if state.err != nil {
+			return state.err
 		}
+		if err != nil && state.blocker != "" {
+			return blocked(state.blocker)
+		}
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if writer.blocker != "" {
-			return blocked(writer.blocker)
-		}
 		return blocked("workflow_blocked")
 	}
-	return writer.err
+	return nil
 }
 
-// Only allow-listed stage signals become customer-facing events. Untrusted
-// diagnostic prose, absolute paths and model output are not returned.
-type progressWriter struct {
-	diagnostic    io.Writer
-	budget        int
-	cancel        context.CancelFunc
-	stage         func(string) error
-	line          []byte
-	overflow      bool
-	last, blocker string
-	err           error
+type boundedDiagnostic struct {
+	dst       io.Writer
+	remaining int
 }
 
-func (p *progressWriter) Write(b []byte) (int, error) {
-	if p.diagnostic != nil && p.budget > 0 {
-		n := min(p.budget, len(b))
-		_, _ = p.diagnostic.Write(b[:n])
-		p.budget -= n
-	}
-	for _, c := range b {
-		if c != '\n' {
-			if len(p.line) < 1024 {
-				p.line = append(p.line, c)
-			} else {
-				p.overflow = true
-			}
-			continue
-		}
-		if !p.overflow && p.err == nil {
-			p.parse(string(p.line))
-		}
-		p.line = p.line[:0]
-		p.overflow = false
-	}
-	if p.err != nil {
-		if p.cancel != nil {
-			p.cancel()
-		}
-		return 0, p.err
+func (w *boundedDiagnostic) Write(b []byte) (int, error) {
+	n := min(len(b), w.remaining)
+	if n > 0 {
+		_, _ = w.dst.Write(b[:n])
+		w.remaining -= n
 	}
 	return len(b), nil
-}
-func (p *progressWriter) parse(line string) {
-	const prefix = "Video stage started: "
-	s, _ := strings.CutPrefix(strings.TrimSpace(line), prefix)
-	var customer string
-	switch s {
-	case "original_offline_asr", "source_asr_window_review", "source_asr_seam_review", "source_retake_review", "source_retake_seam_screen", "autonomous_roughcut", "roughcut_projected_preflight", "roughcut_checkpoint_verify":
-		customer = "transcribe"
-	case "template_scene_planning", "template_skill_discovery", "caption_text_preflight", "caption_focused_resolution", "caption_hypothesis_alignment", "caption_review_pending":
-		customer = "direct"
-	case "prepare_assets_wait":
-		customer = "assets"
-	case "production_dag", "template_finecut_cycle":
-		customer = "render"
-	case "independent_verification", "template_quality_review":
-		customer = "verify"
-	}
-	if s == "Editorial hook blocked: required_visual_needs_sourcing" {
-		p.blocker = "required_visual_needs_sourcing"
-	}
-	if strings.Contains(s, "private automatic template review unavailable:") {
-		p.blocker = "blocked_review"
-	}
-	if strings.HasPrefix(s, "Video run ended: status=external_decision_incomplete ") {
-		p.blocker = "decision_unavailable"
-	}
-	if customer != "" && customer != p.last {
-		p.err = p.stage(customer)
-		p.last = customer
-	}
 }
 
 // VerifyPublishedPlayback rechecks the immutable review on every client read;

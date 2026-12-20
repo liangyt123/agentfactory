@@ -158,6 +158,9 @@ func verifyRegisteredTemplate(ctx context.Context, store artifact.Store, selecti
 			err = styleHandoffOverride(projected.Rule.Style)
 		}
 	}
+	if err == nil && selection.Rule.RhetoricalPresentation != nil {
+		projected.Rule.RhetoricalPresentation, err = replayRhetoricalCalibration(ctx, store, selection.TemplateSHA256, selection.Rule.RhetoricalPresentation.Evidence)
+	}
 	if err == nil && selection.Rule.Narrative != nil {
 		if selection.Rule.Narrative.Policy == templaterules.NarrativeFusedOpening {
 			projected.Rule.Narrative, err = buildFusedOpening(ctx, store, narrativeArtifact(selection.Rule.Narrative.Evidence), selection.TemplateSHA256)
@@ -345,6 +348,9 @@ func runTemplateRules(command string, args []string) error {
 	narrativeImages := fs.String("narrative-images", "", "optional directory of hash-named JPEG/PNG evidence for offline import")
 	probes := fs.String("scene-color-probes", "", "optional private curated color witness JSON")
 	refSource := fs.String("scene-color-reference", "", "exact source MP4 for private color calibration")
+	rhetoricBase := fs.String("rhetorical-from", "", "same-template predecessor selector in the learning database; preserve other validated rules")
+	rhetoric := fs.String("rhetorical-evidence", "", "reviewed precise rhetorical frame witnesses for a new rule version")
+	rhetoricSource := fs.String("rhetorical-reference", "", "exact source MP4 for rhetorical frame witnesses")
 	checkpoint := fs.String("analysis", "", "completed template-rule-analyze profile checkpoint")
 	observedExecution := fs.String("observed-execution-contract", "", "explicit target-independent scoped compiler contract for a new version")
 	observed := fs.String("observed-manifest", "", "private evidence-backed candidate principles; never auto-promoted")
@@ -390,6 +396,23 @@ func runTemplateRules(command string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if *rhetoricBase != "" {
+		base, e := templaterules.Parse(*rhetoricBase)
+		if e != nil || base.Name != sel.Name || base.Version == sel.Version || *rhetoric == "" || *rhetoricSource == "" {
+			return errors.New("rhetorical derivation requires a reviewed witness and a different immutable version of the same template")
+		}
+		old, _, e := templaterules.ResolveYAMLRule(ctx, *db, base)
+		if e != nil {
+			return e
+		}
+		if old.TemplateSHA256 != profileRef.TemplateSHA || old.Evidence != spec.Evidence {
+			return errors.New("rhetorical base does not match the exact source and analyzed profile")
+		}
+		if _, e = verifyRegisteredTemplate(ctx, store, old); e != nil {
+			return fmt.Errorf("rhetorical predecessor: %w", e)
+		}
+		spec.Rule = old.Rule
+	}
 	if *ease && !*style {
 		return errors.New("presenter handoff override requires -style-package")
 	}
@@ -408,6 +431,15 @@ func runTemplateRules(command string, args []string) error {
 		if err == nil && *ease {
 			err = styleHandoffOverride(spec.Rule.Style)
 		}
+		if err != nil {
+			return err
+		}
+	}
+	if (*rhetoric == "") != (*rhetoricSource == "") {
+		return errors.New("rhetorical registration needs both source and reviewed evidence")
+	}
+	if *rhetoric != "" {
+		spec.Rule.RhetoricalPresentation, err = inspectRhetoricalCalibration(ctx, store, profileRef.TemplateSHA, *rhetoricSource, *rhetoric)
 		if err != nil {
 			return err
 		}
