@@ -1,0 +1,7 @@
+# Synthetic adjudicated *candidate* cases. Same topic ("blue"), different jobs.
+# Template clock and target word clock are deliberately different.
+reference_frames: [110, 131, 174]
+cases:
+  - {function: exclude_then_reveal, first: "Not red.", turn: "Blue", expected: match}
+  - {function: causal_question, first: "Why blue?", turn: "Because", expected: reject}
+  - {function: parallel, first: "Red,", turn: "blue", expected: reject}

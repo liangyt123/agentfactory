@@ -135,7 +135,10 @@ func validateProjectMoment(m audienceMoment) error {
 	default:
 		return errors.New("unknown visual treatment")
 	}
-	w := p.Window
+	return validateProjectReadingWindow(p.Window)
+}
+
+func validateProjectReadingWindow(w *projectReadingWindow) error {
 	if w == nil || w.Open == nil || w.Ready == nil || w.Until == nil || w.Close == nil || w.Exit == "" {
 		return errors.New("visual needs an explicit opening, stable readable interval and exit")
 	}

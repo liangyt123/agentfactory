@@ -22,12 +22,13 @@ import (
 const Width, Height = 180, 320
 
 type suite struct {
-	Schema string      `json:"schema"`
-	Source string      `json:"source_sha256"`
-	Rule   string      `json:"rule_sha256"`
-	Frames int         `json:"frames"`
-	FPS    int         `json:"fps"`
-	Cases  []condition `json:"cases"`
+	Schema        string         `json:"schema"`
+	Source        string         `json:"source_sha256"`
+	Rule          string         `json:"rule_sha256"`
+	Frames        int            `json:"frames"`
+	FPS           int            `json:"fps"`
+	DirectorBasis *DirectorBasis `json:"director_candidate_basis,omitempty"`
+	Cases         []condition    `json:"cases"`
 }
 type condition struct {
 	ID           string `json:"id"`
@@ -137,6 +138,10 @@ func witness(dir, sha string, r []int) ([]point, error) {
 
 // Lock loads and snapshots both the trusted spec and content-addressed witnesses before generation.
 func Lock(path, pin, source, rule string) (*Locked, error) {
+	return lock(path, pin, source, rule, nil)
+}
+
+func lock(path, pin, source, rule string, candidate *DirectorCheck) (*Locked, error) {
 	b, e := read(path, 256<<10)
 	if e != nil {
 		return nil, e
@@ -203,6 +208,14 @@ func Lock(path, pin, source, rule string) (*Locked, error) {
 			}
 		} else if c.EndWitness != "" {
 			return nil, errors.New("unexpected end witness")
+		}
+	}
+	if (candidate == nil) != (s.DirectorBasis == nil) {
+		return nil, errors.New("director candidate basis is required only in candidate mode")
+	}
+	if candidate != nil {
+		if err := candidate.bind(s, filepath.Dir(path)); err != nil {
+			return nil, err
 		}
 	}
 	return l, nil

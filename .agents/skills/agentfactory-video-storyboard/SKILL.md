@@ -28,3 +28,31 @@ Establish a sourced visible object in a coherent space, then bring in the first
 table as evidence in that space. A floating image above the presenter or a
 brief macro that cuts to an unrelated room does not satisfy that requirement.
 Keep one presenter source clock; a visual inset cannot play its own timeline.
+
+**Opt-in director experiment, never a production rule.** Identify the utterance's
+job before borrowing a shot. A correction that first excludes an explanation
+and then reveals another is not a causal question or a list with similar nouns.
+In candidate director YAML only, add `narrative_candidate` with `decision`
+(`match` or `reject`), `sentence_function`, source `template_sha256`,
+`reference_frame_sheet_sha256`, `reference_frames` (setup, pivot, exclusive end
+on the **reference** clock), and target `cue`. For a match name inclusive
+`word_ids: [first,last]` from the independently approved **target** clock;
+the presenter moment's `spoken_anchor` must match those words. Keep its material
+proof `not_applicable`: the optional candidate-only `presenter_reveal` uses
+the existing reading-window fields (word clock, same-scene exit); it is
+typography, not a new photo or exhibit. If the turn is the first word in
+a new cue, name the immediately preceding nonoverlapping `setup_cue` in both
+the candidate and the pinned basis. For a nonmatch or insufficient timing, retain presenter and subtitles;
+omit word IDs, don't invent emphasis. Missing required evidence is a blocker.
+
+Review with the existing `video-frame-proof` command, adding
+`-candidate-director-yaml PROJECT -candidate-target APPROVED_TARGET`.
+Before generation the evaluator pins an independent frame contract with a
+`director_candidate_basis`: the reference/target evidence fields above,
+`study_sha256` and `target_sha256` (not the author's decision). Keep the
+independently observed reference sheet beside the contract as its SHA-256
+plus `.png`. The `candidate_without_reveal` absence case spans setup (or same cue) start to
+word onset, including any silent gap (whole cue on rejection); `candidate_stable_reveal` must use the
+same ROI/witness and cover all stable frames. Don't derive these witnesses
+or the expected narrative function from the candidate. A pass measures this
+one window, not general style quality. See the [synthetic positive and negative cases](references/sentence-function-candidates.yaml). No automatic admission or promotion.

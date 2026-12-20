@@ -12,6 +12,12 @@ import (
 	"github.com/liangyt123/agentfactory/internal/strictyaml"
 )
 
+type candidateFrameReport struct {
+	Scope    string            `json:"scope"`
+	Decision string            `json:"decision"`
+	Frames   frameproof.Report `json:"frames"`
+}
+
 func runFrameProof(args []string, w io.Writer) error {
 	fs := flag.NewFlagSet("video-frame-proof", flag.ContinueOnError)
 	spec := fs.String("spec", "", "prelocked YAML")
@@ -19,13 +25,25 @@ func runFrameProof(args []string, w io.Writer) error {
 	source := fs.String("source-sha256", "", "original source digest")
 	rule := fs.String("rule-sha256", "", "frozen rule digest")
 	video := fs.String("video", "", "candidate MP4")
+	project := fs.String("candidate-director-yaml", "", "opt-in: private director project with narrative_candidate")
+	target := fs.String("candidate-target", "", "approved narrative target for the candidate word clock")
 	if e := fs.Parse(args); e != nil {
 		return e
 	}
 	if fs.NArg() != 0 || *video == "" {
 		return errors.New("candidate MP4 required")
 	}
-	l, e := frameproof.Lock(*spec, *pin, *source, *rule)
+	var l interface {
+		Verify(context.Context, string) (frameproof.Report, error)
+		Digest() string
+	}
+	var e error
+	var decision string
+	if *project == "" && *target == "" {
+		l, e = frameproof.Lock(*spec, *pin, *source, *rule)
+	} else {
+		l, decision, e = lockDirectorCandidate(*spec, *pin, *source, *rule, *project, *target)
+	}
 	if e != nil {
 		return e
 	}
@@ -35,7 +53,11 @@ func runFrameProof(args []string, w io.Writer) error {
 	if e != nil {
 		return e
 	}
-	b, e := strictyaml.Encode(r)
+	var result any = r
+	if decision != "" {
+		result = candidateFrameReport{"candidate-only; not publication or style acceptance", decision, r}
+	}
+	b, e := strictyaml.Encode(result)
 	if e != nil {
 		return e
 	}
