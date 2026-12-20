@@ -78,6 +78,10 @@ func connectDecisionBridge(ctx context.Context, path string, p *decisionProvider
 	if p == nil || p.kind != "external" || p.bridge != nil || cfg.Parallel < 1 || cfg.Parallel > 8 {
 		return nil, errors.New("decision bridge requires external autonomous execution and parallel 1..8")
 	}
+	if p.reviewOnly && (cfg.ACP != nil || !cfg.PrivateTemplateReview || !cfg.SupportsVideo || !cfg.SupportsMixedMedia || cfg.Parallel != 1 ||
+		!filepath.IsAbs(cfg.Command) || !isolatedReviewNetwork()) {
+		return nil, errors.New("independent AV review requires an isolated local video+sound MCP bridge with parallel=1 and no ACP")
+	}
 	// Reject mixed ACP/MCP configuration before probing any executable. A
 	// malformed config must never cause an external process to start.
 	if cfg.Transport == "acp" && (cfg.ACP == nil || cfg.Command != "" || cfg.Revision != "" || cfg.Tool != "" || cfg.AudioTool != "" || len(cfg.Args) != 0 || cfg.SupportsVideo || cfg.SupportsMixedMedia || cfg.PrivateTemplateReview) {
@@ -179,6 +183,14 @@ func (b *decisionBridge) checkMixedMedia() error {
 }
 
 func (b *decisionBridge) dispatch(ctx context.Context, path, hash string, media []decisionAttachment) error {
+	result, err := b.requestResponse(ctx, path, hash, media)
+	if err != nil {
+		return err
+	}
+	return writeDecision(filepath.Join(filepath.Dir(path), "response.json"), result)
+}
+
+func (b *decisionBridge) requestResponse(ctx context.Context, path, hash string, media []decisionAttachment) (json.RawMessage, error) {
 	call := b.review
 	hasAudio, hasOther := false, false
 	for _, a := range media {
@@ -192,44 +204,44 @@ func (b *decisionBridge) dispatch(ctx context.Context, path, hash string, media 
 		call = b.text
 	} else if hasAudio && hasOther {
 		if err := b.checkMixedMedia(); err != nil {
-			return err
+			return nil, err
 		}
 	} else if hasAudio {
 		call = b.audio
 	}
 	if call == nil {
-		return errors.New("audio review uncertain: no authorized audio tool")
+		return nil, errors.New("audio review uncertain: no authorized audio tool")
 	}
 	select {
 	case b.slots <- struct{}{}:
 		defer func() { <-b.slots }()
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	dir := filepath.Dir(path)
 	if err := checkDecisionMedia(dir, media); err != nil {
-		return err
+		return nil, err
 	}
 	raw, err := readDecision(path)
 	if err != nil || digest(raw) != hash {
-		return errors.New("changed decision request")
+		return nil, errors.New("changed decision request")
 	}
 	response := filepath.Join(dir, "response.json")
 	if _, err := os.Lstat(response); !os.IsNotExist(err) {
-		return errors.New("decision response already present or inaccessible")
+		return nil, errors.New("decision response already present or inaccessible")
 	}
 	if err := writeDecision(filepath.Join(dir, "dispatch.json"), map[string]string{"request_sha256": hash}); err != nil {
-		return err
+		return nil, err
 	}
 	result, err := call(ctx, path, hash)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	return writeDecision(response, result)
+	return result, nil
 }

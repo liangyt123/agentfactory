@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -131,6 +133,89 @@ func isolatedTemplateReview(p *decisionProvider) bool {
 	return isolatedReviewNetwork()
 }
 
+// The pull worker never sees the independent provider or its submission lane.
+type candidateReviewerKey struct{}
+
+type candidateReviewer struct {
+	Author, Review *decisionProvider
+	RunChallenge   string
+}
+
+func freshReviewChallenge() (string, error) {
+	var nonce [24]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(nonce[:]), nil
+}
+
+func splitCandidateReview(ctx context.Context) *candidateReviewer {
+	q, _ := ctx.Value(candidateReviewerKey{}).(*candidateReviewer)
+	return q
+}
+func candidateReviewProvider(ctx context.Context, author *decisionProvider) (*decisionProvider, error) {
+	q := splitCandidateReview(ctx)
+	if q == nil {
+		return author, nil
+	}
+	if q.Author != author || q.Review == nil || q.Review == author || author == nil || !author.agentPull || author.bridge != nil ||
+		!q.Review.reviewOnly || !isolatedTemplateReview(q.Review) || !q.Review.bridge.supportsMixedMedia {
+		return nil, fmt.Errorf("%w: independent AV bridge unavailable or not separate from the planning agent", errReferencePreflight)
+	}
+	return q.Review, nil
+}
+
+func reviewBridgeOnly(p *decisionProvider, purpose string, media []decisionMedia) bool {
+	if p == nil || !p.reviewOnly || p.agentPull || p.replay != nil || p.bridge == nil || !p.bridge.privateTemplateReview || !p.bridge.supportsVideo ||
+		!p.bridge.supportsMixedMedia || p.bridge.review == nil || len(media) == 0 {
+		return false
+	}
+	switch purpose {
+	case "scene-visual-full-story", "scene-visual-full-story-holdout", "scene-visual-review", "scene-visual-holdout":
+		return true
+	}
+	return false
+}
+
+func setupCandidateReviewer(ctx context.Context, author *decisionProvider, config string) (context.Context, func() error, error) {
+	if author == nil || !author.agentPull || author.bridge != nil || author.replay != nil || !filepath.IsAbs(config) || runtimeRelease(ctx) == nil ||
+		!isolatedReviewNetwork() {
+		return ctx, nil, fmt.Errorf("%w: split candidate requires a separately configured local AV review bridge in a verified isolated namespace", errReferencePreflight)
+	}
+	p, err := newDecisionProvider("external", author.wait)
+	if err != nil {
+		return ctx, nil, err
+	}
+	p.reviewOnly = true
+	closeBridge, err := connectDecisionBridge(ctx, config, p)
+	if err != nil {
+		return ctx, nil, fmt.Errorf("%w: %v", errReferencePreflight, err)
+	}
+	challenge, err := freshReviewChallenge()
+	if err != nil {
+		_ = closeBridge()
+		return ctx, nil, err
+	}
+	next := context.WithValue(ctx, candidateReviewerKey{}, &candidateReviewer{Author: author, Review: p, RunChallenge: challenge})
+	if _, err = candidateReviewProvider(next, author); err != nil {
+		_ = closeBridge()
+		return ctx, nil, err
+	}
+	return next, closeBridge, nil
+}
+
+func bindCandidateReviewer(ctx context.Context, root string) error {
+	q := splitCandidateReview(ctx)
+	if q == nil {
+		return nil
+	}
+	branch := filepath.Join(root, "independent-review")
+	if err := os.Mkdir(branch, 0700); err != nil {
+		return err
+	}
+	return q.Review.bind(branch)
+}
+
 var errReferencePreflight = errors.New("private automatic template review unavailable")
 
 func preflightReferenceReview(ctx context.Context, p *decisionProvider) error {
@@ -138,7 +223,11 @@ func preflightReferenceReview(ctx context.Context, p *decisionProvider) error {
 	if r == nil {
 		return fmt.Errorf("%w: no closed selected template", errReferencePreflight)
 	}
-	if localAesthetic(ctx) == nil && !isolatedTemplateReview(p) {
+	review, err := candidateReviewProvider(ctx, p)
+	if err != nil {
+		return err
+	}
+	if localAesthetic(ctx) == nil && !isolatedTemplateReview(review) {
 		return fmt.Errorf("%w: no approved isolated local continuous AV comparator; no candidate created", errReferencePreflight)
 	}
 	if _, _, err := privateReferenceWitnesses(r.active, os.Getenv("AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY")); err != nil {

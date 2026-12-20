@@ -36,6 +36,7 @@ type decisionProvider struct {
 	agentPull              bool
 	noNewDecisions         bool
 	paragraphSkill         string
+	reviewOnly             bool
 	paragraphSkillAccepted atomic.Bool
 }
 
@@ -71,6 +72,9 @@ func (p *decisionProvider) identity() string {
 
 func (p *decisionProvider) bind(root string) error {
 	if prior := os.Getenv("AF_DECISION_REPLAY_ROOT"); prior != "" {
+		if p.reviewOnly {
+			return errors.New("independent review cannot replay earlier decisions")
+		}
 		if p.kind != "external" || p.bridge == nil {
 			return errors.New("AF_DECISION_REPLAY_ROOT requires an automatic external decision bridge")
 		}
@@ -94,6 +98,7 @@ func (p *decisionProvider) bind(root string) error {
 }
 
 type decisionRequest struct {
+	ReviewChallenge     string                       `json:"independent_review_challenge,omitempty"`
 	Schema              string                       `json:"schema"`
 	ID                  string                       `json:"id"`
 	Purpose             string                       `json:"purpose"`
@@ -130,7 +135,14 @@ func decodeDecision(raw []byte, out any) error {
 // are private, and a fresh ID is used even for an identical prompt.
 func writeDecision(path string, value any) error {
 	raw, err := json.MarshalIndent(value, "", "  ")
-	if err != nil || len(raw) > decisionLimit {
+	if err != nil {
+		return errors.New("decision packet exceeds bounds")
+	}
+	return writeDecisionBytes(path, raw)
+}
+
+func writeDecisionBytes(path string, raw []byte) error {
+	if len(raw) == 0 || len(raw) > decisionLimit {
 		return errors.New("decision packet exceeds bounds")
 	}
 	// A previous process can die before linking. Unique temporaries avoid
@@ -206,6 +218,9 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 	if p.noNewDecisions {
 		return out, fmt.Errorf("verified project is not complete without new automatic decision %s; no manual handoff was created", purpose)
 	}
+	if p.reviewOnly && !reviewBridgeOnly(p, purpose, media) {
+		return out, errors.New("independent challenge cannot be issued through a production or unsupported review route")
+	}
 	if p.bridge != nil {
 		hasAudio, hasVisual := false, false
 		for _, item := range media {
@@ -237,6 +252,14 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 		return out, err
 	}
 	packet := withOutputSpecification[T](decisionRequest{Schema: "agentfactory.external-decision-request/v1", ID: id, Purpose: purpose, Prompt: prompt, Attachments: attachments})
+	if p.reviewOnly {
+
+		challenge, err := freshReviewChallenge()
+		if err != nil {
+			return out, err
+		}
+		packet.ReviewChallenge = challenge
+	}
 	packet, err = enrichDecisionRequest(ctx, packet, specs...)
 	if err != nil {
 		return out, err
@@ -296,7 +319,22 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 	if replayed {
 		observeDirectorReplay(ctx)
 	}
-	if !replayed && p.bridge != nil {
+	var bridgeReply []byte
+	if p.reviewOnly {
+		result, err := p.bridge.requestResponse(ctx, request, hash, attachments)
+		if err != nil {
+			return out, err
+		}
+		if len(result) == 0 || len(result) > decisionLimit {
+			return out, errors.New("independent reviewer returned no bounded response")
+		}
+		// Audit the actual transport return, but never source an approval from
+		// the producer-visible decision files.
+		bridgeReply = append([]byte(nil), result...)
+		if err := writeDecisionBytes(filepath.Join(dir, "bridge-reply.json"), bridgeReply); err != nil {
+			return out, err
+		}
+	} else if !replayed && p.bridge != nil {
 		if err := p.bridge.dispatch(ctx, request, hash, attachments); err != nil {
 			return out, err
 		}
@@ -308,7 +346,11 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 			fmt.Fprintf(os.Stderr, "External decision stopped: id=%s purpose=%s elapsed=%s reason=%s\n", id, purpose, time.Since(waitStarted).Round(time.Second), err)
 			return out, fmt.Errorf("external decision pending at %s: %w", request, err)
 		}
-		raw, err := readDecision(response)
+		raw := bridgeReply
+		var err error
+		if !p.reviewOnly {
+			raw, err = readDecision(response)
+		}
 		if err == nil {
 			var envelope decisionResponse
 			if err := decodeDecision(raw, &envelope); err != nil {
@@ -361,6 +403,9 @@ func externalMediaDecisionAttempt[T any](ctx context.Context, p *decisionProvide
 				return externalMediaDecisionAttempt(ctx, p, purpose, decisionRepairPrompt(prompt), media, validate, repairContext, receipt, specs...)
 			}
 			scope := "validated response contract, not authenticated model identity"
+			if p.reviewOnly {
+				scope = "fresh response directly from configured independent review bridge; no file submission or replay"
+			}
 			if replayed {
 				scope = "replayed response contract, not fresh independent review or authenticated model identity"
 			}

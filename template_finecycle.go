@@ -380,7 +380,11 @@ func runTemplateFineCycle(ctx context.Context, store artifact.Store, resources p
 		// erase diagnostic evidence.
 		fmt.Fprintln(os.Stderr, "Video screen artifact:", screenRef.SHA256)
 		var screenReview *artifact.Ref
-		reviewRef, screenReviewErr := reviewScreenSamples(ctx, store, resources.TemplateModel, record.Plan, screen, screenRef)
+		screenProvider, err := candidateReviewProvider(ctx, resources.TemplateModel)
+		if err != nil {
+			return v, err
+		}
+		reviewRef, screenReviewErr := reviewScreenSamples(ctx, store, screenProvider, record.Plan, screen, screenRef)
 		if screenReviewErr != nil {
 			unknownRef, saveErr := saveJSON(ctx, store, map[string]any{"schema": "agentfactory.video-screen-review-unavailable/v1", "screen": screenRef, "status": "uncertain", "reason": screenReviewErr.Error()})
 			if saveErr != nil {

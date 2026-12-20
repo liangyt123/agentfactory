@@ -44,6 +44,9 @@ func runDecisionSubmit(args []string, input io.Reader) error {
 	if req.Schema != "agentfactory.external-decision-request/v1" || req.ID != filepath.Base(filepath.Dir(*requestPath)) || req.Purpose == "" {
 		return errors.New("invalid issued decision request")
 	}
+	if req.ReviewChallenge != "" {
+		return errors.New("independent reviewer response must come directly from its configured bridge; file submission forbidden")
+	}
 	payload, err := io.ReadAll(io.LimitReader(input, decisionLimit+1))
 	if err != nil {
 		return err

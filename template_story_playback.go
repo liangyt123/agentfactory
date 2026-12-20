@@ -102,6 +102,10 @@ func reviewSpokenStory(ctx context.Context, store artifact.Store, p *decisionPro
 		media = append(media, witnesses...)
 		spec.RequiredInputFields = append(spec.RequiredInputFields, "selected_reference")
 		fields["selected_reference"] = map[string]any{"manifest": baseline, "manifest_sha256": baseline.Digest(), "required_dimensions": storyplayback.Dimensions(), "measured_rule": runtimeRelease(ctx).active.rule.Rule}
+		if splitCandidateReview(ctx) != nil {
+			fields["frozen_release_sha256"] = runtimeRelease(ctx).pin
+		}
+
 	}
 	input, err := decisionInput(fields, spec)
 	if err != nil {

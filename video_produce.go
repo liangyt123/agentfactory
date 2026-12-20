@@ -312,6 +312,7 @@ func runVideoProduce(args []string) (retErr error) {
 	projectVersion := fs.String("project", "", "pinned SQLite YAML video project name@version")
 	projectSHA := fs.String("project-sha256", "", "expected exact YAML body digest of the registered project")
 	projectPreview := fs.Bool("project-preview-only", false, "validate and compile the source-bound project; no video encoding")
+	independentMCP := fs.String("independent-review-mcp", "", "private reviewed candidate: isolated A/V-only MCP reviewer, separate from agent-pull planning")
 	privateCandidate := fs.Bool("private-candidate", false, "render a private MP4 after full evidence and storyboard validation, never publish")
 	ledgerContinuity := fs.Bool("private-ledger-continuity", false, "preserve the full presenter camera through verified private spoken tables")
 	privatePlanOnly := fs.Bool("private-candidate-plan-only", false, "save a validated private storyboard checkpoint before rendering")
@@ -651,6 +652,10 @@ func runVideoProduce(args []string) (retErr error) {
 		os.Getenv("AF_DECISION_REPLAY_ROOT") != "") {
 		return errors.New("agent-pull requires autonomous external decisions without an MCP bridge, replay, or external asset provider")
 	}
+	if *independentMCP != "" && (!*agentPull || !*execute || !sourceOnly || !*directorSkill || *templateRule == "" || *releaseSHA == "" ||
+		*privateCandidate || *projectPreview || *reviewRenderPath != "" || *replicaComparison != "" || os.Getenv("AF_LOCAL_AESTHETIC_MODEL") != "") {
+		return fmt.Errorf("%w: split candidate requires frozen-rule agent-pull production, independent AV only, no old render reuse or competing reviewer", errReferencePreflight)
+	}
 	if *checkReady && (!*agentPull || *templateRule == "") {
 		return errors.New("check-ready requires an executable fixed-rule -agent-pull order")
 	}
@@ -859,7 +864,20 @@ func runVideoProduce(args []string) (retErr error) {
 	if *authorProject != "" || projectRaw != nil {
 		ctx = videoProjectContext(ctx, targetDB)
 	}
+	if *independentMCP != "" {
+		var stop func() error
+		ctx, stop, err = setupCandidateReviewer(ctx, retakeModel, *independentMCP)
+		if err != nil {
+			return err
+		}
+		defer stop()
+	}
 	if *checkReady {
+		if *independentMCP != "" {
+			if err := preflightReferenceReview(ctx, retakeModel); err != nil {
+				return err
+			}
+		}
 		if err := verifyLocalRenderRuntime(ctx, py); err != nil {
 			return err
 		}
@@ -896,6 +914,9 @@ func runVideoProduce(args []string) (retErr error) {
 		if err := retakeModel.bind(root); err != nil {
 			return err
 		}
+	}
+	if err := bindCandidateReviewer(ctx, root); err != nil {
+		return err
 	}
 	if recoveryEnabled {
 		// Record the parent before any stage can write output that depends on
@@ -2077,6 +2098,10 @@ func runVideoProduce(args []string) (retErr error) {
 			"schema": "agentfactory.template-finecut-cycle/v1", "initial": initial, "profile": *resources.TemplateProfile,
 			"decision_provider": retakeModel.identity(), "repairs": *fineRepairs, "caption_policy": captionAutomationSchema,
 		}
+		if q := splitCandidateReview(ctx); q != nil {
+			fineIdentity["independent_review_config_sha256"] = q.Review.bridge.configDigest
+			fineIdentity["independent_review_run_challenge"] = q.RunChallenge
+		}
 		if resources.TemplateRule != nil {
 			fineIdentity["template_rule"] = resources.TemplateRule
 		}
@@ -2351,6 +2376,14 @@ func runVideoProduce(args []string) (retErr error) {
 			return err
 		}
 		report.FrameProof = &ref
+	}
+	if splitCandidateReview(ctx) != nil {
+		dest := filepath.Join(root, "independently-reviewed-candidate.mp4")
+		if err := copyAcceptedVideoVerified(video, dest, render.Receipt.VideoSHA256); err != nil {
+			return err
+		}
+		report.Candidate, report.Stage, report.Status = dest, "complete", "independently_reviewed_private_candidate_not_for_delivery"
+		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	dest := filepath.Join(root, "final.mp4")
 	if err := copyAcceptedVideoVerified(video, dest, render.Receipt.VideoSHA256); err != nil {
