@@ -89,7 +89,7 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	if !e.configured(r.Kind) {
 		return empty, blocked("engine_unavailable")
 	}
-	if _, err := os.Lstat(r.OutputDir); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(r.OutputDir); !privateSerial && !errors.Is(err, os.ErrNotExist) {
 		return empty, blocked("output_conflict")
 	}
 	if r.Kind == "render" && (!hashPattern.MatchString(r.RuleSHA256) || !hashPattern.MatchString(r.SkillSHA256)) {
@@ -201,14 +201,29 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	if err != nil {
 		return empty, blocked("frame_contract_unavailable")
 	}
-	args := append([]string{"video-produce", "-frozen-template-sha256", fp.Pin, "-expected-template-rule-sha256", v.Digest, "-source", r.SourcePath, "-output", r.OutputDir,
+	output := r.OutputDir
+	var serial serialAttempt
+	if privateSerial {
+		serial, err = selectSerialAttempt(ctx, r)
+		if err != nil {
+			return empty, err
+		}
+		output = serial.output
+	}
+	args := append([]string{"video-produce", "-frozen-template-sha256", fp.Pin, "-expected-template-rule-sha256", v.Digest, "-source", r.SourcePath, "-output", output,
 		"-template-rule", r.Selection, "-template-rule-db", rules, "-model-dir", e.model, "-python", e.python,
 		"-execute", "-cuts", "autonomous", "-layout", "explain-semantic", "-director-skill"}, hf...)
 	if locked != nil {
 		args = append(args, "-frame-acceptance", spec, "-frame-acceptance-sha256", locked.Digest())
 	}
-	if err = e.run(ctx, r.Workspace, r.OutputDir, args, stage); err != nil {
-		return empty, err
+	if serial.prior != "" {
+		args = append(args, "-resume-from", serial.prior)
+	}
+	args = append(args, serial.assetArgs...)
+	if !serial.finished {
+		if err = e.run(ctx, r.Workspace, output, args, stage); err != nil {
+			return empty, err
+		}
 	}
 	if err = stage("verify"); err != nil {
 		return empty, err
@@ -216,18 +231,18 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	film := "final.mp4"
 	if privateSerial {
 		film = privateReviewedFilm
-		result.FinalSHA256, err = verifyBoundFilm(ctx, store, r.OutputDir, v, r.SourceSHA256, "", film, &result.Playback, fp)
+		result.FinalSHA256, err = verifyBoundFilm(ctx, store, output, v, r.SourceSHA256, "", film, &result.Playback, fp)
 	} else {
 		result.FinalSHA256, err = verifyFinalBound(ctx, store, r.OutputDir, v, "", "", &result.Playback, fp)
 	}
 	if err != nil {
-		if privateSerial && waitsForLocalAssets(r.OutputDir, r.SourceSHA256) {
+		if privateSerial && waitsForLocalAssets(output, r.SourceSHA256) {
 			return empty, blocked("waiting_assets")
 		}
 		return empty, blocked("quality_not_accepted")
 	}
 	if locked != nil {
-		proof, err := locked.Verify(ctx, filepath.Join(r.OutputDir, film))
+		proof, err := locked.Verify(ctx, filepath.Join(output, film))
 		if err != nil || !proof.Passed || proof.Video != result.FinalSHA256 {
 			return empty, blocked("frame_contract_failed")
 		}
@@ -235,8 +250,14 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	if privateSerial {
 		// The existing Studio download endpoint is owner-bound, verifies the
 		// digest and receipt again, and never publishes a candidate publicly.
-		if err := os.Link(filepath.Join(r.OutputDir, film), filepath.Join(r.OutputDir, "final.mp4")); err != nil {
-			return empty, blocked("storage_unavailable")
+		target := filepath.Join(r.OutputDir, "final.mp4")
+		if err := os.Link(filepath.Join(output, film), target); err != nil {
+			if !errors.Is(err, os.ErrExist) {
+				return empty, blocked("storage_unavailable")
+			}
+			if sha, err := fileSHA(ctx, target); err != nil || sha != result.FinalSHA256 {
+				return empty, blocked("quality_not_accepted")
+			}
 		}
 	}
 	return result, nil
@@ -251,8 +272,11 @@ func waitsForLocalAssets(output, source string) bool {
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, receiptLimit+1))
 	var r finalReport
-	return err == nil && len(b) <= receiptLimit && json.Unmarshal(b, &r) == nil &&
-		r.Schema == "agentfactory.local-video-run/v1" && r.SourceSHA256 == source &&
+	return err == nil && len(b) <= receiptLimit && json.Unmarshal(b, &r) == nil && isAssetWait(r, source)
+}
+
+func isAssetWait(r finalReport, source string) bool {
+	return r.Schema == "agentfactory.local-video-run/v1" && r.SourceSHA256 == source &&
 		r.Status == "waiting_for_editorial_assets" && r.Stage == "prepare_assets_wait" &&
 		r.Final == "" && r.Candidate == "" && r.Failure == ""
 }
@@ -530,6 +554,9 @@ func (e engine) runOutput(ctx context.Context, dir, out string, args []string, s
 	// Inherit operator configuration only. Developer replay controls are never
 	// accepted as substitutes for the live decision provider in Studio.
 	cmd := exec.CommandContext(ctx, e.cli, args...)
+	if e.privateSerial && args[0] == "video-produce" {
+		bindSerialProcessLifetime(cmd)
+	}
 	cmd.Dir = dir
 	cmd.WaitDelay = 3 * time.Second
 	for _, v := range os.Environ() {
@@ -610,6 +637,8 @@ func (p *progressWriter) parse(line string) {
 		customer = "transcribe"
 	case "template_scene_planning", "template_skill_discovery", "caption_text_preflight", "caption_focused_resolution", "caption_hypothesis_alignment", "caption_review_pending":
 		customer = "direct"
+	case "prepare_assets_wait":
+		customer = "assets"
 	case "production_dag", "template_finecut_cycle":
 		customer = "render"
 	case "independent_verification", "template_quality_review":

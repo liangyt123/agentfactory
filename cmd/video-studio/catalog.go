@@ -19,6 +19,7 @@ import (
 	"github.com/liangyt123/stepharbor/plugins/codec/record"
 	gormqueue "github.com/liangyt123/stepharbor/plugins/storage/gorm"
 	"github.com/liangyt123/stepharbor/plugins/storage/sqlite"
+	"github.com/liangyt123/stepharbor/src/recovery"
 	"github.com/liangyt123/stepharbor/src/worker"
 	"gorm.io/gorm"
 	_ "modernc.org/sqlite"
@@ -40,6 +41,11 @@ type studio struct {
 var digestRE = regexp.MustCompile("^[a-f0-9]{64}$")
 var idRE = regexp.MustCompile("^[a-f0-9]{32}$")
 var selectionRE = regexp.MustCompile("^tmpl_[a-f0-9]{32}@[1-9][0-9]{0,15}$")
+
+func privateSerialEngine(engine studioengine.Engine) bool {
+	e, ok := engine.(interface{ PrivateSerial() bool })
+	return ok && e.PrivateSerial()
+}
 
 func openStudio(ctx context.Context, root string, engine studioengine.Engine) (*studio, error) {
 	root, err := filepath.Abs(root)
@@ -87,6 +93,18 @@ func openStudio(ctx context.Context, root string, engine studioengine.Engine) (*
 		ConfigureWorker: func(_ stepharbor.WorkerInfo, c *worker.Config) error {
 			c.Timeout = 2 * time.Hour
 			c.Lease = time.Minute
+			if privateSerialEngine(engine) {
+				c.Recovery = recovery.Policy{MaxAttempts: 128, MaxDelay: 15 * time.Second,
+					Delay: func(attempt int, err error) time.Duration {
+						if studioengine.IsWaitingForLocalAssets(err) {
+							return min(time.Duration(attempt)*time.Second, 15*time.Second)
+						}
+						if attempt < 3 {
+							return time.Duration(attempt) * time.Second
+						}
+						return 0
+					}}
+			}
 			return nil
 		},
 	})
@@ -197,25 +215,29 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 		return "", errors.New("invalid work item")
 	}
 	var owner, status string
+	var created int64
 	var req studioengine.Request
-	err := s.db.QueryRowContext(ctx, `SELECT p.owner,j.status,p.kind,p.selection,p.source_sha,
+	err := s.db.QueryRowContext(ctx, `SELECT p.owner,j.status,p.kind,p.selection,p.source_sha,p.created,
  COALESCE(v.rule_sha,''),COALESCE(v.skill_sha,'')
  FROM studio_projects p JOIN studio_jobs j ON j.project_id=p.id
  LEFT JOIN studio_versions v ON p.kind='render' AND v.owner=p.owner AND v.selection=p.selection
- WHERE p.id=?`, id).Scan(&owner, &status, &req.Kind, &req.Selection, &req.SourceSHA256, &req.RuleSHA256, &req.SkillSHA256)
+ WHERE p.id=?`, id).Scan(&owner, &status, &req.Kind, &req.Selection, &req.SourceSHA256, &created, &req.RuleSHA256, &req.SkillSHA256)
 	if err != nil {
 		return "", err
 	}
+	serial := req.Kind == "render" && privateSerialEngine(s.engine)
 	switch status {
 	case "queued":
 	case "running":
-		// A previous process may have produced external effects. Preserve its files;
-		// do not re-issue an indeterminate production run as a new task.
-		return s.stop(id, "blocked", "interrupted")
+		if !serial {
+			return s.stop(id, "blocked", "interrupted")
+		}
+		// The worker has reclaimed this same order. The serial engine
+		// alone may use verified, non-overwriting recovery checkpoints.
 	default:
 		return status, nil
 	}
-	change, err := s.db.ExecContext(ctx, "UPDATE studio_jobs SET status='running',stage='inspect',updated=? WHERE project_id=? AND status='queued'", time.Now().UnixMilli(), id)
+	change, err := s.db.ExecContext(ctx, "UPDATE studio_jobs SET status='running',stage='inspect',reason='',updated=? WHERE project_id=? AND status=?", time.Now().UnixMilli(), id, status)
 	if err != nil {
 		return "", err
 	}
@@ -247,9 +269,25 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 		return nil
 	})
 	if ctx.Err() != nil {
+		if serial {
+			return "", ctx.Err()
+		}
 		return s.stop(id, "blocked", "interrupted")
 	}
 	if err != nil {
+		if serial && studioengine.IsWaitingForLocalAssets(err) {
+			if time.Since(time.UnixMilli(created)) >= 30*time.Minute {
+				return s.stop(id, "blocked", "waiting_assets_budget_exhausted")
+			}
+			changed, updateErr := s.db.ExecContext(ctx, "UPDATE studio_jobs SET status='queued',stage='assets',reason='waiting_assets',updated=? WHERE project_id=? AND status='running'", time.Now().UnixMilli(), id)
+			if updateErr != nil {
+				return "", updateErr
+			}
+			if n, _ := changed.RowsAffected(); n != 1 {
+				return "", recovery.Permanent(errors.New("work no longer active"))
+			}
+			return "", err // existing worker releases the slot and retries the same ID
+		}
 		var b *studioengine.Blocked
 		if errors.As(err, &b) {
 			return s.stop(id, "blocked", b.Code)

@@ -68,9 +68,9 @@ func TestSceneEffectsActualHyperFrames(t *testing.T) {
 		t.Fatal("typed infographic did not reach the pinned HyperFrames project", err)
 	}
 	final := filepath.Join(project, "final.mp4")
-	pixel := func(sec, crop string) []byte {
+	pixel := func(film, sec, crop string) []byte {
 		t.Helper()
-		cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-ss", sec, "-i", final, "-frames:v", "1", "-vf", crop+",scale=1:1,format=rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1")
+		cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-ss", sec, "-i", film, "-frames:v", "1", "-vf", crop+",scale=1:1,format=rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1")
 		raw, err := cmd.Output()
 		if err != nil || len(raw) != 3 {
 			t.Fatal(raw, err)
@@ -78,8 +78,24 @@ func TestSceneEffectsActualHyperFrames(t *testing.T) {
 		return raw
 	}
 	red := func(b []byte) bool { return b[0] > 180 && b[1] < 90 && b[2] < 90 }
-	if !red(pixel("0.3", "crop=4:4:108:158")) || !red(pixel("3.1", "crop=4:4:408:158")) || red(pixel("3.1", "crop=4:4:108:158")) {
+	checkMotion := func(film string) bool {
+		return red(pixel(film, "0.3", "crop=4:4:108:158")) &&
+			red(pixel(film, "3.1", "crop=4:4:408:158")) && !red(pixel(film, "3.1", "crop=4:4:108:158"))
+	}
+	if !checkMotion(final) {
 		t.Fatal("actual independently animated object did not move as compiled")
+	}
+	// Compile and really encode the same synthetic input with the required
+	// motion omitted. Movie validity and sound alone do not satisfy the
+	// predeclared pixel witness. This is not an aesthetic or LLM verdict.
+	plan.SceneProgram.Scenes[0].Layers[0].Keyframes = nil
+	missing := filepath.Join(root, "missing-motion")
+	missingReceipt, err := RenderHyperFrames(ctx, HyperFrames{Executable: node, Entry: entry}, FFmpegToolchain{}, plan, source, missing)
+	if err != nil || missingReceipt.VideoFrames != frames {
+		t.Fatalf("missing-motion control did not render: %v", err)
+	}
+	if checkMotion(filepath.Join(missing, "final.mp4")) {
+		t.Fatal("missing required [9,94) frame motion escaped the decoded witness")
 	}
 	rms := func(path string) float64 {
 		t.Helper()

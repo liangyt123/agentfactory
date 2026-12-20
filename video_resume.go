@@ -30,7 +30,7 @@ type videoResumeIdentity struct {
 }
 
 type videoResumeSelection struct {
-	Root, ASRPlan, Roughcut, TemplateProfile, FinePlan string
+	Root, ASRPlan, OriginalASR, Roughcut, TemplateProfile, FinePlan string
 }
 
 type videoTemplateCheckpoint struct {
@@ -88,6 +88,14 @@ func selectVideoResume(prior, output string) (videoResumeSelection, error) {
 			break
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return videoResumeSelection{}, fmt.Errorf("invalid video checkpoint %s: %w", item.name, err)
+		}
+	}
+	if out.Roughcut == "" && out.ASRPlan == "" {
+		path := filepath.Join(resolved, originalASRRefFile)
+		if _, err := readVideoResumeFile(path); err == nil {
+			out.OriginalASR = path
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return videoResumeSelection{}, fmt.Errorf("invalid single-pass ASR checkpoint: %w", err)
 		}
 	}
 	for _, name := range []string{videoResumeTemplateProfileFile, videoResumeTemplateMotionFile, videoResumeTemplateVisualFile, videoResumeTemplateMeasuredFile} {

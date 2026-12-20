@@ -378,6 +378,73 @@ func TestStudioPrivateSerialMissingReviewerCannotOpenFilm(t *testing.T) {
 	c.get("/api/jobs/"+id+"/film", 404)
 }
 
+type studioAssetWaitFixture struct {
+	signedTestEngine
+	callsToRender atomic.Int32
+	supplied      chan struct{}
+}
+
+func (e *studioAssetWaitFixture) PrivateSerial() bool { return true }
+
+func (e *studioAssetWaitFixture) Run(ctx context.Context, request studioengine.Request, stage func(string) error) (studioengine.Result, error) {
+	if request.Kind == "render" {
+		if e.callsToRender.Add(1) == 1 {
+			if err := stage("assets"); err != nil {
+				return studioengine.Result{}, err
+			}
+			return studioengine.Result{}, &studioengine.Blocked{Code: "waiting_assets"}
+		}
+		select {
+		case <-e.supplied:
+		case <-ctx.Done():
+			return studioengine.Result{}, ctx.Err()
+		}
+	}
+	return e.signedTestEngine.Run(ctx, request, stage)
+}
+
+func TestStudioAssetWaitRetriesSameOrderAndDoesNotOpenEarly(t *testing.T) {
+	fixture := &studioAssetWaitFixture{supplied: make(chan struct{})}
+	_, c, closeServer := setup(t, filepath.Join(t.TempDir(), "store"), fixture)
+	released := false
+	defer func() {
+		if !released {
+			close(fixture.supplied)
+		}
+		closeServer()
+	}()
+	c.get("/api/state", 200)
+	template := c.wait(c.post(movie(t), randomHex(16), "", 202), "ready")
+	key, source := randomHex(16), coloredMovie(t, "red")
+	id := c.post(source, key, template.Selection, 202)
+	until := time.Now().Add(3 * time.Second)
+	for {
+		var events []struct{ Status, Stage string }
+		if err := json.Unmarshal(c.get("/api/jobs/"+id+"/events", 200), &events); err != nil {
+			t.Fatal(err)
+		}
+		sawWait := false
+		for _, event := range events {
+			sawWait = sawWait || (event.Status == "queued" && event.Stage == "assets")
+		}
+		if sawWait {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("no durable asset wait event")
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	c.get("/api/jobs/"+id+"/film", 404)
+	close(fixture.supplied)
+	released = true
+	c.wait(id, "completed")
+	if fixture.callsToRender.Load() != 2 || c.post(source, key, template.Selection, 202) != id {
+		t.Fatal("resume did not use one existing order")
+	}
+	c.get("/api/jobs/"+id+"/film", 200) // fixture acceptance, not an actual AV verdict
+}
+
 func TestStudioRealEngineUnavailableAndBadInput(t *testing.T) {
 	t.Setenv("AF_STUDIO_CLI", "")
 	s, c, close1 := setup(t, filepath.Join(t.TempDir(), "store"), studioengine.New())

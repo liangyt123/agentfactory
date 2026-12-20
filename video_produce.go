@@ -561,7 +561,9 @@ func runVideoProduce(args []string) (retErr error) {
 		} else if reuseEditing == "" {
 			reuseEditing = resume.FinePlan
 		}
-		if *directorSkill && (resume.Roughcut == "" && ((!*privateCandidate && *independentMCP == "") || resume.ASRPlan == "") || filepath.Base(resume.TemplateProfile) != videoResumeTemplateProfileFile ||
+		hasPrivateSpeechCheckpoint := (*privateCandidate || *independentMCP != "") && resume.ASRPlan != "" ||
+			*independentMCP != "" && resume.OriginalASR != ""
+		if *directorSkill && (resume.Roughcut == "" && !hasPrivateSpeechCheckpoint || filepath.Base(resume.TemplateProfile) != videoResumeTemplateProfileFile ||
 			*allowUnverifiedASRCandidate) {
 			return errors.New("director Skill resume requires completed fixed-rule and reviewed roughcut checkpoints; publication gates cannot be skipped")
 		}
@@ -1208,6 +1210,16 @@ func runVideoProduce(args []string) (retErr error) {
 				if err != nil {
 					return err
 				}
+			} else if *independentMCP != "" && resume.OriginalASR != "" {
+				priorRef, err := parseRecipeArtifactRef(resume.OriginalASR)
+				if err != nil || priorRef == nil {
+					return errors.New("invalid prior single-pass original ASR checkpoint")
+				}
+				ref = *priorRef
+				speech, err = artifact.ReadJSON[videoingest.Speech](ctx, store, ref, maxArtifact)
+				if err != nil || videoingest.ValidateSpeech(speech, identity) != nil {
+					return errors.New("single-pass original ASR evidence no longer verifies")
+				}
 			} else {
 				var err error
 				ref, speech, err = localVideoASR(ctx, store, py, absModel, absSource, root, "original", *language)
@@ -1528,7 +1540,7 @@ func runVideoProduce(args []string) (retErr error) {
 	var workflowDatabase string
 	if hasTemplate {
 		ledgerRoot := resume.Root
-		if priorAssetWait == nil && !localCandidateResume && (retakeModel.bridge == nil || reuseEditing != "" || *directorSkill) {
+		if splitCandidateReview(ctx) == nil && priorAssetWait == nil && !localCandidateResume && (retakeModel.bridge == nil || reuseEditing != "" || *directorSkill) {
 			ledgerRoot = ""
 		}
 		workflowDatabase, err = videoWorkflowDatabase(root, ledgerRoot)

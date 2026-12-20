@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/liangyt123/agentfactory/finevisual"
+	"github.com/liangyt123/agentfactory/internal/frameproof"
 	"github.com/liangyt123/agentfactory/videoingest"
 )
 
@@ -100,5 +101,33 @@ func TestFixedSceneReviewPreservesScopedStillAndWAVFallback(t *testing.T) {
 	limitFixedSceneReviewEvidence(items, scenes, false)
 	if items[1].Motion != "repair" {
 		t.Fatal("an observed editor rejection became an unadjudicated fallback")
+	}
+}
+
+func TestMissingRequiredMotionTargetsOnlyAffectedScene(t *testing.T) {
+	p := videoingest.SceneProgram{Scenes: []videoingest.Scene{
+		{StartFrame: 0, EndFrame: 60},
+		{StartFrame: 60, EndFrame: 120},
+		{StartFrame: 120, EndFrame: 180},
+	}}
+	ref := finevisual.Rhythm{SourceSHA: strings.Repeat("f", 64), Samples: 100, LowPermille: 100, LongestLowMS: 250}
+	a := templateFineAttempt{Rhythm: ref, Visual: finevisual.Report{Passed: true}, Editorial: []sceneVisualVerdict{
+		cadencePassSceneFixture(), cadencePassSceneFixture(), cadencePassSceneFixture(),
+	}}
+	for i := range a.Editorial {
+		a.Editorial[i].Scene = i
+	}
+	a.Editorial[1].Motion = "repair"
+	a.Editorial[1].Reason = "The timed reveal at frames 70–81 never moved in the actual scene."
+	a.Frames = &frameproof.Report{Cases: []frameproof.Observation{
+		{ID: "reveal_motion", Start: 70, End: 82, Passed: false},
+	}}
+	// The independent frame failure is sufficient to enter the bounded
+	// fix path, not a model capability test or proof that it did the repair.
+	if got := templateRepairTargets(p, a, ref, cadenceDiagnostic); len(got) != 1 || !got[1] {
+		t.Fatalf("motion defect should revise only its affected scene: %v", got)
+	}
+	if cases, _ := a.screenCases(ref, len(p.Scenes), cadenceDiagnostic); cases[2].Passed {
+		t.Fatal("required motion defect passed the editorial gate before repair")
 	}
 }
