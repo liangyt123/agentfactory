@@ -1,0 +1,33 @@
+schema: agentfactory.whole-film-style-regressions/v1
+scope: synthetic_constraints_not_creator_footage
+cases:
+  - id: same_style_across_early_middle_late
+    change: none
+    expected: pass
+  - id: missing_beats_after_opening
+    change: omit_middle
+    expected: film_coverage_gap_overlap_or_duplicate
+  - id: late_parallel_changed_staging_for_same_role
+    change: unrelated_family
+    expected: film_same_role_style_drift
+  - id: same_scene_parallel_two_marks_in_wrong_order
+    change: reverse_parallel_reveals
+    expected: film_invalid_reveal_order
+  - id: causal_effect_after_unrelated_backdrop
+    change: shortened_causal_stage
+    expected: film_shared_scene_must_cover_beat
+  - id: causal_words_only_missing_second_stage
+    change: omit_causal_reveal
+    expected: film_relationship_requires_ordered_evidence_in_shared_scene
+  - id: crown_cropped_on_return_without_witness
+    change: omit_crown_visibility
+    expected: film_presenter_return_requires_crown_and_gesture_guards
+  - id: known_distracting_hand_motion_guard_missing
+    change: shorten_gesture_guard
+    expected: film_return_guard_must_cover_return
+  - id: reference_file_from_unrelated_template_or_role
+    change: wrong_reference
+    expected: film_reference_witness_unbound
+  - id: unknown_template_visual_not_made_up
+    change: no_disposition
+    expected: film_requires_visual_obligation_or_presenter_reason

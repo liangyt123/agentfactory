@@ -28,6 +28,7 @@ type suite struct {
 	Frames        int            `json:"frames"`
 	FPS           int            `json:"fps"`
 	DirectorBasis *DirectorBasis `json:"director_candidate_basis,omitempty"`
+	WholeFilm     *filmContract  `json:"whole_film_style,omitempty"`
 	Cases         []condition    `json:"cases"`
 }
 type condition struct {
@@ -138,10 +139,14 @@ func witness(dir, sha string, r []int) ([]point, error) {
 
 // Lock loads and snapshots both the trusted spec and content-addressed witnesses before generation.
 func Lock(path, pin, source, rule string) (*Locked, error) {
-	return lock(path, pin, source, rule, nil)
+	return lock(path, pin, source, rule, nil, false)
 }
 
-func lock(path, pin, source, rule string, candidate *DirectorCheck) (*Locked, error) {
+// LockFilmReview is the standalone opt-in only. This contract must never authorize publication.
+func LockFilmReview(path, pin, source, rule string) (*Locked, error) {
+	return lock(path, pin, source, rule, nil, true)
+}
+func lock(path, pin, source, rule string, candidate *DirectorCheck, standaloneFilm bool) (*Locked, error) {
 	b, e := read(path, 256<<10)
 	if e != nil {
 		return nil, e
@@ -208,6 +213,14 @@ func lock(path, pin, source, rule string, candidate *DirectorCheck) (*Locked, er
 			}
 		} else if c.EndWitness != "" {
 			return nil, errors.New("unexpected end witness")
+		}
+	}
+	if standaloneFilm != (s.WholeFilm != nil) {
+		return nil, errors.New("film style contract requires stand-alone video-frame-proof -whole-film-review")
+	}
+	if s.WholeFilm != nil {
+		if err := s.WholeFilm.bind(*s, filepath.Dir(path)); err != nil {
+			return nil, err
 		}
 	}
 	if (candidate == nil) != (s.DirectorBasis == nil) {

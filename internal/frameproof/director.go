@@ -43,7 +43,7 @@ func (v *CandidateVerifier) Verify(ctx context.Context, video string) (Report, e
 	return v.proof.Verify(ctx, video)
 }
 func LockCandidate(path, pin, source, rule string, check DirectorCheck) (*CandidateVerifier, error) {
-	l, err := lock(path, pin, source, rule, &check)
+	l, err := lock(path, pin, source, rule, &check, false)
 	if err != nil {
 		return nil, err
 	}

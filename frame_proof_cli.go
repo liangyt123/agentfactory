@@ -26,6 +26,7 @@ func runFrameProof(args []string, w io.Writer) error {
 	rule := fs.String("rule-sha256", "", "frozen rule digest")
 	video := fs.String("video", "", "candidate MP4")
 	project := fs.String("candidate-director-yaml", "", "opt-in: private director project with narrative_candidate")
+	film := fs.Bool("whole-film-review", false, "opt-in standalone style coverage/replay contract; not production acceptance")
 	target := fs.String("candidate-target", "", "approved narrative target for the candidate word clock")
 	if e := fs.Parse(args); e != nil {
 		return e
@@ -39,7 +40,12 @@ func runFrameProof(args []string, w io.Writer) error {
 	}
 	var e error
 	var decision string
-	if *project == "" && *target == "" {
+	if *film {
+		if *project != "" || *target != "" {
+			return errors.New("film review and opening director binding are separate scopes")
+		}
+		l, e = frameproof.LockFilmReview(*spec, *pin, *source, *rule)
+	} else if *project == "" && *target == "" {
 		l, e = frameproof.Lock(*spec, *pin, *source, *rule)
 	} else {
 		l, decision, e = lockDirectorCandidate(*spec, *pin, *source, *rule, *project, *target)

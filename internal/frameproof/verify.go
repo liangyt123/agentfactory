@@ -15,6 +15,11 @@ import (
 	"strings"
 )
 
+type frameRange struct {
+	Start int `json:"start_frame"`
+	End   int `json:"end_exclusive"`
+}
+
 type Observation struct {
 	ID      string `json:"id"`
 	Check   string `json:"check"`
@@ -26,14 +31,15 @@ type Observation struct {
 	Passed  bool   `json:"passed"`
 }
 type Report struct {
-	Schema   string        `json:"schema"`
-	Contract string        `json:"contract_sha256"`
-	Source   string        `json:"source_sha256"`
-	Rule     string        `json:"rule_sha256"`
-	Video    string        `json:"video_sha256"`
-	Frames   int           `json:"decoded_frames"`
-	Cases    []Observation `json:"cases"`
-	Passed   bool          `json:"passed"`
+	Schema    string        `json:"schema"`
+	Contract  string        `json:"contract_sha256"`
+	Source    string        `json:"source_sha256"`
+	Rule      string        `json:"rule_sha256"`
+	Video     string        `json:"video_sha256"`
+	Frames    int           `json:"decoded_frames"`
+	WholeFilm *filmReport   `json:"whole_film_style,omitempty"`
+	Cases     []Observation `json:"cases"`
+	Passed    bool          `json:"passed"`
 }
 type progress struct {
 	run, moving int
@@ -107,6 +113,7 @@ func (l *Locked) Verify(ctx context.Context, path string) (Report, error) {
 	if last := l.last; last != nil && last.Video == sha {
 		cached := *last
 		cached.Cases = append([]Observation(nil), last.Cases...)
+		cached.WholeFilm = cloneFilmReport(last.WholeFilm)
 		l.mu.Unlock()
 		return cached, nil
 	}
@@ -169,7 +176,14 @@ func (l *Locked) Verify(ctx context.Context, path string) (Report, error) {
 		times[i] = *p.PTS
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
-	if times[0] != 0 {
+	origin := int64(0)
+	if spec := l.s.WholeFilm; spec != nil {
+		if spec.TimeBase != st.TimeBase {
+			return r, errors.New("film style contract does not bind the video timebase")
+		}
+		origin = *spec.StartPTS
+	}
+	if times[0] != origin {
 		return r, errors.New("candidate begins after the locked timeline origin")
 	}
 	for i := 1; i < len(times); i++ {
@@ -199,6 +213,7 @@ func (l *Locked) Verify(ctx context.Context, path string) (Report, error) {
 	s := l.s
 	r = Report{Schema: "agentfactory.frame-proof/v1", Contract: l.digest, Source: s.Source, Rule: s.Rule, Video: sha, Passed: true}
 	p := make([]progress, len(s.Cases))
+	failedWindows := map[string][]frameRange{}
 	for _, a := range s.Cases {
 		r.Cases = append(r.Cases, Observation{ID: a.ID, Check: a.Check, Start: a.Start, End: a.End})
 	}
@@ -222,6 +237,15 @@ func (l *Locked) Verify(ctx context.Context, path string) (Report, error) {
 			}
 			o, g := &r.Cases[i], &p[i]
 			hit := matches(a.pixels, now)
+			if s.WholeFilm != nil && ((a.Check == "absent" && hit) || (a.Check == "visible" && a.MinFrames == a.End-a.Start && !hit)) {
+				runs := failedWindows[a.ID]
+				k := len(runs)
+				if k > 0 && runs[k-1].End == n {
+					runs[k-1].End++
+				} else {
+					failedWindows[a.ID] = append(runs, frameRange{n, n + 1})
+				}
+			}
 			if hit {
 				o.Matches++
 				g.run++
@@ -268,9 +292,13 @@ func (l *Locked) Verify(ctx context.Context, path string) (Report, error) {
 		}
 		r.Passed = r.Passed && o.Passed
 	}
+	if l.s.WholeFilm != nil {
+		r.WholeFilm = l.s.WholeFilm.summarize(r, times[0], num, den, failedWindows)
+	}
 	if r.Passed {
 		cached := r
 		cached.Cases = append([]Observation(nil), r.Cases...)
+		cached.WholeFilm = cloneFilmReport(r.WholeFilm)
 		l.mu.Lock()
 		l.last = &cached
 		l.mu.Unlock()

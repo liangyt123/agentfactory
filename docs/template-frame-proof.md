@@ -32,3 +32,15 @@
 学习读取原模板并将原始帧证据存入学习 CAS；注册后自动冻结到只含受支持规则及统计量的独立 SQLite，原子发布其 pin。生产加载冻结行、对应投影摘要和独立的生产 CAS，不从学习 CAS 拉取图片。部署时应将学习目录和评测目录排除在有任意文件工具的生成者所在挂载范围之外；代码依赖隔离不等于进程沙箱。旧规则如果从未冻结，应显式重新学习或发布，不能回落读取学习库。
 
 同一进程仅可复用自己在同一契约下已验证、且完整字节 SHA 未变的 MP4 收据。启用基准的 Studio 发布进程会独立再验目标文件；这一步不为节省开销而取消。格式审核还检查视频包的展示时间戳逐帧等距，不把流头声明的 30fps 当实际证据。
+
+## 整片风格连续性（仅供独立复验）
+
+在既有 `video-frame-proof` 增加显式 `-whole-film-review`，并在锁定 YAML 内提供 `whole_film_style`。它**不会进入既有发布验收**，也不新增生产节点。保持原有像素见证及独立冻结流程；新字段是叙事与见证的索引，不会由像素反推句意/质感。
+
+- `scope: whole_film`：`beats` 从帧 0 无缝覆盖到总帧数，`chapter` 依次包含 `early`、`middle`、`late`。`case_replay` 可选择若干区间，但不是整片验收。既有依赖于零起点的普通合同不变；仅在本模式可明确登记 `start_pts` 与 `time_base`（如 `1/15360`）。仍要求恒定 30fps 和逐帧解码，不补帧。
+- 每一拍提供 `id`、`chapter`、`role`、`purpose`、`shared_family`、`enter_frame`、`release_frame`、`reference_witness`，以及 `visual_obligation` 或 `presenter_only_reason` 二选一。用相同 role 对照全片出现的对应构成手法，不要求每章拥有同样多的镜头或所有句式。
+- `reference_witness: {start_frame, end_exclusive, evidence_sha256}` 严格对应同目录 `<sha>.yaml`。见证格式 `agentfactory.film-witness/v1` 记录 `reference_sha256`、`role`、`shared_family`、`start_frame`、`end_exclusive`、`evidence_kind`、`observation`，紧扣已经观察的原模板。独立观察取 `original_template_observation`，两片历史配对取 `paired_regression`；后者不能替代前者。见证带策略与时间区间，不代表程序从文件自动读懂了意义。
+- 每项 `checks: [{kind, case}]` 绑定既有 `cases` 的唯一断言。并列、因果、排除再揭示：`shared_scene` 是整拍连续的空间证据，`reveal` 是与语义对应的、顺序且不重叠的可见窗。反例是话说到第二件事、画面只有同一块标题，或者中途换掉同一个场景。此检查不宣称检测了未指定的提前出场、主题错误或所有可能的审美失误。
+- 回到讲者：`crown_visible` 固定主区域存在、`crown_clear` 拒绝约定的贴边/裁切反例、`gesture_absent` 拒绝已定义的干扰动作。锁定的技术见证针对所描述的具体 ROI、源人物和动作，并不是通用发型或手势识别器。不测猜测；没有可信见证就不交该项通过报告。
+- 报告中的 `dirty_intervals` 只有实际失败的规则、检查和半开帧区间，以及按 PTS 原点向外取整的时间范围；通过的段落不列入返修。修复后重验两侧接缝，不动其余段落。最终报告始终标记 `publish: false`。
+- 回归：`go test -count=1 ./internal/frameproof`。版本库只含合成/约束夹具，真实素材、真实接收的见证和对照片留在私有机器。
