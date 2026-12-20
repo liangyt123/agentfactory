@@ -153,6 +153,41 @@ func TestTemplateRuleRegistrationAndProductionResolve(t *testing.T) {
 		if _, err = bindFrozenTemplate(ctx, prodDB, lease.Pin, "demo@1"); err == nil {
 			t.Fatal("tampered aggregate and recomputed row hash accepted")
 		}
+
+		// Optional public example: freeze anew from the synthetic learning fixture.
+		// Never export the scratch database deliberately corrupted above.
+		if dir := os.Getenv("AF_SQLITE_EXAMPLE_OUT"); dir != "" {
+			if !filepath.IsAbs(dir) {
+				t.Fatal("AF_SQLITE_EXAMPLE_OUT must be a new absolute directory")
+			}
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err) // existing paths, including symlinks, must not be reused
+			}
+			exampleDB := filepath.Join(dir, "rules.sqlite")
+			var receipt bytes.Buffer
+			if err := runTemplateFreeze([]string{"-db", db, "-artifacts", cas, "-out", exampleDB, "-rules", "demo@1"}, &receipt); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(receipt.Bytes(), output.Bytes()) {
+				t.Fatal("rebuilding the synthetic release changed its logical pin")
+			}
+			active, err := bindFrozenTemplate(ctx, exampleDB, lease.Pin, "demo@1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			isolated, err := artifact.NewFilesystem(t.TempDir(), maxArtifact)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, readBack, err := resolveTemplateRuleProduction(active, isolated, exampleDB, "demo@1")
+			if err != nil || readBack.Selection.Digest != resolved.Selection.Digest {
+				t.Fatalf("exported fixture did not resolve in an empty CAS: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "release.sha256"), []byte(lease.Pin+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("verified demo@1 in a fresh CAS; release_sha256=%s", lease.Pin)
+		}
 	})
 	rule := resolved.Selection.Rule
 	if len(rule.QualityChecks) != 1 || rule.QualityChecks[0] != templaterules.QualityFactImageSpokenAnchor {

@@ -2,6 +2,8 @@
 
 工作台在本机提供上传、模板库、任务进度、成片预览和下载。浏览器不直接读写规则库、文件路径、模板证据或审批状态。视听决策和质量验收仍由 AgentFactory 既有生产流程执行，见[编排与验收](../../docs/VIDEO-STUDIO-ORCHESTRATION.zh-CN.md)。
 
+只想先验证 SQLite？见[空 Studio 和可重建的合成规则库](../../docs/FROZEN-TEMPLATE.md#可复现的公开-sqlite-示例)。
+
 ## 本机启动
 
 在仓库根目录运行。依赖 Go 1.25、FFmpeg 和 FFprobe（位于 PATH）。运行真实流程前先按[视频生产手册](../../docs/AUTONOMOUS-VIDEO.md)准备 HyperFrames、Chrome、本地语音识别模型，以及已获授权、支持视频工作流所需模态的 MCP 决策服务。以下路径是示例，必须改为本机绝对路径：
