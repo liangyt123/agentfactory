@@ -176,3 +176,28 @@ check examines blank frames and stalls, then samples subtitle contrast
 and theme every fifth frame. It blocks on failure. These checks do not
 establish editorial quality, factual accuracy or permission to publish.
 Run python -m unittest discover from this directory.
+
+## Host visual decision in auto
+
+The default auto process waits for the current host agent after mastering.
+Use the live decision-next and decision-submit loop in
+[External decisions](../../../docs/EXTERNAL-DECISIONS.md) with the output
+directory as -run. Each auto-visual-review has up to 32 chronological JPEG
+sheets sampled at two-second intervals and three positions per directed
+scene. Frame numbers are on the source clock. Inspect every attachment.
+Return status, summary and notes. Status accept or block requires an empty
+notes array. For revise, provide one note per affected zero-based scene,
+with scene, observation and one action allowed in the prompt. Supported
+edits adjust strip contrast, face position or title and number entry speed.
+Only these scene instructions change. A full encode, technical checks,
+mastering and new visual decision follow. One revision is allowed.
+
+An authorized existing image-capable bridge can instead be configured
+with -decision-bridge or AF_VIDEO_DECISION_BRIDGE. This sends private
+evidence to that configured provider. No bridge is selected implicitly.
+No second model is installed. Leave the process alive during host pull.
+Timeout (10 minutes per decision), block or unresolved revision prevents
+review.mp4. Start a fresh run after failure. See pending-review.mp4,
+pass-0/, decisions/, run.sqlite visual_reviews and editorial.json for the
+audit trail. Only run.json status completed plus editorial.json with
+matching media digest indicates sampled acceptance. No public release.

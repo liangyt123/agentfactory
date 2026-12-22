@@ -864,12 +864,12 @@ def finish():
         verification=receipt,
     )
     with sqlite3.connect(out / "run.sqlite") as db:
-        db.execute("CREATE TABLE measurements(director_sha TEXT,report TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS measurements(director_sha TEXT,report TEXT)")
         db.execute(
             "INSERT INTO measurements VALUES(?,?)", (result["director"], encode(result))
         )
     write("result.json", result)
-    dest.rename(out / "review.mp4")
+    dest.rename(out / "pending-review.mp4")
     print(encode(result))
 
 

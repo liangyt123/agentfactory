@@ -166,10 +166,14 @@ def circle(a, src, t, cx, cy, r, box=None):
         v.copyTo(im[:, :n], mask[:, :n], a[y - r : y + r, x - r : x - r + n])
 
 
-def strip(a, t, s, y=602, sz=49, zoom=False):
+def strip(a, t, s, y=602, sz=49, zoom=False, contrast=False):
     if t < 0:
         return
     u = ease(t, sty["target_entry_frames"] / 30)
+    if contrast:
+        plate(a, 42, y - 43, 460, 86, "#870e1a" if sty.get("red_theme") else "#202733", 0.94*u)
+        text(a, s, y, sz, white, op=u, scale=0.95+0.05*u)
+        return
     plate(a, -330 * (1 - u), y - 23, 323, 73, sty["left_plate"], 0.78)
     plate(a, 204 + 345 * (1 - u), y - 44, 340, 81, sty["right_plate"], 0.9)
     text(

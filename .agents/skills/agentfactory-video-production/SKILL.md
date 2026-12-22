@@ -70,3 +70,10 @@ Read the [replica workflow](references/replica-workflow.md) only for explicit ev
 ### Semantic auto jobs
 
 Keep inspect, repair, recheck and decoded receipts together. Block unresolved issues. Report decoded sample counts separately from full-frame checks and label same-source runs as regressions.
+
+### 一键生产中的宿主审美判断
+
+- video-produce auto 默认由当前宿主在进程存活时使用 decision-next 获取 auto-visual-review。逐张查看本轮绑定的画面，结合源帧、口播、镜头用途与主题检查。不得复用旧答复或根据技术评分代签。
+- 分开检查字幕、重点字和底板。双色底要看文字左右两端的可读性。检查圆窗头发和下巴余量、标题进场与数字出现时机、素材和语义是否相符。
+- 通过 decision-submit 提交具体观察。按镜头选择允许的修改，无法表达的严重问题用 block。再审必须查看新编码证据并重新核对其他镜头。审片抽样不能证明逐帧审美、母版等效或发布资格。
+- 同一镜头的标签和数字可能有两套动画。修改显现速度后，对比修改前后的同一输出帧，验证主数字本身的透明度和尺寸，保留口播数字的起始帧。抽样不足时从 pending-review.mp4 和 pass-0/pending-review.mp4 补看关键帧。

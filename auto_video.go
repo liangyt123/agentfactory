@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/liangyt123/agentfactory/videoingest"
 )
@@ -28,6 +29,7 @@ var visualReviewer string
 
 func autoVideo(args []string) error {
 	fs := flag.NewFlagSet("video-produce auto", flag.ContinueOnError)
+	bridge := fs.String("decision-bridge", os.Getenv("AF_VIDEO_DECISION_BRIDGE"), "authorized external visual agent configuration")
 	src := fs.String("source", "", "portrait narration")
 	out := fs.String("output", "", "new private directory")
 	model := fs.String("model-dir", os.Getenv("AF_ASR_MODEL"), "local faster-whisper model")
@@ -57,8 +59,32 @@ func autoVideo(args []string) error {
 	if err = os.WriteFile(path("rule.json"), rule, 0600); err != nil {
 		return err
 	}
+	root, err := filepath.Abs(*out)
+	if err != nil {
+		return err
+	}
+	provider, err := newDecisionProvider("external", 10*time.Minute)
+	if err != nil {
+		return err
+	}
+	if os.Getenv("AF_DECISION_REPLAY_ROOT") != "" {
+		return fmt.Errorf("visual review requires fresh decisions")
+	}
+	provider.agentPull = *bridge == ""
+	if !provider.agentPull {
+		closeBridge, e := connectDecisionBridge(ctx, *bridge, provider)
+		if e != nil {
+			return e
+		}
+		defer closeBridge()
+	}
+	if err = provider.bind(root); err != nil {
+		return err
+	}
 	var pin string
-	return videoStages(ctx, *release, []string{"prepare", "transcribe", "direct", "inspect", "repair", "recheck", "validate", "sample", "render", "verify", "decoded", "finish"}, func(ctx context.Context, stage string) error {
+	var round int
+	var verdict string
+	err = videoStages(ctx, *release, []string{"prepare", "transcribe", "direct", "inspect", "repair", "recheck", "validate", "sample", "render", "verify", "decoded", "finish", "aesthetic", "revision", "reassessment", "deliver"}, func(ctx context.Context, stage string) error {
 		fmt.Fprintln(os.Stderr, "video-produce auto", stage)
 		run := func(worker string, a ...string) error {
 			cmd := exec.CommandContext(ctx, "python3", append([]string{"-c", worker}, a...)...)
@@ -67,7 +93,63 @@ func autoVideo(args []string) error {
 			cmd.Env = append(os.Environ(), "AF_OVERLAY_POLICY="+videoingest.OverlayPolicyJSON(), "HF_HUB_OFFLINE=1")
 			return cmd.Run()
 		}
+		art := func(mode string) error { return run(aestheticWorker, mode, root, pin) }
+		judge := func() error {
+			if e := art("collect"); e != nil {
+				return e
+			}
+			status, e := judgeAuto(ctx, provider, root, round)
+			if e != nil {
+				return e
+			}
+			verdict = status
+			if e = art("record"); e != nil {
+				return e
+			}
+			if status == "block" || round > 0 && status != "accept" {
+				return fmt.Errorf("unresolved visual review, see verdict.json")
+			}
+			return nil
+		}
 		switch stage {
+		case "aesthetic":
+			return judge()
+		case "reassessment":
+			if round > 0 {
+				return judge()
+			}
+			return nil
+		case "deliver":
+			if verdict != "accept" {
+				return fmt.Errorf("visual acceptance missing")
+			}
+			return art("deliver")
+		case "revision":
+			if verdict != "revise" {
+				return nil
+			}
+			if e := art("revise"); e != nil {
+				return e
+			}
+			round++
+			b, e := os.ReadFile(path("project.json"))
+			if e != nil {
+				return e
+			}
+			pin = digest(b)
+			if e = run(visualReviewer, "recheck", root, pin); e != nil {
+				return e
+			}
+			for _, step := range []string{"validate", "render", "verify"} {
+				if e = run(approvedWorker, step, path("project.json"), pin, path("normalized.mp4"), root, "-1"); e != nil {
+					return e
+				}
+			}
+			if e = run(visualReviewer, "decoded", root, pin); e != nil {
+				return e
+			}
+			return run(strings.Split(autoPreferences, "if __name__")[0]+"\n"+semanticWorker+"\n"+autoWorker, "finish", *src, root, *model, *profiles, *user, *release, *sel)
+
 		case "inspect", "recheck", "decoded":
 			return run(visualReviewer, stage, *out, pin)
 		case "prepare", "transcribe", "direct", "repair", "finish":
@@ -100,4 +182,12 @@ func autoVideo(args []string) error {
 		}
 		return render(stage, *out, "-1")
 	})
+	status := "failed"
+	if err == nil {
+		status = "completed"
+	}
+	if e := writeDecision(path("run.json"), map[string]string{"status": status, "stage": "auto"}); err == nil {
+		return e
+	}
+	return err
 }

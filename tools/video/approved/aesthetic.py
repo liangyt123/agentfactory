@@ -1,0 +1,217 @@
+"""Bound visual evidence and limited scene edits for the external host."""
+
+import hashlib, json, sqlite3, sys
+from pathlib import Path
+import cv2 as cv
+import numpy as np
+
+
+def sha(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def write(path, obj):
+    path.write_text(json.dumps(obj, ensure_ascii=False, sort_keys=True))
+
+
+def actions(commands):
+    choices = set()
+    for op, args, kw in commands:
+        if op == "strip" and not kw.get("contrast"):
+            choices.add("contrast")
+        if op == "circle" and kw.get("box"):
+            choices.update(["raise_face", "lower_face"])
+        if op == "slide" or (op == "text" and "scale" in kw and "op" in kw):
+            choices.add("faster_entry")
+    return sorted(choices)
+
+
+def change(commands, action):
+    for op, args, kw in commands:
+        if op == "strip" and action == "contrast":
+            kw["contrast"] = True
+        if op == "circle" and kw.get("box") and action in ("raise_face", "lower_face"):
+            x, y, side = kw["box"]
+            delta = round(side * 0.045) * (1 if action == "raise_face" else -1)
+            kw["box"] = [x, max(0, min(960 - side, y + delta)), side]
+        if op == "slide" and action == "faster_entry" and args[1] >= 0:
+            args[1] *= 1.6
+
+
+def edit_scene(frames, action):
+    # Resample numeric keyframes only after their aligned speech onset.
+    tracks = {}
+    for ops, _ in frames:
+        change(ops, action)
+        if action == "faster_entry":
+            for op, args, kw in ops:
+                if op == "text" and "scale" in kw and "op" in kw and kw["op"] > 0:
+                    tracks.setdefault(tuple(args[:3]), []).append(kw)
+    for track in tracks.values():
+        values = [(kw["op"], kw["scale"]) for kw in track]
+        for i, kw in enumerate(track):
+            kw["op"], kw["scale"] = values[min(len(track), round((i + 1) * 1.6)) - 1]
+
+
+def collect(root, movie, director, project, identity, cuts):
+    frames = project["frames"]
+    ids = [i for i in range(len(frames)) if not any(a <= i < b for a, b in cuts)]
+    wanted = set(ids[::60] + ids[-1:])
+    choices = []
+    for scene in director["scenes"]:
+        a, b = scene["start"], scene["end"]
+        wanted.update([a + 3, (a + b) // 2, b - 4])
+        choices.append(actions(cmd for ops, _ in frames[a:b] for cmd in ops))
+    stream = cv.VideoCapture(str(movie))
+    tiles, sheets, sampled = [], [], []
+    for idx, i in enumerate(ids):
+        ok, img = stream.read()
+        if not ok:
+            raise ValueError("short master")
+        if i not in wanted:
+            continue
+        sampled.append(i)
+        tile = cv.resize(img, (204, 360), interpolation=cv.INTER_AREA)
+        cv.putText(tile, str(i), (4, 20), cv.FONT_HERSHEY_SIMPLEX, 0.52, (0, 0, 0), 4)
+        cv.putText(
+            tile, str(i), (4, 20), cv.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 1
+        )
+        tiles.append(tile)
+        if len(tiles) == 12 or idx == len(ids) - 1:
+            while len(tiles) % 4:
+                tiles.append(np.zeros_like(tile))
+            path = root / f"sheet-{len(sheets):02d}.jpg"
+            if not cv.imwrite(
+                str(path),
+                np.vstack(
+                    [np.hstack(tiles[j : j + 4]) for j in range(0, len(tiles), 4)]
+                ),
+            ):
+                raise ValueError("sheet write failed")
+            sheets.append(sha(path))
+            tiles.clear()
+    if stream.grab():
+        raise ValueError("long master")
+    stream.release()
+    write(
+        root / "visual.json",
+        dict(
+            identity=identity,
+            sheets=sheets,
+            sampled=sampled,
+            actions=choices,
+            scenes=[[s["start"], s["end"], s["role"]] for s in director["scenes"]],
+            captions=director["captions"],
+            theme=project["preferences"].get("theme"),
+        ),
+    )
+
+
+def main(mode, root, pin):
+    def read(name):
+        return json.loads((root / name).read_bytes())
+
+    movie = root / "pending-review.mp4"
+    d, p, r = read("director.yaml"), read("project.json"), read("result.json")
+    identity = {
+        name: sha(root / name)
+        for name in (
+            "pending-review.mp4",
+            "project.json",
+            "director.yaml",
+            "rule.json",
+            "result.json",
+            "decoded.json",
+        )
+    }
+    if not (
+        identity["pending-review.mp4"] == r["sha"]
+        and identity["director.yaml"] == r["director"]
+        and identity["project.json"]
+        == pin
+        == d["project_sha"]
+        == r["verification"]["project"]
+        and not read("decoded.json")["failures"]
+    ):
+        raise ValueError("unbound edit")
+    if mode == "collect":
+        return collect(root, movie, d, p, identity, r["verification"]["cuts"])
+    v, manifest = read("verdict.json"), read("visual.json")
+    if v["manifest"] != sha(root / "visual.json") or manifest["identity"] != identity:
+        raise ValueError("stale visual review")
+    result = v["result"]
+    with sqlite3.connect(root / "run.sqlite") as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS visual_reviews(movie TEXT PRIMARY KEY,receipt TEXT,manifest TEXT)"
+        )
+        row = (
+            r["sha"],
+            (root / "verdict.json").read_text(),
+            (root / "visual.json").read_text(),
+        )
+        if mode == "record":
+            db.execute("INSERT INTO visual_reviews VALUES(?,?,?)", row)
+            return
+        if (
+            db.execute(
+                "SELECT * FROM visual_reviews WHERE movie=?", (r["sha"],)
+            ).fetchone()
+            != row
+        ):
+            raise ValueError("review receipt changed")
+    if mode == "deliver" and result["status"] == "accept":
+        write(
+            root / "editorial.json",
+            dict(status="sampled_visual_accept", sha=r["sha"], receipt=v),
+        )
+        movie.rename(root / "review.mp4")
+        return
+    if mode != "revise" or result["status"] != "revise" or v["round"] != 0:
+        raise ValueError("unapproved review transition")
+    for note in result["notes"]:
+        i = note["scene"]
+        scene = d["scenes"][i]
+        if note["action"] not in manifest["actions"][i]:
+            raise ValueError("unsupported edit")
+        edit_scene(p["frames"][scene["start"] : scene["end"]], note["action"])
+    old = root / "pass-0"
+    old.mkdir()
+    for f in [
+        *root.glob("sheet-*.jpg"),
+        *(
+            root / n
+            for n in (
+                "project.json",
+                "director.yaml",
+                "verdict.json",
+                "visual.json",
+                "pending-review.mp4",
+                "result.json",
+                "verification.json",
+                "candidate.mp4",
+                "decoded.json",
+                "recheck.json",
+                "credits.txt",
+                "effects.json",
+                "music.f32",
+                "mix.f32",
+            )
+        ),
+    ]:
+        if f.exists():
+            f.rename(old / f.name)
+    write(root / "project.json", p)
+    d.update(project_sha=sha(root / "project.json"), visual_revision=v)
+    if d["project_sha"] == pin:
+        raise ValueError("no change")
+    write(root / "director.yaml", d)
+    with sqlite3.connect(root / "run.sqlite") as db:
+        db.execute(
+            "INSERT INTO director VALUES (?,?)",
+            (sha(root / "director.yaml"), (root / "director.yaml").read_text()),
+        )
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], Path(sys.argv[2]), sys.argv[3])
