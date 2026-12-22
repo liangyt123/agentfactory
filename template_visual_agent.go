@@ -80,6 +80,9 @@ func studyTemplateVisual(ctx context.Context, store artifact.Store, p *decisionP
 	type result = []visualFinding
 	contract := decisionSpecification{Schema: "agentfactory.decision-spec/v1", OutputKind: "template_visual_findings", Constraints: map[string]any{"sample_ids": cueNumbers(0, len(media)), "cover_every_sample": true}}
 	input := map[string]any{"source_sha256": sha}
+	if err := addPaddleObservations(ctx, input, media, out.Stills); err != nil {
+		return nil, err
+	}
 	if hints, ok := ctx.Value(learningWikiKey{}).(*sceneWikiContext); ok {
 		input["unverified_resource2skill_hypotheses"] = hints.Entries
 		input["hypotheses_scope"] = "Historical search hints only. Use only if supported by identifiable attached samples. Reject conflicts; do not copy conclusions or infer unseen motion, audio or timing."

@@ -22,6 +22,7 @@ func runVideoAnalysis(command string, args []string) error {
 	vision := fs.String("vision", "", "trusted local vision executable (JPEG stdin, JSON stdout)")
 	visionArgs := fs.String("vision-args", "", "JSON array of trusted vision executable arguments")
 	visionID := fs.String("vision-id", "", "vision provider and model version")
+	paddle := fs.String("paddle-script", "", "absolute PaddleOCR provider.py path; -ocr specifies Python")
 	ocr := fs.String("ocr", "", "trusted local Tesseract executable")
 	ocrID := fs.String("ocr-id", "", "OCR provider and language-data version")
 	language := fs.String("ocr-language", "chi_sim+eng", "local Tesseract language data")
@@ -50,7 +51,7 @@ func runVideoAnalysis(command string, args []string) error {
 	case "video-analyze":
 		t, err := parseRecipeArtifactRef(*timeline)
 		if err != nil || t == nil || (*vision == "" && *ocr == "") ||
-			(*vision != "" && *visionID == "") || (*ocr != "" && *ocrID == "") {
+			(*vision != "" && *visionID == "") || (*paddle != "" && (*ocr == "" || *ocrID != "")) || (*paddle == "" && *ocr != "" && *ocrID == "") {
 			return errors.New("analysis requires timeline, explicit trusted provider identities and frame budget")
 		}
 		var vp videoingest.VisionProvider
@@ -62,7 +63,9 @@ func runVideoAnalysis(command string, args []string) error {
 			}
 			vp = videoingest.CommandVision{Executable: *vision, Args: argv, Version: *visionID}
 		}
-		if *ocr != "" {
+		if *paddle != "" {
+			op = videoingest.PaddleOCR{Python: *ocr, Script: *paddle}
+		} else if *ocr != "" {
 			op = videoingest.TesseractOCR{Executable: *ocr, Language: *language, Version: *ocrID}
 		}
 		report, err := artifact.ReadJSON[videoingest.Report](ctx, store, *ref, maxArtifact)

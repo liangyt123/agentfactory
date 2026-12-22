@@ -63,7 +63,7 @@ def asr_timing(path):
     return cue,sha(raw)
 
 
-def measure(frames):
+def measure(frames, subtitle_top=BAND_END):
     """Contrast across a putative edge against motion within adjacent subwindows."""
     if len(frames) < 7:
         raise ValueError("video must contain seven or more analysis samples")
@@ -74,6 +74,7 @@ def measure(frames):
     strengths = np.zeros_like(scores)
     for lo, hi in [(j,min(lengths-3,j+192)) for j in range(3,lengths-3,192)]:
         for k,(top,bottom) in enumerate(RANGES):
+            bottom=min(bottom,subtitle_top)
             def zone(offset):
                 return frames[lo+offset:hi+offset, top:bottom, :, :].astype(np.int16)
             a,b,c,d = (zone(offset) for offset in (-3,-1,0,2))
@@ -85,8 +86,8 @@ def measure(frames):
     return scores,strengths
 
 
-def events_from(frames, cue):
-    score,strength = measure(frames)
+def events_from(frames, cue, subtitle_top=BAND_END):
+    score,strength = measure(frames, subtitle_top)
     # Gate depends on the edge's local motion, not on holdout outcomes.
     peak = score.max(axis=1)
     selected = []
@@ -197,15 +198,53 @@ def persist(db, report):
     return checksum
 
 
+def bind_ocr(path, source_hash, events):
+    """Retain the nearest actual OCR sample on each side, without labeling a cut."""
+    digest = file_sha(path)
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        meta = db.execute("SELECT source_sha256,step,engine FROM metadata").fetchall()
+        if len(meta)!=1 or meta[0][0]!=source_hash or meta[0][2]!="PaddlePaddle CPU / PP-OCRv4":
+            raise ValueError("unbound OCR source or provider")
+        step=meta[0][1]
+        if type(step)!=int or not 1<=step<=30:
+            raise ValueError("invalid OCR sampling step")
+        rows=db.execute("SELECT frame,seconds,subtitle,confidence FROM samples ORDER BY frame").fetchall()
+    if not rows or file_sha(path)!=digest:
+        raise ValueError("empty or changed OCR database")
+    samples={}
+    for frame,seconds,text,score in rows:
+        if (type(frame)!=int or frame<0 or frame in samples or abs(seconds-frame/30)>1e-5
+                or not isinstance(text,str) or len(text)>512 or (text and not 0<=score<=1)):
+            raise ValueError("invalid OCR sample")
+        samples[frame]=dict(frame=frame,text=text,confidence=score)
+    frames=list(samples)
+    if frames[0]!=0 or any(b-a>step for a,b in zip(frames,frames[1:])):
+        raise ValueError("incomplete OCR sampling")
+    from bisect import bisect_left
+    pairs=[]
+    for ev in events:
+        frame=round(ev["seconds"]*30)
+        idx=bisect_left(frames,frame)
+        before=samples[frames[idx-1]] if idx and frame-frames[idx-1]<=step else None
+        after=samples[frames[idx]] if idx<len(frames) and frames[idx]-frame<=step else None
+        relation="unknown"
+        if before and after and before["text"] and after["text"]:
+            relation="same" if before["text"]==after["text"] else "different"
+        pairs.append(dict(sample=ev["sample"],before=before,after=after,relation=relation))
+    return dict(sha256=digest,step=step,last_frame=frames[-1],events=pairs,production_eligible=False)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video",required=True,type=Path)
     parser.add_argument("--asr",type=Path)
     parser.add_argument("--out",required=True,type=Path)
     parser.add_argument("--db",required=True,type=Path)
+    parser.add_argument("--ocr-db",type=Path)
     args=parser.parse_args()
     try:
-        paths = [args.video, args.out, args.db] + ([args.asr] if args.asr else [])
+        paths = [args.video, args.out, args.db] + ([args.asr] if args.asr else []) + ([args.ocr_db] if args.ocr_db else [])
         for a,b in combinations(paths,2):
             if a.resolve() == b.resolve() or (a.exists() and b.exists() and a.samefile(b)):
                 raise ValueError("inputs and outputs must be distinct")
@@ -214,7 +253,8 @@ def main():
         frames=decode(args.video)
         if source_hash != file_sha(args.video):
             raise ValueError("source changed during read")
-        events,controls=events_from(frames,cue)
+        subtitle_top = HEIGHT*710//1024 if args.ocr_db else BAND_END
+        events,controls=events_from(frames,cue,subtitle_top)
         report=dict(schema="agentfactory.template-discovery/v1",source_sha256=source_hash,
                     asr_sha256=cue_hash,analysis_rate=RATE,analyzed_samples=len(frames),
                     discovery_seconds=BLOCK,holdout_policy="every third 40s block; one-second edge guard; same asset, not transfer",
@@ -222,6 +262,11 @@ def main():
                     asr_alignment="timing only, not an explanation or words verified against source",
                     limitations="RGB change signatures, not speaker/evidence identities or reasons to cut; stability is visual, not semantic",
                     candidates=discover(events,controls))
+        if args.ocr_db:
+            report["visual_band_end_exclusive"]=subtitle_top
+            report["unverified_ocr"]=bind_ocr(args.ocr_db,source_hash,events)
+            if abs(len(frames)/RATE - (report["unverified_ocr"]["last_frame"]+1)/30)>0.25:
+                raise ValueError("OCR duration mismatch")
         d=persist(args.db,report)
         args.out.write_text(json.dumps(report, ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         print(json.dumps({"run_sha256":d,"samples":len(frames),"events":len(events),

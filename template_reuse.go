@@ -62,6 +62,15 @@ func newTemplateReuseContext(sha, revision, executable, entry string, p *decisio
 		return out, err
 	}
 	out.Agent, err = fileReuseHash(agent)
+	if err == nil {
+		_, revision, e := configuredPaddle()
+		if e != nil {
+			return out, e
+		}
+		if revision != "" {
+			out.Agent = digest([]byte(out.Agent + revision))
+		}
+	}
 	if err != nil {
 		return out, err
 	}
