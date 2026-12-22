@@ -211,3 +211,6 @@ joins inside removed spans. Inspect the labelled joins in visual.json.
 The normal 32-sheet attachment limit still applies. Excess evidence blocks
 delivery. Question and indicator cues near a jump can trigger a themed
 transition, logged under bridges. Timing excludes the removed samples.
+
+For a host with function calling, see [host integration](../FUNCTION-CALLING.md).
+It drives this same auto entry point using live local pull.
