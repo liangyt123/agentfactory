@@ -48,3 +48,32 @@ within eight frames. The worker plans the full timeline before slicing
 a sample and records the resulting list in effects.json. No recognized
 entrances means validation fails. Review repeated or dense actions on new
 material. This heuristic has no understanding of narrative importance.
+
+## Per-user approved projects
+
+The operator supplies an authenticated account key. Never take the key
+from a submitted timeline. Use a private SQLite file and run this before
+pinning, with output beside the project's assets.
+
+```sh
+python3 tools/video/approved/preferences.py preferences.sqlite "$ACCOUNT" base.json first.json --create red pulse 280
+python3 tools/video/approved/preferences.py preferences.sqlite "$ACCOUNT" next.json resolved.json
+```
+
+The first invocation inserts a new user. Omit --create for later jobs.
+The printed SHA-256 binds the resolved settings and the timeline. Keep the
+database private. For a preference change update only that user_id and
+increment revision in the same transaction. Earlier projects retain their
+snapshot. Unknown users fail. Defaults are original theme, music off and
+no trimming. The red palette targets generated card, grid, badge and strip
+fills. It preserves original media pixels beneath the graphics.
+
+Pulse generates an original 104 BPM instrumental inside the approved
+worker, with voice-dependent attenuation and a separate music.f32 mono
+48 kHz float stem. It does not import third-party recordings. The standard
+video-produce WAV approval route is unchanged. A nonzero contrast_pause_ms
+is a target in milliseconds. With auto effects the worker removes only
+interior whole frames of long quiet runs close to a paired strip/zoom
+entrance. It retimes video, captions, speech and cues before scoring.
+The bounds in verification.json are source frame indices [start,end).
+This detector is not a general speech editor. Inspect motion at cuts.

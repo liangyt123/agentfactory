@@ -150,7 +150,14 @@ def circle(a, src, t, cx, cy, r):
         im, v.getRotationMatrix2D((r, r), -88 * (1 - u), 1), (2 * r, 2 * r)
     )
     v.circle(a, (x, y), r + 4, rgb(white), -1, v.LINE_AA)
-    v.circle(a, (x, y), r + 2, rgb("#162b39"), -1, v.LINE_AA)
+    v.circle(
+        a,
+        (x, y),
+        r + 2,
+        rgb("#74121c" if sty.get("red_theme") else "#162b39"),
+        -1,
+        v.LINE_AA,
+    )
     mask = np.zeros((r * 2, r * 2), np.uint8)
     v.circle(mask, (r, r), r, 255, -1, v.LINE_AA)
     n = min(2 * r, W - x + r)
@@ -232,7 +239,18 @@ def draw(src, images, frame):
                 m = fade(start, end) * k + offset
             else:
                 raise ValueError(key)
-            buffers.append(shade(a, m))
+            buffers.append(
+                shade(
+                    a,
+                    m,
+                    (
+                        (88, 8, 17)
+                        if sty.get("red_theme")
+                        and any(o == "header" for o, _, _ in commands)
+                        else (4, 16, 24)
+                    ),
+                )
+            )
         else:
             if args[0] < len(images) + 2:
                 raise ValueError("immutable source")
@@ -345,12 +363,35 @@ def make_stem(cues, first, count):
     return stem
 
 
-def mix_inputs(source, stem, first, root):
-    voice = pcm(source)[first * 1600 : first * 1600 + len(stem)]
+def mix_inputs(source, stem, first, root, cuts, bed):
+    voice = pcm(source)
+    for l, r in reversed(cuts):
+        voice = np.r_[voice[: l * 1600], voice[r * 1600 :]]
+    if bed is not None:
+        block = np.pad(voice[: len(bed)], (0, max(0, len(bed) - len(voice)))).reshape(
+            -1, 1600
+        )
+        activity = np.sqrt((block**2).mean(axis=1)) > 0.008
+        level = np.convolve(
+            np.pad(activity.astype(float), (4, 4), mode="edge"),
+            np.ones(9) / 9,
+            mode="valid",
+        )
+        gain = np.interp(
+            np.arange(len(bed)), np.arange(len(level)) * 1600, 0.195 - 0.103 * level
+        )
+        bed = bed * gain
+    voice = voice[first * 1600 : first * 1600 + len(stem)]
     if abs(len(voice) - len(stem)) > 1600:
         raise ValueError("audio length mismatch")
     voice = np.pad(voice, (0, len(stem) - len(voice)))
     mix = voice + stem
+    if bed is not None:
+        music = bed[first * 1600 : first * 1600 + len(stem)]
+        if np.sqrt(np.mean(music**2)) < 0.001:
+            raise ValueError("silent BGM")
+        mix += music
+        music.astype("<f4").tofile(root / "music.f32")
     gain = min(1.0, 0.8 / max(0.001, float(np.max(np.abs(mix)))))
     path = root / "mix.f32"
     (mix * gain).astype("<f4").tofile(path)
@@ -391,6 +432,10 @@ def verify_mix(movie, stem, root):
         np.dot(stem, stem)
     ):
         raise ValueError("missing effects")
+    if (root / "music.f32").exists():
+        bg = np.fromfile(root / "music.f32", dtype="<f4")
+        if abs(float(np.dot(error, bg))) > 0.15 * float(np.dot(bg, bg)):
+            raise ValueError("missing BGM")
     (root / "mix.f32").unlink()
     return peak
 
@@ -437,6 +482,134 @@ def plan_effects(frames):
     return sorted(chosen)
 
 
+def score(count):
+    """Original instrumental: syncopated bass, plucked chords and soft drums."""
+    n = count * 1600
+    out = np.zeros(n)
+    beat = 48000 * 60 / 104
+    rng = np.random.default_rng(819)
+    chords = [
+        (38, 57, 60, 65, 69),
+        (34, 53, 57, 62, 65),
+        (41, 57, 60, 64, 67),
+        (36, 55, 60, 62, 64),
+    ]
+
+    def add(pos, duration, note, level, kind):
+        i = round(pos * beat)
+        if i >= n:
+            return
+        t = np.arange(min(n - i, round(duration * beat))) / 48000
+        phase = 2 * np.pi * 440 * 2 ** ((note - 69) / 12) * t
+        if kind == "kick":
+            w = np.sin(2 * np.pi * (53 * t + 1.7 * (1 - np.exp(-38 * t)))) * np.exp(
+                -17 * t
+            )
+        elif kind == "hat":
+            noise = rng.normal(size=len(t) + 1)
+            w = np.diff(noise) * np.exp(-48 * t)
+        else:
+            w = (
+                np.sin(phase) + 0.23 * np.sin(phase * 2) + 0.08 * np.sin(phase * 3)
+            ) * np.exp(-t * (5 if kind == "pluck" else 1.8))
+        out[i : i + len(t)] += (
+            level
+            * w
+            * np.minimum(1, t / 0.008)
+            * np.minimum(1, (len(t) / 48000 - t) / 0.05)
+        )
+
+    for bar in range(int(n / (beat * 4)) + 1):
+        root, *notes = chords[bar % 4]
+        for off in (0, 1.5, 2.75):
+            add(bar * 4 + off, 1, root, 0.19, "bass")
+        for j in range(8):
+            if j in (0, 3, 4, 6, 7):
+                add(
+                    bar * 4 + j / 2,
+                    1.1,
+                    notes[[0, 1, 2, 1, 3, 2, 1, 2][j]],
+                    0.082,
+                    "pluck",
+                )
+            if bar and j % 2:
+                add(bar * 4 + j / 2, 0.24, 0, 0.022, "hat")
+            if j in (0, 4):
+                add(bar * 4 + j / 2, 0.48, 0, 0.24, "kick")
+    return (
+        out
+        * np.minimum(1, np.arange(n) / 14400)
+        * np.minimum(1, np.arange(n)[::-1] / 62400)
+    ).astype("f")
+
+
+def contrast_cuts(frames, voice, ms):
+    if not ms:
+        return []
+    if not 200 <= ms <= 600:
+        raise ValueError("pause target out of range")
+    if len(voice) < len(frames) * 1600 - 1600:
+        raise ValueError("short narration")
+    blocks = np.pad(
+        voice[: len(frames) * 1600], (0, max(0, len(frames) * 1600 - len(voice)))
+    ).reshape(-1, 1600)
+    silent = np.max(np.abs(blocks), axis=1) < 0.01
+    cuts = []
+    last = -1000
+    for i, (ops, _) in enumerate(frames):
+        for op, a, kw in ops:
+            if op != "strip" or a[1] < 0:
+                continue
+            zoom = kw.get("zoom", False) or len(a) > 5 and a[5]
+            if not zoom:
+                last = i
+            if zoom and 0 <= a[1] < 1 / 30 and i - last <= 45:
+                lo = max(0, i - 60)
+                changes = (
+                    np.flatnonzero(
+                        np.diff(np.r_[False, silent[lo:i], False].astype(int))
+                    ).reshape(-1, 2)
+                    + lo
+                )
+                for l, r in changes[::-1]:
+                    keep = round(ms * 0.03)
+                    if i - r <= 15 and r - l >= max(18, keep + 5):
+                        if cuts and l < cuts[-1][1]:
+                            break
+                        cuts.append((int(l + keep // 2), int(r - keep + keep // 2)))
+                        break
+    return cuts
+
+
+def personalize(p):
+    global blue, sty
+    if p.get("preferences", {}).get("theme", "original") == "original":
+        return
+    if p["preferences"]["theme"] != "red":
+        raise ValueError("unsupported theme")
+    blue[:] = (105, 11, 20)
+    blue[::34, :] = (124, 20, 27)
+    blue[:, ::34] = (124, 20, 27)
+    sty["right_plate"] = "#b41622"
+    sty["red_theme"] = True
+    colors = {
+        "#04121a": "#670710",
+        "#061a25": "#680916",
+        "#132d3d": "#a6101c",
+        "#64838d": "#e68d76",
+    }
+    for commands, _ in p["frames"]:
+        for op, args, kw in commands:
+            if op == "plate":
+                args[5] = colors.get(args[5], args[5])
+            if op == "dot" and args[3] == [15, 55, 69]:
+                args[3] = [168, 24, 32]
+            if op == "line" and args[3] == [54, 101, 114]:
+                args[3] = [228, 120, 100]
+            if op == "caption" and kw.get("outline") == "#13171b":
+                kw["outline"] = "#210e10"
+
+
 def main(stage, project, pin, source, directory, start):
     global sty
     data = Path(project).read_bytes()
@@ -445,7 +618,12 @@ def main(stage, project, pin, source, directory, start):
     p = json.loads(data)
     if p["version"] != 1 or digest(source) != p["source"] or not p["credits"].strip():
         raise ValueError("invalid project or source")
-    sty = p["style"]
+    sty = p["style"].copy()
+    personalize(p)
+    prefs = p.get("preferences", {})
+    if prefs.get("music", "off") not in ("off", "pulse"):
+        raise ValueError("unsupported music")
+    music = prefs.get("music") == "pulse"
     images = []
     for name, expected in p["images"]:
         path = Path(project).parent / name
@@ -456,18 +634,34 @@ def main(stage, project, pin, source, directory, start):
     start = int(start)
     sample = start >= 0
     first = max(0, start)
-    count = 120 if sample else len(frames)
+
     cap = v.VideoCapture(source)
     if [cap.get(k) for k in (3, 4, 5, 7)] != [
         W,
         H,
         30,
         len(frames),
-    ] or first + count > len(frames):
+    ]:
         raise ValueError("expected matching 544x960 30 fps timeline")
     root = Path(directory)
     movie = root / "pending.mp4"
+    cuts = (
+        contrast_cuts(frames, pcm(source), prefs["contrast_pause_ms"])
+        if prefs.get("contrast_pause_ms")
+        else []
+    )
+    indices = list(range(len(frames)))
+    for l, r in reversed(cuts):
+        del indices[l:r]
+    frames = [frames[i] for i in indices]
+    count = 120 if sample else len(frames)
+    if first + count > len(frames):
+        raise ValueError("preview outside timeline")
     cues = p.get("effects", [])
+    if cuts and (p.get("audio_mode") != "auto" or cues):
+        raise ValueError("retiming requires auto effects")
+    if music and p.get("audio_mode") == "voice_only":
+        raise ValueError("music conflicts with voice_only")
     if p.get("audio_mode") == "auto":
         if cues:
             raise ValueError("choose either auto or explicit effects")
@@ -500,14 +694,16 @@ def main(stage, project, pin, source, directory, start):
         (root / "credits.txt").write_text(p["credits"])
     elif stage == "render":
         if sample:
-            cap.set(v.CAP_PROP_POS_FRAMES, first)
+            cap.set(v.CAP_PROP_POS_FRAMES, indices[first])
         inputs = (
             ["-an"]
             if sample
             else ["-i", source, "-map", "0:v", "-map", "1:a:0", "-c:a", "copy"]
         )
-        if cues:
-            inputs = mix_inputs(source, stem, first, root)
+        if cues or music:
+            inputs = mix_inputs(
+                source, stem, first, root, cuts, score(len(frames)) if music else None
+            )
         with sp.Popen(
             [
                 "ffmpeg",
@@ -543,7 +739,15 @@ def main(stage, project, pin, source, directory, start):
             ],
             stdin=sp.PIPE,
         ) as pipe:
-            for frame in frames[first : first + count]:
+            cursor = indices[first]
+            for idx, frame in zip(
+                indices[first : first + count], frames[first : first + count]
+            ):
+                while cursor < idx:
+                    if not cap.grab():
+                        raise ValueError("skip failed")
+                    cursor += 1
+                cursor += 1
                 ok, src = cap.read()
                 if not ok:
                     raise ValueError("missing frame")
@@ -556,16 +760,18 @@ def main(stage, project, pin, source, directory, start):
         probe = v.VideoCapture(str(movie))
         if sum(1 for _ in iter(probe.grab, False)) != count or probe.get(5) != 30:
             raise ValueError("frame mismatch")
-        if not cues and not sample and audio(source) != audio(movie):
+        if not cues and not music and not sample and audio(source) != audio(movie):
             raise ValueError("audio mismatch")
         report = dict(
             project=pin,
             source=p["source"],
             frames=count,
             first=first,
-            audio_copy=not cues and not sample,
+            audio_copy=not cues and not music and not sample,
+            preferences=prefs,
+            cuts=cuts,
             effects=sum(first <= c[0] < first + count for c in cues),
-            peak=verify_mix(movie, stem, root) if cues else None,
+            peak=verify_mix(movie, stem, root) if cues or music else None,
             sha256=digest(movie),
         )
         (root / "verification.json").write_text(json.dumps(report, indent=2))
