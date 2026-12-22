@@ -63,7 +63,7 @@ func compileEditingAssets(b *strings.Builder, p EditingPlan) {
 			fmt.Fprintf(b, "<img id=\"illustration-%03d\" class=\"clip\" src=\"assets/%s\" style=\"left:72px;top:300px;width:576px;height:300px;z-index:2\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"3\" alt=\"\">", i+1, editingAssetFilename(i), hfSeconds(a.Start), hfSeconds(a.End-a.Start))
 		}
 		if a.Synthetic {
-			fmt.Fprintf(b, "<div id=\"illustration-label-%03d\" class=\"clip\" style=\"left:72px;top:604px;width:576px;height:30px;text-align:center;color:#cbd5e1;font-size:20px;z-index:2\" data-start=\"%s\" data-duration=\"%s\" data-track-index=\"4\">示意图</div>", i+1, hfSeconds(a.Start), hfSeconds(a.End-a.Start))
+			fmt.Fprintf(b, `<template data-synthetic="true" data-asset-index="%d"></template>`, i+1)
 		}
 	}
 }

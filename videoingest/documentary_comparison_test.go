@@ -24,7 +24,7 @@ func TestDocumentaryComparisonRequiresHostRange(t *testing.T) {
 		t.Fatal("generic photos must not be labeled as illustrations or proof")
 	}
 	p.Assets[0].Synthetic = true
-	if v := html(); strings.Contains(v, "资料对照") || !strings.Contains(v, "示意图") {
+	if v := html(); strings.Contains(v, "资料对照") || strings.Contains(v, "示意图") || !strings.Contains(v, `data-synthetic="true"`) {
 		t.Fatal("the synthetic disclosure was lost or falsely became an evidence label")
 	}
 	p.Assets[0].Synthetic = false

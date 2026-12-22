@@ -12,7 +12,7 @@ func TestCompileIllustrationMotion(t *testing.T) {
 	var b strings.Builder
 	compileEditingAssets(&b, p)
 	html := b.String()
-	if strings.Count(html, "<img ") != 7 || strings.Count(html, "示意图") != 1 || !strings.Contains(html, "opacity:0.25") || !strings.Contains(html, "opacity:1.00") {
+	if strings.Count(html, "<img ") != 7 || strings.Contains(html, "示意图") || strings.Count(html, `data-synthetic="true"`) != 1 || !strings.Contains(html, "opacity:0.25") || !strings.Contains(html, "opacity:1.00") {
 		t.Fatal(html)
 	}
 	p.Assets[0].Motion = false

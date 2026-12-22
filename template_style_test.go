@@ -41,7 +41,7 @@ func TestStyledStoryCompilesTakeoverAndSafeSinglePresenter(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !strings.Contains(page, `data-asset-role="subject-evidence"`) || !strings.Contains(page, `color:#E5EEF4`) || !strings.Contains(page, "示意图") || strings.Count(page, `src="assets/presenter.mp4"`) != 1 {
+	if !strings.Contains(page, `data-asset-role="subject-evidence"`) || !strings.Contains(page, `color:#E5EEF4`) || strings.Contains(page, "示意图") || !strings.Contains(page, `data-illustration="true"`) || strings.Count(page, `src="assets/presenter.mp4"`) != 1 {
 		t.Fatal("asset, contrast fallback, or single presenter missing")
 	}
 	p.SceneProgram.Scenes[len(slots)-1].PresenterContinuity.From.X++

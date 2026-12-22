@@ -224,6 +224,9 @@ func localVideoGraph(catalog []productionHandler) (recipeProposal, error) {
 }
 
 func runVideoProduce(args []string) (retErr error) {
+	if len(args) > 0 && args[0] == "approved-project" {
+		return runApprovedProject(args[1:])
+	}
 	fs := flag.NewFlagSet("video-produce", flag.ContinueOnError)
 	stageSource := fs.String(videoproduction.ProgressFlag, "", "write stage events before the optional JSON result on stdout, bound to this expected source SHA-256")
 	bgm := addBGMFlags(fs)

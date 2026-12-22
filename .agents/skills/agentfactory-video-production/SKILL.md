@@ -34,3 +34,10 @@ Read the [replica workflow](references/replica-workflow.md) only for explicit ev
 - For a **parallel enumeration**, keep the same base view and stage distinct supported objects in spoken order. For a **causal chain**, retain one visual system and reveal each dependency when its premise has been spoken, not as disconnected title bars or invented results. An exclusion/reveal is a different role; do not force that recipe on either of the others. Match like roles across chapters; count no effects, cards, or zooms as proxies for continuity.
 - At presenter returns keep the actual crown, hair and margins inside the mask/window. When source evidence shows an irrelevant gesture crossing a return, avoid that specific distracting action with an approved source-bound cut or continuous covering shot; retain the audio and meaningful performance. Do not guess appearance, or suppress all hand movement.
 - Independently prelock the [whole-film contract](../../../docs/template-frame-proof.md#整片风格连续性仅供独立复验) and examine decoded evidence. Plan coverage or a valid mask alone cannot establish visual quality. Keep only the failed intervals dirty; recheck both seams and protect the successful ranges. A retrospective paired replay only proves its named technical cases, not full-film acceptance or new-template generalization.
+
+## 成片文字与素材标注
+
+- 从第一帧到片尾，只绘制对齐的口播字幕和有叙事作用的标题、关键词、数据、单位与关系。禁止把工作说明、默认页脚、审片状态、占位符、来源提示和插图类别绘入画面。按[成片文字规则](../../../videoingest/clean_overlay.yaml)检查近义表达和拆行变体。
+- 分镜阶段区分原声字幕与后加文字。只允许对齐原声进入字幕轨或 caption 指令。讲者说出的同名词照录。后加文字命中时退回重写，禁止改成字幕逃避检查。保留金额条件、预测语气和必要限定。
+- 合成属性、素材来源、作者、许可证和修改记录随项目保存。不要将通用配图当成现场证据。若必须在画面内披露，换用许可合适的素材或停止出片，不能隐去必需披露。
+- 导出前核查分镜文字、素材内嵌文字和最终解码画面，覆盖片头、转场重叠、数据页、底栏与片尾。发现残留时修复来源并重跑。将误报与漏报加入回归用例。

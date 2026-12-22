@@ -15,3 +15,10 @@ When authoring a required original illustration, use the [source-bound schematic
 Compare the actual rendered picture assets using [independent schematic review](references/schematic-review.v1.md) before approving a family for carry.
 
 Actual document comparisons require the [program-composed evidence route](../../../docs/DOCUMENTARY-COMPARISON.md). Keep the two earlier approved cue excerpts and original page crops bound to their exact sources. Never substitute a schematic for documentary comparison.
+
+## 成片文字与素材标注
+
+- 从第一帧到片尾，只绘制对齐的口播字幕和有叙事作用的标题、关键词、数据、单位与关系。禁止把工作说明、默认页脚、审片状态、占位符、来源提示和插图类别绘入画面。按[成片文字规则](../../../videoingest/clean_overlay.yaml)检查近义表达和拆行变体。
+- 分镜阶段区分原声字幕与后加文字。只允许对齐原声进入字幕轨或 caption 指令。讲者说出的同名词照录。后加文字命中时退回重写，禁止改成字幕逃避检查。保留金额条件、预测语气和必要限定。
+- 合成属性、素材来源、作者、许可证和修改记录随项目保存。不要将通用配图当成现场证据。若必须在画面内披露，换用许可合适的素材或停止出片，不能隐去必需披露。
+- 导出前核查分镜文字、素材内嵌文字和最终解码画面，覆盖片头、转场重叠、数据页、底栏与片尾。发现残留时修复来源并重跑。将误报与漏报加入回归用例。

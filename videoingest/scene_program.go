@@ -195,6 +195,9 @@ func validateSceneGraphic(g SceneGraphic, plan EditingPlan, startFrame, endFrame
 				e.Color == "" || e.Stroke != "" || strings.TrimSpace(e.Text) == "" || utf8.RuneCountInString(e.Text) > 28 {
 				return fmt.Errorf("infographic text element %d has invalid geometry, style, or text length", i)
 			}
+			if draftOverlay(e.Text) {
+				return fmt.Errorf("infographic element %d contains draft copy", i)
+			}
 			if caption, ok := sceneCaptionExactMatch(plan, startFrame, endFrame, e.Text); ok {
 				return fmt.Errorf("infographic text element %d text %q duplicates complete overlapping source caption %q (start_frame=%d,end_frame=%d) in active_text_interval={start_frame:%d,end_frame:%d}; use a meaningful strict shorter exact substring, omit the text element, or remove the infographic if no source-grounded visual remains", i, e.Text, caption.Text, caption.StartFrame, caption.EndFrame, startFrame, endFrame)
 			}
@@ -630,6 +633,9 @@ func (p SceneProgram) Validate(plan EditingPlan) error {
 					return fmt.Errorf("scene %d layer %d: %w", sceneIndex, layerIndex, err)
 				}
 			case "text", "document":
+				if draftOverlay(l.Text) {
+					return fmt.Errorf("scene layer contains draft copy")
+				}
 				if !utf8.ValidString(l.Text) || strings.TrimSpace(l.Text) == "" || utf8.RuneCountInString(l.Text) > 28 ||
 					strings.ContainsAny(l.Text, "\r\n") {
 					return errors.New("invalid scene layer text")
