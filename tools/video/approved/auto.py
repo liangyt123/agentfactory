@@ -501,7 +501,13 @@ def draw(i, cap, s, accent, base=2):
             emit("plate", dst, 48, 560, 448, 132, "#132d3d", 0.85 * min(1, t / 0.2))
             emit("plate", dst, 48, 560, 448 * min(1, t / 0.32), 5, "#ff5935")
             emit(
-                "slide", dst, t - 0.08, text, 627, min(52, 406 // len(text)), "#ffcc78"
+                "slide",
+                dst,
+                (t - 0.08) * 1.6,
+                text,
+                627,
+                min(52, 406 // len(text)),
+                "#ffcc78",
             )
         elif "image" in s:
             phase = (i - s["start"]) / (s["end"] - s["start"])
@@ -572,7 +578,7 @@ def draw(i, cap, s, accent, base=2):
                 emit("slide", dst, t, s["label"], 515, 29, "#fff9ed")
             emit("plate", dst, 53, 100, 438 * min(1, t / 0.35), 3, "#ffcc78")
             emit("circle", dst, 0, t + 0.12, 272, 301, 136, box=s["box"])
-            t = max(0, local)
+            t = max(0, local) * 1.6
             emit(
                 "text",
                 dst,
@@ -599,7 +605,16 @@ def draw(i, cap, s, accent, base=2):
             )
             emit("plate", dst, 64, 678, 416 * min(1, t * 3), 5, accent)
         else:
-            emit("strip", dst, local, text, 627, 48, bool(re.search("而是|却是", text)))
+            emit(
+                "strip",
+                dst,
+                local,
+                text,
+                627,
+                48,
+                bool(re.search("而是|却是", text)),
+                contrast=not bool(re.search("而是|却是", text)),
+            )
             if re.search("不是|并非", text):
                 emit(
                     "plate",
@@ -635,6 +650,145 @@ def safe_trims(words, n, samples):
         -1, 2
     )
     return [[int(a + 4), int(b - 5)] for a, b in runs if b - a >= 21]
+
+
+def source_jumps(path, count):
+    stream = cv.VideoCapture(str(path))
+    prev = None
+    jumps = []
+    try:
+        for i in range(count):
+            ok, img = stream.read()
+            if not ok:
+                raise ValueError("incomplete source cut scan")
+            thumb = cv.resize(img[:600], (136, 150), interpolation=cv.INTER_AREA)
+            if prev is not None:
+                delta = float(cv.absdiff(prev, thumb).mean())
+                if delta >= 12:
+                    jumps.append([i, round(delta, 2)])
+            prev = thumb
+    finally:
+        stream.release()
+    return jumps
+
+
+def bridge_plan(jumps, caps, scenes, words, samples, trims):
+    bridges = []
+    for left, right in zip(caps, caps[1:]):
+        a, b = left[1], right[0]
+        seams = [i for i, _ in jumps if a - 4 <= i <= b]
+        if not seams or b - a < 9 or b - a > 60 or right[1] - b < 30:
+            continue
+        question = next(
+            (s for s in scenes if s["start"] == b and s["role"] == "question"), None
+        )
+        indicator = re.search(
+            r"([一二三四五六七八九两\d]+个)(核心指标|关键指标|关键问题|重要信号)",
+            right[2],
+        )
+        if question:
+            title = question["text"].rstrip("？?")
+            if not 2 <= len(title) <= 10:
+                continue
+            label, headline = "?", title + "？"
+        elif indicator:
+            label, headline = indicator.groups()
+        else:
+            continue
+        # Remove only unclaimed quiet blocks, leaving at least four frames on each side.
+        lo, hi = a + 3, b - 4
+        if (
+            hi > lo
+            and not any(l < b and r > a for l, r in trims)
+            and not any(
+                w["start"] * 30 < hi + 3 and w["end"] * 30 > lo - 3 for w in words
+            )
+            and np.max(np.abs(samples[lo * 1600 : hi * 1600])) < 0.01
+        ):
+            trims.append([lo, hi])
+            trims.sort()
+        start = min(a, seams[0]) - 8
+        end = min(right[1], b + 55)
+        if start < 0 or bridges and start < bridges[-1]["end"]:
+            continue
+        bridges.append(
+            dict(
+                start=start,
+                end=end,
+                label=label,
+                title=headline,
+                seams=seams,
+                anchor=b,
+                question=bool(question),
+            )
+        )
+    return bridges
+
+
+def bridge_frames(frames, bridges, trims, base):
+    for item in bridges:
+        start, end = item["start"], item["end"]
+
+        def clock(i):
+            return i - start - sum(max(0, min(i, r) - max(start, l)) for l, r in trims)
+
+        for i in range(start, end):
+            ops, dst = frames[i]
+            captions = [cmd for cmd in ops if cmd[0] == "caption"]
+            # Keep the camera stable across the return to the presenter.
+            if item["question"] and i >= item["anchor"]:
+                ops, dst = ops[:1], base
+            else:
+                ops = [cmd for cmd in ops if cmd[0] != "caption"]
+            buf = base + sum(
+                op in ("shade", "mix", "cover", "clone") for op, _, _ in ops
+            )
+            elapsed = clock(i)
+            phase = min(1, elapsed / 8, (end - i) / 10)
+            alpha = phase * phase * (3 - 2 * phase)
+
+            def emit(op, *args, **kw):
+                ops.append([op, args, kw])
+
+            emit("clone", 1)
+            u = min(1, elapsed / 20)
+            gold = "#ffcf83"
+            emit(
+                "text",
+                buf,
+                item["label"],
+                310,
+                112 if item["question"] else 78,
+                gold,
+                kind="serif",
+                scale=0.87 + 0.13 * (1 - (1 - u) ** 3),
+            )
+            emit("plate", buf, 272 - round(162 * u), 420, 2 * round(162 * u), 3, gold)
+            emit(
+                "slide",
+                buf,
+                (elapsed - 6) / 30,
+                item["title"],
+                512,
+                min(68, 444 // len(item["title"])),
+                "#fff9ed",
+                272,
+                "c",
+                "serif",
+            )
+            for j in range(3):
+                emit(
+                    "dot",
+                    buf,
+                    [244 + 28 * j, 622],
+                    round(4 + 3 * max(0, np.cos(elapsed * 0.24 - j))),
+                    [255, 207, 131],
+                    -1,
+                )
+            emit("mix", dst, buf, alpha)
+            for op, args, kw in captions:
+                emit(op, buf + 1, *args[1:], **kw)
+            frames[i] = [ops, buf + 1]
 
 
 def direct():
@@ -696,7 +850,24 @@ def direct():
     trims = safe_trims(
         asr["words"], len(frames), np.pad(audio, (0, max(0, need - len(audio))))
     )
+    jumps = source_jumps(video, len(frames))
+    bridges = bridge_plan(jumps, caps, scenes, asr["words"], audio, trims)
+    for bridge in bridges:
+        if bridge["question"]:
+            for scene in scenes:
+                if scene["start"] == bridge["anchor"]:
+                    for i in range(bridge["end"], scene["end"]):
+                        frames[i] = draw(
+                            i,
+                            next((t for a, b, t in caps if a <= i < b), ""),
+                            None,
+                            colors["reveal_accent"],
+                            2 + len(images),
+                        )
+    bridge_frames(frames, bridges, trims, 2 + len(images))
     project = dict(
+        source_jumps=jumps,
+        bridges=bridges,
         silence_cuts=trims,
         retained_frames=analysis.get("retained_frames", len(frames)),
         version=1,
@@ -716,6 +887,8 @@ def direct():
     )
     write("project.json", project)
     director = dict(
+        source_jumps=jumps,
+        bridges=bridges,
         catalog_sha=(
             sha(os.environ["AF_VIDEO_CATALOG"])
             if os.getenv("AF_VIDEO_CATALOG")
@@ -864,7 +1037,9 @@ def finish():
         verification=receipt,
     )
     with sqlite3.connect(out / "run.sqlite") as db:
-        db.execute("CREATE TABLE IF NOT EXISTS measurements(director_sha TEXT,report TEXT)")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS measurements(director_sha TEXT,report TEXT)"
+        )
         db.execute(
             "INSERT INTO measurements VALUES(?,?)", (result["director"], encode(result))
         )

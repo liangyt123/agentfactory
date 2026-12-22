@@ -201,3 +201,13 @@ review.mp4. Start a fresh run after failure. See pending-review.mp4,
 pass-0/, decisions/, run.sqlite visual_reviews and editorial.json for the
 audit trail. Only run.json status completed plus editorial.json with
 matching media digest indicates sampled acceptance. No public release.
+
+Auto also scans adjacent normalized presenter frames for large upper-frame
+changes (mean absolute difference at least 12 on a 136 x 150 preview).
+This heuristic may miss small cuts or flag movement. Source jumps and
+internal silence edits are mapped to retained frames. The host receives
+every frame from 15 frames before to 15 after each detected join, including
+joins inside removed spans. Inspect the labelled joins in visual.json.
+The normal 32-sheet attachment limit still applies. Excess evidence blocks
+delivery. Question and indicator cues near a jump can trigger a themed
+transition, logged under bridges. Timing excludes the removed samples.

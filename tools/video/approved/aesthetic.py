@@ -58,6 +58,18 @@ def collect(root, movie, director, project, identity, cuts):
     frames = project["frames"]
     ids = [i for i in range(len(frames)) if not any(a <= i < b for a, b in cuts)]
     wanted = set(ids[::60] + ids[-1:])
+    from bisect import bisect_left
+
+    seams = sorted(
+        {bisect_left(ids, j) for j, _ in project.get("source_jumps", [])}
+        | {bisect_left(ids, b) for _, b in cuts}
+    )
+    windows = []
+    for pos in seams:
+        if 0 < pos < len(ids):
+            window = ids[max(0, pos - 15) : pos + 16]
+            wanted.update(window)
+            windows.append([ids[pos - 1], ids[pos]])
     choices = []
     for scene in director["scenes"]:
         a, b = scene["start"], scene["end"]
@@ -97,6 +109,8 @@ def collect(root, movie, director, project, identity, cuts):
     write(
         root / "visual.json",
         dict(
+            joins=windows,
+            bridges=project.get("bridges", []),
             identity=identity,
             sheets=sheets,
             sampled=sampled,
