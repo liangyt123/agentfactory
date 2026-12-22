@@ -5,6 +5,10 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
+if "validate_delivery" not in globals():  # standalone worker, outside the embedded CLI
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from delivery_gate import validate_delivery
+
 
 def sha(path):
     with path.open("rb") as f:
@@ -71,9 +75,38 @@ def collect(root, movie, director, project, identity, cuts):
             wanted.update(window)
             windows.append([ids[pos - 1], ids[pos]])
     choices = []
+    rule = json.loads((root / "rule.json").read_bytes())
+    policy = json.loads((root / "narrative.yaml").read_bytes())
+    baseline = rule["sustained_cadence"]
+    spans = []
     for scene in director["scenes"]:
         a, b = scene["start"], scene["end"]
-        wanted.update([a + 3, (a + b) // 2, b - 4])
+        left, right = bisect_left(ids, a), bisect_left(ids, b)
+        if right - left < 4:
+            raise ValueError("unreadable scene after cuts")
+        wanted.update([ids[left + 2], ids[(left + right) // 2], ids[right - 3]])
+        role = scene["role"]
+        layout = (
+            "full-graphic"
+            if role in ("sequence", "chapter", "number")
+            else "presenter-with-graphic" if role != "push" else "presenter"
+        )
+        if role == "illustration" and not scene.get("image"):
+            raise ValueError("unmatched asset")
+        spans.append(
+            dict(
+                frame=a,
+                layout=layout,
+                duration=right - left,
+                cadence=(
+                    "fast"
+                    if right - left < baseline["p25_frames"]
+                    else "hold" if right - left > baseline["p90_frames"] else "body"
+                ),
+                title=scene["text"],
+                asset=scene.get("asset"),
+            )
+        )
         choices.append(actions(cmd for ops, _ in frames[a:b] for cmd in ops))
     stream = cv.VideoCapture(str(movie))
     tiles, sheets, sampled = [], [], []
@@ -110,6 +143,9 @@ def collect(root, movie, director, project, identity, cuts):
         root / "visual.json",
         dict(
             joins=windows,
+            shot_comparison=spans,
+            template_cadence=baseline,
+            review_requirements=policy["prompt_rules"],
             bridges=project.get("bridges", []),
             identity=identity,
             sheets=sheets,
@@ -149,6 +185,15 @@ def main(mode, root, pin):
         and not read("decoded.json")["failures"]
     ):
         raise ValueError("unbound edit")
+    if d.get("semantic", {}).get("policy"):
+        for name in ("narrative.yaml", "audio-seconds.json", "verification.json"):
+            identity[name] = sha(root / name)
+        if (
+            d["semantic"]["policy"] != identity["narrative.yaml"]
+            or r["soundcheck"]["failed"]
+            or r["soundcheck"]["digest"] != identity["audio-seconds.json"]
+        ):
+            raise ValueError("stale policy or audio audit")
     if mode == "collect":
         return collect(root, movie, d, p, identity, r["verification"]["cuts"])
     v, manifest = read("verdict.json"), read("visual.json")
@@ -175,6 +220,7 @@ def main(mode, root, pin):
         ):
             raise ValueError("review receipt changed")
     if mode == "deliver" and result["status"] == "accept":
+        validate_delivery(root, v, r["sha"])
         write(
             root / "editorial.json",
             dict(status="sampled_visual_accept", sha=r["sha"], receipt=v),

@@ -1,6 +1,7 @@
 """Host-owned video tools. One session per trusted workspace. No model SDK."""
 
 import argparse
+from delivery_gate import validate_delivery
 import base64
 import hashlib
 import json
@@ -60,7 +61,7 @@ SPEC["video_start"] = (
     dict(obj(upload_id=S, template_id=S, script_id=S), required=["upload_id"]),
 )
 SPEC["video_script_submit"] = (
-    "For auto-script-review only. Copy job_id and request_sha256. Review each difference against the script. Submit choices in id order, or block with choices []. Poll again.",
+    "For auto-script-review only. Copy job_id and request_sha256. Review each difference against the script. Submit choices in id order, or a full corrected spoken transcript with empty choices and preserved repeats and quantities, or block with choices []. Poll again.",
     obj(
         job_id=S,
         request_sha256=S,
@@ -74,6 +75,7 @@ SPEC["video_script_submit"] = (
         ),
     ),
 )
+SPEC["video_script_submit"][1]["properties"]["transcript"] = S
 EXAMPLE = {
     "job_id": "JOB",
     "request_sha256": "PIN",
@@ -118,7 +120,7 @@ def validate(value, schema):
         for key, item in value.items():
             validate(item, schema["properties"][key])
     elif kind == "array":
-        if len(value) > 128:
+        if len(value) > 512:
             raise ValueError("too many edits")
         for item in value:
             validate(item, schema["items"])
@@ -324,6 +326,17 @@ class VideoFunctions:
         if name == "video_script_submit":
             diffs = read(job["run"] / "alignment.json")["differences"]
             choices = args["choices"]
+            if "transcript" in args:
+                if choices or args["status"] != "checked":
+                    raise ValueError("exclusive transcript mode")
+                return self.submit(
+                    path,
+                    pin,
+                    {
+                        k: args[k]
+                        for k in ("status", "summary", "choices", "transcript")
+                    },
+                )
             if args["status"] == "block":
                 if choices:
                     raise ValueError("block requires empty choices")
@@ -414,6 +427,7 @@ class VideoFunctions:
                 or read(root / "result.json")["sha"] != report["sha"]
             ):
                 raise ValueError("artifact digest mismatch")
+        validate_delivery(root, report["receipt"], report["sha"])
         return path
 
 

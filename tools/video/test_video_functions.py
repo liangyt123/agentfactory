@@ -116,7 +116,35 @@ class HostTest(unittest.TestCase):
             ),
         ]:
             (self.root / (name + ".json")).write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            self.host.call("video_result", self.j)
+        def store(name, obj):
+            f = self.root / name
+            f.write_text(json.dumps(obj))
+            return hashlib.sha256(f.read_bytes()).hexdigest()
+        identity = {"pending-review.mp4":digest}
+        for name in ("director.yaml", "project.json", "rule.json"):
+            identity[name] = store(name, {})
+        identity["result.json"] = store("result.json",dict(sha=digest))
+        identity["decoded.json"] = store("decoded.json",dict(decoded=400,sampled=80,failures=[]))
+        sheets = [store(f"sheet-{i:02d}.jpg",i) for i in range(17)]
+        pin = store("visual.json",dict(identity=identity,sampled=list(range(200)),sheets=sheets))
+        review = dict(status="accept",summary="frames inspected")
+        verdict = dict(result=review, manifest=pin,batches=[review],receipts=[dict(request_sha256="one",response_sha256="a")])
+        def record():
+            store("verdict.json",verdict)
+            store("editorial.json",dict(sha=digest,status="sampled_visual_accept",receipt=verdict))
+        record()
+        with self.assertRaises(ValueError):
+            self.host.call("video_result", self.j)
+        verdict["batches"].append(review)
+        verdict["receipts"].append(dict(request_sha256="two",response_sha256="b"))
+        record()
         self.assertEqual(self.host.call("video_result", self.j)["sha256"], digest)
+        store("sheet-16.jpg", "changed")
+        with self.assertRaises(ValueError):
+            self.host.call("video_result", self.j)
+        store("sheet-16.jpg",16)
         path.write_bytes(b"tampered")
         with self.assertRaises(ValueError):
             self.host.call("video_result", self.j)

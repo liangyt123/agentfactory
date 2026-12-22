@@ -96,7 +96,7 @@ def clauses(text, times, n, protected):
     import jieba
 
     # Shortest path through legal lexical and prosodic boundaries.
-    punct = "，。！？,.!?；"
+    punct = "，。！？,.!?；：、"
     boundaries = {b for _, _, b in jieba.tokenize(text)}
     locks = set()
     for term in protected:
@@ -105,7 +105,8 @@ def clauses(text, times, n, protected):
         for m in re.finditer(re.escape(term), text):
             locks.update(range(m.start() + 1, m.end()))
     for m in re.finditer(
-        r"[A-Za-z]+[\u4e00-\u9fff]{0,2}|\d+(?:\.\d+)?[%％亿万元倍月年]?", text
+        r"[A-Za-z]+[\u4e00-\u9fff]{0,2}|\d+(?:\.\d+)?(?:平方米|亿元|万元|公斤|[%％亿万元倍月年])?",
+        text,
     ):
         locks.update(range(m.start() + 1, m.end()))
     markers = (

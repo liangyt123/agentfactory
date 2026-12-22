@@ -33,6 +33,11 @@ class TransitionTests(unittest.TestCase):
             self.assertEqual(ops[-1][1][2], 1)
         self.assertEqual(frames[112][0][-1][1][2] < 0.04, True)
 
+    def test_multiple_trims(self):
+        trims = [[88, 95]]
+        self.plan(trims)
+        self.assertEqual(trims, [[44, 54], [88, 95]])
+
     def test_no_speech_loss(self):
         trims = []
         self.plan(trims, [dict(start=1.5, end=1.7)])
@@ -50,6 +55,12 @@ class TransitionTests(unittest.TestCase):
         cap.return_value.grab.return_value = False
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
+            (root / "rule.json").write_text(
+                json.dumps({"sustained_cadence": {"p25_frames": 50, "p90_frames": 200}})
+            )
+            (root / "narrative.yaml").write_bytes(
+                Path(__file__).with_name("narrative.yaml").read_bytes()
+            )
             collect(
                 root,
                 "master",

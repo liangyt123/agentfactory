@@ -48,6 +48,30 @@ def scan(p):
     return groups
 
 
+def panel(thumb):
+    # Saturated red/blue field across both margins, ignoring centered inset and titles.
+    edge = np.concatenate((thumb[:, :8], thumb[:, -8:]), axis=1).astype(np.int16)
+    b, g, r = cv.split(edge)
+    return bool(((np.maximum(b, r) - g > 42) & (np.abs(b - r) > 32)).mean() > 0.77)
+
+
+def brief_returns(flags, fps=30):
+    # Only count returns between established panels. Ignore opening and closing tails.
+    import itertools
+
+    start = 0
+    runs = []
+    for state, group in itertools.groupby(flags):
+        end = start + sum(1 for _ in group)
+        runs.append((state, start, end))
+        start = end
+    return [
+        (a, b)
+        for (_, l, _), (on, a, b), (_, _, r) in zip(runs, runs[1:], runs[2:])
+        if not on and min(a - l, r - b) >= fps * 0.4 and b - a < fps * 0.8
+    ]
+
+
 def inspect_video(path, project, receipt):
     cuts = receipt["cuts"]
     source_ids = [
@@ -60,10 +84,14 @@ def inspect_video(path, project, receipt):
     bad = []
     samples = 0
     visibility = []
+    panels = []
     for i, j in enumerate(source_ids):
         ok, img = stream.read()
         if not ok:
             raise ValueError("incomplete decoded candidate")
+        if img.shape[0] > 960:
+            img = cv.resize(img, (544, 960), interpolation=cv.INTER_AREA)
+        panels.append(panel(cv.resize(img, (68, 120), interpolation=cv.INTER_AREA)))
         gray = cv.cvtColor(img, cv.COLOR_BGR2GRAY)
         thumb = cv.resize(gray, (68, 120), interpolation=cv.INTER_AREA)
         if gray.std() < 6:
@@ -96,6 +124,8 @@ def inspect_video(path, project, receipt):
                     bad.append((i, "theme"))
     if stream.grab():
         raise ValueError("surplus frames")
+    for a, b in brief_returns(panels):
+        bad.append((a, "brief_return", b))
     if longest > 45:
         bad.append((longest, "freeze"))
     return dict(

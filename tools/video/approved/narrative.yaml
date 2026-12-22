@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "min_repeat_chars": 6,
+  "restart_shared_edges": 2,
+  "restart_similarity": 0.68,
+  "search_quiet_ms": 180,
+  "min_panel_gap": 26,
+  "min_card_frames": 66,
+  "max_card_frames": 189,
+  "min_title_gap": 60,
+  "max_presenter_hold": 216,
+  "max_zoom": 1.24,
+  "face_samples": 13,
+  "face_bottom": 554,
+  "max_asset_uses": 2,
+  "reuse_gap": 1800,
+  "flow_markers": ["放大","波动","传导","起落"],
+  "chapter_units": "层步项阶段部分类点条种",
+  "chapter_pattern": "第([一二三四五六七八九十0-9]+)(部分|阶段|环节|层|步|点|项|条|类|种)",
+  "contrast_markers": ["变成","变为","改成","而是","转为"],
+  "prompt_rules": ["Do not accept captions obscuring lips or cropped hair.","Block flash returns, blank labels, irrelevant media and unillustrated essential processes.","Review all boundaries including chapter handoffs, repeated graphics, motion, and the final sentence."]
+}

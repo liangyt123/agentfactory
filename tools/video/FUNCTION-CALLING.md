@@ -69,4 +69,20 @@ scripts 是稿件 ID 到 UTF-8 纯文本路径的受信映射，和上传 ID 同
 {"type":"function_call","call_id":"script1","name":"video_script_submit","arguments":{"job_id":"JOB","request_sha256":"PIN","status":"checked","summary":"术语同音误识","choices":[{"id":0,"action":"use_script","reason":"与晶圆代工上下文及稿件一致"}]}}
 ```
 
-各项只能在 allowed 中选择，keep 保留实际口播，use_script 采用对应短语。无差异也必须确认，choices 为 []。遇到空 allowed 或事实不明，status 用 block，choices 为空，summary 说明原因。稿件最长 48000 字节，规范化后最多 12000 个有效字符。覆盖不足 55% 或差异超过 128 项直接拒绝。脚本比对无法判定数字读音，保守拦截疑似数量冲突。已校对稿不会再被行业替换规则覆写。脚本及转写会交给指定宿主，按私有资料使用。
+各项只能在 allowed 中选择，keep 保留实际口播，use_script 采用对应短语。无差异也必须确认，choices 为 []。逐项模式遇到空 allowed 或事实不明，status 用 block，choices 为空，summary 说明原因。稿件最长 48000 字节，规范化后最多 12000 个有效字符。覆盖不足 55% 或差异超过 512 项直接拒绝。脚本比对无法判定数字读音，保守拦截疑似数量冲突。已校对稿不会再被行业替换规则覆写。脚本及转写会交给指定宿主，按私有资料使用。
+
+长视频会多次返回 auto-visual-review。每批最多 16 张，前后批共享一张。逐批检查当前请求的所有图片，用当前请求摘要提交，继续轮询直至 completed 或 failed。仅 video_result 返回的文件可交付。画面抽检不代表全片听审。
+
+## 自动驱动一次任务
+
+在已授权的宿主进程中调用以下函数。decide 是宿主原有的多模态模型回调，三个参数依次是用途、完整提示和按顺序排列的 JPEG data URL 列表。返回解析好的 JSON 对象，任务编号与请求摘要由程序绑定。未配置回调时不能自动完成校稿或审片。
+
+```python
+from produce_auto import produce
+result = produce(host, {"upload_id": "clip"}, decide)
+movie = host.artifact(result["artifact_id"])
+```
+
+也可以让宿主启动 python produce_auto.py config.json '{"upload_id":"clip"}'。标准输出逐行给出模型请求，宿主每次将模型返回的 JSON 写入标准输入一行。最后一行含 result 和 path。不要把私有稿件或图片写进公共日志。
+
+长稿可选择整段模式，返回 checked、说明遗漏与数字差异的 summary、空 choices 和 transcript。仅保留实际说出的句子及自然标点，不能输出时间、分镜和剪点。不得把重录提前删除。语音索引最多 4000 字符。数量冲突、正文改写或不能确认时阻断。每批视觉请求传入所有图片，返回 accept、revise 或 block 以及 summary 和 notes。修订后重新看图。

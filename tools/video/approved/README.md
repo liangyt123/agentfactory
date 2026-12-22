@@ -99,7 +99,7 @@ python3 tools/video/approved/calibrate.py "$AF_VIDEO_PREFERENCES" "$AF_VIDEO_RUL
 agent video-produce auto -source input.mp4 -output fresh-directory
 ```
 
-The local opt-in route requires a 4–120 s portrait clip with Chinese speech
+The local opt-in route requires a portrait clip of at least 4 seconds with Chinese speech
 and a single visible presenter for numeric cutaways. It validates the
 frozen rule library before starting StepHarbor. It normalizes the source,
 transcribes once, checks uncovered active intervals, extracts short phrases
@@ -182,7 +182,7 @@ Run python -m unittest discover from this directory.
 The default auto process waits for the current host agent after mastering.
 Use the live decision-next and decision-submit loop in
 [External decisions](../../../docs/EXTERNAL-DECISIONS.md) with the output
-directory as -run. Each auto-visual-review has up to 32 chronological JPEG
+directory as -run. Each auto-visual-review has up to 16 chronological JPEG
 sheets sampled at two-second intervals and three positions per directed
 scene. Frame numbers are on the source clock. Inspect every attachment.
 Return status, summary and notes. Status accept or block requires an empty
@@ -208,8 +208,7 @@ This heuristic may miss small cuts or flag movement. Source jumps and
 internal silence edits are mapped to retained frames. The host receives
 every frame from 15 frames before to 15 after each detected join, including
 joins inside removed spans. Inspect the labelled joins in visual.json.
-The normal 32-sheet attachment limit still applies. Excess evidence blocks
-delivery. Question and indicator cues near a jump can trigger a themed
+Reviews use batches of 16 sheets with one overlapping sheet. Every batch must pass. Conflicting edits or missing evidence block delivery. Question and indicator cues near a jump can trigger a themed
 transition, logged under bridges. Timing excludes the removed samples.
 
 For a host with function calling, see [host integration](../FUNCTION-CALLING.md).
@@ -222,3 +221,37 @@ in run.sqlite. Without a script, auto keeps the normal catalog path.
 The default selector comes from AF_VIDEO_TEMPLATE or the Rabbit example.
 Override it with -template-rule and supply matching -template-rule-db and
 -frozen-template-sha256. An explicit unregistered template fails closed.
+
+## Automatic narration production
+
+The auto path uses a 30 fps analysis proxy and by default a separate
+1080x1920 master sourced from the original. AF_VIDEO_RESOLUTION=proxy
+is for low-cost tests. Existing manual project formats are separate.
+Auto rejects pre-authored edit plans and jump caches. Private ASR reuse
+also requires AF_PRIOR_INPUT_SHA for the prior input.json. Configure
+the template, catalog, user profile and host as described above.
+
+The optional per-user table can be added to the settings database:
+
+```sql
+CREATE TABLE video_brand(user_id TEXT PRIMARY KEY,channel TEXT NOT NULL) STRICT;
+```
+
+A missing row omits the header. If present, set a short channel name
+(up to eight Chinese or ASCII letters, digits or spaces). A dominant
+term from the opening may be appended. A topic alone never warrants
+a closing claim. AF_TRIM_FRAGMENT=1 disables the conclusion card.
+
+The embedded narrative.yaml supplies retake, spacing, face and asset
+limits. Rebuild after edits. The worker stores rules and decisions in
+run.sqlite and binds the audio and visual reports to the candidate.
+Each active second is compared to the cut-projected original. This detects
+lost or displaced speech, without certifying pronunciation or music taste.
+A model must examine the overlapping visual batches. Use produce_auto.py
+with an authorized host callback as documented in ../FUNCTION-CALLING.md.
+
+Optional offline diagnostic: python ../compare_layout.py RUN REFERENCE.npz OUT
+uses private RGB frames (N,256,144,3) and matching ids from a reference
+archive. It pairs each scene midpoint with a similar luminance and edge
+layout. Use the resulting sheets for inspection only. Distance is neither
+a semantic match nor an acceptance score.

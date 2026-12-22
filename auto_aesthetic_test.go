@@ -16,3 +16,24 @@ func TestAutoVisualContract(t *testing.T) {
 		}
 	}
 }
+
+func TestLongReviewCoverage(t *testing.T) {
+	for _, n := range []int{1, 16, 17, 31, 32, 33, 104} {
+		end := 0
+		for i, p := range sheetRanges(n) {
+			if (i == 0 && p[0] != 0) || (i > 0 && p[0] != end-1) || p[1]-p[0] > 16 {
+				t.Fatal(n, p)
+			}
+			end = p[1]
+		}
+		if end != n {
+			t.Fatal(n)
+		}
+	}
+	a := visualVerdict{"accept", "ok", []visualNote{}}
+	b := visualVerdict{"block", "missing", []visualNote{}}
+	r := visualVerdict{"revise", "issue", []visualNote{{0, "contrast", "faint"}}}
+	if combineVisual([]visualVerdict{a, b, a}).Status != "block" || combineVisual(nil).Status != "block" || len(combineVisual([]visualVerdict{r, a, r}).Notes) != 1 {
+		t.Fatal("aggregation")
+	}
+}

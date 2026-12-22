@@ -19,10 +19,10 @@ func TestScriptDecisionGate(t *testing.T) {
 	if e := a.check(good); e != nil {
 		t.Fatal(e)
 	}
-	if e := a.check(scriptDecision{"checked", "skip", []scriptChoice{}}); e == nil {
+	if e := a.check(scriptDecision{"checked", "skip", "", []scriptChoice{}}); e == nil {
 		t.Fatal("accepted skipped decision")
 	}
-	if e := a.check(scriptDecision{"block", "Conflicting amount", []scriptChoice{}}); e != nil {
+	if e := a.check(scriptDecision{"block", "Conflicting amount", "", []scriptChoice{}}); e != nil {
 		t.Fatal(e)
 	}
 	a.Differences[0].Allowed = nil

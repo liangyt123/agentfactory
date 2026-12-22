@@ -91,3 +91,17 @@ Keep inspect, repair, recheck and decoded receipts together. Block unresolved is
 ### 原口播和稿件校对
 
 口播必填，未指定模板用当前默认兔子念经。指定模板时核对冻结版本与响度标定，禁止静默换回默认。配套稿件必须在分镜前由宿主 LLM 比对原转写和完整稿件。仅纠正有依据的误识，不把没说的句子塞进口播。临场发挥要保留，疑似金额、数量、单位冲突需阻断。按本轮摘要提交 video_script_submit，审美请求另用 video_submit。无稿走原转写路径。运行库保存每次校对的选择和理由。
+
+## Original narration via video-produce auto
+
+Use the same auto route for long and short jobs. Keep supplied manuscripts paired and require the host's script decision. For each visual batch inspect all sheets, including the shared boundary sheet. Compare pacing, source joins, repeated compositions, required visual evidence and inset framing against the active template. Block missing essential imagery or any defect beyond the allowed revisions. A gap under 24 frames at 30 fps between established saturated panels is a regression risk. Check the decoded timeline after trims. Never promote an ad hoc render, candidate or preview on technical checks alone. Provide only a completed run's verified review.mp4 via video_result or the equivalent CLI delivery gate. State the scope of sampled review. Keep failed jobs private and record the failed stage.
+
+## 自动编排与复核
+
+用原口播和可选的已授权稿件启动 auto。宿主可调用 tools/video/produce_auto.py 的 produce，传入已有多模态模型。用户只选输入、模板和账号。不能提供旧分镜、剪点、历史审片结果或片名专属的脚本。若复用原始识别缓存，绑定输入、模型和音频。素材按语义选取，生成插图不得宣称为现场拍摄。
+
+1. 校稿只返回真实说出的文字，保留重录和数量，明确标记遗漏。不要把舞台说明、标题、稿件中没说的财务数字写入字幕。有冲突就阻断。程序将校对文本映射回原口播时间。
+2. 按证据安排镜头。数值绑定相邻指标，日期和财年不能冒充业绩。反问、层级、对照、流程和举例分别选用相应画面。没有明确论点时保留口播收尾，截取片段禁用总结卡。栏目来自用户配置，主题来自本片。不要把行业、片名、素材编号写死。
+3. 区分稿内修辞与重录。仅在稿件支持时删重，在低能量处落切，连续画面覆盖接缝。检查过短回切、缺字、重复标题、人物发顶和字幕遮挡。优先复用相邻画面的动势。
+4. 阅读本轮每批图像，逐场核对模板节奏、画面层级和语义。对照图只供审查，不能回流到生成器。修改后重跑验证。仅在逐秒音频比对、整片解码、视觉审片及交付摘要全部通过后取片。不得将混合响度描述为独立配乐响度或主观听审。
+5. 失败时将可复用场景写入脱敏测试，再用有稿和无稿样本回归。通用阈值存 narrative.yaml。每次运行的规则快照、特征向量、编辑事件和回执留在私有 SQLite。公开代码不得包含客户素材和校稿结果。

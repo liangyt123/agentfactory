@@ -26,9 +26,44 @@ def read(name):
 def duration(path):
     cap = cv.VideoCapture(str(path))
     n = int(cap.get(7))
-    if cap.get(5) != 30 or not 120 <= n <= 3600:
-        raise ValueError("expected 4 to 120 seconds at 30 fps after normalization")
+    if cap.get(5) != 30 or n < 120:
+        raise ValueError("expected at least 4 seconds at 30 fps after normalization")
     return n
+
+
+def program_header(profiles, user, caps):
+    with sqlite3.connect(
+        Path(profiles).resolve().as_uri() + "?mode=ro", uri=True
+    ) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_brand'"
+        ).fetchone():
+            return ""
+        row = db.execute(
+            "SELECT channel FROM video_brand WHERE user_id=?", (user,)
+        ).fetchone()
+    if not row:
+        return ""
+    if not re.fullmatch(r"[a-zA-Z0-9一-鿿 ]{1,8}", row[0]) or not row[0].strip():
+        raise ValueError("invalid channel")
+    from collections import Counter
+    import jieba
+
+    candidates = Counter(
+        w
+        for _, _, text in caps
+        for w in jieba.cut(text)
+        if re.fullmatch(r"[一-鿿A-Za-z]{3,6}", w)
+    )
+    ranked = candidates.most_common(2)
+    if (
+        ranked
+        and ranked[0][1] >= 4
+        and (len(ranked) == 1 or ranked[0][1] >= 2 * ranked[1][1])
+        and any(ranked[0][0] in text for _, _, text in caps[:10])
+    ):
+        return row[0] + "   /   " + ranked[0][0]
+    return row[0]
 
 
 def prepare():
@@ -43,52 +78,60 @@ def prepare():
     if not row or not -30 <= row[0] <= -12:
         raise ValueError("missing or invalid reference measurement")
     cap = cv.VideoCapture(str(src))
-    if (
-        not cap.isOpened()
-        or cap.get(3) > cap.get(4)
-        or not cap.get(5)
-        or cap.get(7) / cap.get(5) > 120.01
-    ):
-        raise ValueError("portrait narration up to 120s required")
+    if not cap.isOpened() or cap.get(3) > cap.get(4) or not cap.get(5):
+        raise ValueError("portrait narration required")
     bound = sha(src)
-    sp.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-n",
-            "-i",
-            str(src),
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a:0",
-            "-vf",
-            "fps=30,scale=544:960:force_original_aspect_ratio=decrease,pad=544:960:(ow-iw)/2:(oh-ih)/2,setsar=1",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "14",
-            "-threads",
-            "4",
-            "-ac",
-            "1",
-            "-ar",
-            "48000",
-            "-c:a",
-            "alac",
-            str(video),
-        ],
-        check=True,
-    )
+    prior = os.getenv("AF_MATCHED_ASR")
+    if prior:
+        prior = Path(prior)
+        prev = json.loads((prior / "input.json").read_text())
+        if (
+            prev["original"] != bound
+            or sha(prior / "normalized.mp4") != prev["source"]
+            or sha(prior / "input.json") != os.environ["AF_PRIOR_INPUT_SHA"]
+        ):
+            raise ValueError("unbound normalization")
+        os.link(prior / "normalized.mp4", video)
+    else:
+        sp.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-n",
+                "-i",
+                str(src),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0",
+                "-vf",
+                "fps=30,scale=544:960:force_original_aspect_ratio=decrease,pad=544:960:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "14",
+                "-threads",
+                "4",
+                "-ac",
+                "1",
+                "-ar",
+                "48000",
+                "-c:a",
+                "alac",
+                str(video),
+            ],
+            check=True,
+        )
     if sha(src) != bound:
         raise ValueError("source changed")
     write(
         "input.json",
         dict(
             original=bound,
+            master=make_master(src, out, bound, duration(video)),
             source=sha(video),
             frames=duration(video),
             preferences=prefs,
@@ -474,32 +517,160 @@ def plan(caps, rule, assets=(), uncertain=(), vocabulary=()):
     return sorted(selected, key=lambda s: s["start"])
 
 
-def draw(i, cap, s, accent, base=2):
+def draw(i, cap, s, accent, base=2, header=""):
     ops = []
 
     def emit(operation, *args, **kw):
-        ops.append([operation, args, kw])
+        ops.append([operation, list(args), kw])
 
-    emit("shade", 0, ["fade", 480, 940, 0.67, 0])
+    if globals().get("camera_zoom", 1) > 1:
+        # Reframe the presenter while preserving the original inset source.
+        emit("cover", 0, camera_zoom, 0.5, 1.0)
+        emit("shade", base, ["fade", 458, 945, 0.72, 0])
+        base += 1
+    else:
+        emit("shade", 0, ["fade", 480, 940, 0.67, 0])
     dst = base
     if s:
         t = (i - s["start"]) / 30
         text = s["text"]
         local = (i - s.get("reveal", s["start"])) / 30
-        if s["role"] == "metric":
-            emit("cover", base, 1 + 0.05 * min(1, t / 0.7), 0.5, 0.37)
+        if s["role"] in ("sequence", "chapter"):
+            emit("clone", 1)
             dst = base + 1
-            emit("slide", dst, t, s["label"], 568, 34, "#fff9ed", 46, "l", "serif")
-            emit("slide", dst, local, text, 650, 72, "#ffcb73", 42, "l", "serif")
+            if header:
+                emit("plate", dst, 44, 103, 5, 29, "#ffce85")
+                emit("slide", dst, t, header, 118, 21, "#fff9ed", 62, "l")
+            chapter = s["role"] == "chapter"
+            if chapter:
+                emit("circle", dst, 0, t + 0.12, 272, 300, 112, box=s["box"])
+            else:
+                emit("circle", dst, 0, t + 0.25, 272, 262, 103, box=s["box"])
+            for j, line in enumerate(s["lines"]):
+                delay = (
+                    0.16 + j * 0.42
+                    if chapter
+                    else [0.07, 0.65, min(3.8, (s["end"] - s["start"]) / 60)][j]
+                )
+                delay = s.get("delays", [delay] * len(s["lines"]))[j]
+                emit(
+                    "slide",
+                    dst,
+                    t - delay,
+                    line,
+                    (526 + j * 100 if chapter else 439 + j * 99),
+                    min(62 if j == 0 else 46, 456 // len(line)),
+                    "#ffcd76" if j == 0 else "#fffaf1",
+                    272,
+                    "c",
+                    "serif",
+                )
+            emit(
+                "plate",
+                dst,
+                62,
+                580 if chapter else 487,
+                420 * min(1, t * 3),
+                3,
+                "#ffd085",
+            )
+            if not chapter:
+                phase = (i - s["start"]) / (s["end"] - s["start"])
+                if s.get("motion") == "wave":
+                    for q in range(41):
+                        amp = 7 if t < 4.25 else 7 + min(1, (t - 4.25) * 1.5) * 24
+                        high = round(amp * (0.55 + 0.45 * np.cos(t * 5 - q * 0.49)))
+                        emit(
+                            "plate",
+                            dst,
+                            72 + 10 * q,
+                            700 - high,
+                            6,
+                            2 * high,
+                            "#ffcd76",
+                        )
+                else:
+                    # Sequential workflow. Advance the highlighted step on its spoken beat.
+                    labels = s.get("stages", [])
+                    if labels:
+                        for j, name in enumerate(labels):
+                            x = round(272 + (j - (len(labels) - 1) / 2) * 132)
+                            local_phase = phase * len(labels) - j
+                            onset = min(1, max(0, local_phase * 2.7))
+                            emit("plate", dst, x - 58, 682, 116, 46, "#a52733")
+                            if onset:
+                                emit(
+                                    "plate",
+                                    dst,
+                                    x - 58,
+                                    682,
+                                    116 * onset,
+                                    46,
+                                    "#ffcf83",
+                                )
+                            emit(
+                                "text",
+                                dst,
+                                name,
+                                705,
+                                23,
+                                "#68101c" if onset > 0.58 else "#fff9ed",
+                                x,
+                            )
+                    progress = (
+                        0
+                        if t < 0.15
+                        else min(
+                            1,
+                            (t - 0.15)
+                            / (max(0.2, (s["end"] - s["start"]) / 30 - 0.15)),
+                        )
+                    )
+                    emit("plate", dst, 62, 485, 420 * progress, 7, "#fc9a4d")
+                    emit(
+                        "dot",
+                        dst,
+                        [62 + round(420 * progress), 488],
+                        9,
+                        [255, 236, 183],
+                        -1,
+                    )
+                    if len(s["lines"]) > 1:
+                        for j, line in enumerate(s["lines"][1:]):
+                            if t > s["delays"][j + 1] + 0.25 and (
+                                j == len(s["lines"]) - 2 or t < s["delays"][j + 2]
+                            ):
+                                span = (
+                                    s["delays"][j + 2]
+                                    if j < len(s["lines"]) - 2
+                                    else (s["end"] - s["start"]) / 30
+                                )
+                                u = (t - s["delays"][j + 1] - 0.25) / max(
+                                    0.1, span - s["delays"][j + 1] - 0.25
+                                )
+                                emit(
+                                    "plate",
+                                    dst,
+                                    86,
+                                    578 + j * 99,
+                                    372 * min(1, u),
+                                    6,
+                                    "#f2a455",
+                                )
+        elif s["role"] == "metric":
+            emit("cover", base, 1 + 0.05 * min(1, t / 0.7), 0.5, 0.72)
+            dst = base + 1
+            emit("slide", dst, t, s["label"], 594, 32, "#fff9ed", 46, "l", "serif")
+            emit("slide", dst, local, text, 661, 68, "#ffcb73", 42, "l", "serif")
             emit(
                 "plate", dst, 45, 708, 446 * min(1, max(0, local) / 0.35), 4, "#ff5935"
             )
         elif s["role"] == "push":
-            emit("cover", base, 1 + 0.08 * min(1, t / 0.6), 0.5, 0.36)
+            emit("cover", base, 1 + 0.08 * min(1, t / 0.6), 0.5, 0.70)
             dst = base + 1
         elif s["role"] == "index":
-            emit("plate", dst, 48, 560, 448, 132, "#132d3d", 0.85 * min(1, t / 0.2))
-            emit("plate", dst, 48, 560, 448 * min(1, t / 0.32), 5, "#ff5935")
+            emit("plate", dst, 48, 584, 448, 104, "#132d3d", 0.85 * min(1, t / 0.2))
+            emit("plate", dst, 48, 584, 448 * min(1, t / 0.32), 5, "#ff5935")
             emit(
                 "slide",
                 dst,
@@ -525,21 +696,41 @@ def draw(i, cap, s, accent, base=2):
             emit("paste", base + 2, base + 1)
             emit("shade", base + 2, ["fade", 270, 545, 0.94, 0])
             dst = base + 3
-            emit("circle", dst, 0, t, 410, 382, 94, box=s["box"])
-            emit("slide", dst, local, text, 608, 54, "#ffcf83", 42, "l", "serif")
-            emit("plate", dst, 45, 665, 360 * min(1, t * 3), 4, "#ff5935")
-            emit("mix", base, dst, min(1, t * 6, (s["end"] - i) / 5))
+            emit("circle", dst, 0, t + 0.25, 410, 382, 94, box=s["box"])
+            emit(
+                "slide",
+                dst,
+                local,
+                text,
+                608,
+                min(51, 444 // len(text)),
+                "#ffcf83",
+                272,
+                "c",
+                "serif",
+            )
+            emit("plate", dst, 68, 665, 408 * min(1, t * 3), 4, "#ff5935")
+            emit(
+                "mix",
+                base,
+                dst,
+                min(
+                    1,
+                    (t + 0.18 if s.get("carry_in") else t) * 6,
+                    1 if s.get("carry_out") else (s["end"] - i) / 5,
+                ),
+            )
             dst += 1
         elif s["role"] == "contrast":
             prefix = s.get("prefix", text[:2])
             key = text if "prefix" in s else text[2:]
-            emit("slide", dst, t, prefix, 565, 30, "#fff9ed", 49, "l")
+            emit("slide", dst, t, prefix, 598, 30, "#fff9ed", 49, "l")
             emit(
                 "slide",
                 dst,
                 t - 0.1,
                 key,
-                631,
+                653,
                 min(50, 440 // len(key)),
                 "#ffcf83",
                 47,
@@ -550,20 +741,20 @@ def draw(i, cap, s, accent, base=2):
                 "plate",
                 dst,
                 48,
-                677,
+                699,
                 min(442, 49 * len(key)) * min(1, max(0, t - 0.1) * 3),
                 5,
                 "#ff5935",
             )
         elif s["role"] == "question":
-            emit("cover", base, 1 + 0.11 * min(1, t * 4), 0.5, 0.36)
+            emit("cover", base, 1 + 0.11 * min(1, t * 4), 0.5, 0.70)
             dst = base + 1
             emit("plate", dst, 42, 577, 6, 72, "#ff5935")
             emit(
                 "slide",
                 dst,
                 t,
-                text + "？",
+                text.rstrip("？") + "？",
                 615,
                 min(48, 430 // (len(text) + 1)),
                 "#ffcf83",
@@ -638,6 +829,18 @@ def draw(i, cap, s, accent, base=2):
             outline="#13171b",
             limit=478,
         )
+    if (
+        s
+        and s["role"] in ("sequence", "chapter", "number")
+        and any(c[0] == "clone" for c in ops)
+    ):
+        # The opaque card does not need a full resolution presenter background.
+        while ops[0][0] in ("cover", "shade"):
+            ops.pop(0)
+            for op, args, kw in ops:
+                if args[0] >= 2 and op != "clone":
+                    args[0] -= 1
+            dst -= 1
     return [ops, dst]
 
 
@@ -791,8 +994,22 @@ def bridge_frames(frames, bridges, trims, base):
             frames[i] = [ops, buf + 1]
 
 
+def join_number_panels(scenes):
+    # Extend the preceding card, never move the next spoken emphasis or change audio.
+    for left, right in zip(scenes, scenes[1:]):
+        if (
+            all(
+                s.get("role") == "number" and "box" in s and "image" not in s
+                for s in (left, right)
+            )
+            and 0 < right["start"] - left["end"] < 24
+        ):
+            left["original_end"] = left["end"]
+            left["end"] = right["start"]
+
+
 def direct():
-    global cam, detector
+    global cam, detector, camera_zoom
     info = read("input.json")
     rule = read("rule.json")
     asr = read("asr.json")
@@ -818,18 +1035,28 @@ def direct():
         ):
             raise ValueError("unbound script review")
         choices = script_record["result"]["choices"]
-        asr["words"] = apply(asr["words"], packet, choices)
-        changes.extend(
-            dict(
-                offset=d["start"],
-                original=d["asr"],
-                replacement=d["script"],
-                reason=c["reason"],
+        transcript = script_record["result"].get("transcript")
+        if transcript:
+            asr["words"], changes = restore_clock(asr["words"], packet, transcript)
+        else:
+            asr["words"] = apply(asr["words"], packet, choices)
+            changes.extend(
+                dict(
+                    offset=d["start"],
+                    original=d["asr"],
+                    replacement=d["script"],
+                    reason=c["reason"],
+                )
+                for d, c in zip(packet["differences"], choices)
+                if c["action"] == "use_script"
             )
-            for d, c in zip(packet["differences"], choices)
-            if c["action"] == "use_script"
-        )
         write("checked-asr.json", asr)
+    policy = load_policy(out)
+    pickups = retakes(
+        asr["words"], read("alignment.json")["script"] if checked else "", policy, video
+    )
+    write("retakes.json", pickups)
+    camera_zoom, portrait = measure_portrait(video, info["frames"], detector, policy)
     analysis = {}
     vectors = []
     if os.environ.get("AF_SEMANTIC_MODEL"):
@@ -841,7 +1068,7 @@ def direct():
             assets,
             vocabulary,
             changes,
-            faces,
+            lambda a, b: (portrait["box"], portrait["cy"]),
             video,
             checked=bool(checked),
         )
@@ -853,13 +1080,26 @@ def direct():
             if w["confidence"] < 0.55
         ]
         scenes = plan(caps, rule, assets, doubtful, vocabulary)
+    caps, scenes, trace = compose_story(
+        caps, scenes, pickups, assets, portrait, policy, info["frames"], rule
+    )
+    analysis.update(
+        policy=sha(out / "narrative.yaml"),
+        portrait=portrait,
+        decisions=trace,
+        retakes=pickups,
+    )
+    header = program_header(profiles, user, caps)
+    join_number_panels(scenes)
     images, credits = stage_images(scenes, assets)
     colors = rule["style_package"]["scene_colors"]
     frames = []
     for i in range(info["frames"]):
         scene = next((s for s in scenes if s["start"] <= i < s["end"]), None)
         cap = next((t for a, b, t in caps if a <= i < b), "")
-        frames.append(draw(i, cap, scene, colors["reveal_accent"], 2 + len(images)))
+        frames.append(
+            draw(i, cap, scene, colors["reveal_accent"], 2 + len(images), header)
+        )
     audio = np.frombuffer(
         sp.check_output(
             [
@@ -885,6 +1125,7 @@ def direct():
     trims = safe_trims(
         asr["words"], len(frames), np.pad(audio, (0, max(0, need - len(audio))))
     )
+    trims = [[a, b] for a, b in trims if not any(a < e and b > l for l, e in pickups)]
     jumps = source_jumps(video, len(frames))
     bridges = bridge_plan(jumps, caps, scenes, asr["words"], audio, trims)
     for bridge in bridges:
@@ -903,6 +1144,8 @@ def direct():
     project = dict(
         source_jumps=jumps,
         bridges=bridges,
+        reviewed_retakes=pickups,
+        master=info.get("master"),
         silence_cuts=trims,
         retained_frames=analysis.get("retained_frames", len(frames)),
         version=1,
@@ -948,6 +1191,19 @@ def direct():
     body = encode(director)
     (out / "director.yaml").write_text(body)
     with sqlite3.connect(out / "run.sqlite") as db:
+        db.execute("CREATE TABLE editorial_rules(pin TEXT PRIMARY KEY, body TEXT)")
+        db.execute(
+            "INSERT INTO editorial_rules VALUES(?,?)",
+            (analysis["policy"], (out / "narrative.yaml").read_text()),
+        )
+        db.execute(
+            "CREATE TABLE editorial_events(frame INTEGER, kind TEXT, evidence TEXT)"
+        )
+        db.executemany(
+            "INSERT INTO editorial_events VALUES(?,?,?)",
+            [(s["start"], s["role"], encode(s)) for s in scenes]
+            + [(a, "retake", encode([a, b])) for a, b in pickups],
+        )
         db.execute(
             "CREATE TABLE sentence_vectors(start_frame INTEGER PRIMARY KEY,model TEXT,embedding BLOB)"
         )
@@ -1081,6 +1337,7 @@ def finish():
     result = dict(
         status="technical_candidate",
         before=before,
+        soundcheck=verify_seconds(video, dest, receipt),
         after=after,
         sha=sha(dest),
         director=sha(out / "director.yaml"),

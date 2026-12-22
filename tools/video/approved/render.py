@@ -6,6 +6,7 @@ from functools import lru_cache
 
 v.setNumThreads(1)
 W, H = 544, 960
+HD = False
 red = "#ff5935"
 gold = "#ffcc78"
 white = "#fff9ed"
@@ -29,6 +30,8 @@ def mix(a, b, u):
 
 
 def plate(a, x, y, w, h, col, op=1):
+    if HD:
+        x, y, w, h = x * W / 544, y * 2, w * W / 544, h * 2
     x0, y0 = max(0, int(x)), max(0, int(y))
     x1, y1 = min(W, int(x + w)), min(H, int(y + h))
     if x1 > x0 and y1 > y0:
@@ -73,6 +76,14 @@ def text(
 ):
     if not s or op <= 0:
         return
+    if HD:
+        x, y, size, stroke, limit = (
+            x * W / 544,
+            y * 2,
+            size * 2,
+            stroke * 2,
+            limit * W / 544,
+        )
     g = glyph(s, size, col, kind, stroke, outline)
     h, w = g.shape[:2]
     sc = min(limit / w, scale)
@@ -103,7 +114,13 @@ def text(
 
 
 def cover(im, k=1, px=0.5, py=0.5, w=W, h=H):
+    if HD:
+        w, h = round(w * W / 544), h * 2
     ih, iw = im.shape[:2]
+    if iw == w and ih == h and k >= 1:
+        cw, ch = round(iw / k), round(ih / k)
+        x, y = round((iw - cw) * px), round((ih - ch) * py)
+        return v.resize(im[y : y + ch, x : x + cw], (w, h))
     s = k * max(w / iw, h / ih)
     return v.warpAffine(
         im,
@@ -117,9 +134,12 @@ yy, xx = np.mgrid[:H, :W]
 
 
 def shade(im, m, col=(4, 16, 24)):
-    return (im * (1 - m[:, :, None]) + np.array(col, dtype="f") * m[:, :, None]).astype(
-        "uint8"
-    )
+    return v.blendLinear(im, matte(col), 1 - m, m)
+
+
+@lru_cache(4)
+def matte(col):
+    return np.full((H, W, 3), col, dtype="uint8")
 
 
 @lru_cache(12)
@@ -142,9 +162,13 @@ def circle(a, src, t, cx, cy, r, box=None):
     u = ease(t, 0.23)
     if not u:
         return
+    if HD:
+        cx, cy, r = round(cx * W / 544), cy * 2, r * 2
     x = round(cx + (1 - u) * (W + r - cx))
     y = round(cy + 60 * (1 - u))
     left, top, side = box or (44, 185, 455)
+    if HD:
+        left, top, side = round(left * W / 544), top * 2, round(side * W / 544)
     crop = src[top : top + side, left : left + side]
     im = v.resize(crop, (2 * r, 2 * r))
     im = v.warpAffine(
@@ -171,8 +195,16 @@ def strip(a, t, s, y=602, sz=49, zoom=False, contrast=False):
         return
     u = ease(t, sty["target_entry_frames"] / 30)
     if contrast:
-        plate(a, 42, y - 43, 460, 86, "#870e1a" if sty.get("red_theme") else "#202733", 0.94*u)
-        text(a, s, y, sz, white, op=u, scale=0.95+0.05*u)
+        plate(
+            a,
+            42,
+            y - 43,
+            460,
+            86,
+            "#870e1a" if sty.get("red_theme") else "#202733",
+            0.94 * u,
+        )
+        text(a, s, y, sz, white, op=u, scale=0.95 + 0.05 * u)
         return
     plate(a, -330 * (1 - u), y - 23, 323, 73, sty["left_plate"], 0.78)
     plate(a, 204 + 345 * (1 - u), y - 44, 340, 81, sty["right_plate"], 0.9)
@@ -268,6 +300,16 @@ def draw(src, images, frame):
                 raise ValueError("immutable source")
             if op in ("paste", "circle"):
                 rest[0] = buffers[rest[0]]
+            if HD and op in ("dot", "line", "fillConvexPoly"):
+
+                def xy(pt):
+                    return [round(pt[0] * W / 544), round(pt[1] * 2)]
+
+                if op == "fillConvexPoly":
+                    rest[0] = [xy(q) for q in rest[0]]
+                else:
+                    rest[0] = xy(rest[0])
+                    rest[1] = xy(rest[1]) if op == "line" else rest[1] * 2
             if op == "fillConvexPoly":
                 rest[0] = np.int32(rest[0])
             functions[op](a, *rest, **kw)
@@ -376,8 +418,11 @@ def make_stem(cues, first, count):
 
 
 def mix_inputs(source, stem, first, root, cuts, bed):
-    voice = pcm(source)
+    voice = pcm(source).copy()
     for l, r in reversed(cuts):
+        if 0 < l < r < len(voice) // 1600:
+            voice[l * 1600 - 240 : l * 1600] *= np.linspace(1, 0, 240)
+            voice[r * 1600 : r * 1600 + 240] *= np.linspace(0, 1, 240)
         voice = np.r_[voice[: l * 1600], voice[r * 1600 :]]
     if bed is not None:
         block = np.pad(voice[: len(bed)], (0, max(0, len(bed) - len(voice)))).reshape(
@@ -389,10 +434,12 @@ def mix_inputs(source, stem, first, root, cuts, bed):
             np.ones(9) / 9,
             mode="valid",
         )
-        gain = np.interp(
-            np.arange(len(bed)), np.arange(len(level)) * 1600, 0.195 - 0.103 * level
-        )
-        bed = bed * gain
+        ticks = np.arange(len(level)) * 1600
+        gains = 0.195 - 0.103 * level
+        for offset in range(0, len(bed), 480000):
+            chunk = bed[offset : offset + 480000]
+            chunk *= np.interp(np.arange(offset, offset + len(chunk)), ticks, gains)
+        del block
     voice = voice[first * 1600 : first * 1600 + len(stem)]
     if abs(len(voice) - len(stem)) > 1600:
         raise ValueError("audio length mismatch")
@@ -497,7 +544,7 @@ def plan_effects(frames):
 def score(count):
     """Original instrumental: syncopated bass, plucked chords and soft drums."""
     n = count * 1600
-    out = np.zeros(n)
+    out = np.zeros(n, dtype="f")
     beat = 48000 * 60 / 104
     rng = np.random.default_rng(819)
     chords = [
@@ -548,11 +595,10 @@ def score(count):
                 add(bar * 4 + j / 2, 0.24, 0, 0.022, "hat")
             if j in (0, 4):
                 add(bar * 4 + j / 2, 0.48, 0, 0.24, "kick")
-    return (
-        out
-        * np.minimum(1, np.arange(n) / 14400)
-        * np.minimum(1, np.arange(n)[::-1] / 62400)
-    ).astype("f")
+    for ramp, samples in ((out, 14400), (out[::-1], 62400)):
+        size = min(n, samples)
+        ramp[:size] *= np.arange(size) / samples
+    return out
 
 
 def contrast_cuts(frames, voice, ms):
@@ -623,13 +669,24 @@ def personalize(p):
 
 
 def main(stage, project, pin, source, directory, start):
-    global sty
+    global sty, HD, W, H, blue, yy, xx, edge
     data = Path(project).read_bytes()
     if hashlib.sha256(data).hexdigest() != pin:
         raise ValueError("project digest mismatch")
     p = json.loads(data)
     if p["version"] != 1 or digest(source) != p["source"] or not p["credits"].strip():
         raise ValueError("invalid project or source")
+    master = Path(project).parent / "hd.mp4"
+    if p.get("master"):
+        if master.is_symlink() or digest(str(master)) != p["master"]:
+            raise ValueError("HD input changed")
+        HD = True
+        W, H = 1080, 1920
+        blue = v.resize(blue, (W, H))
+        edge = v.resize(edge, (W, H))
+        yy = np.broadcast_to(np.arange(H, dtype="f")[:, None] / 2, (H, W))
+        fade.cache_clear()
+        matte.cache_clear()
     sty = p["style"].copy()
     personalize(p)
     prefs = p.get("preferences", {})
@@ -647,7 +704,7 @@ def main(stage, project, pin, source, directory, start):
     sample = start >= 0
     first = max(0, start)
 
-    cap = v.VideoCapture(source)
+    cap = v.VideoCapture(str(master) if HD else source)
     if [cap.get(k) for k in (3, 4, 5, 7)] != [
         W,
         H,
@@ -662,6 +719,16 @@ def main(stage, project, pin, source, directory, start):
         if prefs.get("contrast_pause_ms")
         else []
     )
+    if p.get("reviewed_retakes"):
+        for l, r in p["reviewed_retakes"]:
+            if (
+                not 0 <= l < r < len(frames)
+                or r - l > 120
+                or any(l < b and r > a for a, b in cuts)
+            ):
+                raise ValueError("invalid or overlapping retake")
+            cuts.append((l, r))
+        cuts.sort()
     if p.get("silence_cuts"):
         check = pcm(source)
         for l, r in p["silence_cuts"]:
@@ -749,7 +816,7 @@ def main(stage, project, pin, source, directory, start):
                 "-pix_fmt",
                 "rgb24",
                 "-s",
-                "544x960",
+                f"{W}x{H}",
                 "-r",
                 "30",
                 "-i",
@@ -760,11 +827,11 @@ def main(stage, project, pin, source, directory, start):
                 "-c:v",
                 "libx264",
                 "-preset",
-                "veryfast",
+                "superfast" if HD else "veryfast",
                 "-threads",
                 "4",
                 "-crf",
-                "16",
+                "18" if HD else "16",
                 "-pix_fmt",
                 "yuv420p",
                 "-movflags",
@@ -777,6 +844,8 @@ def main(stage, project, pin, source, directory, start):
             for idx, frame in zip(
                 indices[first : first + count], frames[first : first + count]
             ):
+                if idx % 900 == 0:
+                    print("render source frame", idx, flush=True)
                 while cursor < idx:
                     if not cap.grab():
                         raise ValueError("skip failed")
@@ -792,7 +861,11 @@ def main(stage, project, pin, source, directory, start):
             raise ValueError("encoder failed")
     elif stage == "verify":
         probe = v.VideoCapture(str(movie))
-        if sum(1 for _ in iter(probe.grab, False)) != count or probe.get(5) != 30:
+        if (
+            (probe.get(3), probe.get(4)) != (W, H)
+            or sum(1 for _ in iter(probe.grab, False)) != count
+            or probe.get(5) != 30
+        ):
             raise ValueError("frame mismatch")
         if not cues and not music and not sample and audio(source) != audio(movie):
             raise ValueError("audio mismatch")
@@ -800,6 +873,8 @@ def main(stage, project, pin, source, directory, start):
             project=pin,
             source=p["source"],
             frames=count,
+            width=W,
+            height=H,
             first=first,
             audio_copy=not cues and not music and not sample,
             preferences=prefs,

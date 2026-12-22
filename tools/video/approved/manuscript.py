@@ -107,7 +107,7 @@ def align(words, manuscript):
                 context=speech[max(0, lo - 10) : hi + 10],
             )
         )
-    if len(changes) > 128:
+    if len(changes) > 512:
         raise ValueError("too many script differences")
     return dict(
         speech=speech, script=script, coverage=round(coverage, 4), differences=changes
@@ -155,6 +155,8 @@ def main(folder):
     raw = (root / "asr.json").read_bytes()
     text = (root / "manuscript.txt").read_bytes()
     asr = json.loads(raw)
+    import os
+
     packet = align(asr["words"], text.decode("utf-8-sig"))
     packet.update(
         asr_sha=hashlib.sha256(raw).hexdigest(),

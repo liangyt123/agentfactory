@@ -22,7 +22,15 @@ var autoWorker string
 var autoPreferences string
 
 //go:embed tools/video/approved/semantic.py
-var semanticWorker string
+var semanticCore string
+
+//go:embed tools/video/approved/narrative.py
+var narrativeWorker string
+
+//go:embed tools/video/approved/narrative.yaml
+var narrativePolicy string
+
+var semanticWorker = semanticCore + "\n" + narrativeWorker
 
 //go:embed tools/video/approved/review.py
 var visualReviewer string
@@ -46,6 +54,9 @@ func autoVideo(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if os.Getenv("AF_EDITORIAL_PLAN") != "" || os.Getenv("AF_JUMP_CACHE") != "" {
+		return fmt.Errorf("auto rejects pre-authored timelines and jump lists")
+	}
 	if fs.NArg() != 0 || *src == "" || *out == "" || *model == "" || *user == "" || *profiles == "" {
 		return fmt.Errorf("require source, output, local ASR model, frozen template and user preferences")
 	}
@@ -61,6 +72,9 @@ func autoVideo(args []string) error {
 		return err
 	}
 	path := func(s string) string { return filepath.Join(*out, s) }
+	if err = os.WriteFile(path("narrative.yaml"), []byte(narrativePolicy), 0600); err != nil {
+		return err
+	}
 	if err = os.WriteFile(path("rule.json"), rule, 0600); err != nil {
 		return err
 	}
@@ -102,7 +116,7 @@ func autoVideo(args []string) error {
 			cmd := exec.CommandContext(ctx, "python3", append([]string{"-c", worker}, a...)...)
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
-			cmd.Env = append(os.Environ(), "AF_OVERLAY_POLICY="+videoingest.OverlayPolicyJSON(), "HF_HUB_OFFLINE=1", "AF_CHECKED_SCRIPT="+reviewPin)
+			cmd.Env = append(os.Environ(), "AF_OVERLAY_POLICY="+videoingest.OverlayPolicyJSON(), "HF_HUB_OFFLINE=1", "AF_CHECKED_SCRIPT="+reviewPin, "AF_NARRATIVE_POLICY="+narrativePolicy)
 			return cmd.Run()
 		}
 		art := func(mode string) error { return run(aestheticWorker, mode, root, pin) }
