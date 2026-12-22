@@ -29,9 +29,14 @@ StepHarbor runs validation, encoding, and technical verification in order.
 Validation rejects known draft phrases in authored text. Use the caption
 operation only for aligned source speech. Its arguments match text. It cannot detect burned-in text in input pixels. Credits are
 written to credits.txt and MP4 comment metadata. Retain them on distribution.
-Preview outputs are silent 120-frame samples. Full exports check decoded
-frame count and the first audio stream packet hash before renaming pending.mp4
-to candidate.mp4. Discard incomplete directories after failure.
+For mono narration, provide effects as [frame, kind, peak_dBFS, pitch_ratio]
+tuples, with kind sweep, tick, hit or chime. Effects are synthesized at 48 kHz.
+The mixer downmixes to mono and checks encoded length, peak, waveform error
+and effect presence. Do not use this mix path for material requiring stereo.
+Set audio_mode to voice_only and omit effects only for an intentional
+original-audio export. In that case the four-second preview is silent and
+the full export verifies a packet copy. Missing audio intent fails validation.
+Discard incomplete directories after failure.
 
 This mode replays an approved edit. It does not infer a new timeline, mark
 rules eligible, change normal production or grant publication approval.

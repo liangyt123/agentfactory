@@ -19,3 +19,7 @@ presenter beat is often better than an unrelated carry. Change of caption
 alone does not justify a new frame or a claimed hard cut. Check real
 normal-speed phone playback around both sides; stills establish selected
 states, not the quality or continuity of the handoff.
+
+## 音效跟随动作
+
+分镜交接时一并输出可执行的音效时间线。切入、划线、数字揭示、对比放大和收束按叙事作用选择短扫声、轻点、落点或尾音，避免逐字打点。口播保持前景，音乐和音效分轨处理。检查有动作的四秒样片和完整成片，核对落点、混音波形、峰值、时长与人声。仅有音轨或通过原声哈希检查不能证明有音效。缺少约定音效应退回重跑，不得静默退回纯原声。明确需要纯原声时单独记录。

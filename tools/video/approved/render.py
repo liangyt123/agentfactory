@@ -275,6 +275,126 @@ def audio(path):
     )
 
 
+def pcm(path):
+    raw = sp.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            "-f",
+            "f32le",
+            "-",
+        ]
+    )
+    return np.frombuffer(raw, "<f4")
+
+
+def effect(kind, pitch):
+    t = np.arange(14400) / 48000
+    phase = 2 * np.pi * t * pitch
+    if kind == "sweep":
+        rng = np.random.default_rng(42)
+        noise = np.convolve(rng.standard_normal(len(t)), np.hanning(18) / 18, "same")
+        wave = (noise + 0.11 * np.sin(phase * (240 + 1800 * t))) * np.sin(
+            np.pi * t / 0.3
+        ) ** 3
+    elif kind == "hit":
+        wave = np.sin(phase * (102 + 82 * np.exp(-25 * t))) * np.exp(
+            -22 * t
+        ) + 0.47 * np.sin(phase * 810) * np.exp(-73 * t)
+    elif kind == "tick":
+        wave = (np.sin(phase * 960) + 0.45 * np.sin(phase * 1480)) * np.exp(-56 * t)
+    elif kind == "chime":
+        wave = (
+            np.sin(phase * 660)
+            + 0.46 * np.sin(phase * 990)
+            + 0.18 * np.sin(phase * 1320)
+        ) * np.exp(-14 * t)
+    else:
+        raise ValueError("unknown effect")
+    wave *= np.minimum(1, t / 0.003) * np.minimum(1, (0.3 - t) / 0.03)
+    return wave / np.max(np.abs(wave))
+
+
+def make_stem(cues, first, count):
+    stem = np.zeros(count * 1600, dtype="<f4")
+    for frame, kind, db, pitch in cues:
+        if (
+            not isinstance(frame, int)
+            or frame < 0
+            or not -42 <= db <= -16
+            or not 0.5 <= pitch <= 2
+        ):
+            raise ValueError("invalid effect cue")
+        start = frame * 1600 - first * 1600
+        wave = effect(kind, pitch) * 10 ** (db / 20)
+        left = max(start, 0)
+        right = min(start + len(wave), len(stem))
+        if right > left:
+            stem[left:right] += wave[left - start : right - start]
+    if np.max(np.abs(stem)) > 0.22:
+        raise ValueError("overlapping effects too loud")
+    return stem
+
+
+def mix_inputs(source, stem, first, root):
+    voice = pcm(source)[first * 1600 : first * 1600 + len(stem)]
+    if abs(len(voice) - len(stem)) > 1600:
+        raise ValueError("audio length mismatch")
+    voice = np.pad(voice, (0, len(stem) - len(voice)))
+    mix = voice + stem
+    gain = min(1.0, 0.8 / max(0.001, float(np.max(np.abs(mix)))))
+    path = root / "mix.f32"
+    (mix * gain).astype("<f4").tofile(path)
+    return [
+        "-f",
+        "f32le",
+        "-ar",
+        "48000",
+        "-ac",
+        "1",
+        "-i",
+        str(path),
+        "-map",
+        "0:v",
+        "-map",
+        "1:a",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+    ]
+
+
+def verify_mix(movie, stem, root):
+    actual = pcm(movie)
+    expected = np.fromfile(root / "mix.f32", dtype="<f4")
+    if not len(stem) <= len(actual) < len(stem) + 1024:
+        raise ValueError("encoded audio length")
+    error = actual[: len(stem)] - expected
+    peak = float(np.max(np.abs(actual)))
+    if (
+        not np.isfinite(peak)
+        or peak >= 1
+        or np.linalg.norm(error) > 0.1 * np.linalg.norm(expected)
+    ):
+        raise ValueError("distorted mix")
+    if np.any(stem) and abs(float(np.dot(error, stem))) > 0.2 * float(
+        np.dot(stem, stem)
+    ):
+        raise ValueError("missing effects")
+    (root / "mix.f32").unlink()
+    return peak
+
+
 def main(stage, project, pin, source, directory, start):
     global sty
     data = Path(project).read_bytes()
@@ -305,6 +425,12 @@ def main(stage, project, pin, source, directory, start):
         raise ValueError("expected matching 544x960 30 fps timeline")
     root = Path(directory)
     movie = root / "pending.mp4"
+    cues = p.get("effects", [])
+    if not cues and p.get("audio_mode") != "voice_only":
+        raise ValueError("require timed effects or explicit voice_only")
+    if any(c[0] >= len(frames) for c in cues):
+        raise ValueError("effect outside timeline")
+    stem = make_stem(cues, first, count)
     if stage == "validate":
         blocked = json.loads(os.environ["AF_OVERLAY_POLICY"])["blocked"]
         for index, (commands, _) in enumerate(frames):
@@ -332,6 +458,8 @@ def main(stage, project, pin, source, directory, start):
             if sample
             else ["-i", source, "-map", "0:v", "-map", "1:a:0", "-c:a", "copy"]
         )
+        if cues:
+            inputs = mix_inputs(source, stem, first, root)
         with sp.Popen(
             [
                 "ffmpeg",
@@ -380,14 +508,16 @@ def main(stage, project, pin, source, directory, start):
         probe = v.VideoCapture(str(movie))
         if sum(1 for _ in iter(probe.grab, False)) != count or probe.get(5) != 30:
             raise ValueError("frame mismatch")
-        if not sample and audio(source) != audio(movie):
+        if not cues and not sample and audio(source) != audio(movie):
             raise ValueError("audio mismatch")
         report = dict(
             project=pin,
             source=p["source"],
             frames=count,
             first=first,
-            audio_copy=not sample,
+            audio_copy=not cues and not sample,
+            effects=sum(first <= c[0] < first + count for c in cues),
+            peak=verify_mix(movie, stem, root) if cues else None,
             sha256=digest(movie),
         )
         (root / "verification.json").write_text(json.dumps(report, indent=2))

@@ -22,7 +22,7 @@ func runApprovedProject(args []string) error {
 	pin := fs.String("sha256", "", "approved timeline digest")
 	source := fs.String("source", "", "original video")
 	output := fs.String("output", "", "fresh directory")
-	preview := fs.Int("preview-start", -1, "first frame of a silent 4s sample")
+	preview := fs.Int("preview-start", -1, "first frame of a 4s sample")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
