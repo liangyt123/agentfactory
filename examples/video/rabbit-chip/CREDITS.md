@@ -1,0 +1,3 @@
+- wafer-handling.jpg Purdue Engineering | https://commons.wikimedia.org/wiki/File:A_semiconductor_wafer_being_removed_from_processing_equipment.jpg | CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ | cropped, scaled and shaded.
+- server-rack.jpg Derrick Coetzee | https://commons.wikimedia.org/wiki/File:Front_of_server_racks_at_NERSC.jpg | CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/ | cropped, scaled and shaded.
+- stacked-die.jpg Janolaf30 | https://commons.wikimedia.org/wiki/File:Stacked_Die_short_Wirebond_2.jpg | public domain | cropped and shaded
