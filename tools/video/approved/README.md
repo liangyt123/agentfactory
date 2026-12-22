@@ -77,3 +77,43 @@ interior whole frames of long quiet runs close to a paired strip/zoom
 entrance. It retimes video, captions, speech and cues before scoring.
 The bounds in verification.json are source frame indices [start,end).
 This detector is not a general speech editor. Inspect motion at cuts.
+
+## One command for a private technical candidate
+
+Build the Go CLI. Use Python 3.11+, numpy, Pillow, opencv-python-headless
+4.12.0.88 with Haar cascades, faster-whisper, jieba and
+opencc-python-reimplemented. The model directory is local and must include
+the tokenizer. FFmpeg must have libx264, ALAC, AAC, ebur128 and alimiter.
+Use the Noto fonts described above. Run from the checkout root.
+
+Set AF_ASR_MODEL, AF_VIDEO_USER, AF_VIDEO_PREFERENCES, AF_VIDEO_RULES,
+AF_VIDEO_RELEASE and AF_VIDEO_TEMPLATE on the operator host. The bundled
+example is examples/templates/rabbit-editorial-recovery/Rabbit-Editorial-Recovery.sqlite,
+release 4ed343dfcc0342352747238e7f734359e4687f1c41fb1ca57088c6499e017d81,
+selector tmpl_48295600ce094182d91a1d1c9ce499cb@evidence-study1-yaml-editorial-recovery-v1.
+Set up the preferences row once with the schema in preferences.py.
+When registering another reference, measure the authorized original once:
+
+```sh
+python3 tools/video/approved/calibrate.py "$AF_VIDEO_PREFERENCES" "$AF_VIDEO_RULES" "$AF_VIDEO_RELEASE" "$AF_VIDEO_TEMPLATE" reference.mp4
+agent video-produce auto -source input.mp4 -output fresh-directory
+```
+
+The local opt-in route requires a 4–120 s portrait clip with Chinese speech
+and a single visible presenter for numeric cutaways. It validates the
+frozen rule library before starting StepHarbor. It normalizes the source,
+transcribes once, checks uncovered active intervals, extracts short phrases
+and quantities, stabilizes face crops within scenes, registers a private
+JSON-compatible YAML timeline in run.sqlite, samples four seconds, renders
+and verifies the full mix. Final measured loudness must be within 1 LU of
+the selected full-mix reference. Separate BGM loudness cannot be inferred
+from that value. review.mp4 is the output, candidate.mp4 precedes mastering.
+
+A failed node stops the job. Start another fresh directory after resolving
+the reported cause. Keep input.json, asr.json, director.yaml, project.json,
+effects.json, run.sqlite, verification.json and result.json private.
+Check uncertain_words and proper nouns before publication. Quiet trimming
+does not remove all repeated takes or solve ambiguous ASR. This adapter
+uses procedural graphics, no external asset retrieval. It does not claim
+a registered native director release, independent approval or aesthetic
+equivalence. The ordinary video-produce workflow keeps its existing gates.

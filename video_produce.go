@@ -224,6 +224,9 @@ func localVideoGraph(catalog []productionHandler) (recipeProposal, error) {
 }
 
 func runVideoProduce(args []string) (retErr error) {
+	if len(args) > 0 && args[0] == "auto" {
+		return autoVideo(args[1:])
+	}
 	if len(args) > 0 && args[0] == "approved-project" {
 		return runApprovedProject(args[1:])
 	}

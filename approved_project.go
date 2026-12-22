@@ -41,11 +41,14 @@ func runApprovedProject(args []string) error {
 	})
 }
 func approvedStages(ctx context.Context, pin string, run func(context.Context, string) error) error {
+	return videoStages(ctx, pin, []string{"validate", "render", "verify"}, run)
+}
+func videoStages(ctx context.Context, pin string, stages []string, run func(context.Context, string) error) error {
 	fields := []recipeField{{Name: "digest", Type: "string", Required: true, Description: "Approved project SHA-256"}}
 	recipe := recipeProposal{Inputs: fields}
 	binding := recipeBinding{Input: "digest", Source: "request", Output: "digest"}
 	var handlers []productionHandler
-	for _, stage := range []string{"validate", "render", "verify"} {
+	for _, stage := range stages {
 		id := "approved-" + stage
 		recipe.Steps = append(recipe.Steps, recipeStep{ID: id, Owner: "plugin", Execution: "tool", CapabilityID: id, Inputs: fields, Outputs: fields, Bindings: []recipeBinding{binding}})
 		if binding.StepID != "" {

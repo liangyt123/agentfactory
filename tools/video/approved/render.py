@@ -138,13 +138,14 @@ for i in range(0, W, 34):
     v.line(blue, (i, 0), (i, 959), (11, 34, 45))
 
 
-def circle(a, src, t, cx, cy, r):
+def circle(a, src, t, cx, cy, r, box=None):
     u = ease(t, 0.23)
     if not u:
         return
     x = round(cx + (1 - u) * (W + r - cx))
     y = round(cy + 60 * (1 - u))
-    crop = src[185:640, 44:499]
+    left, top, side = box or (44, 185, 455)
+    crop = src[top : top + side, left : left + side]
     im = v.resize(crop, (2 * r, 2 * r))
     im = v.warpAffine(
         im, v.getRotationMatrix2D((r, r), -88 * (1 - u), 1), (2 * r, 2 * r)
@@ -650,6 +651,17 @@ def main(stage, project, pin, source, directory, start):
         if prefs.get("contrast_pause_ms")
         else []
     )
+    if p.get("silence_cuts"):
+        check = pcm(source)
+        for l, r in p["silence_cuts"]:
+            if (
+                not 0 <= l < r <= len(frames)
+                or np.max(np.abs(check[l * 1600 : r * 1600])) >= 0.01
+            ):
+                raise ValueError("unsafe trim")
+            if all(r <= a or l >= b for a, b in cuts):
+                cuts.append((l, r))
+        cuts.sort()
     indices = list(range(len(frames)))
     for l, r in reversed(cuts):
         del indices[l:r]
