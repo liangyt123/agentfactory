@@ -76,6 +76,10 @@ SPEC["video_script_submit"] = (
     ),
 )
 SPEC["video_script_submit"][1]["properties"]["transcript"] = S
+SPEC["video_script_submit"][1]["properties"]["facts"] = dict(
+    type="array",
+    items=obj(quote=S, kind=S, left=S, right={"type": "string", "minLength": 0}),
+)
 EXAMPLE = {
     "job_id": "JOB",
     "request_sha256": "PIN",
@@ -127,6 +131,7 @@ def validate(value, schema):
     elif kind == "string":
         if (
             not value.strip()
+            and schema.get("minLength", 1) > 0
             or len(value) > 4096
             or "enum" in schema
             and value not in schema["enum"]
@@ -334,7 +339,8 @@ class VideoFunctions:
                     pin,
                     {
                         k: args[k]
-                        for k in ("status", "summary", "choices", "transcript")
+                        for k in ("status", "summary", "choices", "transcript", "facts")
+                        if k in args
                     },
                 )
             if args["status"] == "block":
@@ -413,6 +419,13 @@ class VideoFunctions:
         root = job["run"]
         if job["proc"].poll() != 0 or read(root / "run.json")["status"] != "completed":
             raise ValueError("no completed job")
+        if (root / "run.json").is_symlink() or (root / "editorial.json").is_symlink():
+            raise ValueError("linked receipt")
+        if (
+            read(root / "run.json").get("stage") == "auto"
+            and not (root / "narrative.yaml").is_file()
+        ):
+            raise ValueError("production policy missing")
         report = read(root / "editorial.json")
         path = root / "review.mp4"
         if (

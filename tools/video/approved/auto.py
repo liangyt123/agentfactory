@@ -318,6 +318,7 @@ def stage_images(scenes, assets):
         with (out / file).open("xb") as dst:
             dst.write(path.read_bytes())
         for s in targets:
+            s["credit"] = credit
             s["image"] = 2 + len(images)
         images.append([file, digest])
         credits.append(credit)
@@ -517,6 +518,67 @@ def plan(caps, rule, assets=(), uncertain=(), vocabulary=()):
     return sorted(selected, key=lambda s: s["start"])
 
 
+def draw_mechanism(emit, dst, kind, phase):
+    # Dimensionless explanatory motion. Never invent business quantities.
+    p = min(1.0, phase * 1.14)
+    cream = [255, 239, 210]
+    gold = [255, 195, 102]
+
+    def segment(x, y, u, v, col=gold, thickness=4):
+        emit("line", dst, [int(x), int(y)], [int(u), int(v)], col, thickness)
+
+    def dot(x, y, r=6, col=cream):
+        emit("dot", dst, [int(x), int(y)], r, col, -1)
+
+    if kind == "amplify":
+        segment(62, 667, 482, 667, [174, 74, 63], 2)
+        last = (62, 667)
+        for k in range(1, 1 + int(84 * p)):
+            pt = (62 + k * 5, 667 - int((8 + 52 * k / 84) * np.sin(k * np.pi / 10)))
+            segment(*last, *pt)
+            last = pt
+        dot(*last)
+    elif kind == "balance":
+        for k in range(21):
+            x = 72 + 20 * k
+            segment(x, 690, x, 690 - (18 if k % 5 == 0 else 8), cream, 2)
+        segment(272, 615, 272, 708, gold, 3)
+        x = 272 + int(164 * np.cos(p * 13) * np.exp(-4.2 * p) * (1 - p))
+        emit("plate", dst, min(x, 272), 650, max(1, abs(272 - x)), 8, "#ffbe77")
+        dot(x, 650, 11)
+    elif kind == "flow":
+        for row in range(3):
+            y = 616 + row * 44
+            segment(76, y, 467, y, [168, 74, 62], 3)
+            for k in range(3):
+                x = (
+                    72
+                    + k * 65
+                    + int((210 - row * 21) * min(1, max(0, p * 1.6 - row * 0.25)))
+                )
+                emit(
+                    "plate",
+                    dst,
+                    x,
+                    y - 11,
+                    49,
+                    22,
+                    ["#ffbe77", "#fff4da", "#f07b50"][row],
+                )
+            dot(470, y, 6)
+    else:
+        for j in range(2):
+            y = 632 + 58 * j
+            left, right = (90, 454) if not j else (454, 90)
+            direction = 1 - 2 * j
+            segment(left, y, right, y)
+            for sign in (-1, 1):
+                segment(right, y, right - direction * 20, y + sign * 13)
+            dot(left + (right - left) * min(1, max(0, p * 2 - j)), y, 9)
+        for x in (74, 470):
+            emit("plate", dst, x - 6, 614, 12, 94, "#fff0cc")
+
+
 def draw(i, cap, s, accent, base=2, header=""):
     ops = []
 
@@ -576,7 +638,9 @@ def draw(i, cap, s, accent, base=2, header=""):
             )
             if not chapter:
                 phase = (i - s["start"]) / (s["end"] - s["start"])
-                if s.get("motion") == "wave":
+                if s.get("motion") in ("flow", "balance", "feedback", "amplify"):
+                    draw_mechanism(emit, dst, s["motion"], phase)
+                elif s.get("motion") == "wave":
                     for q in range(41):
                         amp = 7 if t < 4.25 else 7 + min(1, (t - 4.25) * 1.5) * 24
                         high = round(amp * (0.55 + 0.45 * np.cos(t * 5 - q * 0.49)))
@@ -1052,6 +1116,10 @@ def direct():
             )
         write("checked-asr.json", asr)
     policy = load_policy(out)
+    assets, rejected = screen_assets(assets, policy)
+    facts = script_record["result"].get("facts", []) if checked else []
+    if checked and info["frames"] >= policy["quality"]["long_frames"] and not facts:
+        raise ValueError("long manuscript needs grounded semantic evidence")
     pickups = retakes(
         asr["words"], read("alignment.json")["script"] if checked else "", policy, video
     )
@@ -1081,12 +1149,13 @@ def direct():
         ]
         scenes = plan(caps, rule, assets, doubtful, vocabulary)
     caps, scenes, trace = compose_story(
-        caps, scenes, pickups, assets, portrait, policy, info["frames"], rule
+        caps, scenes, pickups, assets, portrait, policy, info["frames"], rule, facts
     )
     analysis.update(
         policy=sha(out / "narrative.yaml"),
         portrait=portrait,
         decisions=trace,
+        rejected_media=rejected,
         retakes=pickups,
     )
     header = program_header(profiles, user, caps)

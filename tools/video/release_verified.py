@@ -1,0 +1,101 @@
+"""Private, byte-preserving export of one completed video_result. No render fallback."""
+
+from pathlib import Path
+import hashlib, json, os, re, shutil, tempfile
+from delivery_gate import validate_delivery
+
+
+def checksum(file):
+    if file.is_symlink() or not file.is_file():
+        raise ValueError("missing or linked evidence")
+    with file.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_batches(root, verdict, visual):
+    if verdict["manifest"] != checksum(root / "visual.json"):
+        raise ValueError("manifest changed")
+    for n, (batch, receipt) in enumerate(
+        zip(verdict["batches"], verdict["receipts"], strict=True)
+    ):
+        identifier = receipt["decision_id"]
+        if not re.fullmatch(r"[0-9]+-auto-visual-review", identifier):
+            raise ValueError("invalid review identifier")
+        folder = root / "decisions" / identifier
+        if (
+            folder.is_symlink()
+            or folder.resolve().parent != root.resolve() / "decisions"
+        ):
+            raise ValueError("unauthorized decision path")
+        for key in ("request", "response"):
+            if checksum(folder / (key + ".json")) != receipt[key + "_sha256"]:
+                raise ValueError("changed review packet")
+        request = json.loads((folder / "request.json").read_bytes())
+        response = json.loads((folder / "response.json").read_bytes())
+        expected = visual["sheets"][15 * n : 15 * n + 16]
+        if (
+            request["id"] != identifier
+            or request["purpose"] != "auto-visual-review"
+            or "manifest " + verdict["manifest"] + "." not in request["prompt"]
+            or [x["sha256"] for x in request["attachments"]] != expected
+            or response["request_sha256"] != receipt["request_sha256"]
+            or response["result"] != batch
+            or response["reviewer"] != receipt["reviewer"]
+            or receipt["replayed"]
+            or batch["status"] != "accept"
+        ):
+            raise ValueError("unbound visual verdict")
+
+
+def check_release(movie, result):
+    root = movie.parent
+
+    def read(name):
+        path = root / name
+        if path.is_symlink():
+            raise ValueError("linked proof")
+        return json.loads(path.read_bytes())
+
+    if (
+        movie.name != "review.mp4"
+        or result["filename"] != movie.name
+        or root.name != "run"
+        or root.parent.name != result["artifact_id"]
+    ):
+        raise ValueError("only the requested production master may be exported")
+    run = read("run.json")
+    if run.get("stage") != "auto" or run.get("status") != "completed":
+        raise ValueError("production incomplete")
+    review = read("editorial.json")
+    if (
+        review["status"] != "sampled_visual_accept"
+        or result["sha256"] != review["sha"]
+        or movie.stat().st_size != result["bytes"]
+        or checksum(movie) != result["sha256"]
+    ):
+        raise ValueError("substituted master")
+    visual = read("visual.json")
+    if "narrative.yaml" not in visual["identity"] or not visual.get("quality"):
+        raise ValueError("unqualified legacy master")
+    validate_delivery(root, review["receipt"], result["sha256"])
+    verify_batches(root, review["receipt"], visual)
+
+
+def export_verified(host, job_id, destination):
+    result = host.call("video_result", dict(job_id=job_id))
+    movie = host.artifact(result["artifact_id"])
+    check_release(movie, result)
+    dest = Path(destination)
+    if dest.suffix != ".mp4" or dest.exists() or dest.is_symlink():
+        raise ValueError("new MP4 destination required")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
+        staging = Path(temp) / "approved.mp4"
+        (
+            os.link(movie, staging)
+            if movie.stat().st_dev == dest.parent.stat().st_dev
+            else shutil.copyfile(movie, staging)
+        )
+        if checksum(staging) != result["sha256"]:
+            raise ValueError("export content changed")
+        os.link(staging, dest)
+    return result

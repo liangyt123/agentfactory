@@ -58,6 +58,57 @@ def edit_scene(frames, action):
             kw["op"], kw["scale"] = values[min(len(track), round((i + 1) * 1.6)) - 1]
 
 
+def audit_evidence(root, director, project, policy):
+    scenes = director["scenes"]
+    result = director["semantic"]["decisions"]["quality"]
+    facts = result["facts"]
+    media = []
+    shapes = []
+    for s in scenes:
+        if s["role"] == "illustration":
+            file, pin = project["images"][s["image"] - 2]
+            if (
+                file != s["asset"]
+                or not s.get("credit")
+                or sha(root / file) != pin
+                or any(m["sha"] == pin for m in media)
+            ):
+                raise ValueError("unverified or repeated asset")
+            media.append(dict(file=file, sha=pin, source=s["credit"], frame=s["start"]))
+        if s.get("intent") in ("flow", "amplify", "feedback", "balance"):
+            seq = project["frames"][s["start"] : s["end"]]
+            traces = {
+                json.dumps(
+                    [
+                        (op, args)
+                        for op, args, _ in ops
+                        if op in ("line", "dot") or op == "plate" and args[2] >= 600
+                    ]
+                )
+                for ops, _ in seq
+            }
+            if len(traces) < 12:
+                raise ValueError("static explanatory diagram")
+            shapes.append(s["intent"])
+    if any(
+        f["kind"] not in shapes for f in facts if f["kind"] not in ("contrast", "focus")
+    ):
+        raise ValueError("mechanism missing from rendered plan")
+    if (
+        len(project["frames"]) >= policy["quality"]["long_frames"]
+        and not media
+        and not shapes
+    ):
+        raise ValueError("illustrative coverage missing")
+    return dict(
+        media=media,
+        motion=shapes,
+        counts=result["counts"],
+        coverage=result["push_share"],
+        status="verified",
+    )
+
+
 def collect(root, movie, director, project, identity, cuts):
     frames = project["frames"]
     ids = [i for i in range(len(frames)) if not any(a <= i < b for a, b in cuts)]
@@ -77,6 +128,11 @@ def collect(root, movie, director, project, identity, cuts):
     choices = []
     rule = json.loads((root / "rule.json").read_bytes())
     policy = json.loads((root / "narrative.yaml").read_bytes())
+    quality = (
+        audit_evidence(root, director, project, policy)
+        if policy.get("version") == 2 and director.get("semantic")
+        else None
+    )
     baseline = rule["sustained_cadence"]
     spans = []
     for scene in director["scenes"]:
@@ -142,6 +198,7 @@ def collect(root, movie, director, project, identity, cuts):
     write(
         root / "visual.json",
         dict(
+            quality=quality,
             joins=windows,
             shot_comparison=spans,
             template_cadence=baseline,

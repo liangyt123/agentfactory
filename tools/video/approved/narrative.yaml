@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "min_repeat_chars": 6,
   "restart_shared_edges": 2,
   "restart_similarity": 0.68,
@@ -12,11 +12,33 @@
   "max_zoom": 1.24,
   "face_samples": 13,
   "face_bottom": 554,
-  "max_asset_uses": 2,
+  "max_asset_uses": 1,
   "reuse_gap": 1800,
-  "flow_markers": ["放大","波动","传导","起落"],
+  "flow_markers": [
+    "放大",
+    "波动",
+    "传导",
+    "起落"
+  ],
   "chapter_units": "层步项阶段部分类点条种",
   "chapter_pattern": "第([一二三四五六七八九十0-9]+)(部分|阶段|环节|层|步|点|项|条|类|种)",
-  "contrast_markers": ["变成","变为","改成","而是","转为"],
-  "prompt_rules": ["Do not accept captions obscuring lips or cropped hair.","Block flash returns, blank labels, irrelevant media and unillustrated essential processes.","Review all boundaries including chapter handoffs, repeated graphics, motion, and the final sentence."]
+  "contrast_markers": [
+    "变成",
+    "变为",
+    "改成",
+    "而是",
+    "转为"
+  ],
+  "prompt_rules": [
+    "Do not accept captions obscuring lips or cropped hair.",
+    "Block flash returns, blank labels, irrelevant media and unillustrated essential processes.",
+    "Review all boundaries including chapter handoffs, repeated graphics, motion, and the final sentence.",
+    "Reject an unsupported product or place claim, stock images passed off as actual footage, redundant assets, empty chips, missing causal motion, and decorative push-ins replacing comparisons. Inspect actual image content against spoken evidence and the template, including scale and timing."
+  ],
+  "quality": {
+    "long_frames": 3600,
+    "max_push_share": 0.2,
+    "coverage": 0.72,
+    "min_side": 384
+  }
 }

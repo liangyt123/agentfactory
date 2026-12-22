@@ -33,7 +33,26 @@ def validate_delivery(root, verdict, movie_sha):
     ):
         if digest(name) != identity[name]:
             raise ValueError("changed evidence: " + name)
+    if (root / "narrative.yaml").exists() and "narrative.yaml" not in identity:
+        raise ValueError("missing bound policy")
     if "narrative.yaml" in identity:
+        if (
+            load("narrative.yaml").get("version") != 2
+            or manifest.get("quality", {}).get("status") != "verified"
+        ):
+            raise ValueError("missing quality review")
+        r = load("result.json")
+        if (
+            r["soundcheck"]["failed"]
+            or r["soundcheck"]["digest"] != digest("audio-seconds.json")
+            or r["verification"] != load("verification.json")
+            or r["verification"]["frames"] != load("decoded.json")["decoded"]
+            or r["sha"] != movie_sha
+        ):
+            raise ValueError("incomplete master evidence")
+        for item in manifest["quality"]["media"]:
+            if "/" in item["file"] or digest(item["file"]) != item["sha"]:
+                raise ValueError("asset changed after review")
         for name in ("narrative.yaml", "audio-seconds.json", "verification.json"):
             if digest(name) != identity[name]:
                 raise ValueError("changed production evidence")

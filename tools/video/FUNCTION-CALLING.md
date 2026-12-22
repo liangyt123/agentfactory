@@ -86,3 +86,23 @@ movie = host.artifact(result["artifact_id"])
 也可以让宿主启动 python produce_auto.py config.json '{"upload_id":"clip"}'。标准输出逐行给出模型请求，宿主每次将模型返回的 JSON 写入标准输入一行。最后一行含 result 和 path。不要把私有稿件或图片写进公共日志。
 
 长稿可选择整段模式，返回 checked、说明遗漏与数字差异的 summary、空 choices 和 transcript。仅保留实际说出的句子及自然标点，不能输出时间、分镜和剪点。不得把重录提前删除。语音索引最多 4000 字符。数量冲突、正文改写或不能确认时阻断。每批视觉请求传入所有图片，返回 accept、revise 或 block 以及 summary 和 notes。修订后重新看图。
+
+## 长稿语义与正式导出
+
+有稿且达到 3600 帧时，使用整段校稿模式，同时在 video_script_submit 返回 facts 数组。每项的 quote 是唯一连续口播证据，去标点后长 4 至 65 字。left 和 right 各 2 至 10 个字符，必须来自 quote。focus 的 right 传空串。每项的 kind 可以是 contrast、focus、flow、balance、feedback、amplify。只描述原话的含义，时钟、素材和取舍由程序确定。不要提交旧时间表。无稿不要求该字段。
+
+```json
+{"quote":"从凭经验改成看数据","kind":"contrast","left":"凭经验","right":"看数据"}
+```
+
+正式交付时保留同一个宿主实例并在本机执行以下调用。目标必须是未占用的新文件，由宿主绑定。模型不接收本地路径。
+
+```python
+from produce_auto import produce
+from release_verified import export_verified
+result = produce(host, {"upload_id": "clip"}, decide)
+receipt = export_verified(host, result["artifact_id"], "approved.mp4")
+assert receipt == result
+```
+
+不接受临时片、替换过的音轨、跳过审核的任务或缺失原始请求和响应的归档。模型拒绝或超时会终止当前任务。补齐素材或修复规则之后用新任务重跑。宿主回调需要读图能力，不能用固定的同意响应替代。回执提供一致性检查，不能证明外部模型的真实身份。

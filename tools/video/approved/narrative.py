@@ -254,7 +254,114 @@ def closing_thesis(closure):
     return thesis[1] if thesis and os.getenv("AF_TRIM_FRAGMENT") != "1" else ""
 
 
-def compose_story(caps, base, cuts, assets, portrait, policy, n, rule):
+def semantic_cues(caps, facts):
+    # The host describes meaning only. Bind to a unique spoken span, never a supplied time.
+    text = ""
+    index = []
+    for i, (_, _, t) in enumerate(caps):
+        part = plain_chars(t)
+        index.extend([i] * len(part))
+        text += part
+    result = []
+    for row in facts:
+        if set(row) != {"quote", "kind", "left", "right"} or row["kind"] not in (
+            "contrast",
+            "focus",
+            "flow",
+            "balance",
+            "amplify",
+            "feedback",
+        ):
+            raise ValueError("invalid semantic fact")
+        q, l, r = [plain_chars(row[k]) for k in ("quote", "left", "right")]
+        if not (
+            4 <= len(q) <= 65
+            and text.count(q) == 1
+            and 2 <= len(l) <= 10
+            and l in q
+            and (
+                not r
+                if row["kind"] == "focus"
+                else 2 <= len(r) <= 10 and r in q and r != l
+            )
+        ):
+            raise ValueError("unsupported or ambiguous spoken evidence: " + q)
+        pos = text.index(q)
+        a = index[pos + q.index(l)]
+        b = index[pos + q.index(r)] if r else a
+        result.append(
+            dict(
+                kind=row["kind"],
+                left=l,
+                right=r,
+                first=min(a, b),
+                last=max(a, b),
+                quote=q,
+            )
+        )
+    return result
+
+
+def audit_plan(scenes, facts, policy, n):
+    from collections import Counter
+
+    counts = Counter(s["role"] for s in scenes)
+    if not scenes:
+        raise ValueError("empty direction")
+    checks = policy["quality"]
+    defects = []
+    if (
+        n >= checks["long_frames"]
+        and counts["push"] / len(scenes) > checks["max_push_share"]
+    ):
+        defects.append("too many presenter pushes")
+    for kind in set(f["kind"] for f in facts):
+        expected = {f["quote"] for f in facts if f["kind"] == kind}
+        shown = {s["evidence"] for s in scenes if s.get("intent") == kind}
+        if len(expected & shown) < len(expected) * (
+            checks["coverage"] if kind in ("focus", "contrast") else 1
+        ):
+            defects.append("missing " + kind + " coverage")
+    for s in scenes:
+        if s.get("intent") and s["end"] - s["start"] < 30:
+            defects.append("short semantic cue")
+    if defects:
+        raise ValueError("replan required: " + str(defects))
+    return dict(
+        counts=dict(counts), facts=facts, push_share=counts["push"] / len(scenes)
+    )
+
+
+def screen_assets(assets, policy):
+    accepted = []
+    seen = []
+    rejections = []
+    for item in assets:
+        file, pin, tags, credit = item
+        if Path(file).name != file:
+            raise ValueError("unsafe media path")
+        path = Path(os.environ["AF_VIDEO_CATALOG"]).resolve().parent / file
+        if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != pin:
+            raise ValueError("catalog bytes changed")
+        im = cv.imread(str(path), 0)
+        if (
+            im is None
+            or min(im.shape) < policy["quality"]["min_side"]
+            or im.std() < 12
+            or not credit.strip()
+        ):
+            rejections.append([file, "insufficient detail or provenance"])
+            continue
+        thumb = cv.resize(im, (32, 32), interpolation=cv.INTER_AREA)
+        if any(cv.absdiff(thumb, t).mean() < 5 for t in seen):
+            rejections.append([file, "duplicate visual"])
+            continue
+        seen.append(thumb)
+        accepted.append(item)
+    return accepted, rejections
+
+
+def compose_story(caps, base, cuts, assets, portrait, policy, n, rule, facts=()):
     """Prioritize timed evidence over decorative titles, then reconcile neighbors."""
 
     clean = lambda t: t.strip(" ，。！？、；：,.?!")
@@ -535,6 +642,38 @@ def compose_story(caps, base, cuts, assets, portrait, policy, n, rule):
             delays=[0.06, 0.55],
             box=portrait["box"],
         )
+    meanings = semantic_cues(caps, facts)
+    # Reserve the actual sentence for the relation, instead of using an unrelated zoom.
+    for f in meanings:
+        i, j = f["first"], f["last"]
+        a = caps[i][0]
+        if (
+            f["kind"] == "contrast"
+            and i
+            and chapter.search(caps[i - 1][2])
+            and a - caps[i - 1][0] < 65
+        ):
+            a = min(a + 29, caps[i - 1][0] + 66)
+        b = min(n, a + 165, max(a + 76, caps[j][1] + 12))
+        kind = f["kind"]
+        common = dict(intent=kind, evidence=f["quote"])
+        if kind == "contrast":
+            offer(19, a, b, "contrast", f["right"], prefix=f["left"], **common)
+        elif kind == "focus":
+            offer(14, a, b, "emphasis", f["left"], **common)
+        else:
+            offer(
+                23,
+                a,
+                min(n, max(a + 130, b)),
+                "sequence",
+                f["left"],
+                lines=[f["left"], f["right"]],
+                delays=[0.06, 0.65],
+                motion=kind,
+                box=portrait["box"],
+                **common
+            )
     chosen = []
     graphic = {"chapter", "sequence", "illustration", "number"}
     used = {}
@@ -542,9 +681,13 @@ def compose_story(caps, base, cuts, assets, portrait, policy, n, rule):
         a = s["start"]
         key = s.get("asset", s["text"])
         prev = used.get(key, [])
-        if prev and (
-            len(prev) >= policy["max_asset_uses"]
-            or min(abs(a - x) for x in prev) < policy["reuse_gap"]
+        if (
+            prev
+            and s.get("asset")
+            and (
+                len(prev) >= policy["max_asset_uses"]
+                or min(abs(a - x) for x in prev) < policy["reuse_gap"]
+            )
         ):
             continue
         gap = (
@@ -607,8 +750,14 @@ def compose_story(caps, base, cuts, assets, portrait, policy, n, rule):
             if a < s["end"] and b > s["start"]
         ):
             s["role"] = "push"
+        if s.get("intent") == "focus" and any(
+            clean(s["text"]) == clean(t)
+            for a, b, t in caps
+            if a < s["end"] and b > s["start"]
+        ):
+            s["text"] = "聚焦 · " + s["text"]
         if s["role"] == "emphasis" and (
-            len(s["text"]) < 3 or re.search(r"\d+[年月日号]$", s["text"])
+            len(s["text"]) < 2 or re.search(r"\d+[年月日号]$", s["text"])
         ):
             s["role"] = "push"
         if s["role"] == "emphasis" and clean(s["text"]) in [
@@ -655,10 +804,26 @@ def compose_story(caps, base, cuts, assets, portrait, policy, n, rule):
                     lines[j] = "要点  ·  " + line
                 else:
                     lines[j] = "聚焦  ·  " + line
+    # Never fill a weak or redundant cue with repeated camera movement.
+    filtered = []
+    for s in chosen:
+        if s["role"] == "emphasis" and not s.get("intent") and len(s["text"]) < 3:
+            continue
+        if s["role"] == "push" and n >= policy["quality"]["long_frames"]:
+            if (
+                not filtered
+                or s["start"] - filtered[-1]["end"] < 120
+                or filtered[-1]["role"] == "push"
+            ):
+                continue
+        filtered.append(s)
+    chosen = filtered
+    quality = audit_plan(chosen, meanings, policy, n)
     return (
         caps,
         chosen,
         dict(
+            quality=quality,
             proposals=len(pool),
             selected=len(chosen),
             catalog_hits=sum("asset" in s for s in chosen),

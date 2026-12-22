@@ -274,3 +274,9 @@ When only making a format or resolution derivative from an approved master,
 keep its receipt scoped to that master. Verify stream integrity, duration,
 pixel geometry and audio sync on the derivative. Do not promote an upscale
 as native detail or issue a new visual verdict without evidence.
+
+## Editorial policy version 2
+
+The host identifies text-grounded relations in the current narration. The planner maps each quote to caption clocks, reserves cuts and chapter boundaries, and makes separate choices for focus, comparison, and animated mechanisms. New policy defaults cap push-ins at 20 percent of planned scenes on long jobs. At least 72 percent of submitted focus and contrast quotes per class must survive, and all submitted mechanisms must be represented. These are configurable editorial defaults, not measured properties of a reference. Screen illustrations by digest, credit, short side, grayscale variance and thumbnail similarity. A filename change does not justify reuse. Motion review checks for at least 12 distinct command states. The visual reviewer must judge their relevance and readability.
+
+Use release_verified.export_verified on the same host after production. Keep the decisions directory and the reference receipts in the private job. A media block stops the job and requires another production run. This version does not acquire third-party footage or prove that generated illustrations depict actual facilities.
