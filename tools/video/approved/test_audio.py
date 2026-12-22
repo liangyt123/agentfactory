@@ -2,11 +2,26 @@ import unittest
 from pathlib import Path
 import tempfile
 import numpy as np
-from render import make_stem, verify_mix
+from render import make_stem, verify_mix, plan_effects
 from unittest.mock import patch
 
 
 class AudioTests(unittest.TestCase):
+    def test_shift_and_repeat(self):
+        empty = ([["caption", [0, "speech"], {}]], 0)
+        card = ([["header", [4, "01", "title"], {}]], 4)
+        for offset in (10, 40):
+            frames = [empty] * offset + [card] * 20
+            self.assertEqual(plan_effects(frames), [(offset - 3, "sweep", -23, 1)])
+
+    def test_zoom_and_cooldown(self):
+        zoom = ([
+            ["strip", [4, 0, "zoom", 200, 44, True], {}],
+            ["plate", [4, 10, 10, 80, 2, "#fff"], {}],
+        ], 4)
+        slots = plan_effects([([], 0)] * 10 + [zoom] * 30)
+        self.assertEqual([(s[0], s[1]) for s in slots], [(7, "sweep"), (16, "hit")])
+
     def test_preview_has_full_mix_timing(self):
         cues = [[29, "sweep", -23, 1], [41, "hit", -20, 1.2]]
         full = make_stem(cues, 0, 150)

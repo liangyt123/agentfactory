@@ -395,6 +395,48 @@ def verify_mix(movie, stem, root):
     return peak
 
 
+def plan_effects(frames):
+    """Detect entrances on the full timeline before slicing a preview."""
+    previous = set()
+    events = []
+    for i, (ops, _) in enumerate(frames):
+        active = set()
+        for op, a, kw in ops:
+            if op == "header":
+                key = ("card", *a[1:3])
+                cue = (-3, "sweep", -23, 1)
+            elif op == "strip" and a[1] >= 0:
+                key = ("strip", a[2])
+                cue = (-3, "sweep", -22, 1.15)
+                if key not in previous and (kw.get("zoom") or len(a) > 5 and a[5]):
+                    events.append((i + 6, "hit", -20, 1.15))
+            elif op == "slide" and a[1] >= 0 and a[4] >= 40:
+                key = ("title", a[2])
+                if i < 30 or i > len(frames) - 90:
+                    cue = (1, "hit" if i < 30 else "chime", -23, 1.1)
+                else:
+                    cue = (2, "hit", -21, 1) if a[4] >= 50 else (1, "tick", -25, 1.1)
+            elif op == "plate" and 0 < a[4] <= 5 and a[3] > 0:
+                key = ("line", a[1], a[5])
+                cue = (0, "tick", -25, 0.85)
+            elif op == "text" and kw.get("op", 1) > 0 and a[3] >= 28:
+                key = ("keyword", a[1])
+                cue = (0, "tick", -26, 1)
+            else:
+                continue
+            if key not in previous and key not in active:
+                events.append((max(0, i + cue[0]), *cue[1:]))
+            active.add(key)
+        previous = active
+    chosen = []
+    reserved = set()
+    for event in sorted(events, key=lambda e: (-e[2], e[0])):
+        if event[0] < len(frames) and event[0] not in reserved:
+            chosen.append(event)
+            reserved.update(range(event[0] - 8, event[0] + 9))
+    return sorted(chosen)
+
+
 def main(stage, project, pin, source, directory, start):
     global sty
     data = Path(project).read_bytes()
@@ -426,6 +468,12 @@ def main(stage, project, pin, source, directory, start):
     root = Path(directory)
     movie = root / "pending.mp4"
     cues = p.get("effects", [])
+    if p.get("audio_mode") == "auto":
+        if cues:
+            raise ValueError("choose either auto or explicit effects")
+        cues = plan_effects(frames)
+        if stage == "validate":
+            (root / "effects.json").write_text(json.dumps(cues, indent=2))
     if not cues and p.get("audio_mode") != "voice_only":
         raise ValueError("require timed effects or explicit voice_only")
     if any(c[0] >= len(frames) for c in cues):

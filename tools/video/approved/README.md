@@ -40,3 +40,11 @@ Discard incomplete directories after failure.
 
 This mode replays an approved edit. It does not infer a new timeline, mark
 rules eligible, change normal production or grant publication approval.
+
+For action-driven audio set `audio_mode` to `auto` and omit `effects`.
+The worker derives cues from header, strip, slide, thin plate and text
+entrances at 30 fps. Captions do not trigger cues. The stronger cue wins
+within eight frames. The worker plans the full timeline before slicing
+a sample and records the resulting list in effects.json. No recognized
+entrances means validation fails. Review repeated or dense actions on new
+material. This heuristic has no understanding of narrative importance.
