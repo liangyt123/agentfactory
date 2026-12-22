@@ -1,0 +1,52 @@
+schema: reference-extraction-method.draft/v1
+status: 待本人先验收方法，不自动批准任何模板
+scope: 本层不含兔子念经的帧号、时长、专有素材、色值或固定效果；任何原片可用相同方法被提取，也可以产出完全不同的模板实例。
+flows:
+  new_reference:
+  - 授权参考原片与原稿/已有字幕；绑定文件哈希、尺寸和PTS。没有可核媒体则停止，不推测。
+  - 给影片分语义章节：主张、归属、条件、比较、论据、转折、结论、反问；同一分句型可以实现为不同图层动作。
+  - 全时段记录候选切点并保留置信度，同时按固定时间锚筛查弱渐变、局部遮罩和无切点的同屏动效；对命中与反例回取前/中/后，必要时补邻接帧。
+  - 标出每个独立轨道、谁主谁次、层级、遮罩边、局部/全场运动、首次可见/首次可读/稳定/末次可见、哪些层同时或错开进入退出；保持原声时序。
+  - 按角色分别抽取颜色、材质、构图、分区、字幕、节奏与留白。不得以全图平均色冒充文字色，或把同一题材物件当通用资产。
+  - 为每个可移植候选保存多处独立的原帧证据、反例、证据局限和覆盖分母；一处也可入研究，但不得变成默认。
+  - 输出可读实例YAML＋一份本人能看原帧比较的验收稿。按版本确认/修改/未确认，未经全量范围确认不冻结、不执行生产。
+  same_template_new_speech:
+  - 选择已本人批准、哈希可验证的模板释放版本，重用其规则，不要求本人再逐帧审核。
+  - 仅一次原声转写或引用已批准词时钟；依新句在故事中的意图/证据匹配，不沿用母版秒数、机构、数值或句子。
+  - 挑合适分支，换为新稿授权素材；制作导演计划/层轨/遮挡/出入时钟。证据不足、阅读窗不足或冲突就让对应步骤报错或选择有证据的不加层方案。
+  - 自动检查新片的词锚、层次、裁切、首次可读、应保留的主体、时间、实物变形与全片风格；证据过检才交付。
+  changed_reference_or_contract: 换了母版、增改作用范围、修改未批准候选或更改规则版本，应重新呈现提取差异并获本人确认；不是让本人逐个审批正常同模板产品。
+schema_contract:
+  template_reference:
+  - template_id/version、media_sha256、clock（fps/PTS/零基帧/时长/分辨率）、研究范围、是否只有扁平导出
+  semantic_unit:
+  - unit_id、章节、可见字幕／有来源词锚、role、主语、因果/对照/归属关系、old_to_new_state、source_of_word_timing、uncertainty
+  tracks:
+  - track_id、类别（主体/证据壳/子素材/图标/衬底/字幕/署名等）、identity、z或遮挡边上下关系、region/coordinate_basis、mask、keep/replace/add/remove、可否与别层同在、进入与退出互不绑定
+  events:
+  - source_frame_before、onset_first_visible或onset_bracket、first_readable、stable_sample或范围、last_visible、return_frame、duration_basis
+  - 动作类别（整场剪切、透明度重叠、物体裁切、窗口独立替换、位置/比例/旋转、素材本身的形变和区域强调分别记）
+  - 方向/运动曲线只记观测到的速度变化；无法鉴别的曲线、作者操作和三维模型保留null。多个轨道各有时钟。
+  style:
+  - composition、camera_crop/zoom与新图透明扩张分开、palette_by_role/region（区分皮肤、真实背景、字、图、描边、暗边）、material_texture、caption_kind/placement/contrast、time_to_read
+  evidence:
+  - 原片hash＋原始尺寸零基帧号/PTS、重解码RGB指纹、衍生缩略图指纹、实际图/附件；不可使用目标成片反推母版。
+  - 复用主张的独立窗口列表、反例、alternative_explanation、未观察/不可证字段、覆盖率及分母、是否重复样本。
+  owner_and_runtime:
+  - extracted_candidate ≠ owner_approved ≠ frozen_version ≠ generated_output ≠ verified_output；owner_status、版本/来源、批准范围及可回滚状态均独立。
+  semantic_vector_index:
+    status: 设计建议；本次没有生成向量，没有运行embedding或重排模型，没有可用向量库
+    source_of_truth: 已选版本的YAML/SQLite、绑定源帧和证据；向量为可重建派生索引，不是规则或验收依据
+    row_fields:
+    - template_id/version、source_id（原片SHA）、clause_id、section_id、前后文、可见字幕／来源词时钟、句式/叙事作用/语气/场景、视觉动作及轨道关系、rule_id、evidence_frames和证据指纹
+    - embedding_model/provider/version、dimension、canonicalized_text_version、content_hash、build_id、updated_at
+    query:
+    - 新稿分句连同前后文/叙事功能查询，不只向量化主题名词；按可用的本人批准版本、明确否定与比较等结构过滤。
+    - 按向量召回候选；LLM或结构规则重排，验证语义关系/语气/上下文与可用素材，然后才引用冻结原规则；相同句型不可把形变与注意转移混为一类。
+    - 低置信或冲突：保留不匹配，报出缺口；不推演不存在的源帧。规则或文本哈希/模型版本变更即重建派生索引。
+guards:
+- 找不到连续像素证据，不声称镜头无剪切或某动效持续满区间。
+- 稳定/可读与进入起点分开，采样只能给区间时不写精确首帧。
+- 排除词、数字、问句只能选候选，不能单独决定同一视觉实现。
+- 不能凭压平素材断言原项目时间曲线、插件、遮罩层数量或独立音效。
+- 首次呈现给本人。只要有需补学项，保留其状态；不向后续自动流程下发未批准规则。
