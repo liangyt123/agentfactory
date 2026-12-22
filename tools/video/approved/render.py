@@ -668,6 +668,189 @@ def personalize(p):
                 kw["outline"] = "#210e10"
 
 
+def changed_gops(keys, before, after):
+    if (
+        len(before) != len(after)
+        or not keys
+        or keys[0] != 0
+        or keys != sorted(set(keys))
+        or keys[-1] >= len(after)
+    ):
+        raise ValueError("invalid cached timeline")
+    return [
+        (a, b)
+        for a, b in zip(keys, keys[1:] + [len(after)])
+        if before[a:b] != after[a:b]
+    ]
+
+
+def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
+    """Reuse only unchanged closed GOPs of an operator-pinned technical candidate."""
+    import av
+    import tempfile
+
+    prior = Path(os.environ["AF_RENDER_CACHE"])
+    report = prior / "result.json"
+    if digest(str(report)) != os.environ["AF_RENDER_PIN"]:
+        raise ValueError("untrusted render cache")
+    r = json.loads(report.read_bytes())
+    old = prior / "pending-review.mp4"
+    if not old.exists():
+        old = prior / "review.mp4"
+    source = prior / "project.json"
+    if (
+        digest(str(old)) != r["sha"]
+        or digest(str(source)) != r["verification"]["project"]
+        or r["verification"]["cuts"] != [list(x) for x in cuts]
+    ):
+        raise ValueError("stale render cache")
+    previous = json.loads(source.read_bytes())
+    personalize(previous)
+    if {k: v for k, v in previous.items() if k != "frames"} != {
+        k: v for k, v in project.items() if k != "frames"
+    } or len(previous["frames"]) != len(project["frames"]):
+        raise ValueError("incompatible cached project")
+    before = [previous["frames"][i] for i in indices]
+    after = [project["frames"][i] for i in indices]
+    keys = []
+    with av.open(str(old)) as src:
+        video = src.streams.video[0]
+        if (video.width, video.height, video.average_rate) != (
+            W,
+            H,
+            30,
+        ) or video.frames != len(after):
+            raise ValueError("incompatible video")
+        for pkt in src.demux(video):
+            if pkt.is_keyframe:
+                stamp = pkt.pts * video.time_base * 30
+                if stamp.denominator != 1:
+                    raise ValueError("off-grid keyframe")
+                keys.append(int(stamp))
+    spans = changed_gops(keys, before, after)
+    if not spans:
+        raise ValueError("no changed frame")
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        tmp = Path(tmp)
+        for a, b in spans:
+            print("render changed interval", a, b, flush=True)
+            cap.set(v.CAP_PROP_POS_FRAMES, indices[a])
+            cursor = indices[a]
+            with sp.Popen(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-n",
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgb24",
+                    "-s",
+                    f"{W}x{H}",
+                    "-r",
+                    "30",
+                    "-i",
+                    "-",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "superfast" if HD else "veryfast",
+                    "-threads",
+                    "4",
+                    "-crf",
+                    "18" if HD else "16",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(tmp / f"{a}.mp4"),
+                ],
+                stdin=sp.PIPE,
+            ) as pipe:
+                for i in range(a, b):
+                    while cursor < indices[i]:
+                        if not cap.grab():
+                            raise ValueError("missing skip")
+                        cursor += 1
+                    ok, raw = cap.read()
+                    if not ok or int(cap.get(1)) != indices[i] + 1:
+                        raise ValueError("incorrect source seek")
+                    cursor += 1
+                    pipe.stdin.write(
+                        draw(
+                            v.cvtColor(raw, v.COLOR_BGR2RGB), images, after[i]
+                        ).tobytes()
+                    )
+            if pipe.returncode:
+                raise ValueError("failed GOP")
+        cache = tmp / "video.mp4"
+        pending = dict(spans)
+        with av.open(str(old)) as src, av.open(str(cache), "w") as out:
+            video = src.streams.video[0]
+            dst = out.add_stream_from_template(video)
+            end = 0
+            count = 0
+            for pkt in src.demux(video):
+                if pkt.dts is None:
+                    continue
+                idx = int(pkt.pts * video.time_base * 30)
+                if pkt.is_keyframe and idx in pending:
+                    if count != idx:
+                        raise ValueError("open GOP")
+                    end = pending.pop(idx)
+                    with av.open(str(tmp / f"{idx}.mp4")) as part:
+                        stream = part.streams.video[0]
+                        if (
+                            stream.time_base != video.time_base
+                            or stream.codec_context.extradata
+                            != video.codec_context.extradata
+                            or stream.frames != end - idx
+                        ):
+                            raise ValueError("incompatible segment")
+                        for item in part.demux(stream):
+                            if item.dts is None:
+                                continue
+                            item.pts += pkt.pts
+                            item.dts += pkt.pts
+                            item.stream = dst
+                            out.mux(item)
+                            count += 1
+                if idx >= end:
+                    pkt.stream = dst
+                    out.mux(pkt)
+                    count += 1
+            if count != len(after) or pending:
+                raise ValueError("incomplete stream")
+        sp.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-n",
+                "-i",
+                str(cache),
+                *inputs,
+                "-metadata",
+                "comment=" + project["credits"],
+                "-c:v",
+                "copy",
+                "-movflags",
+                "+faststart",
+                str(movie),
+            ],
+            check=True,
+        )
+    (root / "render-delta.json").write_text(
+        json.dumps(
+            dict(
+                parent=r["sha"],
+                intervals=spans,
+                frames=sum(b - a for a, b in spans),
+                total=len(after),
+            )
+        )
+    )
+
+
 def main(stage, project, pin, source, directory, start):
     global sty, HD, W, H, blue, yy, xx, edge
     data = Path(project).read_bytes()
@@ -805,6 +988,8 @@ def main(stage, project, pin, source, directory, start):
             inputs = mix_inputs(
                 source, stem, first, root, cuts, score(len(frames)) if music else None
             )
+        if not sample and os.getenv("AF_RENDER_CACHE"):
+            return render_delta(root, p, cuts, indices, images, cap, inputs, movie)
         with sp.Popen(
             [
                 "ffmpeg",

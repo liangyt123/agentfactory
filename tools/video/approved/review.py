@@ -16,6 +16,21 @@ def examine(frame, font):
     captions = [a[1] for op, a, k in ops if op == "caption"]
     if len(captions) > 1:
         raise ValueError("multiple caption tracks")
+    # A step chip and its label must remain paired even during caption changes.
+    labels = {
+        (a[0], a[5])
+        for op, a, _ in ops
+        if op == "text" and len(a) > 5 and a[2] == 705 and str(a[1]).strip()
+    }
+    for op, a, _ in ops:
+        if (
+            op == "plate"
+            and len(a) >= 6
+            and a[2:5] == [682, 116, 46]
+            and a[5] == "#a52733"
+        ):
+            if (a[0], a[1] + 58) not in labels:
+                raise ValueError("unlabelled process step")
     if not captions:
         return []
     cap = captions[0]

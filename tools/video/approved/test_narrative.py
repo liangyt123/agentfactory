@@ -96,3 +96,46 @@ class TestBrand(unittest.TestCase):
             self.assertEqual(program_header(p, "u", caps), "观察   /   机器人")
             self.assertEqual(program_header(p, "v", caps), "")
             self.assertEqual(program_header(p, "u", caps[:1]), "观察")
+
+
+class TestSteps(unittest.TestCase):
+    def test_caption_does_not_remove_step(self):
+        from auto import draw
+        from review import scan
+
+        scene = dict(
+            start=0,
+            end=90,
+            lines=["流程", "入库 · 检查 · 出库"],
+            role="sequence",
+            text="流程",
+            box=[0, 180, 450],
+            delays=[0, 0.5],
+            stages=["入库", "检查", "出库"],
+        )
+        frames = [draw(i, "检查", scene, "#fff") for i in [0, 45, 89]]
+        self.assertEqual(scan(dict(frames=frames)), [])
+        frames[1][0][:] = [
+            (op, a, k)
+            for op, a, k in frames[1][0]
+            if not (op == "text" and "检查" in a[1])
+        ]
+        with self.assertRaisesRegex(ValueError, "unlabelled"):
+            scan(dict(frames=frames))
+
+
+class TestIncremental(unittest.TestCase):
+    def test_only_changed_groups(self):
+        from render import changed_gops
+
+        old = list(range(20))
+        updated = old.copy()
+        updated[6] = 0
+        updated[19] = 0
+        self.assertEqual(
+            changed_gops([0, 5, 10, 15], old, updated), [(5, 10), (15, 20)]
+        )
+        self.assertEqual(changed_gops([0, 5, 10, 15], old, old), [])
+        for bad in [[], [4], [0, 20], [0, 2, 2], [0, 14, 2]]:
+            with self.assertRaises(ValueError):
+                changed_gops(bad, old, updated)

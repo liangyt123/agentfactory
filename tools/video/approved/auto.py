@@ -611,9 +611,9 @@ def draw(i, cap, s, accent, base=2, header=""):
                             emit(
                                 "text",
                                 dst,
-                                name,
+                                f"{j+1} {name}",
                                 705,
-                                23,
+                                20,
                                 "#68101c" if onset > 0.58 else "#fff9ed",
                                 x,
                             )

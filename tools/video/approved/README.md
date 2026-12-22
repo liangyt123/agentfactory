@@ -255,3 +255,22 @@ uses private RGB frames (N,256,144,3) and matching ids from a reference
 archive. It pairs each scene midpoint with a similar luminance and edge
 layout. Use the resulting sheets for inspection only. Distance is neither
 a semantic match nor an acceptance score.
+
+## Reusing encoded video for a local correction
+
+For a trusted same-renderer technical candidate, set AF_RENDER_CACHE to
+its private run directory and AF_RENDER_PIN to the independently retained
+SHA-256 of result.json. This opt-in path requires PyAV 19.1.0, a closed-GOP
+H.264 master from this renderer, the same time base, codec parameters,
+assets, source, preferences and cuts. Do not use a cache across font or
+renderer changes that alter unchanged drawing commands. Clear both variables
+for a normal job. Never expose these settings to model arguments.
+
+The current plan is built independently. Rendering compares kept drawing
+commands, encodes the affected GOPs from original footage and stream-copies
+the other packets. It regenerates the mix and records render-delta.json.
+The existing technical and visual gates still apply to changed content.
+When only making a format or resolution derivative from an approved master,
+keep its receipt scoped to that master. Verify stream integrity, duration,
+pixel geometry and audio sync on the derivative. Do not promote an upscale
+as native detail or issue a new visual verdict without evidence.
