@@ -20,6 +20,12 @@ var autoWorker string
 //go:embed tools/video/approved/preferences.py
 var autoPreferences string
 
+//go:embed tools/video/approved/semantic.py
+var semanticWorker string
+
+//go:embed tools/video/approved/review.py
+var visualReviewer string
+
 func autoVideo(args []string) error {
 	fs := flag.NewFlagSet("video-produce auto", flag.ContinueOnError)
 	src := fs.String("source", "", "portrait narration")
@@ -52,7 +58,7 @@ func autoVideo(args []string) error {
 		return err
 	}
 	var pin string
-	return videoStages(ctx, *release, []string{"prepare", "transcribe", "direct", "validate", "sample", "render", "verify", "finish"}, func(ctx context.Context, stage string) error {
+	return videoStages(ctx, *release, []string{"prepare", "transcribe", "direct", "inspect", "repair", "recheck", "validate", "sample", "render", "verify", "decoded", "finish"}, func(ctx context.Context, stage string) error {
 		fmt.Fprintln(os.Stderr, "video-produce auto", stage)
 		run := func(worker string, a ...string) error {
 			cmd := exec.CommandContext(ctx, "python3", append([]string{"-c", worker}, a...)...)
@@ -62,11 +68,13 @@ func autoVideo(args []string) error {
 			return cmd.Run()
 		}
 		switch stage {
-		case "prepare", "transcribe", "direct", "finish":
-			if err := run(strings.Split(autoPreferences, "if __name__")[0]+"\n"+autoWorker, stage, *src, *out, *model, *profiles, *user, *release, *sel); err != nil {
+		case "inspect", "recheck", "decoded":
+			return run(visualReviewer, stage, *out, pin)
+		case "prepare", "transcribe", "direct", "repair", "finish":
+			if err := run(strings.Split(autoPreferences, "if __name__")[0]+"\n"+semanticWorker+"\n"+autoWorker, stage, *src, *out, *model, *profiles, *user, *release, *sel); err != nil {
 				return err
 			}
-			if stage == "direct" {
+			if stage == "direct" || stage == "repair" {
 				b, e := os.ReadFile(path("project.json"))
 				if e != nil {
 					return e

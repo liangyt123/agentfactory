@@ -204,12 +204,19 @@ def paste(a, b):
     a[: len(b)] = b
 
 
+def caption(a, s, y, *args, wrap=None, **kw):
+    if not wrap:
+        return text(a, s, y, *args, **kw)
+    text(a, s[:wrap], y - 23, *args, **kw)
+    text(a, s[wrap:], y + 23, *args, **kw)
+
+
 def draw(src, images, frame):
     buffers = [src, blue, *images]
     functions = {
         "plate": plate,
         "text": text,
-        "caption": text,
+        "caption": caption,
         "header": header,
         "circle": circle,
         "strip": strip,
@@ -662,6 +669,17 @@ def main(stage, project, pin, source, directory, start):
             if all(r <= a or l >= b for a, b in cuts):
                 cuts.append((l, r))
         cuts.sort()
+    end = p.get("retained_frames", len(frames))
+    if end != len(frames):
+        if (
+            not 120 <= end < len(frames)
+            or len(frames) - end > 135
+            or any(r > end for l, r in cuts)
+        ):
+            raise ValueError("invalid ending")
+        if np.max(abs(pcm(source)[(end - 2) * 1600 : (end + 2) * 1600])) >= 0.013:
+            raise ValueError("missing quiet ending")
+        cuts.append((end, len(frames)))
     indices = list(range(len(frames)))
     for l, r in reversed(cuts):
         del indices[l:r]

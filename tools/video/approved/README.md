@@ -149,3 +149,30 @@ supply AF_MATCHED_ASR_SHA256. A mismatch in the ASR pin, previous media
 binding, model weights or decoded 16 kHz mono speech aborts the run.
 Ordinary jobs do not require an ASR cache. Updating a catalog after
 observing a clip makes that clip a regression fixture, not a holdout.
+
+## Local semantic editing and review
+
+For auto jobs set AF_SEMANTIC_MODEL to the directory with tokenizer.json
+and model_quantized.onnx from Xenova/bge-small-zh-v1.5 (revision
+75c43b069aac4d136ba6bc1122f995fedcfd2781, model under onnx/).
+Install onnxruntime and tokenizers. The worker verifies both hashes.
+Extend the local AF_VIDEO_CATALOG database with
+
+```sql
+CREATE TABLE contextual_terms(alias TEXT PRIMARY KEY, term TEXT,
+  context TEXT, confidence REAL);
+```
+
+Use equal-length Chinese aliases with pipe-separated anchors and an ASR
+confidence threshold in (0,1]. Keep quantity tokens unchanged. Store
+attribution with each licensed image and supply the files beside the DB.
+Semantic scoring ranks the supplied catalog only. Use AF_TRIM_FRAGMENT=1
+only for excerpts where removing a trailing incomplete clause is intended.
+Keep original audio and the cuts receipt. Review the actual saved cuts.
+
+Inspect compares subtitle size and repeated titles before rendering.
+One bounded repair pass is followed by a blocking recheck. The decoded
+check examines blank frames and stalls, then samples subtitle contrast
+and theme every fifth frame. It blocks on failure. These checks do not
+establish editorial quality, factual accuracy or permission to publish.
+Run python -m unittest discover from this directory.

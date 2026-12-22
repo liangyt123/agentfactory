@@ -101,3 +101,7 @@ to the current typed slot response or change the default route.
 - 对齐后、切字幕前应用领域词库，保留原转写、替换依据和位置。仅在语境、低置信和等长条件同时满足时采用词库替换。金额、单位、数量与无依据的专名不改。字幕和强调条共用纠正结果。
 - 普通强调优先完整术语，无法可靠断词时留在人物镜头。提问、否定、数字和插镜分别编排，避免把同一句话连续塞进横幅。否定词不得在缩写中丢失。
 - 插镜按词义匹配已授权素材，验证文件摘要并保留出处。检查插镜渐变底板也继承用户主题，小窗使用当前镜头的稳定人脸框。记录未命中和不确定项。已参与调词的片段仅用于回归，另取新口播验证泛化。
+
+### Semantic auto jobs
+
+Use surrounding clauses to distinguish questions, contrasts, metrics and explanations. Avoid repeating a whole caption as a title. Recheck line widths after local reflow.

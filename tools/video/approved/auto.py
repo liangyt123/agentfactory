@@ -477,29 +477,56 @@ def plan(caps, rule, assets=(), uncertain=(), vocabulary=()):
 def draw(i, cap, s, accent, base=2):
     ops = []
 
-    def emit(op, *args, **kw):
-        ops.append([op, args, kw])
+    def emit(operation, *args, **kw):
+        ops.append([operation, args, kw])
 
     emit("shade", 0, ["fade", 480, 940, 0.67, 0])
     dst = base
     if s:
         t = (i - s["start"]) / 30
         text = s["text"]
-        if "image" in s:
+        local = (i - s.get("reveal", s["start"])) / 30
+        if s["role"] == "metric":
+            emit("cover", base, 1 + 0.05 * min(1, t / 0.7), 0.5, 0.37)
+            dst = base + 1
+            emit("slide", dst, t, s["label"], 568, 34, "#fff9ed", 46, "l", "serif")
+            emit("slide", dst, local, text, 650, 72, "#ffcb73", 42, "l", "serif")
+            emit(
+                "plate", dst, 45, 708, 446 * min(1, max(0, local) / 0.35), 4, "#ff5935"
+            )
+        elif s["role"] == "push":
+            emit("cover", base, 1 + 0.08 * min(1, t / 0.6), 0.5, 0.36)
+            dst = base + 1
+        elif s["role"] == "index":
+            emit("plate", dst, 48, 560, 448, 132, "#132d3d", 0.85 * min(1, t / 0.2))
+            emit("plate", dst, 48, 560, 448 * min(1, t / 0.32), 5, "#ff5935")
+            emit(
+                "slide", dst, t - 0.08, text, 627, min(52, 406 // len(text)), "#ffcc78"
+            )
+        elif "image" in s:
             phase = (i - s["start"]) / (s["end"] - s["start"])
-            emit("cover", s["image"], 1.03 + 0.11 * phase, 0.48, 0.43, w=544, h=542)
+            ease = phase**2 if s.get("pace") == "accelerate" else 1 - (1 - phase) ** 2
+            emit(
+                "cover",
+                s["image"],
+                1.03 + 0.13 * ease,
+                0.43 + 0.09 * ease,
+                0.43,
+                w=544,
+                h=542,
+            )
             emit("clone", 1)
             emit("paste", base + 2, base + 1)
             emit("shade", base + 2, ["fade", 270, 545, 0.94, 0])
             dst = base + 3
             emit("circle", dst, 0, t, 410, 382, 94, box=s["box"])
-            emit("slide", dst, t, text, 608, 54, "#ffcf83", 42, "l", "serif")
+            emit("slide", dst, local, text, 608, 54, "#ffcf83", 42, "l", "serif")
             emit("plate", dst, 45, 665, 360 * min(1, t * 3), 4, "#ff5935")
             emit("mix", base, dst, min(1, t * 6, (s["end"] - i) / 5))
             dst += 1
         elif s["role"] == "contrast":
-            prefix = text[:2]
-            key = text[2:]
+            prefix = s.get("prefix", text[:2])
+            key = text if "prefix" in s else text[2:]
             emit("slide", dst, t, prefix, 565, 30, "#fff9ed", 49, "l")
             emit(
                 "slide",
@@ -541,9 +568,23 @@ def draw(i, cap, s, accent, base=2):
         elif "box" in s:
             emit("clone", 1)
             dst = base + 1
-            emit("header", dst, "", "关键数字")
-            emit("circle", dst, 0, t + 0.12, 272, 314, 136, box=s["box"])
-            emit("slide", dst, t, text, 587, min(62, 460 // len(text)), "#ffcf83")
+            if s.get("label"):
+                emit("slide", dst, t, s["label"], 515, 29, "#fff9ed")
+            emit("plate", dst, 53, 100, 438 * min(1, t / 0.35), 3, "#ffcc78")
+            emit("circle", dst, 0, t + 0.12, 272, 301, 136, box=s["box"])
+            t = max(0, local)
+            emit(
+                "text",
+                dst,
+                text,
+                587,
+                min(77, 455 // len(text)),
+                "#ffcf83",
+                scale=0.76
+                + 0.32 * min(1, t / 0.25)
+                - 0.08 * min(1, max(0, t - 0.25) / 0.16),
+                op=min(1, t / 0.14),
+            )
             emit("plate", dst, 80, 656, 384 * min(1, t * 3), 4, accent)
         elif s["role"] == "opening":
             emit(
@@ -558,7 +599,7 @@ def draw(i, cap, s, accent, base=2):
             )
             emit("plate", dst, 64, 678, 416 * min(1, t * 3), 5, accent)
         else:
-            emit("strip", dst, t, text, 627, 48, bool(re.search("而是|却是", text)))
+            emit("strip", dst, local, text, 627, 48, bool(re.search("而是|却是", text)))
             if re.search("不是|并非", text):
                 emit(
                     "plate",
@@ -609,13 +650,20 @@ def direct():
     )
     terms, assets, vocabulary = catalog()
     changes = []
-    caps = captions(asr["words"], info["frames"], terms, changes)
-    doubtful = [
-        (round(w["start"] * 30), w["text"].strip())
-        for w in asr["words"]
-        if w["confidence"] < 0.55
-    ]
-    scenes = plan(caps, rule, assets, doubtful, vocabulary)
+    analysis = {}
+    vectors = []
+    if os.environ.get("AF_SEMANTIC_MODEL"):
+        caps, scenes, analysis, vectors = semantic_plan(
+            asr["words"], info, rule, terms, assets, vocabulary, changes, faces, video
+        )
+    else:
+        caps = captions(asr["words"], info["frames"], terms, changes)
+        doubtful = [
+            (round(w["start"] * 30), w["text"].strip())
+            for w in asr["words"]
+            if w["confidence"] < 0.55
+        ]
+        scenes = plan(caps, rule, assets, doubtful, vocabulary)
     images, credits = stage_images(scenes, assets)
     colors = rule["style_package"]["scene_colors"]
     frames = []
@@ -650,6 +698,7 @@ def direct():
     )
     project = dict(
         silence_cuts=trims,
+        retained_frames=analysis.get("retained_frames", len(frames)),
         version=1,
         source=info["source"],
         images=images,
@@ -672,6 +721,7 @@ def direct():
             if os.getenv("AF_VIDEO_CATALOG")
             else None
         ),
+        semantic=analysis,
         input=info,
         captions=caps,
         scenes=scenes,
@@ -683,9 +733,66 @@ def direct():
     body = encode(director)
     (out / "director.yaml").write_text(body)
     with sqlite3.connect(out / "run.sqlite") as db:
+        db.execute(
+            "CREATE TABLE sentence_vectors(start_frame INTEGER PRIMARY KEY,model TEXT,embedding BLOB)"
+        )
+        db.executemany(
+            "INSERT INTO sentence_vectors VALUES(?,?,?)",
+            [
+                (c[0], analysis["model"], v.astype("<f4").tobytes())
+                for c, v in zip(caps, vectors)
+            ],
+        )
         db.execute("CREATE TABLE director(sha TEXT PRIMARY KEY,body TEXT NOT NULL)")
         db.execute(
             "INSERT INTO director VALUES(?,?)", (sha(out / "director.yaml"), body)
+        )
+
+
+def repair():
+    import jieba
+    import re
+
+    report = read("inspect.json")
+    if report["pin"] != sha(out / "project.json"):
+        raise ValueError("stale visual review")
+    if not report["ranges"]:
+        return
+    project = read("project.json")
+    director = read("director.yaml")
+    if director["project_sha"] != report["pin"]:
+        raise ValueError("stale director")
+    for item in report["ranges"]:
+        for idx in range(item["start"], item["end"]):
+            ops, dest = project["frames"][idx]
+            cap = next(a[1] for op, a, k in ops if op == "caption")
+            for op, a, k in ops:
+                if op == "caption" and "small_type" in item["issues"]:
+                    breaks = [
+                        b
+                        for w, _, b in jieba.tokenize(cap)
+                        if 2 <= b <= len(cap) - 2 and cap[b] not in "，、,.。!?？%"
+                    ]
+                    if not breaks:
+                        raise ValueError("no safe line break")
+                    k["wrap"] = min(breaks, key=lambda b: abs(b - len(cap) / 2))
+            if "duplicate" in item["issues"]:
+
+                def keep(op, a, k):
+                    if op not in ("text", "slide", "strip", "header"):
+                        return True
+                    label = a[1 if op == "text" else 2]
+                    return re.sub(r"[^\w%]", "", label) != re.sub(r"[^\w%]", "", cap)
+
+                project["frames"][idx][0] = [cmd for cmd in ops if keep(*cmd)]
+    (out / "project.json").rename(out / "initial-project.json")
+    write("project.json", project)
+    director.update(project_sha=sha(out / "project.json"), repair=report)
+    write("director.yaml", director)
+    with sqlite3.connect(out / "run.sqlite") as db:
+        db.execute(
+            "INSERT INTO director VALUES (?,?)",
+            (sha(out / "director.yaml"), (out / "director.yaml").read_text()),
         )
 
 
@@ -771,6 +878,10 @@ if __name__ == "__main__":
     src = Path(source)
     out = Path(root)
     video = out / "normalized.mp4"
-    {"prepare": prepare, "transcribe": transcribe, "direct": direct, "finish": finish}[
-        stage
-    ]()
+    {
+        "prepare": prepare,
+        "transcribe": transcribe,
+        "direct": direct,
+        "repair": repair,
+        "finish": finish,
+    }[stage]()

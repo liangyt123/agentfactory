@@ -38,3 +38,7 @@ states, not the quality or continuity of the handoff.
 - 全片混音按 EBU R128 对照母片，复测编码结果及真峰。单独保存配乐、人声与音效的证据。没有母片分轨就标明独立音乐响度未知。
 - 小窗按镜头多帧检测，用脸框中位数稳定裁框，脸中心目标约为窗高 47%。查看头发、眼睛、下巴与边缘余量。检测不稳应报错，不沿用其他人物的裁框。
 - 对齐后比对有声区与字词时间，禁止放过整段漏转。繁简规范化放在转写后，不改写数字。低置信词、专名和半句标题单独核查。技术通过不自动获得发布资格。
+
+### Semantic auto jobs
+
+Protect complete terms and quantities across caption breaks. Cue numeric reveals from aligned speech. Only trim a trailing fragment on explicit opt-in and preserve source-frame cut ranges.
