@@ -247,7 +247,7 @@ def draw(src, images, frame):
                     (
                         (88, 8, 17)
                         if sty.get("red_theme")
-                        and any(o == "header" for o, _, _ in commands)
+                        and any(o in ("header", "paste") for o, _, _ in commands)
                         else (4, 16, 24)
                     ),
                 )

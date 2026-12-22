@@ -117,3 +117,35 @@ does not remove all repeated takes or solve ambiguous ASR. This adapter
 uses procedural graphics, no external asset retrieval. It does not claim
 a registered native director release, independent approval or aesthetic
 equivalence. The ordinary video-produce workflow keeps its existing gates.
+
+## Curated terminology and illustration library
+
+Point AF_VIDEO_CATALOG at an operator-controlled, read-only snapshot of
+a SQLite catalog per production domain. Keep the credited PNG/JPEG files
+beside it. Leave the variable unset to run without a catalog. The private
+snapshot and footage are never committed.
+
+```sql
+CREATE TABLE corrections(alias TEXT PRIMARY KEY, term TEXT NOT NULL, context TEXT NOT NULL);
+CREATE TABLE highlights(term TEXT PRIMARY KEY);
+CREATE TABLE illustrations(file TEXT PRIMARY KEY, sha TEXT NOT NULL, terms TEXT NOT NULL, credit TEXT NOT NULL);
+```
+
+Use only unambiguous, same-length alphabetic substitutions in corrections.
+Do not enter quantities, units or numeric words. The context field contains
+literal alternatives separated by |. Matching requires a context hit within
+100 characters and some ASR confidence below 0.65 in the alias. The change
+list uses character offsets in the normalized transcript. Original ASR is
+preserved. A low score permits a suggestion and does not certify correctness.
+Populate highlights with complete terms for ordinary emphasis. For each
+illustration supply a basename, SHA-256, pipe-separated literal terms and
+full attribution including modifications. Selected files must match their
+hash. Only generic licensed illustrations are suitable. The project binds
+selected files, and director.yaml logs the catalog digest and corrections.
+
+When rerendering the identical narration, AF_MATCHED_ASR may point to a
+trusted earlier job containing normalized.mp4 and asr.json. Independently
+supply AF_MATCHED_ASR_SHA256. A mismatch in the ASR pin, previous media
+binding, model weights or decoded 16 kHz mono speech aborts the run.
+Ordinary jobs do not require an ASR cache. Updating a catalog after
+observing a clip makes that clip a regression fixture, not a holdout.

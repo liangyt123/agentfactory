@@ -1,6 +1,6 @@
 """Local candidate planner. No prior captions, projects or reference frames."""
 
-import sys, json, sqlite3, hashlib, re, subprocess as sp
+import os, sys, json, sqlite3, hashlib, re, subprocess as sp
 from pathlib import Path
 import numpy as np
 import cv2 as cv
@@ -108,9 +108,7 @@ def transcribe():
     info = read("input.json")
     if info["source"] != sha(video):
         raise ValueError("ASR input changed")
-    engine = WhisperModel(
-        model, device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True
-    )
+
     pcm = sp.check_output(
         [
             "ffmpeg",
@@ -126,6 +124,45 @@ def transcribe():
             "f32le",
             "-",
         ]
+    )
+    cache = os.getenv("AF_MATCHED_ASR")
+    if cache:
+        prior = Path(cache)
+        cached = prior / "asr.json"
+        if sha(cached) != os.getenv("AF_MATCHED_ASR_SHA256"):
+            raise ValueError("unexpected ASR digest")
+        data = json.loads(cached.read_bytes())
+        old = prior / "normalized.mp4"
+        if data["source"] != sha(old) or data["model"] != sha(
+            Path(model) / "model.bin"
+        ):
+            raise ValueError("mismatched ASR cache")
+        if (
+            sp.check_output(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(old),
+                    "-ar",
+                    "16000",
+                    "-ac",
+                    "1",
+                    "-f",
+                    "f32le",
+                    "-",
+                ]
+            )
+            != pcm
+        ):
+            raise ValueError("different speech input")
+        check_coverage(data["words"], np.frombuffer(pcm, dtype="<f4"))
+        data.update(source=info["source"], prior_sha256=sha(cached))
+        write("asr.json", data)
+        return
+    engine = WhisperModel(
+        model, device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True
     )
     segments, _ = engine.transcribe(
         np.frombuffer(pcm, dtype="<f4"),
@@ -165,7 +202,96 @@ def check_coverage(words, audio):
             raise ValueError(f"untranscribed activity {a:.2f}..{b:.2f}s")
 
 
-def captions(words, n):
+def catalog():
+    path = os.getenv("AF_VIDEO_CATALOG")
+    if not path:
+        return [], [], []
+    with sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True) as db:
+        return (
+            db.execute(
+                "SELECT alias,term,context FROM corrections ORDER BY length(alias) DESC,alias"
+            ).fetchall(),
+            db.execute(
+                "SELECT file,sha,terms,credit FROM illustrations ORDER BY file"
+            ).fetchall(),
+            [
+                v[0]
+                for v in db.execute(
+                    "SELECT term FROM highlights ORDER BY length(term) DESC,term"
+                )
+            ],
+        )
+
+
+def correct(text, confidence, terms):
+    audit = []
+    used = set()
+    for alias, term, context in terms:
+        if (
+            not alias
+            or len(alias) != len(term)
+            or not (alias + term).isalpha()
+            or not context
+        ):
+            raise ValueError("unsafe substitution")
+        for match in re.finditer(re.escape(alias), text):
+            a, b = match.span()
+            if not any(
+                key and key in text[max(0, a - 100) : b + 100]
+                for key in context.split("|")
+            ):
+                continue
+            if min(confidence[a:b]) >= 0.65 or used.intersection(range(a, b)):
+                continue
+            text = text[:a] + term + text[b:]
+            used.update(range(a, b))
+            audit.append(
+                dict(
+                    offset=a,
+                    original=alias,
+                    replacement=term,
+                    reason="context and uncertain ASR",
+                )
+            )
+    return text, audit
+
+
+def stage_images(scenes, assets):
+    images = []
+    credits = []
+    for file, digest, terms, credit in assets:
+        targets = [s for s in scenes if s.get("asset") == file]
+        if not targets:
+            continue
+        if (
+            Path(file).name != file
+            or not credit.strip()
+            or Path(file).suffix.lower() not in (".jpg", ".png")
+        ):
+            raise ValueError("invalid catalog entry")
+        path = Path(os.environ["AF_VIDEO_CATALOG"]).resolve().parent / file
+        if path.is_symlink() or sha(path) != digest:
+            raise ValueError("changed image")
+        with (out / file).open("xb") as dst:
+            dst.write(path.read_bytes())
+        for s in targets:
+            s["image"] = 2 + len(images)
+        images.append([file, digest])
+        credits.append(credit)
+    return images, credits
+
+
+def asset_match(text, assets):
+    candidates = [
+        (len(k), k, name)
+        for name, _, terms, _ in assets
+        for k in terms.split("|")
+        if len(k) >= 2 and k in text
+    ]
+    return max(candidates, default=(0, None, None))[1:]
+
+
+def captions(words, n, terms=(), audit=None):
     from opencc import OpenCC
     import jieba
 
@@ -179,11 +305,21 @@ def captions(words, n):
     converted = converter.convert(text)
     if len(converted) != len(times):
         raise ValueError("normalization changed alignment")
+    confidence = (
+        [w["confidence"] for w in words for _ in w["text"].strip()] if terms else []
+    )
+    if terms:
+        converted, changes = correct(converted, confidence, terms)
+        if audit is not None:
+            audit.extend(changes)
     groups = []
     left = 0
     bounds = set()
     for tok, a, b in jieba.tokenize(converted):
         bounds.add(b)
+    for word in [row[1] for row in terms]:
+        for m in re.finditer(re.escape(word), converted):
+            bounds.difference_update(range(m.start() + 1, m.end()))
     for i in range(1, len(times) + 1):
         if i < len(times) and times[i][0] <= times[left][0]:
             continue
@@ -276,70 +412,135 @@ def faces(start, end):
     return box, round(float(np.median(centers)), 3)
 
 
-def plan(caps, rule):
+def plan(caps, rule, assets=(), uncertain=(), vocabulary=()):
     cadence = rule["median_shot_frames"]
-    scenes = []
-    last = -cadence
+    candidates = []
     for idx, (a, b, text) in enumerate(caps):
-        if a - last < cadence or b - a < 18:
-            continue
         t = text.strip("，。！？,.!?")
-        if len(t) < 3:
+        if b - a < 18 or len(t) < 3:
             continue
-        role = "opening" if not scenes else "emphasis"
-        if scenes and re.search(r"\d|[一二三四五六七八九十百千万亿]+[万亿元倍个年]", t):
-            role = "number"
-        if (
-            scenes
-            and re.search("不是|而是|并非|却是", t)
-            and rule["rhetorical_presentation"]["kind"] == "exclude_then_reveal"
-        ):
-            role = "contrast"
-        if role == "emphasis" and any(
-            re.search(r"\d+[%亿万倍]", u[2])
-            for u in caps[idx + 1 : idx + 3]
-            if u[0] - a < cadence
-        ):
-            continue
-        if role == "emphasis" and a - last < cadence * 1.5:
-            continue
-        if role != "opening":
-            phrase = focus(t)
-            if not phrase:
+        label, file = asset_match(t, assets)
+        numeric = re.search(
+            r"(?:超过|近|约|逼近|反弹了|增长|下跌)?\d+(?:\.\d+)?(?:%|亿|万|倍|元)", t
+        )
+        neg = re.search(r"(?:不是|并非|而是|却是)(?:普通的)?([^，。,!?]{2,10})", t)
+        if idx == 0:
+            role, phrase, priority = "opening", t, 10
+        elif label and b - a >= 36:
+            role, phrase, priority = "illustration", label, 9
+        elif numeric:
+            role, phrase, priority = "number", numeric.group(), 8
+        elif neg and rule["rhetorical_presentation"]["kind"] == "exclude_then_reveal":
+            role, phrase, priority = "contrast", neg.group(), 7
+            if len(phrase) <= 2:
                 continue
-            if role == "contrast":
-                trigger = re.search("不是|而是|并非|却是", t)
-                if trigger.start() > t.find(phrase):
-                    continue
-                phrase = t[trigger.start() : t.find(phrase) + len(phrase)]
-                if len(phrase) <= 4:
-                    continue
-            t = phrase
-        end = min(b, a + rule["sustained_cadence"]["p75_frames"])
-        scene = dict(start=a, end=end, text=t, role=role)
-        if role == "number" and end - a >= 30:
-            scene["box"], scene["center_y"] = faces(a, end)
-        scenes.append(scene)
-        last = a
-    if not scenes:
+        elif text.endswith(("?", "？")):
+            role, phrase, priority = "question", t, 6
+        else:
+            phrase = (
+                next((word for word in vocabulary if word in t), "")
+                if vocabulary
+                else focus(t)
+            )
+            if len(phrase) < 3 or phrase == t:
+                continue
+            role, priority = "emphasis", 4
+        if role in ("emphasis", "number", "contrast") and any(
+            a <= i < b and word and word in phrase for i, word in uncertain
+        ):
+            continue
+        scene = dict(
+            start=a,
+            end=min(b, a + rule["sustained_cadence"]["p75_frames"]),
+            text=phrase,
+            role=role,
+        )
+        if role == "illustration":
+            scene["asset"] = file
+        candidates.append((priority, scene))
+    selected = []
+    for priority, s in sorted(candidates, key=lambda x: (-x[0], x[1]["start"])):
+        if any(
+            abs(s["start"] - prev["start"])
+            < (cadence * 0.7 if priority >= 6 else cadence)
+            for prev in selected
+        ):
+            continue
+        if s["role"] in ("number", "illustration") and s["end"] - s["start"] >= 30:
+            s["box"], s["center_y"] = faces(s["start"], s["end"])
+        selected.append(s)
+    if not selected:
         raise ValueError("no supported scenes")
-    return scenes
+    return sorted(selected, key=lambda s: s["start"])
 
 
-def draw(i, cap, s, accent):
+def draw(i, cap, s, accent, base=2):
     ops = []
 
     def emit(op, *args, **kw):
         ops.append([op, args, kw])
 
     emit("shade", 0, ["fade", 480, 940, 0.67, 0])
-    dst = 2
+    dst = base
     if s:
         t = (i - s["start"]) / 30
         text = s["text"]
-        if "box" in s:
+        if "image" in s:
+            phase = (i - s["start"]) / (s["end"] - s["start"])
+            emit("cover", s["image"], 1.03 + 0.11 * phase, 0.48, 0.43, w=544, h=542)
             emit("clone", 1)
-            dst = 3
+            emit("paste", base + 2, base + 1)
+            emit("shade", base + 2, ["fade", 270, 545, 0.94, 0])
+            dst = base + 3
+            emit("circle", dst, 0, t, 410, 382, 94, box=s["box"])
+            emit("slide", dst, t, text, 608, 54, "#ffcf83", 42, "l", "serif")
+            emit("plate", dst, 45, 665, 360 * min(1, t * 3), 4, "#ff5935")
+            emit("mix", base, dst, min(1, t * 6, (s["end"] - i) / 5))
+            dst += 1
+        elif s["role"] == "contrast":
+            prefix = text[:2]
+            key = text[2:]
+            emit("slide", dst, t, prefix, 565, 30, "#fff9ed", 49, "l")
+            emit(
+                "slide",
+                dst,
+                t - 0.1,
+                key,
+                631,
+                min(50, 440 // len(key)),
+                "#ffcf83",
+                47,
+                "l",
+                "serif",
+            )
+            emit(
+                "plate",
+                dst,
+                48,
+                677,
+                min(442, 49 * len(key)) * min(1, max(0, t - 0.1) * 3),
+                5,
+                "#ff5935",
+            )
+        elif s["role"] == "question":
+            emit("cover", base, 1 + 0.11 * min(1, t * 4), 0.5, 0.36)
+            dst = base + 1
+            emit("plate", dst, 42, 577, 6, 72, "#ff5935")
+            emit(
+                "slide",
+                dst,
+                t,
+                text + "？",
+                615,
+                min(48, 430 // (len(text) + 1)),
+                "#ffcf83",
+                66,
+                "l",
+                "serif",
+            )
+        elif "box" in s:
+            emit("clone", 1)
+            dst = base + 1
             emit("header", dst, "", "关键数字")
             emit("circle", dst, 0, t + 0.12, 272, 314, 136, box=s["box"])
             emit("slide", dst, t, text, 587, min(62, 460 // len(text)), "#ffcf83")
@@ -406,14 +607,22 @@ def direct():
     detector = cv.CascadeClassifier(
         cv.data.haarcascades + "haarcascade_frontalface_default.xml"
     )
-    caps = captions(asr["words"], info["frames"])
-    scenes = plan(caps, rule)
+    terms, assets, vocabulary = catalog()
+    changes = []
+    caps = captions(asr["words"], info["frames"], terms, changes)
+    doubtful = [
+        (round(w["start"] * 30), w["text"].strip())
+        for w in asr["words"]
+        if w["confidence"] < 0.55
+    ]
+    scenes = plan(caps, rule, assets, doubtful, vocabulary)
+    images, credits = stage_images(scenes, assets)
     colors = rule["style_package"]["scene_colors"]
     frames = []
     for i in range(info["frames"]):
         scene = next((s for s in scenes if s["start"] <= i < s["end"]), None)
         cap = next((t for a, b, t in caps if a <= i < b), "")
-        frames.append(draw(i, cap, scene, colors["reveal_accent"]))
+        frames.append(draw(i, cap, scene, colors["reveal_accent"], 2 + len(images)))
     audio = np.frombuffer(
         sp.check_output(
             [
@@ -443,8 +652,9 @@ def direct():
         silence_cuts=trims,
         version=1,
         source=info["source"],
-        images=[],
-        credits="Original presenter footage, generated graphics and procedural audio",
+        images=images,
+        credits="Original presenter footage, generated graphics and procedural audio. "
+        + " ".join(credits),
         style=dict(
             target_entry_frames=10,
             ink_outline="#F7E3A1",
@@ -457,9 +667,15 @@ def direct():
     )
     write("project.json", project)
     director = dict(
+        catalog_sha=(
+            sha(os.environ["AF_VIDEO_CATALOG"])
+            if os.getenv("AF_VIDEO_CATALOG")
+            else None
+        ),
         input=info,
         captions=caps,
         scenes=scenes,
+        corrections=changes,
         uncertain_words=[w for w in asr["words"] if w["confidence"] < 0.55],
         asr_sha=sha(out / "asr.json"),
         project_sha=sha(out / "project.json"),
