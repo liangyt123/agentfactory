@@ -87,3 +87,7 @@ Keep inspect, repair, recheck and decoded receipts together. Block unresolved is
 ### Function Calling 宿主
 
 按 [宿主接入说明](../../../tools/video/FUNCTION-CALLING.md) 注册工具。每个会话复用同一实例，用授权上传 ID 启动。每轮根据当前摘要读取所有图像并以视觉输入审查，单独提交观察。提交成功后继续轮询，复审不得使用旧摘要。仅在 video_result 核验成功后交付私有成片。失败、超时、缺图或宿主不支持图像时不得代签。
+
+### 原口播和稿件校对
+
+口播必填，未指定模板用当前默认兔子念经。指定模板时核对冻结版本与响度标定，禁止静默换回默认。配套稿件必须在分镜前由宿主 LLM 比对原转写和完整稿件。仅纠正有依据的误识，不把没说的句子塞进口播。临场发挥要保留，疑似金额、数量、单位冲突需阻断。按本轮摘要提交 video_script_submit，审美请求另用 video_submit。无稿走原转写路径。运行库保存每次校对的选择和理由。

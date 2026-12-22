@@ -55,6 +55,25 @@ SPEC = {
 }
 
 
+SPEC["video_start"] = (
+    "Start an authorized narration. Optional template_id selects a registered template, otherwise use the current default. A paired manuscript is automatically required. Optional script_id selects an authorized manuscript.",
+    dict(obj(upload_id=S, template_id=S, script_id=S), required=["upload_id"]),
+)
+SPEC["video_script_submit"] = (
+    "For auto-script-review only. Copy job_id and request_sha256. Review each difference against the script. Submit choices in id order, or block with choices []. Poll again.",
+    obj(
+        job_id=S,
+        request_sha256=S,
+        status=dict(type="string", enum=["checked", "block"]),
+        summary=S,
+        choices=dict(
+            type="array",
+            items=obj(
+                id=I, action=dict(type="string", enum=["keep", "use_script"]), reason=S
+            ),
+        ),
+    ),
+)
 EXAMPLE = {
     "job_id": "JOB",
     "request_sha256": "PIN",
@@ -81,7 +100,7 @@ def tools(style="chat"):
         out.append(
             dict(type="function", function=fn)
             if style == "chat"
-            else dict(type="function", strict=True, **fn)
+            else dict(type="function", strict=name != "video_start", **fn)
         )
     return out
 
@@ -94,7 +113,7 @@ def validate(value, schema):
     ):
         raise ValueError("invalid argument type")
     if kind == "object":
-        if value.keys() != schema["properties"].keys():
+        if not set(schema["required"]) <= value.keys() <= schema["properties"].keys():
             raise ValueError("missing or unexpected fields")
         for key, item in value.items():
             validate(item, schema["properties"][key])
@@ -118,11 +137,29 @@ def read(path):
 
 
 class VideoFunctions:
-    def __init__(self, binary, root, uploads, reviewer):
+    def __init__(
+        self,
+        binary,
+        root,
+        uploads,
+        reviewer,
+        templates=None,
+        scripts=None,
+        paired_sidecars=False,
+    ):
+        self.templates = templates or {}
+        self.scripts = {
+            k: Path(v).resolve(strict=True) for k, v in (scripts or {}).items()
+        }
         self.binary = str(Path(binary).resolve(strict=True))
         self.root = Path(root).resolve()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.uploads = {k: Path(v).resolve(strict=True) for k, v in uploads.items()}
+        if paired_sidecars is True:
+            for uid, raw in uploads.items():
+                side = Path(raw).with_suffix(".txt")
+                if uid not in self.scripts and side.is_file() and not side.is_symlink():
+                    self.scripts[uid] = side.resolve(strict=True)
         if not reviewer.strip() or len(reviewer.encode()) > 128:
             raise ValueError("invalid reviewer")
         self.reviewer = reviewer
@@ -141,7 +178,7 @@ class VideoFunctions:
         validate(arguments, SPEC[name][1])
         if name == "video_start":
             with self.lock:
-                return self.start(arguments["upload_id"])
+                return self.start(**arguments)
         jid = arguments["job_id"]
         if jid not in self.jobs:
             raise ValueError("unknown job")
@@ -168,11 +205,36 @@ class VideoFunctions:
                 )
             return self.review(job, name, arguments)
 
-    def start(self, uid):
+    def start(self, upload_id, template_id=None, script_id=None):
+        uid = upload_id
+        if uid in self.scripts:
+            if script_id and script_id != uid:
+                raise ValueError("cannot override paired script")
+            script_id = uid
+        extra = []
+        if script_id:
+            if script_id not in self.scripts:
+                raise ValueError("unknown manuscript")
+            extra.extend(["-script", str(self.scripts[script_id])])
+        if template_id:
+            if template_id not in self.templates:
+                raise ValueError("unknown template")
+            cfg = self.templates[template_id]
+            extra.extend(
+                [
+                    "-template-rule-db",
+                    str(Path(cfg["db"]).resolve(strict=True)),
+                    "-frozen-template-sha256",
+                    cfg["release"],
+                    "-template-rule",
+                    cfg["selector"],
+                ]
+            )
+        key = (uid, template_id, script_id)
         if uid not in self.uploads:
             raise ValueError("unknown upload")
-        if uid in self.started:
-            return dict(job_id=self.started[uid])
+        if key in self.started:
+            return dict(job_id=self.started[key])
         src = self.uploads[uid]
         if not src.is_file():
             raise ValueError("invalid upload")
@@ -190,6 +252,7 @@ class VideoFunctions:
                     str(src),
                     "-output",
                     str(run),
+                    *extra,
                 ],
                 env=self.env,
                 stdin=subprocess.DEVNULL,
@@ -197,7 +260,7 @@ class VideoFunctions:
                 stderr=log,
             )
         self.jobs[jid] = dict(proc=proc, run=run, lock=threading.Lock(), seen=set())
-        self.started[uid] = jid
+        self.started[key] = jid
         return dict(job_id=jid)
 
     def cli(self, args, payload=None):
@@ -227,13 +290,14 @@ class VideoFunctions:
         if d["status"] != "ready":
             return dict(status="waiting")
         req = d["request"]
-        if req["purpose"] != "auto-visual-review":
+        if req["purpose"] not in ("auto-visual-review", "auto-script-review"):
             raise ValueError("unexpected decision")
         return dict(
             status="ready",
+            purpose=req["purpose"],
             request_sha256=d["request_sha256"],
             prompt=req["prompt"],
-            sheets=len(req["attachments"]),
+            sheets=len(req.get("attachments") or []),
             deadline=req["pull_deadline"],
         )
 
@@ -247,11 +311,30 @@ class VideoFunctions:
         req = d["request"]
         path = Path(d["request_path"])
         if (
-            req["purpose"] != "auto-visual-review"
+            req["purpose"]
+            != (
+                "auto-script-review"
+                if name == "video_script_submit"
+                else "auto-visual-review"
+            )
             or path.resolve().parent.parent != job["run"] / "decisions"
             or hashlib.sha256(path.read_bytes()).hexdigest() != pin
         ):
             raise ValueError("invalid review packet")
+        if name == "video_script_submit":
+            diffs = read(job["run"] / "alignment.json")["differences"]
+            choices = args["choices"]
+            if args["status"] == "block":
+                if choices:
+                    raise ValueError("block requires empty choices")
+            elif len(choices) != len(diffs) or any(
+                c["id"] != i or c["action"] not in diffs[i]["allowed"]
+                for i, c in enumerate(choices)
+            ):
+                raise ValueError("submit every difference in order or block")
+            return self.submit(
+                path, pin, {k: args[k] for k in ("status", "summary", "choices")}
+            )
         attachments = req["attachments"]
         if name == "video_evidence":
             n = args["sheet"]
@@ -293,6 +376,9 @@ class VideoFunctions:
             ):
                 raise ValueError("invalid scene action")
             scenes.add(i)
+        return self.submit(path, pin, result)
+
+    def submit(self, path, pin, result):
         self.cli(
             [
                 "decision-submit",

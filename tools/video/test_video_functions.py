@@ -81,7 +81,7 @@ class HostTest(unittest.TestCase):
 
     def test_wire(self):
         for style in ["chat", "responses"]:
-            self.assertEqual(len(tools(style)), 5)
+            self.assertEqual(len(tools(style)), 6)
             fn = dict(name="video_evidence", arguments=json.dumps(self.args))
             call = (
                 dict(id="a", function=fn)
@@ -120,3 +120,51 @@ class HostTest(unittest.TestCase):
         path.write_bytes(b"tampered")
         with self.assertRaises(ValueError):
             self.host.call("video_result", self.j)
+
+    def test_template_and_script(self):
+        self.host.templates = {
+            "rabbit": dict(db=str(self.file), release="pin", selector="rabbit@v1")
+        }
+        self.host.scripts = {"clip": self.file}
+        with patch("video_functions.subprocess.Popen") as run:
+            j = self.host.call(
+                "video_start", dict(upload_id="clip", template_id="rabbit")
+            )
+            argv = run.call_args.args[0]
+            self.assertIn("-script", argv)
+            self.assertIn("rabbit@v1", argv)
+            self.assertNotEqual(self.j, j)
+            for override in (dict(template_id="missing"), dict(script_id="different")):
+                with self.assertRaises(ValueError):
+                    self.host.call("video_start", dict(upload_id="clip", **override))
+            run.assert_called_once()
+
+    def test_script_submit(self):
+        packet = json.loads(self.host.cli.return_value)
+        packet["request"] = {"purpose": "auto-script-review"}
+        self.host.cli.return_value = json.dumps(packet)
+        (self.root / "alignment.json").write_text(
+            '{"differences":[{"allowed":["keep"]}]}'
+        )
+        args = dict(
+            **self.j,
+            request_sha256=self.pin,
+            status="checked",
+            summary="matches",
+            choices=[]
+        )
+        with self.assertRaises(ValueError):
+            self.host.call("video_script_submit", args)
+        args["choices"] = [dict(id=0, action="keep", reason="live speech")]
+        self.assertEqual(
+            self.host.call("video_script_submit", args)["status"], "submitted"
+        )
+        with self.assertRaises(ValueError):
+            self.host.call("video_evidence", self.args)
+
+    def test_paired_sidecar_requires_host_scope(self):
+        src = self.host.uploads["clip"]
+        src.with_suffix(".txt").write_text("授权口播文字稿")
+        self.assertEqual(self.host.scripts, {})
+        h = VideoFunctions(src, self.root, {"clip": src}, "host", paired_sidecars=True)
+        self.assertEqual(h.scripts["clip"], src.with_suffix(".txt"))

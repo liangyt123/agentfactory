@@ -214,3 +214,11 @@ transition, logged under bridges. Timing excludes the removed samples.
 
 For a host with function calling, see [host integration](../FUNCTION-CALLING.md).
 It drives this same auto entry point using live local pull.
+
+With auto, pass -script manuscript.txt to require a host LLM manuscript
+decision before directing. The original asr.json stays immutable. Inspect
+alignment.json, script-review.json, checked-asr.json and manuscript_review
+in run.sqlite. Without a script, auto keeps the normal catalog path.
+The default selector comes from AF_VIDEO_TEMPLATE or the Rabbit example.
+Override it with -template-rule and supply matching -template-rule-db and
+-frozen-template-sha256. An explicit unregistered template fails closed.

@@ -416,7 +416,9 @@ def sentence_end(words, video, n):
     return n
 
 
-def semantic_plan(asr, info, rule, terms, assets, vocab, changes, locate, video):
+def semantic_plan(
+    asr, info, rule, terms, assets, vocab, changes, locate, video, checked=False
+):
     from opencc import OpenCC
 
     model = Encoder(os.environ["AF_SEMANTIC_MODEL"])
@@ -447,16 +449,18 @@ def semantic_plan(asr, info, rule, terms, assets, vocab, changes, locate, video)
     if len(text) != len(times):
         raise ValueError("normalization changed clock")
     orig = text
-    text, edits = correct(text, conf, terms)
-    changes.extend(edits)
+    if not checked:
+        text, edits = correct(text, conf, terms)
+        changes.extend(edits)
     with sqlite3.connect(
         Path(os.environ["AF_VIDEO_CATALOG"]).resolve().as_uri() + "?mode=ro", uri=True
     ) as db:
         extra = db.execute(
             "select alias,term,context,confidence from contextual_terms order by alias"
         ).fetchall()
-    text, edits = context_terms(text, conf, extra, model)
-    changes.extend(edits)
+    if not checked:
+        text, edits = context_terms(text, conf, extra, model)
+        changes.extend(edits)
     token = r"\d+(?:\.\d+)?[%亿元万倍月年]?|[零一二三四五六七八九十百千万亿]+"
     if re.findall(token, orig) != re.findall(token, text):
         raise ValueError("quantity altered")

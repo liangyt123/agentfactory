@@ -804,14 +804,49 @@ def direct():
     )
     terms, assets, vocabulary = catalog()
     changes = []
+    checked = os.getenv("AF_CHECKED_SCRIPT")
+    script_record = None
+    if checked:
+        packet = read("alignment.json")
+        script_record = read("script-review.json")
+        if (
+            checked != sha(out / "script-review.json")
+            or script_record["alignment"] != sha(out / "alignment.json")
+            or packet["asr_sha"] != sha(out / "asr.json")
+            or packet["script_sha"] != sha(out / "manuscript.txt")
+            or script_record["result"]["status"] != "checked"
+        ):
+            raise ValueError("unbound script review")
+        choices = script_record["result"]["choices"]
+        asr["words"] = apply(asr["words"], packet, choices)
+        changes.extend(
+            dict(
+                offset=d["start"],
+                original=d["asr"],
+                replacement=d["script"],
+                reason=c["reason"],
+            )
+            for d, c in zip(packet["differences"], choices)
+            if c["action"] == "use_script"
+        )
+        write("checked-asr.json", asr)
     analysis = {}
     vectors = []
     if os.environ.get("AF_SEMANTIC_MODEL"):
         caps, scenes, analysis, vectors = semantic_plan(
-            asr["words"], info, rule, terms, assets, vocabulary, changes, faces, video
+            asr["words"],
+            info,
+            rule,
+            terms,
+            assets,
+            vocabulary,
+            changes,
+            faces,
+            video,
+            checked=bool(checked),
         )
     else:
-        caps = captions(asr["words"], info["frames"], terms, changes)
+        caps = captions(asr["words"], info["frames"], () if checked else terms, changes)
         doubtful = [
             (round(w["start"] * 30), w["text"].strip())
             for w in asr["words"]
@@ -903,6 +938,13 @@ def direct():
         asr_sha=sha(out / "asr.json"),
         project_sha=sha(out / "project.json"),
     )
+    if checked:
+        director["manuscript"] = dict(
+            script_sha=packet["script_sha"],
+            review_sha=checked,
+            checked_asr_sha=sha(out / "checked-asr.json"),
+            coverage=packet["coverage"],
+        )
     body = encode(director)
     (out / "director.yaml").write_text(body)
     with sqlite3.connect(out / "run.sqlite") as db:
@@ -916,6 +958,14 @@ def direct():
                 for c, v in zip(caps, vectors)
             ],
         )
+        if checked:
+            db.execute(
+                "CREATE TABLE manuscript_review(script_sha TEXT, asr_sha TEXT, review TEXT)"
+            )
+            db.execute(
+                "INSERT INTO manuscript_review VALUES(?,?,?)",
+                (packet["script_sha"], packet["asr_sha"], encode(script_record)),
+            )
         db.execute("CREATE TABLE director(sha TEXT PRIMARY KEY,body TEXT NOT NULL)")
         db.execute(
             "INSERT INTO director VALUES(?,?)", (sha(out / "director.yaml"), body)

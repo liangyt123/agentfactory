@@ -30,12 +30,17 @@ var visualReviewer string
 func autoVideo(args []string) error {
 	fs := flag.NewFlagSet("video-produce auto", flag.ContinueOnError)
 	bridge := fs.String("decision-bridge", os.Getenv("AF_VIDEO_DECISION_BRIDGE"), "authorized external visual agent configuration")
+	script := fs.String("script", "", "optional UTF-8 narration manuscript")
 	src := fs.String("source", "", "portrait narration")
 	out := fs.String("output", "", "new private directory")
 	model := fs.String("model-dir", os.Getenv("AF_ASR_MODEL"), "local faster-whisper model")
 	db := fs.String("template-rule-db", os.Getenv("AF_VIDEO_RULES"), "frozen template SQLite")
 	release := fs.String("frozen-template-sha256", os.Getenv("AF_VIDEO_RELEASE"), "release pin")
-	sel := fs.String("template-rule", os.Getenv("AF_VIDEO_TEMPLATE"), "active template name@version")
+	defaultSelector := os.Getenv("AF_VIDEO_TEMPLATE")
+	if defaultSelector == "" {
+		defaultSelector = "tmpl_48295600ce094182d91a1d1c9ce499cb@evidence-study1-yaml-editorial-recovery-v1"
+	}
+	sel := fs.String("template-rule", defaultSelector, "active template name@version")
 	profiles := fs.String("preferences", os.Getenv("AF_VIDEO_PREFERENCES"), "private preferences SQLite")
 	user := fs.String("user", os.Getenv("AF_VIDEO_USER"), "trusted account key")
 	if err := fs.Parse(args); err != nil {
@@ -81,16 +86,23 @@ func autoVideo(args []string) error {
 	if err = provider.bind(root); err != nil {
 		return err
 	}
+	var scriptPin, reviewPin string
+	if *script != "" {
+		scriptPin, err = snapshotScript(*script, root)
+		if err != nil {
+			return err
+		}
+	}
 	var pin string
 	var round int
 	var verdict string
-	err = videoStages(ctx, *release, []string{"prepare", "transcribe", "direct", "inspect", "repair", "recheck", "validate", "sample", "render", "verify", "decoded", "finish", "aesthetic", "revision", "reassessment", "deliver"}, func(ctx context.Context, stage string) error {
+	err = videoStages(ctx, *release, []string{"prepare", "transcribe", "manuscript", "direct", "inspect", "repair", "recheck", "validate", "sample", "render", "verify", "decoded", "finish", "aesthetic", "revision", "reassessment", "deliver"}, func(ctx context.Context, stage string) error {
 		fmt.Fprintln(os.Stderr, "video-produce auto", stage)
 		run := func(worker string, a ...string) error {
 			cmd := exec.CommandContext(ctx, "python3", append([]string{"-c", worker}, a...)...)
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
-			cmd.Env = append(os.Environ(), "AF_OVERLAY_POLICY="+videoingest.OverlayPolicyJSON(), "HF_HUB_OFFLINE=1")
+			cmd.Env = append(os.Environ(), "AF_OVERLAY_POLICY="+videoingest.OverlayPolicyJSON(), "HF_HUB_OFFLINE=1", "AF_CHECKED_SCRIPT="+reviewPin)
 			return cmd.Run()
 		}
 		art := func(mode string) error { return run(aestheticWorker, mode, root, pin) }
@@ -148,12 +160,22 @@ func autoVideo(args []string) error {
 			if e = run(visualReviewer, "decoded", root, pin); e != nil {
 				return e
 			}
-			return run(strings.Split(autoPreferences, "if __name__")[0]+"\n"+semanticWorker+"\n"+autoWorker, "finish", *src, root, *model, *profiles, *user, *release, *sel)
+			return run(strings.Split(autoPreferences, "if __name__")[0]+"\n"+strings.Split(manuscriptWorker, "if __name__")[0]+"\n"+semanticWorker+"\n"+autoWorker, "finish", *src, root, *model, *profiles, *user, *release, *sel)
 
+		case "manuscript":
+			if scriptPin == "" {
+				return nil
+			}
+			if e := run(manuscriptWorker, root); e != nil {
+				return e
+			}
+			var e error
+			reviewPin, e = reviewScript(ctx, provider, root, scriptPin)
+			return e
 		case "inspect", "recheck", "decoded":
 			return run(visualReviewer, stage, *out, pin)
 		case "prepare", "transcribe", "direct", "repair", "finish":
-			if err := run(strings.Split(autoPreferences, "if __name__")[0]+"\n"+semanticWorker+"\n"+autoWorker, stage, *src, *out, *model, *profiles, *user, *release, *sel); err != nil {
+			if err := run(strings.Split(autoPreferences, "if __name__")[0]+"\n"+strings.Split(manuscriptWorker, "if __name__")[0]+"\n"+semanticWorker+"\n"+autoWorker, stage, *src, *out, *model, *profiles, *user, *release, *sel); err != nil {
 				return err
 			}
 			if stage == "direct" || stage == "repair" {
