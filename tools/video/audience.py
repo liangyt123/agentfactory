@@ -68,6 +68,29 @@ def reference_features(ref, pin, database):
             return data, False
 
 
+def review_seams(root):
+    """Translate the verified source-side joins to the delivered 30 fps clock."""
+    path = root / "visual.json"
+    if not path.exists():
+        return []
+    if path.is_symlink():
+        raise ValueError("linked seam evidence")
+    visual = json.loads(path.read_bytes())
+    if not visual.get("joins"):
+        return []
+    proof = root / "verification.json"
+    if proof.is_symlink() or checksum(proof) != visual["identity"]["verification.json"]:
+        raise ValueError("changed seam clock")
+    report = json.loads(proof.read_bytes())
+    times = set()
+    for _, right in visual["joins"]:
+        pos = right - sum(b-a for a,b in report["cuts"] if b <= right)
+        if not 0 < pos < report["frames"]:
+            raise ValueError("invalid output seam")
+        times.add(round(pos * 1000 / 30))
+    return sorted(times)
+
+
 def validate(req, answer):
     if (answer["nonce"] != req["nonce"] or answer["media"] != req["media"]
             or answer["mode"] != "continuous_av"):
@@ -91,6 +114,15 @@ def validate(req, answer):
             observation(span[key])
     if end != movie:
         raise ValueError("missing ending")
+    if req.get("listen_ms"):
+        checks = answer.get("seam_checks")
+        if not isinstance(checks, list) or [c["ms"] for c in checks] != req["listen_ms"]:
+            raise ValueError("missing speech seam checks")
+        for check in checks:
+            observation(check["heard"])
+            if type(check["clear"]) is not bool or (
+                    not check["clear"] and answer["status"] != "reject"):
+                raise ValueError("unresolved speech seam")
     observation(answer["overall"])
     passed = True
     if set(answer["axes"]) != set(AXES[req["role"]]):
@@ -178,6 +210,18 @@ def _assess(movie, cfg, decide, db):
         req["reference_pin"] = reference["sha"]
         db.execute("BEGIN IMMEDIATE")
         current = load(role)
+        if role == "viewer":
+            points = review_seams(movie.parent)
+            if points:
+                req["listen_ms"] = points
+                req["contract"] += (
+                    " After the uninterrupted first viewing, replay each listen_ms join "
+                    "at normal speed including both surrounding clauses. Listen first without "
+                    "relying on captions. Check clipped syllables, false starts, breaths, "
+                    "repetitions and lip sync. Return seam_checks in the given order, e.g. "
+                    '[{"ms":1234,"heard":"describe the actual words and audible transition","clear":true}]. '
+                    "Replace the example time with the exact requested ms. Any unclear join "
+                    "requires rejection with a timed fix. Never hide speech defects with visual edits.")
         if current:
             old = current["request"]
             req["nonce"] = old["nonce"]

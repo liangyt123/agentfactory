@@ -126,3 +126,32 @@ class Restart(unittest.TestCase):
                 movie.write_bytes(b"changed")
                 with self.assertRaises(ValueError):
                     assess(movie,cfg,callback)
+
+
+class SpeechSeams(unittest.TestCase):
+    def test_clock_and_required_listening(self):
+        from audience import review_seams, AXES
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proof = root / "verification.json"
+            proof.write_text(json.dumps(dict(cuts=[[12, 18]], frames=90)))
+            (root/"visual.json").write_text(json.dumps(dict(
+                joins=[[11,18],[35,36]], identity={"verification.json":checksum(proof)})))
+            points = review_seams(root)
+            self.assertEqual(points, [400,1000])
+            req = dict(nonce="test", role="viewer", media=dict(candidate=dict(ms=30000)),
+                       axes=AXES["viewer"], listen_ms=points)
+            answer = fixture(None,json.dumps(req),[])
+            with self.assertRaises(ValueError):
+                validate(req,answer)
+            answer["seam_checks"] = [dict(ms=t,heard="test audible join "+str(t),clear=True)
+                                     for t in points]
+            self.assertTrue(validate(req,answer))
+            answer["seam_checks"][0]["clear"] = False
+            with self.assertRaises(ValueError):
+                validate(req,answer)
+            answer.update(status="reject", fixes=["400ms remove broken restart"])
+            self.assertFalse(validate(req,answer))
+            proof.write_text("{}")
+            with self.assertRaises(ValueError):
+                review_seams(root)

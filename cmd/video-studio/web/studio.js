@@ -407,6 +407,7 @@ async function reviewPanel(p,body){
   function check(text){
     const l=el("label"),i=el("input");i.type="checkbox";l.append(i,document.createTextNode(text));box.append(l);return i;
   }
+  box.append(el("small","","整片看完后，回听图表切回人物和口播拼接处的前后两句话。先不看字幕，注意半个字、重复起句和被切断的气口。发现问题请标记时间并选择「声音」。"));
   const template=check("我已对照母版，确认风格和构图通过"),viewer=check("我已完整观看，确认音画和叙事连贯");
   const actions=el("div","actions");
   actions.append(button(manual?"退回并记录":"打回重做","quiet",()=>{
