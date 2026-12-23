@@ -82,7 +82,7 @@ def check_candidate(movie, result):
 
 
 def check_release(movie, result):
-    from audience import AXES, validate
+    from audience import AXES, validate, review_seams
     check_candidate(movie, result)
     receipt = movie.parent / "audience.json"
     if checksum(receipt) != result.get("audience_sha256"):
@@ -90,6 +90,8 @@ def check_release(movie, result):
     reports = json.loads(receipt.read_bytes())
     for role in AXES:
         req = reports[role]["request"]
+        if role=="viewer" and req.get("listen_ms",[]) != review_seams(movie.parent):
+            raise ValueError("incomplete speech review scope")
         if (req["role"] != role or req["media"]["candidate"]["sha"] != result["sha256"]
                 or not validate(req, reports[role]["answer"])):
             raise ValueError("final review rejected")

@@ -359,6 +359,29 @@ async function reviewPanel(p,body){
   async function load(){
     const res=await fetch(url);if(!res.ok)throw Error();
     data=await res.json();list.replaceChildren();
+    const points=data.points||[];
+    if(points.length){
+      list.append(el("small","", "声音复听 · 剩余 "+points.filter(x=>!x.clear).length+" / "+points.length+"。音量突变可能来自音乐。请原速听前后两句。"));
+    }
+    for(const point of points){
+      const row=el("div","actions");
+      const replay=button(stamp(point.ms)+"　"+point.reason,"quiet",async()=>{
+        video.currentTime=Math.max(0,point.ms/1000-2.5);
+        video.playbackRate=1;
+        video.muted=false;
+        try{await video.play();}catch{notice.textContent="请手动播放后复听。";}
+      });
+      row.append(replay);
+      if(point.clear)row.append(el("small","","已复听"));
+      else if(data.verdict==="pending"){
+        row.append(button("已听清","quiet",()=>post("clear_speech",{ms:point.ms})),
+          button("标记问题","quiet",()=>{
+            video.pause();from.value=(point.ms/1000).toFixed(3);
+            to.value="";cat.value="声音";note.focus();
+          }));
+      }
+      list.append(row);
+    }
     for(const n of data.notes){
       const label=stamp(n.ms)+(n.end_ms?" – "+stamp(n.end_ms):"")+" · "+n.category+"　"+n.note;
       list.append(button(label,"quiet",()=>{video.pause();video.currentTime=Math.max(0,n.ms/1000-(n.category==="声音"?2:0));}));
@@ -393,7 +416,8 @@ async function reviewPanel(p,body){
       const res=await fetch(url,{method:"POST",headers:{"X-Studio-Request":"1","Content-Type":"application/json"},
         body:JSON.stringify({action,digest:data.digest,count:data.notes.length,...extra})});
       if(!res.ok)throw Error();
-      if(action==="note"){await load();note.value="";notice.textContent="已保存批注，点击批注可回到对应画面。";}
+      if(action==="clear_speech"){await load();notice.textContent="已保存本版复听结果。";}
+      else if(action==="note"){await load();note.value="";notice.textContent="已保存批注，点击批注可回到对应画面。";}
       else {video.pause();await refresh();}
     }catch{notice.textContent="提交失败，请检查时间、重复批注或重新打开最新版本。";}
     finally{busy=false;}
@@ -416,6 +440,7 @@ async function reviewPanel(p,body){
     if(confirm(manual?"确认退回并保留批注？":"按批注新建返工任务，保留原版本？"))post("return",{});
   }),button("确认通过","primary",()=>{
     if(data.notes.some(n=>n.category==="声音")){notice.textContent="本版有声音问题，请退回并在新版复听。";return;}
+    if(data.points.some(x=>!x.clear)){notice.textContent="还有声音疑点未复听。";return;}
     if(note.value.trim()||!template.checked||!viewer.checked||!speech.checked){notice.textContent="请先保存批注并完成口播、母版和整片审核。";return;}
     if(confirm("确认本版本已通过人工审核？"))post("accept",{template:true,viewer:true,speech:true});
   }));

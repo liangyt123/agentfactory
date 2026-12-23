@@ -44,6 +44,11 @@ func (s *studio) review(w http.ResponseWriter, r *http.Request, owner string) {
 	}
 	fail := func() { problem(w, 409, "review_conflict") }
 	if r.Method == "GET" {
+		points, err := s.speechPoints(ctx, owner, id, q.selection, q.sha, digest, duration)
+		if err != nil {
+			fail()
+			return
+		}
 		rows, e := s.db.QueryContext(ctx, "SELECT ms,end_ms,category,note FROM studio_notes WHERE project_id=? ORDER BY ms,id", id)
 		if e != nil {
 			fail()
@@ -63,7 +68,7 @@ func (s *studio) review(w http.ResponseWriter, r *http.Request, owner string) {
 			fail()
 			return
 		}
-		reply(w, 200, map[string]any{"digest": digest, "notes": notes, "verdict": verdict, "revision": revision})
+		reply(w, 200, map[string]any{"digest": digest, "notes": notes, "points": points, "verdict": verdict, "revision": revision})
 		return
 	}
 	var a struct {
@@ -80,6 +85,17 @@ func (s *studio) review(w http.ResponseWriter, r *http.Request, owner string) {
 	}
 	now := time.Now().UnixMilli()
 	switch a.Action {
+	case "clear_speech":
+		res, e := s.db.ExecContext(ctx, `UPDATE studio_speech_points SET cleared=? WHERE project_id=? AND ms=? AND cleared IS NULL AND EXISTS(
+    SELECT 1 FROM studio_reviews r JOIN studio_speech_scans a USING(project_id) WHERE r.project_id=? AND r.verdict='pending' AND r.digest=a.digest AND r.digest=?)`, now, id, a.MS, id, digest)
+		if e != nil {
+			fail()
+			return
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			fail()
+			return
+		}
 	case "note":
 		a.Note = strings.TrimSpace(a.Note)
 		if (a.End != 0 && (a.End <= a.MS || a.End > duration)) || a.MS < 0 || a.MS >= duration || a.Note == "" || utf8.RuneCountInString(a.Note) > 500 || !strings.Contains("|画面|字幕|节奏|声音|母版|其他|", "|"+a.Category+"|") || strings.Contains(a.Category, "|") {
@@ -115,7 +131,9 @@ func (s *studio) review(w http.ResponseWriter, r *http.Request, owner string) {
 		if a.Action == "return" {
 			state = "returned"
 		}
-		res, e := s.db.ExecContext(ctx, `UPDATE studio_reviews SET verdict=?,decided=? WHERE project_id=? AND verdict='pending' AND (SELECT count(*) FROM studio_notes WHERE project_id=?)=? AND (? <> 'accepted' OR NOT EXISTS (SELECT 1 FROM studio_notes WHERE project_id=? AND category='声音'))`, state, now, id, id, a.Count, state, id)
+		res, e := s.db.ExecContext(ctx, `UPDATE studio_reviews SET verdict=?,decided=? WHERE project_id=? AND verdict='pending' AND (SELECT count(*) FROM studio_notes WHERE project_id=?)=? AND (? <> 'accepted' OR (NOT EXISTS (SELECT 1 FROM studio_notes WHERE project_id=? AND category='声音')
+ AND EXISTS(SELECT 1 FROM studio_speech_scans WHERE project_id=? AND digest=?)
+ AND NOT EXISTS(SELECT 1 FROM studio_speech_points WHERE project_id=? AND cleared IS NULL)))`, state, now, id, id, a.Count, state, id, id, digest, id)
 		if e != nil {
 			fail()
 			return

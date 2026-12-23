@@ -76,14 +76,33 @@ def review_seams(root):
     if path.is_symlink():
         raise ValueError("linked seam evidence")
     visual = json.loads(path.read_bytes())
-    if not visual.get("joins"):
+    identity = visual.get("identity", {})
+    if not visual.get("joins") and "director.yaml" not in identity:
         return []
     proof = root / "verification.json"
     if proof.is_symlink() or checksum(proof) != visual["identity"]["verification.json"]:
         raise ValueError("changed seam clock")
     report = json.loads(proof.read_bytes())
     times = set()
-    for _, right in visual["joins"]:
+    if "director.yaml" in identity:
+        path = root/"director.yaml"
+        if path.is_symlink() or checksum(path) != identity["director.yaml"]:
+            raise ValueError("unbound speech audit")
+        semantic = json.loads(path.read_bytes()).get("semantic", {})
+        targets = {event["ms"] for event in semantic.get("speech_events", [])}
+        targets.update(t for _,t in semantic.get("speech_repairs", []))
+        targets.update(semantic.get("synthetic_speech", {}).get("target_ms", []))
+        for t in targets:
+            tick = t*30
+            skip = sum(max(0,min(tick,b*1000)-a*1000) for a,b in report["cuts"])
+            ms = round((tick-skip)/30)
+            if 0 < ms < report["frames"]*1000/30:
+                times.add(ms)
+        for a,b in report["cuts"]:
+            ms = round((a-sum(v-u for u,v in report["cuts"] if v<=a))*1000/30)
+            if 0 < ms < round(report["frames"]*1000/30):
+                times.add(ms)
+    for _, right in visual.get("joins", []):
         pos = right - sum(b-a for a,b in report["cuts"] if b <= right)
         if not 0 < pos < report["frames"]:
             raise ValueError("invalid output seam")

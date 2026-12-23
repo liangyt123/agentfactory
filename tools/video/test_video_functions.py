@@ -119,8 +119,12 @@ class HostTest(unittest.TestCase):
             for name in ("input", "asr", "result"):
                 (self.root / (name + ".json")).write_text('{"verification":{}}')
             (self.root / "visual.json").write_text("{}")
-            (self.root / "audience.json").write_text("{}")
-            assess.return_value = (["repair the cut"], hashlib.sha256(b"{}").hexdigest())
+            report = {"viewer":{"answer":{"status":"reject","fixes":["repair the cut"],
+                      "seam_checks":[{"ms":400,"clear":False}]}}}
+            (self.root / "result.json").write_text(json.dumps({"verification":{"source":"test","cuts":[[12,18]]}}))
+            raw = json.dumps(report).encode()
+            (self.root / "audience.json").write_bytes(raw)
+            assess.return_value = (["repair the cut"], hashlib.sha256(raw).hexdigest())
             previous = set()
             self.assertTrue(self.host.finalize(jid, Mock(), previous))
             self.assertIn(digest, previous)
@@ -129,6 +133,7 @@ class HostTest(unittest.TestCase):
                 second = self.host.retry(jid, {"upload_id": "clip"})
                 self.assertNotEqual(second, jid)
                 new.assert_called_once()
+                self.assertEqual(json.loads(new.call_args.kwargs["env"]["AF_SPEECH_RECHECK"])["points"],[600])
             with self.assertRaises(ValueError):
                 self.host.retry(jid, {"upload_id": "clip"})
             with self.assertRaises(ValueError):
@@ -299,3 +304,8 @@ class PullGate(unittest.TestCase):
             self.assertEqual(self.call("submit", **self.role("second"))["status"], "reworking")
         self.assertTrue(self.h.jobs["child"]["av_feedback"])
         self.assertNotIn("approval", self.job)
+
+class SpeechClockTests(unittest.TestCase):
+    def test_inverse_at_rounded_and_multiple_cuts(self):
+        from video_functions import source_points
+        self.assertEqual(source_points([100,333,1000],[[10,13],[25,28]]),[100,433,1200])

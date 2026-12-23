@@ -83,3 +83,13 @@ CREATE VIEW IF NOT EXISTS studio_skill_cases AS
  SELECT p.owner,p.selection,r.project_id,r.digest,n.ms,n.end_ms,n.category,n.note,r.verdict,r.revision,
  child.verdict AS revision_verdict FROM studio_notes n JOIN studio_reviews r USING(project_id)
  JOIN studio_projects p ON p.id=r.project_id LEFT JOIN studio_reviews child ON child.project_id=r.revision;
+
+CREATE TABLE IF NOT EXISTS studio_speech_scans(
+ project_id TEXT PRIMARY KEY REFERENCES studio_reviews(project_id),
+ digest TEXT NOT NULL, scanned INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS studio_speech_points(
+ project_id TEXT NOT NULL REFERENCES studio_speech_scans(project_id),
+ ms INTEGER NOT NULL, reason TEXT NOT NULL, cleared INTEGER,
+ PRIMARY KEY(project_id,ms)
+);

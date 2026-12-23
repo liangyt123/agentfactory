@@ -317,6 +317,13 @@ class VideoFunctions:
             env.update(AF_RENDER_CACHE=str(prior), AF_RENDER_PIN=parent["render_pin"],
                        AF_MATCHED_ASR=str(prior), AF_PRIOR_INPUT_SHA=parent["input_pin"],
                        AF_MATCHED_ASR_SHA256=parent["asr_pin"])
+            if parent.get("patched_voice"):
+                if not env.get("AF_VOICE_ACCEPT"):
+                    raise ValueError("missing reviewed voice pickup")
+                for name in ("AF_MATCHED_ASR","AF_PRIOR_INPUT_SHA","AF_MATCHED_ASR_SHA256"):
+                    env.pop(name,None)
+            if parent.get("speech_retry"):
+                env["AF_SPEECH_RECHECK"] = json.dumps(parent["speech_retry"])
             if parent.get("edits"):
                 env["AF_LOCAL_REPAIR"] = json.dumps(parent["edits"])
         with (folder / "production.log").open("xb") as log:
@@ -556,6 +563,14 @@ class VideoFunctions:
                            input_pin=checksum(root / "input.json"),
                            asr_pin=checksum(root / "asr.json"),
                            edits=local_repairs(root, pin))
+                job["patched_voice"] = bool(read(root/"input.json").get("voice_pickup"))
+                answer = read(root/"audience.json")["viewer"]["answer"]
+                failed = [item["ms"] for item in answer.get("seam_checks",[]) if not item["clear"]]
+                if failed:
+                    verification = read(root/"result.json")["verification"]
+                    job["speech_retry"] = dict(source=verification["source"],
+                        points=source_points(failed,verification["cuts"]))
+                    job["edits"] = []
                 previous.add(digest)
                 job["fixes"] = fixes
             else:
@@ -602,6 +617,17 @@ class VideoFunctions:
         check_release(path, dict(artifact_id=jid, filename=path.name, bytes=path.stat().st_size,
                                  sha256=report["sha"], audience_sha256=job["approval"]))
         return path
+
+
+def source_points(points,cuts):
+    result = []
+    for ms in points:
+        tick = ms*30
+        for a,b in cuts:
+            if tick >= a*1000-15:
+                tick += (b-a)*1000
+        result.append(round(tick/30))
+    return sorted(set(result))
 
 
 def local_repairs(root, receipt):

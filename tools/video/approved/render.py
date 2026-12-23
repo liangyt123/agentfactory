@@ -461,7 +461,11 @@ def condition_voice(voice, cuts, repairs):
             quiet = voice[offset-960:offset] if kind == "onset" else voice[offset:offset+960]
             if np.mean(quiet**2) > .006**2 or np.mean(side[:240]**2) < .02**2:
                 raise ValueError("unconfirmed speech edge")
+            before = float(np.mean(side[:240]**2))
             side *= .35 + .65 * np.sin(np.linspace(0, np.pi/2, len(side)))**2
+            after = float(np.mean(side[:240]**2))
+            if not np.isfinite(after) or not .1*before <= after <= .25*before:
+                raise ValueError("speech taper verification failed")
         else:
             raise ValueError("unknown speech repair")
     return voice

@@ -155,3 +155,22 @@ class SpeechSeams(unittest.TestCase):
             proof.write_text("{}")
             with self.assertRaises(ValueError):
                 review_seams(root)
+
+class SpeechEventClock(unittest.TestCase):
+    def test_repaired_and_unrepaired_points_without_visual_joins(self):
+        from audience import review_seams
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proof = root/"verification.json"
+            proof.write_text(json.dumps(dict(cuts=[[12,18]],frames=90)))
+            director = root/"director.yaml"
+            director.write_text(json.dumps(dict(semantic=dict(
+                speech_events=[dict(ms=1500),dict(ms=500)],
+                speech_repairs=[["onset",1800]],
+                synthetic_speech=dict(target_ms=[2000,2400])))))
+            (root/"visual.json").write_text(json.dumps(dict(joins=[],identity={
+                "director.yaml":checksum(director),"verification.json":checksum(proof)})))
+            self.assertEqual(review_seams(root),[400,1300,1600,1800,2200])
+            director.write_text("{}")
+            with self.assertRaises(ValueError):
+                review_seams(root)

@@ -1120,11 +1120,33 @@ if "media_profile" not in globals():
     from media_plan import media_profile, compose_media, media_distribution, allocate_media, chapter_coverage
 
 
+def edge_plan(events, cuts, audio, exclude=()):
+    """Treat isolated transients conservatively. Never delete or synthesize speech."""
+    cues = []
+    for e in events:
+        k, t = e["kind"], e["ms"]
+        i = t*48
+        if k not in ("check_onset","check_tail") or not 2400 <= i < len(audio)-2400:
+            continue
+        if any(a*1600-2400 <= i <= b*1600+2400 for a,b in cuts):
+            continue
+        if exclude and exclude[0]-50 <= t <= exclude[1]+50:
+            continue
+        if any(abs(t-u["ms"]) < 60 for u in events if u is not e):
+            continue
+        quiet, onset = ((audio[i-960:i],audio[i:i+240]) if k=="check_onset"
+                        else (audio[i:i+960],audio[i-240:i]))
+        if np.mean(quiet**2) <= .006**2 and np.mean(onset**2) >= .02**2:
+            cues.append([k[6:],t])
+    return cues
+
+
 def speech_plan(info, events, pickups, trims, audio):
     """Optional reviewed source-clock feedback, bound to this exact recording."""
     path = os.getenv("AF_SPEECH_PLAN")
     if not path:
-        return [], trims
+        exclude = read("voice-review.json")["target_ms"] if info.get("voice_pickup") else ()
+        return edge_plan(events,pickups+trims,audio,exclude), trims
     data = Path(path).read_bytes()
     if hashlib.sha256(data).hexdigest() != os.environ.get("AF_SPEECH_PIN"):
         raise ValueError("unbound speech feedback")
@@ -1287,6 +1309,15 @@ def direct():
     trims = [[a, b] for a, b in trims if not any(a < e and b > l for l, e in pickups)]
     repairs, trims = speech_plan(info, read("source-voice.json")["events"], pickups, trims, audio)
     analysis["speech_repairs"] = repairs
+    analysis["speech_events"] = read("source-voice.json")["events"]
+    if os.getenv("AF_SPEECH_RECHECK"):
+        retry = json.loads(os.environ["AF_SPEECH_RECHECK"])
+        if retry["source"] != info["source"]:
+            raise ValueError("stale speech recheck")
+        for t in retry["points"]:
+            if type(t) is not int or not 0 <= t*30 < info["frames"]*1000:
+                raise ValueError("invalid speech recheck")
+            analysis["speech_events"].append(dict(ms=t, kind="previous_rejection"))
     bridges = bridge_plan(jumps, caps, scenes, asr["words"], audio, trims)
     for bridge in bridges:
         if bridge["question"]:
@@ -1384,7 +1415,10 @@ def direct():
         db.executemany(
             "INSERT INTO editorial_events VALUES(?,?,?)",
             [(s["start"], s["role"], encode(s)) for s in scenes]
-            + [(a, "retake", encode([a, b])) for a, b in pickups],
+            + [(a, "retake", encode([a, b])) for a, b in pickups]
+            + [(round(e["ms"]*.03), "speech_review", encode(dict(event=e,
+                action="taper" if [e["kind"][6:],e["ms"]] in repairs else "listen")))
+               for e in analysis["speech_events"]],
         )
         db.execute(
             "CREATE TABLE sentence_vectors(start_frame INTEGER PRIMARY KEY,model TEXT,embedding BLOB)"

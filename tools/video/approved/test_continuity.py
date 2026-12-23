@@ -73,3 +73,18 @@ class SpeechContinuity(unittest.TestCase):
                     auto.speech_plan(dict(source="two"),events,[],[],np.zeros(48000))
                 with self.assertRaises(ValueError):
                     auto.speech_plan(info,[],[],[],np.zeros(48000))
+
+    def test_auto_taper_isolated_only(self):
+        from auto import edge_plan
+        from render import condition_voice
+        a = np.zeros(48000,dtype='f')
+        a[24000:30000] = .08
+        events = [dict(kind="check_onset",ms=500)]
+        cues = edge_plan(events,[],a)
+        self.assertEqual(cues,[["onset",500]])
+        changed = condition_voice(a,[],cues)
+        self.assertTrue(0 < changed[24000] < a[24000])
+        np.testing.assert_array_equal(changed[25200:],a[25200:])
+        self.assertFalse(edge_plan(events,[(14,15)],a))
+        self.assertFalse(edge_plan(events,[],a,[490,520]))
+        self.assertFalse(edge_plan(events+[dict(kind="check_tail",ms=525)],[],a))
