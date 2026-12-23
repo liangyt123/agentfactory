@@ -361,7 +361,7 @@ async function reviewPanel(p,body){
     data=await res.json();list.replaceChildren();
     for(const n of data.notes){
       const label=stamp(n.ms)+(n.end_ms?" – "+stamp(n.end_ms):"")+" · "+n.category+"　"+n.note;
-      list.append(button(label,"quiet",()=>{video.pause();video.currentTime=n.ms/1000;}));
+      list.append(button(label,"quiet",()=>{video.pause();video.currentTime=Math.max(0,n.ms/1000-(n.category==="声音"?2:0));}));
     }
   }
   try{await load();}catch{notice.textContent="批注读取失败，请重新打开。";return;}
@@ -408,14 +408,16 @@ async function reviewPanel(p,body){
     const l=el("label"),i=el("input");i.type="checkbox";l.append(i,document.createTextNode(text));box.append(l);return i;
   }
   box.append(el("small","","整片看完后，回听图表切回人物和口播拼接处的前后两句话。先不看字幕，注意半个字、重复起句和被切断的气口。发现问题请标记时间并选择「声音」。"));
+  const speech=check("我已原速听完全片，确认没有断字、重复起句或突兀的拼接");
   const template=check("我已对照母版，确认风格和构图通过"),viewer=check("我已完整观看，确认音画和叙事连贯");
   const actions=el("div","actions");
   actions.append(button(manual?"退回并记录":"打回重做","quiet",()=>{
     if(note.value.trim()||!data.notes.length){notice.textContent="请先保存具体的修改意见。";return;}
     if(confirm(manual?"确认退回并保留批注？":"按批注新建返工任务，保留原版本？"))post("return",{});
   }),button("确认通过","primary",()=>{
-    if(note.value.trim()||!template.checked||!viewer.checked){notice.textContent="请先保存批注并完成两项人工审核。";return;}
-    if(confirm("确认本版本已通过人工审核？"))post("accept",{template:true,viewer:true});
+    if(data.notes.some(n=>n.category==="声音")){notice.textContent="本版有声音问题，请退回并在新版复听。";return;}
+    if(note.value.trim()||!template.checked||!viewer.checked||!speech.checked){notice.textContent="请先保存批注并完成口播、母版和整片审核。";return;}
+    if(confirm("确认本版本已通过人工审核？"))post("accept",{template:true,viewer:true,speech:true});
   }));
   box.append(actions);
 }

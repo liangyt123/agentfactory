@@ -417,6 +417,17 @@ def make_stem(cues, first, count):
     return stem
 
 
+def guard_splices(voice, cuts):
+    # Test the retained sides at the actual video-frame boundary.
+    # A quiet ASR search result may shift by up to 16.7 ms on rounding.
+    for left, right in cuts:
+        for edge, sign in ((left, -1), (right, 1)):
+            off = 1600 * edge
+            side = voice[max(0, off-480):off] if sign < 0 else voice[off:off+480]
+            if len(side) and (not np.isfinite(side).all() or np.mean(side**2) > .015**2):
+                raise ValueError(f"unsafe retained speech at source frame {edge}, review cut {left}:{right}")
+
+
 def mix_inputs(source, stem, first, root, cuts, bed):
     voice = pcm(source).copy()
     for l, r in reversed(cuts):
@@ -972,6 +983,8 @@ def main(stage, project, pin, source, directory, start):
         if np.max(abs(pcm(source)[(end - 2) * 1600 : (end + 2) * 1600])) >= 0.013:
             raise ValueError("missing quiet ending")
         cuts.append((end, len(frames)))
+    if cuts and p.get("audio_mode") == "auto":
+        guard_splices(pcm(source), cuts)
     indices = list(range(len(frames)))
     for l, r in reversed(cuts):
         del indices[l:r]

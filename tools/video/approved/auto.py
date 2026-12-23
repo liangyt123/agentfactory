@@ -127,10 +127,12 @@ def prepare():
         )
     if sha(src) != bound:
         raise ValueError("source changed")
+    source_voice = inspect_source_voice(video, bound)
     write(
         "input.json",
         dict(
             original=bound,
+            voice_scan=source_voice,
             master=make_master(src, out, bound, duration(video)),
             source=sha(video),
             frames=duration(video),
@@ -1164,6 +1166,8 @@ def direct():
         asr["words"], read("alignment.json")["script"] if checked else "", policy, video
     )
     write("retakes.json", pickups)
+    if info.get("voice_scan") != sha(out / "source-voice.json"):
+        raise ValueError("stale speech preflight")
     camera_zoom, portrait = measure_portrait(video, info["frames"], detector, policy)
     analysis = {}
     vectors = []

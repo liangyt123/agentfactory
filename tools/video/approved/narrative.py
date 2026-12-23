@@ -863,6 +863,53 @@ def compose_story(caps, base, cuts, assets, portrait, policy, n, rule, facts=())
     )
 
 
+def voice_events(x):
+    # 5 ms at 12 kHz. Only digital loss is a hard stop. Abrupt onsets
+    # include legitimate consonants and require contextual listening.
+    if len(x) < 1200 or not np.isfinite(x).all():
+        raise ValueError("invalid speech samples")
+    rms = np.sqrt(np.mean(x[:len(x)//60*60].reshape(-1,60)**2,axis=1))
+    events = []
+    runs = np.flatnonzero(np.diff(np.r_[False,rms < 1e-6,False].astype(int))).reshape(-1,2)
+    for a,b in runs:
+        if 4 <= b-a <= 40 and a >= 2 and b+2 <= len(rms) and min(rms[a-2:a].mean(),rms[b:b+2].mean()) > .015:
+            events.append(dict(ms=int(a*5),duration_ms=int((b-a)*5),kind="digital_gap"))
+    for level, kind in [(rms, "check_onset"), (rms[::-1], "check_tail")]:
+        prior = np.maximum.reduce([level[j:len(level)-4+j] for j in range(4)])
+        for i in np.flatnonzero((level[4:] > .025) & (prior < .004)) + 4:
+            if i + 3 <= len(level) and level[i:i+3].mean() > .024:
+                at = i if kind == "check_onset" else len(level) - i
+                events.append(dict(ms=int(at * 5), kind=kind))
+    return sorted(events,key=lambda e:e["ms"])
+
+
+def inspect_source_voice(video, original):
+    x = np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(video),
+        "-map","0:a:0","-ar","12000","-ac","1","-f","f32le","-"]),"<f4")
+    events = voice_events(x)
+    path = video.parent / "source-voice.json"
+    path.write_text(json.dumps(dict(original=original,events=events,clock="source_ms")))
+    if any(e["kind"]=="digital_gap" for e in events):
+        raise ValueError("suspected source dropout: review source-voice.json before rendering")
+    return sha(path)
+
+
+def short_losses(x,y):
+    # Retain the one-second correlation test. Also detect short missing
+    # syllables even when background music fills the gap.
+    n = min(len(x),len(y))//120*120
+    if n < 360 or not np.isfinite(y).all():
+        raise ValueError("invalid mix samples")
+    a,b = (z[:n].reshape(-1,120) for z in (x,y))
+    power = np.mean(a*a,axis=1)
+    gain = np.mean(a*b,axis=1)/(power+1e-12)
+    live = power > .015**2
+    expected = np.median(gain[live]) if live.any() else 1
+    lost = live & (gain < max(.02,expected*.15))
+    runs = np.flatnonzero(np.diff(np.r_[False,lost,False].astype(int))).reshape(-1,2)
+    return [[int(i*10),int(j*10)] for i,j in runs if j-i >= 3]
+
+
 def verify_seconds(video, movie, receipt):
     """Check all one-second speech windows after projecting removals."""
 
@@ -908,10 +955,20 @@ def verify_seconds(video, movie, receipt):
         t for t, src, dst, c in rows if src > 0.012 and (c < 0.58 or dst < 0.002)
     ]
     (movie.parent / "audio-seconds.json").write_text(json.dumps(rows))
-    if failures:
-        raise ValueError("speech mismatch in seconds " + str(failures[:20]))
+    losses = short_losses(x,y)
+    joins = []
+    removed = 0
+    for a,b in receipt["cuts"]:
+        joins.append(round((a-removed)*1000/30))
+        removed += b-a
+    proof = movie.parent / "speech-continuity.json"
+    proof.write_text(json.dumps(dict(missing_ms=losses, joins_ms=joins,
+        clock="output_ms", listening="required")))
+    if failures or losses:
+        raise ValueError("speech mismatch in seconds " + str(failures[:20]) + " lost ms " + str(losses[:20]))
     return dict(
         digest=sha(movie.parent / "audio-seconds.json"),
+        continuity=sha(proof),
         windows=len(rows),
         speech=sum(x[1] > 0.012 for x in rows),
         failed=failures,

@@ -68,9 +68,9 @@ func (s *studio) review(w http.ResponseWriter, r *http.Request, owner string) {
 	}
 	var a struct {
 		annotation
-		Action, Digest   string
-		Template, Viewer bool
-		Count            int
+		Action, Digest           string
+		Template, Viewer, Speech bool
+		Count                    int
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
@@ -96,7 +96,7 @@ func (s *studio) review(w http.ResponseWriter, r *http.Request, owner string) {
 			return
 		}
 	case "accept", "return":
-		if a.Action == "accept" && (!a.Template || !a.Viewer) || a.Action == "return" && a.Count < 1 {
+		if a.Action == "accept" && (!a.Template || !a.Viewer || !a.Speech) || a.Action == "return" && a.Count < 1 {
 			fail()
 			return
 		}
@@ -115,7 +115,7 @@ func (s *studio) review(w http.ResponseWriter, r *http.Request, owner string) {
 		if a.Action == "return" {
 			state = "returned"
 		}
-		res, e := s.db.ExecContext(ctx, `UPDATE studio_reviews SET verdict=?,decided=? WHERE project_id=? AND verdict='pending' AND (SELECT count(*) FROM studio_notes WHERE project_id=?)=?`, state, now, id, id, a.Count)
+		res, e := s.db.ExecContext(ctx, `UPDATE studio_reviews SET verdict=?,decided=? WHERE project_id=? AND verdict='pending' AND (SELECT count(*) FROM studio_notes WHERE project_id=?)=? AND (? <> 'accepted' OR NOT EXISTS (SELECT 1 FROM studio_notes WHERE project_id=? AND category='声音'))`, state, now, id, id, a.Count, state, id)
 		if e != nil {
 			fail()
 			return

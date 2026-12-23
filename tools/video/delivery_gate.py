@@ -44,6 +44,8 @@ def validate_delivery(root, verdict, movie_sha):
         r = load("result.json")
         if (
             r["soundcheck"]["failed"]
+            or r["soundcheck"].get("continuity") != digest("speech-continuity.json")
+            or load("speech-continuity.json")["missing_ms"]
             or r["soundcheck"]["digest"] != digest("audio-seconds.json")
             or r["verification"] != load("verification.json")
             or r["verification"]["frames"] != load("decoded.json")["decoded"]
@@ -53,7 +55,7 @@ def validate_delivery(root, verdict, movie_sha):
         for item in manifest["quality"]["media"]:
             if "/" in item["file"] or digest(item["file"]) != item["sha"]:
                 raise ValueError("asset changed after review")
-        for name in ("narrative.yaml", "audio-seconds.json", "verification.json"):
+        for name in ("narrative.yaml", "audio-seconds.json", "verification.json", "speech-continuity.json"):
             if digest(name) != identity[name]:
                 raise ValueError("changed production evidence")
         if not manifest.get("shot_comparison") or len(

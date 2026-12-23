@@ -287,7 +287,8 @@ func TestStudioLearnRenderIsolatedPersistent(t *testing.T) {
 	c2.get(path+"?download=1", 409)
 	c2.get("/api/jobs/"+rid+"/review", 200)
 	c2.annotate(rid, map[string]any{"action": "accept", "viewer": true}, 409)
-	c2.annotate(rid, map[string]any{"action": "accept", "viewer": true, "template": true}, 200)
+	c2.annotate(rid, map[string]any{"action": "accept", "viewer": true, "template": true}, 409)
+	c2.annotate(rid, map[string]any{"action": "accept", "viewer": true, "template": true, "speech": true}, 200)
 	if b := c2.get(path+"?download=1", 200); !bytes.Equal(b, good) {
 		t.Fatal("bad bytes")
 	}
@@ -646,7 +647,8 @@ func TestTimedRework(t *testing.T) {
 	id := c.post(coloredMovie(t, "red"), randomHex(16), tmpl.Selection, 202)
 	c.wait(id, "completed")
 	c.annotate(id, map[string]any{"action": "note", "ms": 300, "end_ms": 100, "category": "节奏", "note": "调整过渡"}, 400)
-	c.annotate(id, map[string]any{"action": "note", "ms": 100, "end_ms": 300, "category": "节奏", "note": "调整过渡"}, 200)
+	c.annotate(id, map[string]any{"action": "note", "ms": 100, "end_ms": 300, "category": "声音", "note": "句首断音"}, 200)
+	c.annotate(id, map[string]any{"action": "accept", "viewer": true, "template": true, "speech": true, "count": 1}, 409)
 	var x struct{ Revision string }
 	json.Unmarshal(c.annotate(id, map[string]any{"action": "return", "count": 1}, 200), &x)
 	c.annotate(id, map[string]any{"action": "return", "count": 1}, 409)

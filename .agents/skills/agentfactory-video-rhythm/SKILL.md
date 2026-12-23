@@ -42,3 +42,11 @@ states, not the quality or continuity of the handoff.
 ### Semantic auto jobs
 
 Protect complete terms and quantities across caption breaks. Cue numeric reveals from aligned speech. Only trim a trailing fragment on explicit opt-in and preserve source-frame cut ranges.
+
+## 口播连续性
+
+入库先检查原声。按 source-voice.json 的原片毫秒定位突起、骤停和疑似丢音，回听前后两句话。禁止仅凭响度、字幕或转写确认缺字。只有经过听辨的断字才记录为声音缺陷。正常停顿、换气和爆破音应保留。
+
+优先回到未剪原轨或同场备用录音。孤立点击可在过零处微调并短淡化。极短缺口可试频谱插值，逐处比较原声。缺失音节优先换完整语组，找不到匹配原声时列出补录句和时间，停止交付。禁止擅自合成说话人或用音乐掩盖问题。
+
+精剪在最终帧边界检查保留侧语音。检查 speech-continuity.json 的成片毫秒剪点及丢音范围。原速听完全片并对照原轨，重点听数字、单位、专名和重复起句。声音批注必须退回，在新版本复听。同一原声损伤不得无修改循环渲染。技术检查不能代替听审。

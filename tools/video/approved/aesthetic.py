@@ -309,11 +309,13 @@ def main(mode, root, pin):
     ):
         raise ValueError("unbound edit")
     if d.get("semantic", {}).get("policy"):
-        for name in ("narrative.yaml", "audio-seconds.json", "verification.json"):
+        for name in ("narrative.yaml", "audio-seconds.json", "verification.json", "speech-continuity.json"):
             identity[name] = sha(root / name)
         if (
             d["semantic"]["policy"] != identity["narrative.yaml"]
             or r["soundcheck"]["failed"]
+            or r["soundcheck"].get("continuity") != identity["speech-continuity.json"]
+            or read("speech-continuity.json")["missing_ms"]
             or r["soundcheck"]["digest"] != identity["audio-seconds.json"]
         ):
             raise ValueError("stale policy or audio audit")
