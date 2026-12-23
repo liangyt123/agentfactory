@@ -150,6 +150,53 @@ def find_take(db_path, source, plan_pin, approval):
     raise ValueError("no matching reviewed pickup")
 
 
+def auto_batch(video,root,model,plan,src,pin,x,folder):
+    from scipy.signal import resample_poly
+    items = plan["items"]
+    if not items or os.getenv("AF_VOICE_ACCEPT"):
+        raise ValueError("ambiguous voice application")
+    last = 0
+    for p in items:
+        validate(p,src,len(x)//48)
+        a,b = p["target_ms"]
+        if a<last or p["expected"]!=p["spoken"]:
+            raise ValueError("overlap or unbound script")
+        last = b
+    files = assets()
+    lex = {k:tuple(v) for k,*v in (s.split() for s in Path(files["lexicon"]).read_text().splitlines() if s.strip())}
+    from faster_whisper import WhisperModel
+    engine = WhisperModel(str(model),device="cpu",compute_type="int8",cpu_threads=3,local_files_only=True)
+    records,clips = [],[]
+    for i,p in enumerate(items):
+        a,b = [n*48 for n in p["target_ms"]]
+        l,r = [n*48 for n in p["reference_ms"]]
+        if p.get("context_sha256"):
+            take = folder/f"{i}.raw"
+            if take.stat().st_size>5760000 or digest(take)!=p["context_sha256"]:
+                raise ValueError("unbound take")
+            raw = np.fromfile(take,"<f4")
+        else:
+            raw = synthesize(x[l:r],p["reference_text"],p["context"],files)
+        start = p["crop_ms"]*24
+        y = blend(x,a,b,resample_poly(raw[start:start+(b-a)//2],2,1))
+        words = engine.transcribe(resample_poly(resample_poly(y,1,2),2,3),language="zh",
+                                  beam_size=3,word_timestamps=True)[0]
+        heard = "".join(w.word for seg in words for w in seg.words)
+        check_text(p["expected"],heard,lex)
+        records.append(dict(target_ms=p["target_ms"],expected=p["expected"],heard=heard))
+        clips.append(y)
+    del engine
+    z = x.copy()
+    for rec,y in zip(records,clips):
+        a,b = rec["target_ms"]
+        z[a*48:b*48] = y
+    np.concatenate(clips).astype("<f4").tofile(root/"pickup.f32")
+    report = dict(source=src,plan=pin,clip=digest(root/"pickup.f32"),auto_applied=True,
+                  accepted_review=None,items=records,target_ms=records[0]["target_ms"],engine="ZipVoice-distill-int8")
+    (root/"voice-review.json").write_text(json.dumps(report,ensure_ascii=False))
+    install(video,root,src,z)
+
+
 def run(video, root, model):
     from scipy.signal import resample_poly
     src = digest(video)
@@ -167,6 +214,8 @@ def run(video, root, model):
     if video.name != "normalized.mp4" or video.parent.resolve()!=root.resolve() or video.is_symlink():
         raise ValueError("use a private staging copy")
     x = pcm(video)
+    if plan.get("auto_apply") is True:
+        return auto_batch(video,root,model,plan,src,pin,x,path.parent)
     validate(plan, src, len(x)//48)
     files = assets()
     a,b = [n*48 for n in plan["target_ms"]]
@@ -231,6 +280,10 @@ def run(video, root, model):
     (root/"voice-review.json").write_text(json.dumps(report,ensure_ascii=False))
     if not approval:
         raise ValueError("listen to compare.wav and approve the review digest before proceeding")
+    install(video,root,src,z)
+
+
+def install(video,root,src,z):
     patched = root/"voice-normalized.mp4"
     sp.run(["ffmpeg","-v","error","-n","-i",str(video),"-f","f32le","-ar","48000","-ac","1","-i","-",
             "-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","alac",str(patched)],input=z.astype("<f4").tobytes(),check=True)

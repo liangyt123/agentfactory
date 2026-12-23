@@ -318,7 +318,10 @@ class VideoFunctions:
                        AF_MATCHED_ASR=str(prior), AF_PRIOR_INPUT_SHA=parent["input_pin"],
                        AF_MATCHED_ASR_SHA256=parent["asr_pin"])
             if parent.get("patched_voice"):
-                if not env.get("AF_VOICE_ACCEPT"):
+                if not env.get("AF_VOICE_ACCEPT") and not (
+                        env.get("AF_VOICE_PLAN") and env.get("AF_VOICE_PIN")
+                        and read(Path(prior)/"voice-review.json").get("auto_applied") is True
+                        and read(Path(prior)/"voice-review.json")["plan"] == env["AF_VOICE_PIN"]):
                     raise ValueError("missing reviewed voice pickup")
                 for name in ("AF_MATCHED_ASR","AF_PRIOR_INPUT_SHA","AF_MATCHED_ASR_SHA256"):
                     env.pop(name,None)

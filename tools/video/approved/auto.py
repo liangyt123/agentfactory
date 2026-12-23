@@ -1202,6 +1202,10 @@ def speech_plan(info, events, pickups, trims, audio):
     return cues, sorted(result)
 
 
+def voice_ranges(proof):
+    return [i["target_ms"] for i in proof.get("items",[proof])]
+
+
 def direct():
     global cam, detector, camera_zoom
     info = read("input.json")
@@ -1374,11 +1378,13 @@ def direct():
     if info.get("voice_pickup"):
         proof = read("voice-review.json")
         if (sha(out / "voice-review.json") != info["voice_pickup"] or
-                not proof["accepted_review"] or proof["clip"] != sha(out / "pickup.f32")):
+                (not proof["accepted_review"] and not (proof.get("auto_applied") and proof["plan"]==os.getenv("AF_VOICE_PIN"))) or proof["clip"] != sha(out / "pickup.f32")):
             raise ValueError("unapproved replacement audio")
-        lo, hi = proof["target_ms"]
-        if (any(a*100 < hi*3 and b*100 > lo*3 for a,b in pickups + trims)
-                or any(lo-25 <= ms <= hi+25 for _,ms in repairs)):
+        spans = voice_ranges(proof)
+        if proof.get("auto_applied"):
+            repairs[:] = [[k,t] for k,t in repairs if not any(l-150<=t<=r+150 for l,r in spans)]
+        if any(any(a*100 < hi*3 and b*100 > lo*3 for a,b in pickups + trims)
+                or any(lo-25 <= ms <= hi+25 for _,ms in repairs) for lo,hi in spans):
             raise ValueError("edit overlaps replacement speech")
         analysis["synthetic_speech"] = proof
     project = dict(
@@ -1561,7 +1567,7 @@ def finish():
         if (sha(out / "voice-review.json") != approval or
                 sha(video) != read("input.json")["source"] or
                 read("director.yaml")["semantic"].get("synthetic_speech") != proof or
-                any(a*100 < hi*3 and b*100 > lo*3 for a,b in receipt["cuts"])):
+                any(a*100 < hi*3 and b*100 > lo*3 for lo,hi in voice_ranges(proof) for a,b in receipt["cuts"])):
             raise ValueError("unverified synthetic speech in final timeline")
     if sha(dry) != receipt["sha256"] or sha(out / "project.json") != receipt["project"]:
         raise ValueError("unbound candidate")

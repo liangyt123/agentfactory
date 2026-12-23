@@ -91,7 +91,9 @@ def review_seams(root):
         semantic = json.loads(path.read_bytes()).get("semantic", {})
         targets = {event["ms"] for event in semantic.get("speech_events", [])}
         targets.update(t for _,t in semantic.get("speech_repairs", []))
-        targets.update(semantic.get("synthetic_speech", {}).get("target_ms", []))
+        synthetic = semantic.get("synthetic_speech", {})
+        for item in synthetic.get("items",[synthetic]):
+            targets.update(item.get("target_ms", []))
         for t in targets:
             tick = t*30
             skip = sum(max(0,min(tick,b*1000)-a*1000) for a,b in report["cuts"])

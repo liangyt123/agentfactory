@@ -83,3 +83,19 @@ class VoicePatchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 find_take(path,"a",pin(b"{}"),decision)
             db.close()
+
+class AutoPickupTest(unittest.TestCase):
+    def test_all_intervals_are_protected(self):
+        import auto
+        old = dict(target_ms=[5,505])
+        self.assertEqual(auto.voice_ranges(old),[[5,505]])
+        self.assertEqual(auto.voice_ranges(dict(items=[old,dict(target_ms=[900,1500])])),[[5,505],[900,1500]])
+
+    def test_reject_ambiguous_plans_before_generation(self):
+        from voice_patch import auto_batch
+        p = dict(source="x", authorized=True, target_ms=[5000,6900],
+                 reference_ms=[0,4100], crop_ms=0, reference_text="原声",
+                 spoken="目标", expected="目标", context="目标")
+        for items in ([],[p,p],[dict(p,expected="其他")],[dict(p,authorized=False)]):
+            with self.assertRaises(ValueError):
+                auto_batch(None,None,None,dict(items=items),"x","pin",np.zeros(480000),None)
