@@ -361,6 +361,21 @@ def screen_assets(assets, policy):
     return accepted, rejections
 
 
+def bind_metric_changes(chosen, pool):
+    """Minimum shot spacing must never extend one named measure into another."""
+    candidates = sorted((s for _,s in pool if s["role"] == "metric"),key=lambda s:s["start"])
+    for shot in chosen:
+        if shot["role"] != "metric":
+            continue
+        for other in candidates:
+            if shot["start"] < other["start"] < shot["end"]:
+                if other["text"] != shot["text"]:
+                    shot["end"] = other["start"]
+                    break
+                if other["label"] != shot["label"]:
+                    shot.setdefault("label_changes", []).append([other["start"], other["label"]])
+
+
 def compose_story(caps, base, cuts, assets, portrait, policy, n, rule, facts=()):
     """Prioritize timed evidence over decorative titles, then reconcile neighbors."""
 
@@ -729,6 +744,7 @@ def compose_story(caps, base, cuts, assets, portrait, policy, n, rule, facts=())
         )
         chosen.append(dict(start=a, end=b, text=title or clean(t), role=role))
         used[title] = [a]
+    bind_metric_changes(chosen, pool)
     chosen.sort(key=lambda s: s["start"])
     for s, t in zip(chosen, chosen[1:]):
         s["end"] = min(s["end"], t["start"])

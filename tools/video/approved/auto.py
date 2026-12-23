@@ -724,7 +724,11 @@ def draw(i, cap, s, accent, base=2, header=""):
         elif s["role"] == "metric":
             emit("cover", base, 1 + 0.05 * min(1, t / 0.7), 0.5, 0.72)
             dst = base + 1
-            emit("slide", dst, t, s["label"], 594, 32, "#fff9ed", 46, "l", "serif")
+            current = s["label"]
+            for onset, label in s.get("label_changes", []):
+                if i >= onset:
+                    current = label
+            emit("slide", dst, t, current, 594, 32, "#fff9ed", 46, "l", "serif")
             emit("slide", dst, local, text, 661, 68, "#ffcb73", 42, "l", "serif")
             emit(
                 "plate", dst, 45, 708, 446 * min(1, max(0, local) / 0.35), 4, "#ff5935"

@@ -139,3 +139,16 @@ class TestIncremental(unittest.TestCase):
         for bad in [[], [4], [0, 20], [0, 2, 2], [0, 14, 2]]:
             with self.assertRaises(ValueError):
                 changed_gops(bad, old, updated)
+
+
+class TestAdjacentMetrics(unittest.TestCase):
+    def test_change_at_caption_boundary(self):
+        from auto import draw
+        a = dict(start=10,end=100,role="metric",text="30%",label="收入增长")
+        b = dict(start=43,end=100,role="metric",text="30%",label="销量增长")
+        c = dict(start=79,end=120,role="metric",text="10%",label="利润增长")
+        n.bind_metric_changes([a],[(11,a),(11,b),(11,c)])
+        self.assertEqual(a["end"],79)
+        for frame, expected in [(42,a["label"]),(43,b["label"])]:
+            ops,_=draw(frame,expected+"30%",a,"#fff")
+            self.assertEqual([x[2] for op,x,_ in ops if op=="slide"],[expected,"30%"])
