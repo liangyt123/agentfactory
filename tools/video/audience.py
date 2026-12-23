@@ -116,7 +116,43 @@ def validate(req, answer):
 
 
 def assess(movie, cfg, decide):
-    candidate = media(movie)
+    import sqlite3
+    from contextlib import closing
+    state = movie.parent / "review-state.sqlite"
+    if state.is_symlink():
+        raise ValueError("linked review state")
+    with closing(sqlite3.connect(state, timeout=1)) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS progress(role TEXT PRIMARY KEY, body TEXT, digest TEXT)")
+        return _assess(movie, cfg, decide, db)
+
+
+def _assess(movie, cfg, decide, db):
+    import hashlib
+    import tempfile
+    import os
+
+    def save(role, value):
+        body = json.dumps(value, sort_keys=True, ensure_ascii=False)
+        db.execute("INSERT OR REPLACE INTO progress VALUES(?,?,?)",
+                   (role, body, hashlib.sha256(body.encode()).hexdigest()))
+        db.commit()
+
+    def load(role):
+        row = db.execute("SELECT body,digest FROM progress WHERE role=?", (role,)).fetchone()
+        if not row:
+            return None
+        if hashlib.sha256(row[0].encode()).hexdigest() != row[1]:
+            raise ValueError("corrupt review checkpoint")
+        return json.loads(row[0])
+
+    db.execute("BEGIN IMMEDIATE")
+    candidate = load("decoded")
+    if candidate is None:
+        candidate = media(movie)
+        save("decoded", candidate)
+    elif checksum(movie) != candidate["sha"]:
+        raise ValueError("candidate changed since checkpoint")
+    db.commit()
     ref = Path(cfg["reference"]).resolve(strict=True)
     database = movie.parent.parent.parent / "reference-features.sqlite"
     features, hit = reference_features(ref, cfg["reference_sha256"], database)
@@ -138,15 +174,47 @@ def assess(movie, cfg, decide):
         if role == "template":
             req["technical_baseline"] = features
             req["cache_hit"] = hit
-        answer = decide("auto-" + role + "-av", json.dumps(req, ensure_ascii=False), [])
+        req["job"] = movie.parent.parent.name
+        req["reference_pin"] = reference["sha"]
+        db.execute("BEGIN IMMEDIATE")
+        current = load(role)
+        if current:
+            old = current["request"]
+            req["nonce"] = old["nonce"]
+            if "cache_hit" in old:
+                req["cache_hit"] = old["cache_hit"]
+            if req != old:
+                raise ValueError("review scope changed")
+        else:
+            current = dict(request=req)
+            save(role, current)
+        db.commit()
+        answer = current.get("answer")
+        if answer is None:
+            db.execute("BEGIN IMMEDIATE")
+            current = load(role)
+            if current["request"] != req:
+                raise ValueError("concurrent review changed")
+            answer = current.get("answer")
+            if answer is None:
+                answer = decide("auto-" + role + "-av", json.dumps(req, ensure_ascii=False), [])
         if not isinstance(answer, dict) or answer.get("status") == "unavailable":
             raise RuntimeError("continuous AV review unavailable")
         if not validate(req, answer):
             fixes.extend(answer["fixes"])
         reports[role] = dict(request=req, answer=answer)
+        if "answer" not in current:
+            save(role, reports[role])
+        else:
+            db.commit()
     if checksum(movie) != candidate["sha"] or checksum(ref) != reference["sha"]:
         raise ValueError("media changed during review")
     receipt = movie.parent / "audience.json"
-    with receipt.open("x") as f:
-        json.dump(reports, f, ensure_ascii=False)
+    if not receipt.exists():
+        with tempfile.TemporaryDirectory(dir=movie.parent) as temp:
+            path = Path(temp) / "complete.json"
+            path.write_text(json.dumps(reports, ensure_ascii=False))
+            os.link(path, receipt)
+    if receipt.is_symlink() or json.loads(receipt.read_bytes()) != reports:
+        raise ValueError("inconsistent review receipt")
     return fixes, checksum(receipt)

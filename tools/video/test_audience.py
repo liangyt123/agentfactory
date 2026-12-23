@@ -94,3 +94,35 @@ class FinalGate(unittest.TestCase):
         self.assertEqual(host.retry.call_count, 2)
         results = [c.args[1] for c in host.call.call_args_list if c.args[0] == "video_result"]
         self.assertEqual(results, [dict(job_id="c")])
+
+
+class Restart(unittest.TestCase):
+    def test_resume_only_missing_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/"job"/"run"
+            root.mkdir(parents=True)
+            movie, ref = root/"review.mp4",root/"ref.mp4"
+            movie.write_bytes(b"movie")
+            ref.write_bytes(b"ref")
+            cfg=dict(reference=ref,reference_sha256=checksum(ref))
+            calls=[]
+            def callback(role,prompt,images):
+                calls.append((role,json.loads(prompt)["nonce"]))
+                if len(calls)==2:
+                    raise InterruptedError()
+                return fixture(role,prompt,images)
+            with patch("audience.media",return_value=dict(sha=checksum(movie),ms=30000)) as probe, patch(
+                 "audience.reference_features",return_value=(dict(stream=dict(sha=checksum(ref),ms=30000)),True)):
+                with self.assertRaises(InterruptedError):
+                    assess(movie,cfg,callback)
+                self.assertFalse((root/"audience.json").exists())
+                result=assess(movie,cfg,callback)
+                self.assertEqual(result,assess(movie,cfg,callback))
+                self.assertEqual([x[0] for x in calls],["auto-template-av","auto-viewer-av","auto-viewer-av"])
+                self.assertEqual(calls[1],calls[2])
+                probe.assert_called_once()
+                with self.assertRaises(ValueError):
+                    assess(movie,dict(cfg,preferences=dict(theme="other")),callback)
+                movie.write_bytes(b"changed")
+                with self.assertRaises(ValueError):
+                    assess(movie,cfg,callback)

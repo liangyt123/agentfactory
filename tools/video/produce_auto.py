@@ -6,13 +6,14 @@ import json
 import sys
 
 
-def produce(host, start, decide=None):
+def produce(host, start, decide=None, *, resume=None):
     if decide is None:
         from model_review import CommandReviewer
         if not host.model_review:
             raise RuntimeError("no multimodal reviewer configured")
         decide = CommandReviewer(**host.model_review).preflight()
-    job = host.call("video_start", start)["job_id"]
+    job = (host.resume_candidate(start, **resume) if resume is not None
+           else host.call("video_start", start)["job_id"])
     bound = {"job_id": job}
     previous = set()
     feedback = []
@@ -79,8 +80,9 @@ def main():
         return json.loads(input())
 
     config = read(Path(sys.argv[1]))
+    resume = config.pop("resume", None)
     host = VideoFunctions(**config)
-    result = produce(host, json.loads(sys.argv[2]), None if "model_review" in config else decide)
+    result = produce(host, json.loads(sys.argv[2]), None if "model_review" in config else decide, resume=resume)
     print(
         json.dumps(dict(result=result, path=str(host.artifact(result["artifact_id"])))),
         flush=True,

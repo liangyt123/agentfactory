@@ -327,8 +327,50 @@ class VideoFunctions:
             )
         return r.stdout
 
+    def resume_candidate(self, start, job_id, sha256):
+        """Trusted host only. Restore review from a pinned, independently verified candidate."""
+        from release_verified import check_candidate, checksum
+        import re
+        if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+            raise ValueError("invalid job ID")
+        run = self.root / job_id / "run"
+        if run.resolve(strict=True) != run:
+            raise ValueError("linked job")
+        movie = run / "review.mp4"
+        check_candidate(movie, dict(artifact_id=job_id, filename=movie.name,
+                                    bytes=movie.stat().st_size, sha256=sha256))
+        uid = start["upload_id"]
+        template = start.get("template_id")
+        script = start.get("script_id")
+        if uid in self.scripts:
+            if script and script != uid:
+                raise ValueError("cannot override paired script")
+            script = uid
+        source = read(run / "input.json")
+        cfg = self.templates[template] if template else {}
+        if (source["original"] != checksum(self.uploads[uid])
+                or source["release"] != cfg.get("release", self.env.get("AF_VIDEO_RELEASE"))
+                or source["selector"] != cfg.get("selector", self.env.get("AF_VIDEO_TEMPLATE"))
+                or bool(script) != (run / "manuscript.txt").exists()
+                or script and checksum(self.scripts[script]) != checksum(run / "manuscript.txt")):
+            raise ValueError("candidate inputs changed")
+        key = (uid, template, script)
+        with self.lock:
+            if key in self.started or job_id in self.jobs:
+                raise ValueError("job already attached")
+            self.jobs[job_id] = dict(key=key, run=run, lock=threading.Lock(),
+                                     resumed_sha=sha256, seen=set())
+            self.started[key] = job_id
+        return job_id
+
     def poll(self, job):
         root = job["run"]
+        if "resumed_sha" in job:
+            if read(root / "run.json").get("status") != "candidate":
+                raise ValueError("invalid restored state")
+            if "approval" in job:
+                return dict(status="completed")
+            return dict(status="rejected" if "fixes" in job else "candidate")
         code = job["proc"].poll()
         if code is not None:
             if code == 0 and read(root / "run.json").get("status") == "candidate":
@@ -355,7 +397,7 @@ class VideoFunctions:
 
     def review(self, job, name, args):
         pin = args["request_sha256"]
-        if job["proc"].poll() is not None:
+        if "resumed_sha" in job or job["proc"].poll() is not None:
             raise ValueError("job ended")
         d = json.loads(self.cli(["decision-next", "-run", str(job["run"])]))
         if d["status"] != "ready" or d["request_sha256"] != pin:
@@ -468,7 +510,11 @@ class VideoFunctions:
             digest = read(movie.parent / "editorial.json")["sha"]
             check_candidate(movie, dict(artifact_id=jid, filename=movie.name,
                                         bytes=movie.stat().st_size, sha256=digest))
-            self.render_index(job["cache_key"], jid)
+            if "resumed_sha" in job:
+                if job["resumed_sha"] != digest:
+                    raise ValueError("candidate replaced")
+            else:
+                self.render_index(job["cache_key"], jid)
             if digest in previous:
                 raise RuntimeError("unchanged rejected render")
             template = job["key"][1]
