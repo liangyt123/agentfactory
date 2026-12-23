@@ -273,6 +273,7 @@ func TestStudioLearnRenderIsolatedPersistent(t *testing.T) {
 		t.Fatal("missing log")
 	}
 	other.get("/api/jobs/"+rid+"/film", 404)
+	other.get("/api/jobs/"+rid+"/review", 404)
 	if _, err := s.db.Exec("UPDATE studio_versions SET skill_sha=rule_sha"); err == nil {
 		t.Fatal("mutable version")
 	}
@@ -283,6 +284,10 @@ func TestStudioLearnRenderIsolatedPersistent(t *testing.T) {
 	c2.c = c.c
 	c2.wait(rid, "completed")
 	path := "/api/jobs/" + rid + "/film"
+	c2.get(path+"?download=1", 409)
+	c2.get("/api/jobs/"+rid+"/review", 200)
+	c2.annotate(rid, map[string]any{"action": "accept", "viewer": true}, 409)
+	c2.annotate(rid, map[string]any{"action": "accept", "viewer": true, "template": true}, 200)
 	if b := c2.get(path+"?download=1", 200); !bytes.Equal(b, good) {
 		t.Fatal("bad bytes")
 	}
@@ -406,6 +411,7 @@ func (e *studioAssetWaitFixture) Run(ctx context.Context, request studioengine.R
 func TestStudioAssetWaitRetriesSameOrderAndDoesNotOpenEarly(t *testing.T) {
 	fixture := &studioAssetWaitFixture{supplied: make(chan struct{})}
 	_, c, closeServer := setup(t, filepath.Join(t.TempDir(), "store"), fixture)
+	fixture.signedTestEngine.output = movie(t)
 	released := false
 	defer func() {
 		if !released {
@@ -615,5 +621,40 @@ func TestStudioTemplateSummariesAreOwnedAndVersionBound(t *testing.T) {
 func TestMediaAdmissionMatchesProductionLengthLimit(t *testing.T) {
 	if !validStudioDuration(1800) || validStudioDuration(1800.001) || validStudioDuration(0.099) {
 		t.Fatal("browser media admission differs from roughcut duration limit")
+	}
+}
+
+func (c apiClient) annotate(id string, payload map[string]any, status int) []byte {
+	path := "/api/jobs/" + id + "/review"
+	var x struct{ Digest string }
+	if err := json.Unmarshal(c.get(path, 200), &x); err != nil {
+		c.t.Fatal(err)
+	}
+	payload["digest"] = x.Digest
+	data, _ := json.Marshal(payload)
+	req, _ := http.NewRequest("POST", c.base+path, bytes.NewReader(data))
+	req.Header.Set("X-Studio-Request", "1")
+	return c.do(req, status)
+}
+
+func TestTimedRework(t *testing.T) {
+	f := &signedTestEngine{output: movie(t)}
+	s, c, closeServer := setup(t, filepath.Join(t.TempDir(), "store"), f)
+	defer closeServer()
+	c.get("/api/state", 200)
+	tmpl := c.wait(c.post(movie(t), randomHex(16), "", 202), "ready")
+	id := c.post(coloredMovie(t, "red"), randomHex(16), tmpl.Selection, 202)
+	c.wait(id, "completed")
+	c.annotate(id, map[string]any{"action": "note", "ms": 300, "end_ms": 100, "category": "节奏", "note": "调整过渡"}, 400)
+	c.annotate(id, map[string]any{"action": "note", "ms": 100, "end_ms": 300, "category": "节奏", "note": "调整过渡"}, 200)
+	var x struct{ Revision string }
+	json.Unmarshal(c.annotate(id, map[string]any{"action": "return", "count": 1}, 200), &x)
+	c.annotate(id, map[string]any{"action": "return", "count": 1}, 409)
+	if p := c.wait(x.Revision, "blocked"); p.Reason != "unchanged_revision" {
+		t.Fatal(p)
+	}
+	var n int
+	if e := s.db.QueryRow("SELECT count(*) FROM studio_skill_cases WHERE revision=? AND end_ms=300 AND verdict='returned'", x.Revision).Scan(&n); e != nil || n != 1 {
+		t.Fatal(n, e)
 	}
 }

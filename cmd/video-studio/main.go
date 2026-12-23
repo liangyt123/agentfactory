@@ -61,6 +61,9 @@ func (s *studio) handler() http.Handler {
 			w.Write(b)
 		})
 	}
+	mux.HandleFunc("GET /api/jobs/{id}/preview", s.private(s.review))
+	mux.HandleFunc("GET /api/jobs/{id}/review", s.private(s.review))
+	mux.HandleFunc("POST /api/jobs/{id}/review", s.private(s.review))
 	mux.HandleFunc("GET /api/state", s.private(s.state))
 	mux.HandleFunc("POST /api/jobs", s.private(s.create))
 	mux.HandleFunc("GET /api/jobs/{id}/film", s.private(s.download))
@@ -117,6 +120,7 @@ func (s *studio) private(next func(http.ResponseWriter, *http.Request, string)) 
 const maxTemplateSummary = 2048
 
 type project struct {
+	Review          string                        `json:"review,omitempty"`
 	ID              string                        `json:"id"`
 	Kind            string                        `json:"kind"`
 	Name            string                        `json:"name"`
@@ -134,10 +138,10 @@ type project struct {
 
 func (s *studio) state(w http.ResponseWriter, r *http.Request, owner string) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT p.id,p.kind,p.title,p.selection,j.status,j.stage,j.reason,p.created,
- m.width,m.height,m.duration_ms,COALESCE(d.bytes,0), COALESCE(s.payload,'')
+ m.width,m.height,m.duration_ms,COALESCE(d.bytes,0), COALESCE(s.payload,''),coalesce(a.verdict,'')
  FROM studio_projects p JOIN studio_jobs j ON p.id=j.project_id
  JOIN studio_media m ON p.source_sha=m.sha AND p.owner=m.owner
- LEFT JOIN studio_deliveries d ON p.id=d.project_id
+ LEFT JOIN studio_reviews a ON a.project_id=p.id LEFT JOIN studio_deliveries d ON p.id=d.project_id
  LEFT JOIN studio_versions v ON p.kind='learn' AND j.status='ready' AND p.owner=v.owner AND p.id=v.project_id AND p.selection=v.selection
  LEFT JOIN studio_template_summaries s ON s.owner=v.owner AND s.selection=v.selection AND s.rule_sha=v.rule_sha AND s.skill_sha=v.skill_sha
  WHERE p.owner=? AND (p.kind='learn' OR p.id IN (SELECT id FROM studio_projects WHERE owner=? AND kind='render' ORDER BY created DESC LIMIT 100))
@@ -151,7 +155,7 @@ func (s *studio) state(w http.ResponseWriter, r *http.Request, owner string) {
 	for rows.Next() {
 		var p project
 		var summary string
-		if err = rows.Scan(&p.ID, &p.Kind, &p.Name, &p.Selection, &p.Status, &p.Stage, &p.Reason, &p.Created, &p.Width, &p.Height, &p.Duration, &p.Bytes, &summary); err != nil {
+		if err = rows.Scan(&p.ID, &p.Kind, &p.Name, &p.Selection, &p.Status, &p.Stage, &p.Reason, &p.Created, &p.Width, &p.Height, &p.Duration, &p.Bytes, &summary, &p.Review); err != nil {
 			problem(w, 500, "storage_unavailable")
 			return
 		}
@@ -185,6 +189,9 @@ func (s *studio) create(w http.ResponseWriter, r *http.Request, owner string) {
 		return
 	}
 	switch q.kind {
+	case "preview":
+		q.kind = "render"
+		q.selection = "manual"
 	case "learn":
 		q.selection = "tmpl_" + q.id + "@1"
 	case "render":
@@ -231,6 +238,13 @@ func (s *studio) download(w http.ResponseWriter, r *http.Request, owner string) 
 	if !idRE.MatchString(id) || s.db.QueryRowContext(r.Context(), `SELECT d.sha,d.bytes,p.selection,v.rule_sha FROM studio_deliveries d JOIN studio_projects p ON p.id=d.project_id JOIN studio_jobs j ON j.project_id=p.id JOIN studio_versions v ON v.owner=p.owner AND v.selection=p.selection WHERE p.id=? AND p.owner=? AND p.kind='render' AND j.status='completed'`, id, owner).Scan(&sha, &size, &selector, &ruleSHA) != nil {
 		problem(w, 404, "not_found")
 		return
+	}
+	if r.URL.Query().Get("download") == "1" {
+		var ok bool
+		if s.db.QueryRowContext(r.Context(), "SELECT NOT EXISTS(SELECT 1 FROM studio_reviews WHERE project_id=? AND (verdict!='accepted' OR digest!=?))", id, sha).Scan(&ok) != nil || !ok {
+			problem(w, 409, "quality_not_accepted")
+			return
+		}
 	}
 	var proof artifact.Ref
 	proof.MediaType = "application/json"

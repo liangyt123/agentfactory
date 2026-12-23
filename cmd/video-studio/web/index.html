@@ -61,7 +61,8 @@
 <section id="templates" hidden><div class="heading"><div><p class="eyebrow"><i></i>STYLE LIBRARY</p><h1>模板库</h1></div><button class="primary slim" data-learn><svg><use href="#i-add"/></svg>新建模板</button></div>
 <div id="library" class="library"></div></section>
 <section id="projects" hidden><div class="heading"><div><p class="eyebrow"><i></i>MY PROJECTS</p><h1>我的作品</h1></div><a href="#create" class="primary slim"><svg><use href="#i-add"/></svg>新建作品</a></div>
-<div class="list" id="films"></div></section>
+<div class="actions review-tools"><button class="quiet" id="pending" aria-pressed="false">只看待审</button><button class="quiet" id="add-preview">导入待审 MP4</button><input id="preview-file" type="file" accept="video/mp4" hidden></div>
+<p id="preview-state" role="status"></p><div class="list" id="films"></div></section>
 </main>
 <dialog id="learn"><form id="learn-form"><div class="dialog-head"><h2>创建剪辑模板</h2><button class="icon" type="button" data-close aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
 <p>选一条希望复用剪法的成片。分析完成并通过检查后，就可以用它制作新视频。</p>
@@ -76,7 +77,7 @@
 <dialog id="guide"><div class="dialog-head"><h2>如何制作视频</h2><button class="icon" data-close aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
 <h3>01　选一套剪法</h3><p>上传一条有权使用的参考视频，或从模板库选择已就绪的模板。参考视频用来分析风格，不会被剪进新作品。</p>
 <h3>02　上传自己的口播</h3><p>支持带声音的 MP4、MOV 或 M4V 视频。单个文件不超过 512 MB，最长 60 分钟，画面不超过 4K。</p>
-<h3>03　制作和下载</h3><p>在「我的作品」查看制作进度。只有成片通过检查后才能预览和下载；缺少必要素材时会显示原因。</p>
+<h3>03　制作和下载</h3><p>在「我的作品」查看制作进度。可导入待审片，播放并添加时间段批注。工作台制作的成片通过验收后才能正式下载；缺少必要素材时会显示原因。</p>
 <div class="tip">这是当前浏览器的私有工作区。清除站点数据或更换浏览器后，无法直接找回这个工作区。</div></dialog>
 <div role="status" id="toast" hidden></div>
 </body></html>

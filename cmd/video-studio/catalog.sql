@@ -67,3 +67,19 @@ CREATE TABLE IF NOT EXISTS studio_playback_approvals (
  receipt_sha TEXT NOT NULL CHECK(length(receipt_sha)=64),
  receipt_bytes INTEGER NOT NULL CHECK(receipt_bytes>0)
 );
+
+CREATE TABLE IF NOT EXISTS studio_reviews(
+ project_id TEXT PRIMARY KEY REFERENCES studio_projects(id),
+ digest TEXT NOT NULL, duration INTEGER NOT NULL,
+ verdict TEXT NOT NULL DEFAULT 'pending' CHECK(verdict IN ('pending','accepted','returned')),
+ revision TEXT UNIQUE, decided INTEGER
+);
+CREATE TABLE IF NOT EXISTS studio_notes(
+ id INTEGER PRIMARY KEY, project_id TEXT NOT NULL REFERENCES studio_reviews(project_id),
+ ms INTEGER NOT NULL,end_ms INTEGER NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL,
+ UNIQUE(project_id,ms,end_ms,category,note)
+);
+CREATE VIEW IF NOT EXISTS studio_skill_cases AS
+ SELECT p.owner,p.selection,r.project_id,r.digest,n.ms,n.end_ms,n.category,n.note,r.verdict,r.revision,
+ child.verdict AS revision_verdict FROM studio_notes n JOIN studio_reviews r USING(project_id)
+ JOIN studio_projects p ON p.id=r.project_id LEFT JOIN studio_reviews child ON child.project_id=r.revision;

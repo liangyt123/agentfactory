@@ -29,7 +29,9 @@ type Engine interface {
 	Run(context.Context, Request, func(stage string) error) (Result, error)
 }
 
+type humanNotesKey struct{}
 type Request struct {
+	HumanNotes                                                                               string
 	Kind, SourcePath, SourceSHA256, Workspace, OutputDir, Selection, RuleSHA256, SkillSHA256 string
 }
 type Result struct {
@@ -219,6 +221,7 @@ func (e engine) Run(ctx context.Context, r Request, stage func(string) error) (R
 	}
 	args = append(args, serial.assetArgs...)
 	if !serial.finished {
+		ctx = context.WithValue(ctx, humanNotesKey{}, r.HumanNotes)
 		if err = e.runOutput(ctx, r.Workspace, output, args, io.Discard, r.SourceSHA256, stage); err != nil {
 			return empty, err
 		}
@@ -541,12 +544,15 @@ func (e engine) runOutput(ctx context.Context, dir, out string, args []string, s
 	cmd.Dir = dir
 	cmd.WaitDelay = 3 * time.Second
 	for _, v := range os.Environ() {
-		if strings.HasPrefix(v, "AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY=") || strings.HasPrefix(v, "AF_STUDIO_FRAME_CONTRACTS=") || strings.HasPrefix(v, "AF_DECISION_REPLAY_") || strings.HasPrefix(v, "AF_RESOURCE2SKILL_") {
+		if strings.HasPrefix(v, "AF_HUMAN_NOTES=") || strings.HasPrefix(v, "AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY=") || strings.HasPrefix(v, "AF_STUDIO_FRAME_CONTRACTS=") || strings.HasPrefix(v, "AF_DECISION_REPLAY_") || strings.HasPrefix(v, "AF_RESOURCE2SKILL_") {
 			continue
 		}
 		cmd.Env = append(cmd.Env, v)
 	}
 	if args[0] == "video-produce" {
+		if notes, _ := ctx.Value(humanNotesKey{}).(string); notes != "" && notes != "[]" {
+			cmd.Env = append(cmd.Env, "AF_HUMAN_NOTES="+notes)
+		}
 		cmd.Env = append(cmd.Env, "AF_PRIVATE_TEMPLATE_REVIEW_LIBRARY="+filepath.Join(dir, "private-template-review"))
 	}
 	// Stderr is private diagnostics. Production progress uses bounded,

@@ -177,6 +177,9 @@ func (s *studio) film(ctx context.Context, owner, id, digest string) (*os.File, 
 		return nil, 0, errVideo
 	}
 	path := filepath.Join(s.output(owner, id), "final.mp4")
+	return verifiedVideo(ctx, path, digest)
+}
+func verifiedVideo(ctx context.Context, path, digest string) (*os.File, int64, error) {
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil || real != path {
 		return nil, 0, errVideo

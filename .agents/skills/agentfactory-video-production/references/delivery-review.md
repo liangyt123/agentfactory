@@ -9,3 +9,9 @@ Read this after the target and typed plans pass preflight, or when an existing r
 5. **Resolve the smallest concrete defect.** Record what failed and where, why, and the next safe revertible recovery. Fix evidence, contract, or planning before regenerating. Independently recheck the affected seam or representative sample, then verify the actual complete candidate before delivery. A sample, rendered candidate, technical success or unchanged replay alone is not delivery.
 
 For opt-in comparison modes also use the [replica proof and preflight](replica-workflow.md); scope that verdict to the selected comparison.
+
+## Human review and regression cases
+
+When a reviewer flags an interval, save their observation verbatim against the exact cut, with start and optional end in output milliseconds. Keep proposed causes separate. Read only the owner's matching Studio cases. For an unnatural return from graphics to a presenter, compare the last stable graphic, first visible presenter pose and next spoken beat. Check for an adjacent source cut, crop jump, subtitle change, clipped syllable or music accent. A pixel delta only identifies where to inspect. Test the smallest correction in motion across the entire handoff. Preserve natural pauses.
+
+Keep the rejected version and its notes. Locate the same spoken beat on the revision even when the clock shifts. Require a fresh full review and reject an unchanged render. Treat one user's correction as a scoped case. Promote a change to a shared skill only after independent examples support it, including a control where the original cut was already natural. Personal style preferences stay owner scoped.

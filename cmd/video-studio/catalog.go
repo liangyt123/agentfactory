@@ -135,6 +135,8 @@ func (s *studio) source(owner, sha string) string {
 }
 
 type submission struct {
+	parent                                 string
+	notes                                  int
 	owner, id, key, title, kind, selection string
 	media
 }
@@ -170,7 +172,7 @@ func (s *studio) submit(ctx context.Context, q submission) (string, error) {
 		if active >= 3 {
 			return errFull
 		}
-		if q.kind == "render" {
+		if q.kind == "render" && q.selection != "manual" {
 			var reference string
 			e := tx.Raw("SELECT p.source_sha FROM studio_versions v JOIN studio_projects p ON v.project_id=p.id AND v.owner=p.owner WHERE v.owner=? AND v.selection=?", q.owner, q.selection).Row().Scan(&reference)
 			if errors.Is(e, sql.ErrNoRows) {
@@ -195,6 +197,18 @@ func (s *studio) submit(ctx context.Context, q submission) (string, error) {
 		}
 		if e := tx.Exec("INSERT INTO studio_projects VALUES(?,?,?,?,?,?,?,?)", q.id, q.owner, q.title, q.kind, q.sha, q.selection, q.key, now).Error; e != nil {
 			return e
+		}
+		if q.parent != "" {
+			res := tx.Exec("UPDATE studio_reviews SET verdict='returned',revision=?,decided=? WHERE project_id=? AND verdict='pending' AND (SELECT count(*) FROM studio_notes WHERE project_id=?)=?", q.id, now, q.parent, q.parent, q.notes)
+			if res.Error != nil || res.RowsAffected != 1 {
+				return errConflict
+			}
+		}
+		if q.selection == "manual" {
+			if e := tx.Exec("INSERT INTO studio_reviews(project_id,digest,duration) VALUES(?,?,?)", q.id, q.sha, q.duration).Error; e != nil {
+				return e
+			}
+			return tx.Exec("INSERT INTO studio_jobs(project_id,status,stage,updated) VALUES(?,'blocked','human_review',?)", q.id, now).Error
 		}
 		return tx.Exec("INSERT INTO studio_jobs(project_id,status,stage,updated) VALUES(?,'queued','queued',?)", q.id, now).Error
 	}))
@@ -253,6 +267,9 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 	if req.Kind == "render" && (!digestRE.MatchString(req.RuleSHA256) || !digestRE.MatchString(req.SkillSHA256)) {
 		return s.stop(id, "blocked", "template_unavailable")
 	}
+	if err := s.db.QueryRowContext(ctx, `SELECT json_group_array(json_object('ms',ms,'end_ms',end_ms,'category',category,'note',note)) FROM studio_notes n JOIN studio_reviews a USING(project_id) WHERE a.revision=?`, id).Scan(&req.HumanNotes); err != nil {
+		return s.stop(id, "blocked", "storage_unavailable")
+	}
 	result, err := s.engine.Run(ctx, req, func(stage string) error {
 		switch stage {
 		case "inspect", "analyze", "verify_template", "transcribe", "direct", "design", "assets", "render", "verify":
@@ -298,6 +315,7 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 		return s.stop(id, "blocked", "template_unavailable")
 	}
 	var bytes int64
+	var filmDuration int64
 	var summaryJSON []byte
 	target := "ready"
 	if req.Kind == "learn" {
@@ -310,6 +328,10 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 		}
 	}
 	if req.Kind == "render" {
+		var unchanged bool
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM studio_reviews WHERE revision=? AND digest=?)", id, result.FinalSHA256).Scan(&unchanged); err != nil || unchanged {
+			return s.stop(id, "blocked", "unchanged_revision")
+		}
 		if result.RuleSHA256 != req.RuleSHA256 || result.SkillSHA256 != req.SkillSHA256 {
 			return s.stop(id, "blocked", "template_changed")
 		}
@@ -321,6 +343,11 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 			return s.stop(id, "blocked", "quality_not_accepted")
 		}
 		file.Close()
+		info, err := probe(ctx, file.Name())
+		if err != nil {
+			return s.stop(id, "blocked", "quality_not_accepted")
+		}
+		filmDuration = info.duration
 		bytes = n
 		target = "completed"
 	}
@@ -345,6 +372,9 @@ func (s *studio) run(ctx context.Context, id string) (string, error) {
 		}
 	} else {
 		_, e = tx.ExecContext(ctx, "INSERT INTO studio_deliveries VALUES(?,?,?,?)", id, result.FinalSHA256, bytes, now)
+		if e == nil {
+			_, e = tx.ExecContext(ctx, "INSERT INTO studio_reviews(project_id,digest,duration) VALUES(?,?,?)", id, result.FinalSHA256, filmDuration)
+		}
 		if e == nil {
 			_, e = tx.ExecContext(ctx, "INSERT INTO studio_playback_approvals VALUES(?,?,?)", id, result.Playback.SHA256, result.Playback.Size)
 		}

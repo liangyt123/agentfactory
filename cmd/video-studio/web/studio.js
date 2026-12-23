@@ -18,6 +18,7 @@ const stageNames = {
   render:"合成视频",verify:"检查成片",done:"完成"
 };
 const reasons = {
+  unchanged_revision:"返工结果与退回版本完全相同，已拦截，请检查导演决策。",
   same_reference:"口播原片与参考视频是同一份文件，请选择未剪辑的原片。",
   invalid_job:"任务信息不完整，请重新选择文件和模板。",
   engine_unavailable:"制作服务尚未配置完整，暂时无法处理。请联系工作区管理员。",
@@ -50,7 +51,7 @@ const reasons = {
   network:"连接中断，请稍后重试。重复提交同一请求不会重复制作。"
 };
 const message = code => reasons[code] || "工作区暂不可用，请稍后再试。";
-const statusName = p => ({blocked:"需处理",failed:"未完成",ready:"已就绪",completed:"已完成"})[p.status] || stageNames[p.stage] || "处理中";
+const statusName = p => ({pending:"待审片",accepted:"人工已通过",returned:"已退回"})[p.review] || ({blocked:"需处理",failed:"未完成",ready:"已就绪",completed:"已完成"})[p.status] || stageNames[p.stage] || "处理中";
 const active = p => ["queued","running"].includes(p.status);
 const status = p => el("span","status "+(active(p)?"active":p.reason?"bad":"good"),statusName(p));
 const project = id => state.find(p => p.id === id);
@@ -167,17 +168,20 @@ function filmRow(p) {
   const row=el("article","item"),meta=el("div"),right=el("div","row-end");
   const t=template(p.selection);
   if(t) row.append(cover(t));
-  meta.append(el("strong","",p.name),el("small","",(t?.name||"剪辑模板")+" · "+date(p.created)));
-  right.append(status(p),button(p.status==="completed"?"查看成片":"查看进度","quiet",()=>details(p.id)));
+  meta.append(el("strong","",p.name),el("small","",(t?.name||(p.selection==="manual"?"导入预览":"剪辑模板"))+" · "+date(p.created)));
+  right.append(status(p),button(p.review==="pending"?"开始审片":p.review?"查看审片":p.status==="completed"?"查看成片":"查看进度","quiet",()=>details(p.id)));
   row.append(meta,right);return row;
 }
 function draw() {
   const templates=state.filter(p=>p.kind==="learn");
   const films=state.filter(p=>p.kind==="render");
-  const n=films.filter(active).length;
+  const waiting=films.filter(p=>p.review==="pending");
+  const filtered=$("pending").getAttribute("aria-pressed")==="true";
+  put("pending",(filtered?"显示全部":"只看待审")+" · "+waiting.length);
+  const n=films.filter(p=>active(p)||p.review==="pending").length;
   show($("count"),n>0);put("count",n);
   $("library").replaceChildren(...(templates.length?templates.map(tile):[empty(true)]));
-  $("films").replaceChildren(...(films.length?films.map(filmRow):[empty(false)]));
+  $("films").replaceChildren(...(filtered?(waiting.length?waiting.map(filmRow):[el("p","","暂无待审片")]):films.length?films.map(filmRow):[empty(false)]));
   $("recent").replaceChildren(...films.slice(0,3).map(filmRow));
   show(document.querySelector(".recent"),films.length>0);
   sync();
@@ -213,7 +217,10 @@ async function details(id) {
   if(p.reason)body.append(el("p","notice",message(p.reason)));
   if(p.kind==="learn" && p.status==="ready")body.append(templateCapabilities(p,true));
   if(p.status==="ready")body.append(button("使用此模板","primary",()=>{$("detail").close();select(p);}));
-  if(p.status==="completed" && p.bytes>0){
+  if(p.review){
+    steps.remove();reviewPanel(p,body);
+  }
+  if(p.status==="completed" && p.bytes>0 && !p.review){
     const video=el("video");video.controls=true;video.playsInline=true;video.preload="metadata";video.src=src(p,"film");
     video.addEventListener("error",()=>body.append(el("p","notice","成片暂时无法读取，请联系管理员核验存储。")),{once:true});
     const link=el("a","primary","下载成片 · "+fileSize(p.bytes));link.href=src(p,"film?download=1");link.download="";
@@ -324,3 +331,90 @@ $("learn-form").onsubmit=e=>{e.preventDefault();launch(true);};
 $("produce").onclick=()=>launch(false);
 window.addEventListener("beforeunload",e=>{if(uploading){e.preventDefault();e.returnValue=true;}});
 page();refresh();
+
+$("pending").onclick=()=>{
+  $("pending").setAttribute("aria-pressed",String($("pending").getAttribute("aria-pressed")!=="true"));draw();
+};
+$("add-preview").onclick=()=>$("preview-file").click();
+$("preview-file").onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  e.target.value="";$("add-preview").disabled=true;
+  try{
+    const id=await send("preview",file,file.name.slice(0,60),key(),"",v=>put("preview-state","导入待审片 "+v+"%"));
+    put("preview-state","已导入，仅用于人工审片。");await refresh();await details(id);
+  }catch(err){put("preview-state",message(err.message));}
+  finally{$("add-preview").disabled=false;}
+};
+async function reviewPanel(p,body){
+  const box=el("section","review-panel"),video=el("video"),notice=el("p","review-message");
+  const manual=p.selection==="manual";
+  video.controls=true;video.playsInline=true;video.preload="metadata";video.src=src(p,"preview");
+  video.onerror=()=>notice.textContent="视频读取失败，请检查文件或浏览器格式支持。";
+  box.append(video,notice);body.append(box);
+  const url=src(p,"review");
+  const stamp=ms=>clock(ms)+"."+String(ms%1000).padStart(3,"0");
+  if(manual)box.append(el("small","","独立导入的预览片没有原口播和模板绑定。退回会记录修改意见，不会自动重剪或正式发布。"));
+  const list=el("div","review-notes");box.append(list);
+  let data,busy=false;
+  async function load(){
+    const res=await fetch(url);if(!res.ok)throw Error();
+    data=await res.json();list.replaceChildren();
+    for(const n of data.notes){
+      const label=stamp(n.ms)+(n.end_ms?" – "+stamp(n.end_ms):"")+" · "+n.category+"　"+n.note;
+      list.append(button(label,"quiet",()=>{video.pause();video.currentTime=n.ms/1000;}));
+    }
+  }
+  try{await load();}catch{notice.textContent="批注读取失败，请重新打开。";return;}
+  if(data.verdict!=="pending"){
+    if(data.revision)box.append(button("查看返工进度","quiet",()=>details(data.revision)));
+    if(!manual&&data.verdict==="accepted"){
+      const a=el("a","primary","下载成片 · "+fileSize(p.bytes));a.href=src(p,"film?download=1");a.download="";box.append(a);
+    }
+    return;
+  }
+  const fields=el("div","review-fields");
+  function number(title){
+    const l=el("label","",title),i=el("input");i.type="number";i.min="0";i.step="0.001";
+    l.append(i);fields.append(l);return i;
+  }
+  const from=number("起点（秒）"),to=number("终点（可选）");
+  from.value="0";
+  for(const [input,text] of [[from,"标记起点"],[to,"标记终点"]]){
+    fields.append(button(text,"quiet",()=>{video.pause();input.value=video.currentTime.toFixed(3);if(input===from)to.value="";}));
+  }
+  const cat=el("select"),note=el("textarea");
+  cat.setAttribute("aria-label","问题分类");
+  for(const k of ["画面","字幕","节奏","声音","母版","其他"])cat.append(el("option","",k));
+  note.maxLength=500;note.placeholder="描述你看到或听到的问题";note.onfocus=()=>video.pause();
+  async function post(action,extra){
+    if(busy)return;
+    busy=true;notice.textContent="";
+    try{
+      const res=await fetch(url,{method:"POST",headers:{"X-Studio-Request":"1","Content-Type":"application/json"},
+        body:JSON.stringify({action,digest:data.digest,count:data.notes.length,...extra})});
+      if(!res.ok)throw Error();
+      if(action==="note"){await load();note.value="";notice.textContent="已保存批注，点击批注可回到对应画面。";}
+      else {video.pause();await refresh();}
+    }catch{notice.textContent="提交失败，请检查时间、重复批注或重新打开最新版本。";}
+    finally{busy=false;}
+  }
+  box.append(fields,cat,note,button("保存批注","quiet",()=>{
+    if(!note.value.trim()||!from.value||+from.value<0||(to.value&&+to.value<=+from.value)){
+      notice.textContent="请填写批注，终点须晚于起点。";return;
+    }
+    post("note",{ms:Math.round(+from.value*1000),end_ms:Math.round(+to.value*1000),category:cat.value,note:note.value});
+  }));
+  function check(text){
+    const l=el("label"),i=el("input");i.type="checkbox";l.append(i,document.createTextNode(text));box.append(l);return i;
+  }
+  const template=check("我已对照母版，确认风格和构图通过"),viewer=check("我已完整观看，确认音画和叙事连贯");
+  const actions=el("div","actions");
+  actions.append(button(manual?"退回并记录":"打回重做","quiet",()=>{
+    if(note.value.trim()||!data.notes.length){notice.textContent="请先保存具体的修改意见。";return;}
+    if(confirm(manual?"确认退回并保留批注？":"按批注新建返工任务，保留原版本？"))post("return",{});
+  }),button("确认通过","primary",()=>{
+    if(note.value.trim()||!template.checked||!viewer.checked){notice.textContent="请先保存批注并完成两项人工审核。";return;}
+    if(confirm("确认本版本已通过人工审核？"))post("accept",{template:true,viewer:true});
+  }));
+  box.append(actions);
+}
