@@ -14,6 +14,11 @@ def produce(host, start, decide=None, *, resume=None):
         decide = CommandReviewer(**host.model_review).preflight()
     job = (host.resume_candidate(start, **resume) if resume is not None
            else host.call("video_start", start)["job_id"])
+    return drive(host, start, decide, job)
+
+
+def drive(host, start, decide, job):
+    """Continue an existing authorized job without starting another render."""
     bound = {"job_id": job}
     previous = set()
     feedback = []

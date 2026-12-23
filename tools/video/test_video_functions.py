@@ -81,7 +81,7 @@ class HostTest(unittest.TestCase):
 
     def test_wire(self):
         for style in ["chat", "responses"]:
-            self.assertEqual(len(tools(style)), 6)
+            self.assertEqual(len(tools(style)), 7)
             fn = dict(name="video_evidence", arguments=json.dumps(self.args))
             call = (
                 dict(id="a", function=fn)
@@ -109,6 +109,20 @@ class HostTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.host.call("video_result", self.j)
         jid = self.j["job_id"]
+        state = self.host.call("video_next", dict(self.j, wait_seconds=0))
+        self.assertEqual(state["next_tool"], "video_final_review")
+        self.assertEqual(self.host.call(state["next_tool"], self.j)["status"], "blocked")
+        with patch("model_review.CommandReviewer") as reviewer, patch("produce_auto.drive") as drive:
+            self.host.model_review = {"command": ["/fixture"]}
+            drive.return_value = {"artifact_id": "repaired"}
+            self.assertEqual(self.host.call(state["next_tool"], self.j)["job_id"], "repaired")
+            reviewer.return_value.preflight.assert_called_once()
+            self.assertEqual(drive.call_args.args[-1], jid)
+            self.host.model_review = None
+            self.host.host_decide = Mock()
+            self.host.call(state["next_tool"], self.j)
+            self.assertIs(drive.call_args.args[2], self.host.host_decide)
+            self.host.host_decide = None
         (self.root / "result.json").write_text("{}")
         with patch("release_verified.check_candidate"), patch("audience.assess") as assess:
             with self.assertRaises(RuntimeError):

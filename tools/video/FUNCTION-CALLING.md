@@ -150,3 +150,7 @@ result = produce(host, start, decide, resume={"job_id": jid, "sha256": movie_pin
 ```
 
 新进程会复核候选视频、五批或其他数量的全部视觉回执、原片、稿件和模板绑定。仅恢复 candidate 状态，不接管未完成的渲染进程。终审进度写入原任务 run/review-state.sqlite，保留独立的母版和观众请求。每个完成的角色单独提交，重试先校验原回执。未完成的请求保持原 nonce 以便宿主去重。当前角色中途断开时需重审该角色，不跳过任何时段。旧版无进度库时从首项终审开始。只有两项均验证成功才允许正式导出。进度库和审核材料应置于可信私有目录。进程退出后需要宿主再次调用，不会自行唤醒。
+
+### 通过工具继续终审
+
+当 video_next 返回 candidate，按 next_tool 调用 video_final_review，仅传 job_id。可信 Python 宿主可注入 host_decide，契约与 produce 的 decide 相同，每个终审角色须单独开启上下文并连续播放请求中的完整音视频。也可使用已有 model_review 命令。禁止由模型指定命令、文件或代填结论。缺少能力时保持 blocked，等待宿主恢复，避免循环重试。退回后复用生产修订流程，completed 时用响应中的最新 job_id 调用 video_result，导出仍须 export_verified。
