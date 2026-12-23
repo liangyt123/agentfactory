@@ -438,7 +438,22 @@ def condition_voice(voice, cuts, repairs):
         offset = ms * 48
         if type(ms) is not int or offset < 2400 or offset + 2400 >= len(voice):
             raise ValueError("invalid speech cue")
-        if kind in ("level_up","level_down"):
+        if kind in ("contrast","linked"):
+            l,r = next(((a,b) for a,b in cuts if round(a*1000/30)==ms), (0,0))
+            if not 0<r-l<=6 or l<4 or r*1600+480>len(voice) or np.max(abs(voice[l*1600:r*1600]))>=.01:
+                raise ValueError("unverified narration pause")
+            if kind=="contrast":
+                tail = voice[l*1600-6240:l*1600]
+                if np.max(abs(tail))<.055:
+                    tail *= np.interp(np.arange(len(tail)),[0,1680,6239],[1,.15,.15])
+            else:
+                tail = voice[l*1600-1600:l*1600]
+                head = voice[r*1600:r*1600+480]
+                if max(np.max(abs(tail)),np.max(abs(head)))<.012:
+                    tail[:480] *= np.linspace(1,0,480)
+                    tail[480:] = 0
+                    head *= np.linspace(0,1,480)
+        elif kind in ("level_up","level_down"):
             region = voice[offset-960:offset+8640]
             if len(region)!=9600 or not np.isfinite(region).all():
                 raise ValueError("invalid level window")
@@ -482,6 +497,13 @@ def condition_voice(voice, cuts, repairs):
     return voice
 
 
+def narration_pauses(cuts, repairs):
+    for kind,ms in repairs or ():
+        if kind in ("contrast","linked"):
+            a = next(l for l,r in cuts if round(l*1000/30)==ms)
+            yield kind, a-sum(r-l for l,r in cuts if r<=a)
+
+
 def mix_inputs(source, stem, first, root, cuts, bed, repairs=()):
     voice = condition_voice(pcm(source).copy(), cuts, repairs)
     for l, r in reversed(cuts):
@@ -504,6 +526,12 @@ def mix_inputs(source, stem, first, root, cuts, bed, repairs=()):
         for offset in range(0, len(bed), 480000):
             chunk = bed[offset : offset + 480000]
             chunk *= np.interp(np.arange(offset, offset + len(chunk)), ticks, gains)
+        for mode,frame in narration_pauses(cuts,repairs):
+            begin = max(0,frame*1600-28800)
+            part = bed[begin:frame*1600+43200]
+            knots,depth = (([-.45,-.06,.48,.9],.43) if mode=="contrast"
+                           else ([-.47,-.13,.31,.71],.20))
+            part *= np.interp((np.arange(len(part))+begin-frame*1600)/48000,knots,[1,depth,depth,1])
         del block
     voice = voice[first * 1600 : first * 1600 + len(stem)]
     if abs(len(voice) - len(stem)) > 1600:
@@ -1084,6 +1112,9 @@ def main(stage, project, pin, source, directory, start):
         if cues:
             raise ValueError("choose either auto or explicit effects")
         cues = plan_effects(frames)
+        pauses = list(narration_pauses(cuts,p.get("speech_repairs")))
+        cues = [(i,k,max(-42,d-7) if k=="hit" and any(abs(i-f)<=90 for _,f in pauses) else d,pitch)
+                for i,k,d,pitch in cues]
         if stage == "validate":
             (root / "effects.json").write_text(json.dumps(cues, indent=2))
     if not cues and p.get("audio_mode") != "voice_only":

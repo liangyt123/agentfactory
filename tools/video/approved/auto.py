@@ -1195,6 +1195,10 @@ def speech_plan(info, events, pickups, trims, audio):
         ) or np.max(abs(audio[a*1600:b*1600])) >= .01:
             raise ValueError("unsafe feedback trim")
         result.append([a,b])
+    for mode,a in plan.get("narration_pauses",[]):
+        if mode not in ("contrast","linked") or not any(a==l for l,r in plan["quiet_trims"]):
+            raise ValueError("missing reviewed pause")
+        cues.append([mode,round(a*1000/30)])
     return cues, sorted(result)
 
 

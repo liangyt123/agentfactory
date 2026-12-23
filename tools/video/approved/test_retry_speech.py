@@ -30,3 +30,21 @@ class SpeechRetry(unittest.TestCase):
         cues,_ = retry_speech([1000],[],[],self.voice)
         self.assertEqual(cues,[["level_up",1100]])
         self.assertLessEqual(np.max(abs(condition_voice(self.voice,[],cues))),.960001)
+
+    def test_preview_pause_mapping(self):
+        from render import narration_pauses
+        cuts = [(6,9),(30,34),(45,50)]
+        modes = [["contrast",1000],["linked",1500]]
+        self.assertEqual(list(narration_pauses(cuts,modes)),[("contrast",27),("linked",38)])
+        self.voice[:] = .003
+        out = condition_voice(self.voice,cuts,modes)
+        self.assertEqual(len(out),len(self.voice))
+        self.assertEqual(out[71999],0)
+        self.assertLess(out[47999],.001)
+        np.testing.assert_array_equal(out[80480:],self.voice[80480:])
+
+    def test_pause_must_be_verified(self):
+        with self.assertRaises(ValueError):
+            condition_voice(self.voice,[],[["linked",1000]])
+        with self.assertRaises(ValueError):
+            condition_voice(self.voice,[(30,36)],[["contrast",1000]])
