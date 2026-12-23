@@ -1141,6 +1141,35 @@ def edge_plan(events, cuts, audio, exclude=()):
     return cues
 
 
+def retry_speech(points, trims, repairs, audio, protected=()):
+    """Restore nearby room tone and balance clear level steps across a pause."""
+    def safe(ms):
+        return not protected or ms < protected[0]-400 or ms > protected[1]+400
+    points = sorted(set(t for t in points if safe(t)))
+    kept = [[a,b] for a,b in trims if not any(a*1000-2400 <= t*30 <= b*1000+2400 for t in points)]
+    result = [r for r in repairs if r[0] != "join" or
+              not any(round(b*1000/30)==r[1] for a,b in trims if [a,b] not in kept)]
+    for t in points:
+        if t < 400 or (t+400)*48 >= len(audio):
+            continue
+        chunk = audio[(t-400)*48:(t+400)*48].reshape(-1,240)
+        power = np.mean(chunk**2,axis=1)
+        gaps = np.flatnonzero(np.diff(np.r_[False,power<.009**2,False].astype(int))).reshape(-1,2)
+        near = [(max(a-80,80-b,0),a,b) for a,b in gaps if b-a>=16 and a>=24 and b<=136]
+        if not near:
+            continue
+        distance,a,b = min(near)
+        if distance>16:
+            continue
+        left,right = [np.mean(np.sort(v)[-12:]) for v in (power[a-24:a],power[b:b+24])]
+        if min(left,right)<.018**2 or max(left,right)<1.8*min(left,right):
+            continue
+        ms = int(t+(b-80)*5)
+        if not any(k.startswith("level_") and abs(ms-u)<250 for k,u in result):
+            result.append(["level_up" if left>right else "level_down",ms])
+    return result,kept
+
+
 def speech_plan(info, events, pickups, trims, audio):
     """Optional reviewed source-clock feedback, bound to this exact recording."""
     path = os.getenv("AF_SPEECH_PLAN")
@@ -1318,6 +1347,12 @@ def direct():
             if type(t) is not int or not 0 <= t*30 < info["frames"]*1000:
                 raise ValueError("invalid speech recheck")
             analysis["speech_events"].append(dict(ms=t, kind="previous_rejection"))
+        if not os.getenv("AF_SPEECH_PLAN"):
+            protected = read("voice-review.json")["target_ms"] if info.get("voice_pickup") else ()
+            before_retry = list(trims)
+            repairs,trims = retry_speech(retry["points"],trims,repairs,audio,protected)
+            analysis["restored_pauses"] = [c for c in before_retry if c not in trims]
+            analysis["speech_repairs"] = repairs
     bridges = bridge_plan(jumps, caps, scenes, asr["words"], audio, trims)
     for bridge in bridges:
         if bridge["question"]:

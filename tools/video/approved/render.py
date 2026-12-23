@@ -438,7 +438,18 @@ def condition_voice(voice, cuts, repairs):
         offset = ms * 48
         if type(ms) is not int or offset < 2400 or offset + 2400 >= len(voice):
             raise ValueError("invalid speech cue")
-        if kind == "join":
+        if kind in ("level_up","level_down"):
+            region = voice[offset-960:offset+8640]
+            if len(region)!=9600 or not np.isfinite(region).all():
+                raise ValueError("invalid level window")
+            db = 1.8 if kind=="level_up" else -1.8
+            if db>0:
+                db = min(db, max(0.,20*np.log10(.96/max(float(np.max(abs(region))),1e-8))))
+            envelope = np.ones(9600)
+            envelope[:960] = np.sin(np.linspace(0,np.pi/2,960))**2
+            envelope[-4800:] = np.cos(np.linspace(0,np.pi/2,4800))**2
+            region *= 10**(db*envelope/20)
+        elif kind == "join":
             # Use adjacent room tone only for a reviewed fragment before the
             # onset. Keep the transient and the remainder at the original time.
             left, right = next(((a, b) for a, b in cuts if round(b * 1000 / 30) == ms),
