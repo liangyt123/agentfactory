@@ -393,6 +393,9 @@ def compose_story(caps, base, cuts, assets, portrait, policy, n, rule, facts=())
         )
 
     def label(t):
+        for phrase in sorted(policy.get("protected_phrases", []), key=len, reverse=True):
+            if phrase in t and 2 <= len(phrase) <= 10:
+                return phrase
         result = focus(clean(t))
         return result if len(result) > 1 else ""
 

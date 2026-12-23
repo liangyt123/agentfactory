@@ -51,3 +51,15 @@ class Semantics(unittest.TestCase):
         self.assertEqual(failures(), [])
         img[:] = img[:, :, ::-1].copy()
         self.assertEqual(failures(), [(0, "theme")])
+
+
+class ProtectedPhrases(unittest.TestCase):
+    def test_domain_terms_remain_intact(self):
+        from pathlib import Path
+        import json
+        terms = json.loads(Path(__file__).with_name("narrative.yaml").read_text())["protected_phrases"]
+        text = "智能吊挂系统载着半成品衣片有序流转"
+        cues = semantic.clauses(text, [(5*i, 5*i+5) for i in range(len(text))],
+                                5*len(text),terms)
+        self.assertEqual("".join(c[2] for c in cues),text)
+        self.assertTrue(any("半成品衣片" in c[2] for c in cues))

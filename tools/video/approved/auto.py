@@ -1120,6 +1120,7 @@ def direct():
             )
         write("checked-asr.json", asr)
     policy = load_policy(out)
+    vocabulary = list(dict.fromkeys(policy.get("protected_phrases", []) + vocabulary))
     assets, rejected = screen_assets(assets, policy)
     facts = script_record["result"].get("facts", []) if checked else []
     if checked and info["frames"] >= policy["quality"]["long_frames"] and not facts:

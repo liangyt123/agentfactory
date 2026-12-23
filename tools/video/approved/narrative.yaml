@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "protected_phrases": ["半成品衣片", "垃圾进，垃圾出", "垃圾进垃圾出"],
   "min_repeat_chars": 6,
   "restart_shared_edges": 2,
   "restart_similarity": 0.68,
