@@ -428,8 +428,47 @@ def guard_splices(voice, cuts):
                 raise ValueError(f"unsafe retained speech at source frame {edge}, review cut {left}:{right}")
 
 
-def mix_inputs(source, stem, first, root, cuts, bed):
-    voice = pcm(source).copy()
+def condition_voice(voice, cuts, repairs):
+    """Apply reviewed, source-clock envelopes before mixing. Never shift sync."""
+    if not repairs:
+        return voice
+    voice = voice.copy()
+    for repair in repairs:
+        kind, ms = repair
+        offset = ms * 48
+        if type(ms) is not int or offset < 2400 or offset + 2400 >= len(voice):
+            raise ValueError("invalid speech cue")
+        if kind == "join":
+            # Use adjacent room tone only for a reviewed fragment before the
+            # onset. Keep the transient and the remainder at the original time.
+            left, right = next(((a, b) for a, b in cuts if round(b * 1000 / 30) == ms),
+                               (None, None))
+            if left is None or left < 2:
+                raise ValueError("speech cue outside cut")
+            offset = right * 1600
+            bed = voice[left * 1600 - 960:left * 1600]
+            region = voice[offset:offset+960]
+            if np.max(abs(bed)) >= .01 or not np.isfinite(region).all():
+                raise ValueError("missing clean room tone")
+            energy = np.convolve(region**2, np.ones(96)/96, mode="valid")
+            start = int(np.argmin(energy[:385]))
+            if energy[start] > .01**2:
+                raise ValueError("no safe subframe boundary")
+            fade = np.sin(np.clip((np.arange(960)-start)/480, 0, 1)*np.pi/2)**2
+            region[:] = bed * (1-fade) + region * fade
+        elif kind in ("onset", "tail"):
+            side = voice[offset:offset+1200] if kind == "onset" else voice[offset-1200:offset][::-1]
+            quiet = voice[offset-960:offset] if kind == "onset" else voice[offset:offset+960]
+            if np.mean(quiet**2) > .006**2 or np.mean(side[:240]**2) < .02**2:
+                raise ValueError("unconfirmed speech edge")
+            side *= .35 + .65 * np.sin(np.linspace(0, np.pi/2, len(side)))**2
+        else:
+            raise ValueError("unknown speech repair")
+    return voice
+
+
+def mix_inputs(source, stem, first, root, cuts, bed, repairs=()):
+    voice = condition_voice(pcm(source).copy(), cuts, repairs)
     for l, r in reversed(cuts):
         if 0 < l < r < len(voice) // 1600:
             voice[l * 1600 - 240 : l * 1600] *= np.linspace(1, 0, 240)
@@ -742,8 +781,8 @@ def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
         del original[a:b]
     previous = json.loads(source.read_bytes())
     personalize(previous)
-    if {k: v for k, v in previous.items() if k not in ("frames", "reviewed_retakes")} != {
-        k: v for k, v in project.items() if k not in ("frames", "reviewed_retakes")
+    if {k: v for k, v in previous.items() if k not in ("frames", "reviewed_retakes", "silence_cuts", "speech_repairs")} != {
+        k: v for k, v in project.items() if k not in ("frames", "reviewed_retakes", "silence_cuts", "speech_repairs")
     } or len(previous["frames"]) != len(project["frames"]):
         raise ValueError("incompatible cached project")
     before = [previous["frames"][i] for i in original]
@@ -984,7 +1023,7 @@ def main(stage, project, pin, source, directory, start):
             raise ValueError("missing quiet ending")
         cuts.append((end, len(frames)))
     if cuts and p.get("audio_mode") == "auto":
-        guard_splices(pcm(source), cuts)
+        guard_splices(condition_voice(pcm(source), cuts, p.get("speech_repairs")), cuts)
     indices = list(range(len(frames)))
     for l, r in reversed(cuts):
         del indices[l:r]
@@ -1037,7 +1076,7 @@ def main(stage, project, pin, source, directory, start):
         )
         if cues or music:
             inputs = mix_inputs(
-                source, stem, first, root, cuts, score(len(frames)) if music else None
+                source, stem, first, root, cuts, score(len(frames)) if music else None, p.get("speech_repairs")
             )
         if not sample:
             prior = root / "pass-0"

@@ -1109,6 +1109,33 @@ if "media_profile" not in globals():
     from media_plan import media_profile, compose_media, media_distribution, allocate_media, chapter_coverage
 
 
+def speech_plan(info, events, pickups, trims, audio):
+    """Optional reviewed source-clock feedback, bound to this exact recording."""
+    path = os.getenv("AF_SPEECH_PLAN")
+    if not path:
+        return [], trims
+    data = Path(path).read_bytes()
+    if hashlib.sha256(data).hexdigest() != os.environ.get("AF_SPEECH_PIN"):
+        raise ValueError("unbound speech feedback")
+    plan = json.loads(data)
+    if plan["source"] != info["source"] or not plan["reason"].strip():
+        raise ValueError("stale speech feedback")
+    permitted = {("join", round(b*1000/30)) for a,b in pickups}
+    permitted.update((e["kind"][6:], e["ms"]) for e in events
+                     if e["kind"] in ("check_onset", "check_tail"))
+    cues = plan["repairs"]
+    if len(set(map(tuple, cues))) != len(cues) or not set(map(tuple, cues)) <= permitted:
+        raise ValueError("unverified speech location")
+    result = list(trims)
+    for a,b in plan["quiet_trims"]:
+        if not (0 < a < b < info["frames"] and b-a <= 6) or any(
+            l < b and r > a for l,r in pickups + result
+        ) or np.max(abs(audio[a*1600:b*1600])) >= .01:
+            raise ValueError("unsafe feedback trim")
+        result.append([a,b])
+    return cues, sorted(result)
+
+
 def direct():
     global cam, detector, camera_zoom
     info = read("input.json")
@@ -1247,6 +1274,8 @@ def direct():
         asr["words"], len(frames), np.pad(audio, (0, max(0, need - len(audio))))
     )
     trims = [[a, b] for a, b in trims if not any(a < e and b > l for l, e in pickups)]
+    repairs, trims = speech_plan(info, read("source-voice.json")["events"], pickups, trims, audio)
+    analysis["speech_repairs"] = repairs
     bridges = bridge_plan(jumps, caps, scenes, asr["words"], audio, trims)
     for bridge in bridges:
         if bridge["question"]:
@@ -1267,6 +1296,7 @@ def direct():
         reviewed_retakes=pickups,
         master=info.get("master"),
         silence_cuts=trims,
+        speech_repairs=repairs,
         retained_frames=analysis.get("retained_frames", len(frames)),
         version=1,
         source=info["source"],
