@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from auto import bridge_plan, bridge_frames, draw
+from auto import align_card_returns, bridge_plan, bridge_frames, draw
 from aesthetic import collect
 from unittest.mock import patch
 from pathlib import Path
@@ -8,6 +8,20 @@ import tempfile, json
 
 
 class TransitionTests(unittest.TestCase):
+    def test_return_masks_only_one_nearby_cut(self):
+        for jumps, cuts, next_start, expected in [
+            ([52], [], 100, 52), ([56], [], 100, 40),
+            ([40], [], 100, 40), ([47, 53], [], 100, 40),
+            ([52], [[45, 59]], 100, 40), ([52], [], 60, 40),
+            ([52, 65], [], 100, 40), ([], [], 100, 40),
+        ]:
+            card = dict(start=0, end=40, role="sequence")
+            scenes = [card, dict(start=next_start, end=120, role="chapter")]
+            caps = [[40, 100, "next"]]
+            align_card_returns(scenes, caps, [[j, 13] for j in jumps], cuts)
+            self.assertEqual(card["end"], expected)
+            self.assertEqual(caps[0][0], 40)
+
     def setUp(self):
         self.caps = [[0, 41, "严重紧缺"], [58, 128, "那这些订单去哪里了呢?"]]
         self.scene = dict(start=58, end=128, role="question", text="订单去哪里")

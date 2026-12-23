@@ -943,6 +943,30 @@ def source_jumps(path, count):
     return jumps
 
 
+def align_card_returns(scenes, captions, jumps, cuts):
+    """Hide a nearby source edit behind the cut from a live inset to full frame."""
+    changed = []
+    for scene in scenes:
+        if scene["role"] != "sequence" or scene.get("motion"):
+            continue
+        end = scene["end"]
+        # Never stretch across a second cue or expose a very short solo shot.
+        limit = next((b for a, b, _ in captions if a == end), end)
+        limit = min(limit, min((s["start"] for s in scenes if s["start"] >= end),
+                               default=limit))
+        nearby = [i for i, _ in jumps if end <= i <= end + 15]
+        if len(nearby) != 1 or nearby[0] == end:
+            continue
+        seam = nearby[0]
+        if seam + 15 > limit or any(a < seam + 15 and b > end for a, b in cuts):
+            continue
+        if any(seam < i < seam + 15 for i, _ in jumps):
+            continue
+        scene["end"] = seam
+        changed.append([end, seam])
+    return changed
+
+
 def bridge_plan(jumps, caps, scenes, words, samples, trims):
     bridges = []
     for left, right in zip(caps, caps[1:]):
@@ -1165,6 +1189,8 @@ def direct():
     )
     header = program_header(profiles, user, caps)
     join_number_panels(scenes)
+    jumps = source_jumps(video, info["frames"])
+    analysis["aligned_card_returns"] = align_card_returns(scenes, caps, jumps, pickups)
     images, credits = stage_images(scenes, assets)
     colors = rule["style_package"]["scene_colors"]
     frames = []
@@ -1200,7 +1226,6 @@ def direct():
         asr["words"], len(frames), np.pad(audio, (0, max(0, need - len(audio))))
     )
     trims = [[a, b] for a, b in trims if not any(a < e and b > l for l, e in pickups)]
-    jumps = source_jumps(video, len(frames))
     bridges = bridge_plan(jumps, caps, scenes, asr["words"], audio, trims)
     for bridge in bridges:
         if bridge["question"]:
