@@ -153,9 +153,11 @@ class VideoFunctions:
         scripts=None,
         paired_sidecars=False,
         default_reference=None,
+        model_review=None,
     ):
         self.templates = templates or {}
         self.default_reference = default_reference or {}
+        self.model_review = model_review
         self.scripts = {
             k: Path(v).resolve(strict=True) for k, v in (scripts or {}).items()
         }

@@ -51,8 +51,8 @@ class TransitionTests(unittest.TestCase):
 
     @patch("aesthetic.cv.VideoCapture")
     def test_source_and_output_neighborhoods(self, cap):
-        cap.return_value.read.return_value = (True, np.zeros((90, 51, 3), np.uint8))
-        cap.return_value.grab.return_value = False
+        cap.return_value.retrieve.return_value = (True, np.zeros((90, 51, 3), np.uint8))
+        cap.return_value.grab.side_effect = [True] * 118 + [False]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "rule.json").write_text(
@@ -74,6 +74,8 @@ class TransitionTests(unittest.TestCase):
                 [[44, 54]],
             )
             report = json.loads((root / "visual.json").read_text())
+            self.assertEqual(cap.return_value.grab.call_count,119)
+            self.assertEqual(cap.return_value.retrieve.call_count,len(report["sampled"]))
             self.assertEqual(report["joins"], [[43, 54], [89, 90]])
             self.assertTrue(
                 set([*range(29, 44), *range(54, 70), *range(75, 106)])

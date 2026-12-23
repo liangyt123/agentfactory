@@ -110,14 +110,35 @@ func autoVideo(args []string) error {
 	var pin string
 	var round int
 	var verdict string
+	var decodePin string
 	err = videoStages(ctx, *release, []string{"prepare", "transcribe", "manuscript", "direct", "inspect", "repair", "recheck", "validate", "sample", "render", "verify", "decoded", "finish", "aesthetic", "revision", "reassessment", "deliver"}, func(ctx context.Context, stage string) error {
 		fmt.Fprintln(os.Stderr, "video-produce auto", stage)
 		run := func(worker string, a ...string) error {
+			fused := worker == approvedWorker && len(a) == 6 && a[0] == "verify" && a[5] == "-1"
+			if fused {
+				worker = strings.Split(visualReviewer, "if __name__")[0] + "\n" + worker
+			}
+			if worker == visualReviewer && a[0] == "decoded" {
+				if decodePin == "" {
+					return fmt.Errorf("missing current decode proof")
+				}
+				a = append(a, decodePin)
+			}
 			cmd := exec.CommandContext(ctx, "python3", append([]string{"-c", worker}, a...)...)
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
 			cmd.Env = append(os.Environ(), "AF_OVERLAY_POLICY="+videoingest.OverlayPolicyJSON(), "HF_HUB_OFFLINE=1", "AF_CHECKED_SCRIPT="+reviewPin, "AF_NARRATIVE_POLICY="+narrativePolicy)
-			return cmd.Run()
+			if err := cmd.Run(); err != nil {
+				return err
+			}
+			if fused {
+				b, err := os.ReadFile(path("decode-proof.json"))
+				if err != nil {
+					return err
+				}
+				decodePin = digest(b)
+			}
+			return nil
 		}
 		art := func(mode string) error { return run(aestheticWorker, mode, root, pin) }
 		judge := func() error {

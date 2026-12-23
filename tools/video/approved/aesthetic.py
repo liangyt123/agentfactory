@@ -167,11 +167,13 @@ def collect(root, movie, director, project, identity, cuts):
     stream = cv.VideoCapture(str(movie))
     tiles, sheets, sampled = [], [], []
     for idx, i in enumerate(ids):
-        ok, img = stream.read()
-        if not ok:
+        if not stream.grab():
             raise ValueError("short master")
         if i not in wanted:
             continue
+        ok, img = stream.retrieve()
+        if not ok:
+            raise ValueError("missing sampled frame")
         sampled.append(i)
         tile = cv.resize(img, (204, 360), interpolation=cv.INTER_AREA)
         cv.putText(tile, str(i), (4, 20), cv.FONT_HERSHEY_SIMPLEX, 0.52, (0, 0, 0), 4)
@@ -353,6 +355,7 @@ def main(mode, root, pin):
                 "verification.json",
                 "candidate.mp4",
                 "decoded.json",
+                "decode-proof.json",
                 "recheck.json",
                 "credits.txt",
                 "effects.json",

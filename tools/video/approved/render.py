@@ -1062,13 +1062,15 @@ def main(stage, project, pin, source, directory, start):
         if pipe.returncode:
             raise ValueError("encoder failed")
     elif stage == "verify":
+        fused = not sample and "inspect_video" in globals()
         probe = v.VideoCapture(str(movie))
         if (
             (probe.get(3), probe.get(4)) != (W, H)
-            or sum(1 for _ in iter(probe.grab, False)) != count
+            or (not fused and sum(1 for _ in iter(probe.grab, False)) != count)
             or probe.get(5) != 30
         ):
             raise ValueError("frame mismatch")
+        probe.release()
         if not cues and not music and not sample and audio(source) != audio(movie):
             raise ValueError("audio mismatch")
         report = dict(
@@ -1085,6 +1087,12 @@ def main(stage, project, pin, source, directory, start):
             peak=verify_mix(movie, stem, root) if cues or music else None,
             sha256=digest(movie),
         )
+        if fused:
+            decoded = inspect_video(movie, p, report)
+            if decoded["decoded"] != count or digest(movie) != report["sha256"]:
+                raise ValueError("frame count or stream changed")
+            with (root / "decode-proof.json").open("x") as f:
+                json.dump(dict(verification=report, report=decoded), f)
         (root / "verification.json").write_text(json.dumps(report, indent=2))
         movie.rename(root / ("sample.mp4" if sample else "candidate.mp4"))
         print(json.dumps(report))

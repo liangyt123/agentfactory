@@ -87,6 +87,17 @@ def brief_returns(flags, fps=30):
     ]
 
 
+def histogram_contrast(hist, size):
+    # Equivalent to linear percentiles on the full uint8 region.
+    cumulative = hist.cumsum()
+    def percentile(q):
+        pos = (size - 1) * (q / 100)
+        floor = int(pos)
+        a, b = cumulative.searchsorted([floor, floor+1], side="right")
+        return float(a + (pos-floor)*(b-a))
+    return percentile(99.8) - percentile(10)
+
+
 def inspect_video(path, project, receipt):
     cuts = receipt["cuts"]
     source_ids = [
@@ -109,7 +120,7 @@ def inspect_video(path, project, receipt):
         panels.append(panel(cv.resize(img, (68, 120), interpolation=cv.INTER_AREA)))
         gray = cv.cvtColor(img, cv.COLOR_BGR2GRAY)
         thumb = cv.resize(gray, (68, 120), interpolation=cv.INTER_AREA)
-        if gray.std() < 6:
+        if cv.meanStdDev(gray)[1][0, 0] < 6:
             bad.append((i, "blank"))
         freeze = (
             freeze + 1
@@ -124,8 +135,9 @@ def inspect_video(path, project, receipt):
         commands = project["frames"][j][0]
         if any(op == "caption" for op, a, k in commands):
             roi = gray[739:840, 24:-24]
-            light = int((roi > 195).sum())
-            contrast = float(np.percentile(roi, 99.8) - np.percentile(roi, 10))
+            hist = cv.calcHist([roi], [0], None, [256], [0, 256]).ravel().astype(np.int64)
+            light = int(hist[196:].sum())
+            contrast = histogram_contrast(hist, roi.size)
             visibility.append(contrast)
             if light < 20 or contrast < 65:
                 bad.append((i, "unreadable"))
@@ -153,13 +165,28 @@ def inspect_video(path, project, receipt):
 
 
 def main():
-    mode, folder, pin = sys.argv[1:]
+    mode, folder, pin = sys.argv[1:4]
     root = Path(folder)
     raw = (root / "project.json").read_bytes()
     if hashlib.sha256(raw).hexdigest() != pin:
         raise ValueError("unexpected render plan")
     p = json.loads(raw)
-    if mode == "inspect" or mode == "recheck":
+    if mode == "decoded" and len(sys.argv) == 5 and not (root / "decode-proof.json").is_file():
+        raise ValueError("missing decode proof")
+    if mode == "decoded" and (root / "decode-proof.json").exists():
+        proof = (root / "decode-proof.json").read_bytes()
+        if len(sys.argv) != 5 or hashlib.sha256(proof).hexdigest() != sys.argv[4]:
+            raise ValueError("unbound decode proof")
+        data = json.loads(proof)
+        receipt = json.loads((root / "verification.json").read_bytes())
+        with (root / "candidate.mp4").open("rb") as f:
+            movie_sha = hashlib.file_digest(f, "sha256").hexdigest()
+        report = data["report"]
+        if (receipt != data["verification"] or receipt["project"] != pin
+                or movie_sha != receipt["sha256"] or report["decoded"] != receipt["frames"]
+                or report["sampled"] != (receipt["frames"]+4)//5):
+            raise ValueError("changed decoded candidate")
+    elif mode == "inspect" or mode == "recheck":
         problems = scan(p)
         report = {"pin": pin, "ranges": problems}
     else:

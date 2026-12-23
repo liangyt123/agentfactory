@@ -122,3 +122,21 @@ reject 要提供具体带时间的 fixes。下一轮自动复用授权输入，�
 宿主私有目录内的 render-index.sqlite 按输入、二进制、模板、用户和任务参数定位历史渲染。复用前校验工程、图像、输入和候选摘要。兼容时仅重编码变化的关键帧区间，仍重新混音并验证完整输出。工程或剪点不兼容时全量渲染。摘要异常直接阻断。reference-features.sqlite 以母版摘要、FFmpeg 版本和分析版本索引时长、亮度和每秒变化。它只缓存技术分析，不代表评审通过。
 
 仅在所有缺陷都有受支持的局部修复时，终审可随 reject 提供 local_edits，每项含成片毫秒 ms 和 action。宿主反算剪点后的源帧，必须唯一匹配场景且动作在该场景的许可列表。仅支持 raise_face、lower_face、contrast、faster_entry。其他问题走完整编排反馈。新任务保留原始输入校验、逐批复审、整片视听及导出检查。
+
+### 无人值守的多模态审核
+
+在可信宿主私有配置中加入下列字段。命令必须是已授权、实际支持连续视听的推理程序。仓库不包含模型或账号凭证，配置路径仅为示例。
+
+```json
+{"model_review":{"command":["/opt/private/reviewer","--stdio"],"timeout":1800}}
+```
+
+用 Python 调用 `produce(host, {"upload_id":"clip"})`，或启动 `python produce_auto.py private.json '{"upload_id":"clip"}'`。配置了 model_review 时，命令行自动预检并调度全部审核，不从终端读取答案。保留显式 decide 回调用于已集成的宿主。低层 video_next 仍由上层 produce 驱动。每次请求使用隔离的进程，禁止从媒体选取命令、复用历史答案或将私有文件转发至未经授权的服务。
+
+每次 stdin 输入单个 JSON，stdout 仅返回单个 JSON。先处理 purpose 为 capabilities 的请求，返回相同 id、实际模型标识 model 和 capabilities 数组，必须包括 script、images、continuous_av 和 isolated_context。每次决策输入包含 id、model、purpose、prompt、images、files 和 fresh_context。返回同一 id、model 和符合原审核合约的 result。
+
+- 校稿直接处理 prompt。视觉批次按顺序读取每张图，并用 image_digests 返回各 data URL 原字符串的 UTF-8 SHA-256。
+- 终审通过 files 传入本地路径，仅由可信读取器打开。按角色隔离上下文，连续读取完整音视频，使用 prompt 内的合约作答。playback 按媒体名逐项提供 sha、video_ms、audio 和 continuous。后两项必须为真。读取器应从真实播放结果产生回执。不能播放时必须报错，不允许按请求字段伪造结果。回执用于核对一致性，不能证明模型判断正确。
+- 审核能力缺失、超时、错误模型、漏图、缺音频或旧回执一律阻止放行。正常退回继续使用原有修订和重审流程。
+
+自动生产在 verify 阶段一次解码完成帧计数、空白、冻结、短暂切回和字幕可读性检查。decoded 阶段核对本轮进程持有的证明摘要、工程、视频文件和检查覆盖率。生成审核图时仍顺序解析全部帧，仅把需要展示的帧转换成图片。独立母版核对和整片视听验收保留。
