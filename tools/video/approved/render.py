@@ -757,7 +757,29 @@ def retained_gops(keys, original, retained, before, after):
     return offsets, spans
 
 
-def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
+def same_picture(original, revised):
+    """Check compressed video, presentation times and display metadata."""
+    def identity(path):
+        import av
+        with av.open(str(path)) as f:
+            v = f.streams.video[0]
+            h = hashlib.sha256(v.codec_context.extradata or b"")
+            count = 0
+            for pkt in f.demux(v):
+                if not pkt.size:
+                    continue
+                if pkt.pts is None or pkt.dts is None:
+                    raise ValueError("unclocked video")
+                h.update(str((pkt.pts*v.time_base, pkt.dts*v.time_base, pkt.duration*v.time_base, pkt.size)).encode())
+                h.update(bytes(pkt))
+                count += 1
+            if count != v.frames or not count:
+                raise ValueError("incomplete video")
+            return (v.width,v.height,v.average_rate,v.sample_aspect_ratio,v.metadata.get("rotate"),h.digest())
+    return identity(original) == identity(revised)
+
+
+def render_delta(root, project, cuts, indices, images, cap, inputs, movie, current):
     """Reuse only unchanged closed GOPs of an operator-pinned technical candidate."""
     import av
     import tempfile
@@ -781,6 +803,13 @@ def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
         del original[a:b]
     previous = json.loads(source.read_bytes())
     personalize(previous)
+    if previous["source"] != project["source"] and os.getenv("AF_CACHE_ORIGINAL"):
+        original_media = Path(os.environ["AF_CACHE_ORIGINAL"])
+        if (digest(str(original_media)) != previous["source"] or
+                not same_picture(original_media,current)):
+            raise ValueError("changed video in voice-only revision")
+        previous["source"] = project["source"]
+        previous["credits"] = project["credits"]
     if {k: v for k, v in previous.items() if k not in ("frames", "reviewed_retakes", "silence_cuts", "speech_repairs")} != {
         k: v for k, v in project.items() if k not in ("frames", "reviewed_retakes", "silence_cuts", "speech_repairs")
     } or len(previous["frames"]) != len(project["frames"]):
@@ -1085,7 +1114,7 @@ def main(stage, project, pin, source, directory, start):
                 os.environ["AF_RENDER_PIN"] = digest(prior / "result.json")
             if os.getenv("AF_RENDER_CACHE"):
                 try:
-                    return render_delta(root, p, cuts, indices, images, cap, inputs, movie)
+                    return render_delta(root, p, cuts, indices, images, cap, inputs, movie, source)
                 except ValueError as exc:
                     if str(exc) not in ("incompatible cached project", "incompatible video"):
                         raise

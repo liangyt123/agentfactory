@@ -110,9 +110,54 @@ def validate(plan, source, size):
         raise ValueError("ambiguous phrase")
 
 
+def discover_cases(db_path, source):
+    """Offer prior reviews of this recording only. Never infer consent from sentiment."""
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri()+"?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        rows = db.execute(
+            "SELECT review_json,feedback,lesson FROM speech_cases WHERE source_sha=? "
+            "ORDER BY start_ms,clip_sha", (source,))
+        return [dict(review=hashlib.sha256(raw.encode()).hexdigest(),
+                     target_ms=json.loads(raw)["target_ms"], feedback=feedback, lesson=lesson)
+                for raw,feedback,lesson in rows]
+
+
+def find_take(db_path, source, plan_pin, approval):
+    """Only reuse the exact audition chosen by the operator. Feedback is not authorization."""
+    import sqlite3
+    from contextlib import closing
+    if not approval:
+        raise ValueError("review digest required for reuse")
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri()+"?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        rows = db.execute(
+            "SELECT clip_sha,start_ms,end_ms,review_json,plan_json,comparison_wav,pickup_f32 "
+            "FROM speech_cases WHERE source_sha=? AND length(pickup_f32)<=1920000 "
+            "AND length(comparison_wav)<=2000000", (source,))
+        for clip, start, end, review, plan, comparison, pickup in rows:
+            if hashlib.sha256(review.encode()).hexdigest() != approval:
+                continue
+            record = json.loads(review)
+            if (record["plan"] != plan_pin or hashlib.sha256(plan.encode()).hexdigest()!=plan_pin
+                    or record["source"] != source or record["target_ms"] != [start,end]
+                    or record["clip"] != clip or hashlib.sha256(pickup).hexdigest()!=clip
+                    or record["comparison"] != hashlib.sha256(comparison).hexdigest()
+                    or record["accepted_review"] is not None):
+                raise ValueError("corrupt speech case")
+            return record, np.frombuffer(pickup, "<f4")
+    raise ValueError("no matching reviewed pickup")
+
+
 def run(video, root, model):
     from scipy.signal import resample_poly
     src = digest(video)
+    if os.getenv("AF_VOICE_CASES"):
+        matches = discover_cases(os.environ["AF_VOICE_CASES"], src)
+        (root/"voice-matches.json").write_text(json.dumps(matches, ensure_ascii=False))
+        if not os.getenv("AF_VOICE_PLAN"):
+            return
     path = Path(os.environ["AF_VOICE_PLAN"])
     raw = path.read_bytes()
     pin = hashlib.sha256(raw).hexdigest()
@@ -127,7 +172,10 @@ def run(video, root, model):
     a,b = [n*48 for n in plan["target_ms"]]
     l,r = [n*48 for n in plan["reference_ms"]]
     approval = os.getenv("AF_VOICE_ACCEPT")
-    if approval:
+    cases = os.getenv("AF_VOICE_CASES")
+    if approval and cases:
+        record, y = find_take(cases, src, pin, approval)
+    elif approval:
         folder = Path(os.environ["AF_VOICE_REVIEW"])
         data = (folder/"voice-review.json").read_bytes()
         record = json.loads(data)
@@ -136,6 +184,7 @@ def run(video, root, model):
                 record["comparison"]!=digest(folder/"compare.wav") or record["accepted_review"] is not None):
             raise ValueError("unbound reviewed pickup")
         y = np.fromfile(folder/"pickup.f32","<f4")
+    if approval:
         if len(y)!=b-a or not np.isfinite(y).all() or np.max(abs(y)) >= .94:
             raise ValueError("invalid reviewed pickup")
     else:
@@ -178,7 +227,7 @@ def run(video, root, model):
         raise ValueError("reviewed comparison changed")
     report = dict(source=src,plan=pin,clip=digest(root/"pickup.f32"),heard=heard,
                   expected=plan["expected"],target_ms=plan["target_ms"],engine="ZipVoice-distill-int8",
-                  accepted_review=approval,comparison=digest(root/"compare.wav"))
+                  reused_case=bool(approval and cases), accepted_review=approval,comparison=digest(root/"compare.wav"))
     (root/"voice-review.json").write_text(json.dumps(report,ensure_ascii=False))
     if not approval:
         raise ValueError("listen to compare.wav and approve the review digest before proceeding")

@@ -132,10 +132,11 @@ def prepare():
     pickup = None
     if os.getenv("AF_VOICE_ACCEPT") and not os.getenv("AF_VOICE_PLAN"):
         raise ValueError("missing approved voice plan")
-    if os.getenv("AF_VOICE_PLAN"):
+    if os.getenv("AF_VOICE_PLAN") or os.getenv("AF_VOICE_CASES"):
         sp.run([sys.executable, "-c", os.environ["AF_VOICE_WORKER"],
                 str(video), str(out), str(model)], check=True)
-        pickup = sha(out / "voice-review.json")
+        if os.getenv("AF_VOICE_PLAN"):
+            pickup = sha(out / "voice-review.json")
     source_voice = inspect_source_voice(video, bound)
     write(
         "input.json",

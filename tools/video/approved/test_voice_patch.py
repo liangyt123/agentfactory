@@ -52,3 +52,34 @@ class VoicePatchTest(unittest.TestCase):
                 str(copy)],input=y.tobytes(),check=True)
             np.testing.assert_array_equal(pcm(original),x)
             np.testing.assert_allclose(pcm(copy),y,atol=2e-6)
+
+    def test_case_discovery_never_promotes_or_crosses_sources(self):
+        import hashlib
+        import json
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from voice_patch import discover_cases, find_take
+        def pin(b):
+            return hashlib.sha256(b).hexdigest()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"cases.sqlite"
+            clip = np.zeros(48000,dtype="<f4").tobytes()
+            review = json.dumps(dict(source="a",plan=pin(b"{}"),target_ms=[5,1005],
+                                     clip=pin(clip),comparison=pin(b"wav"),accepted_review=None))
+            with sqlite3.connect(path) as db:
+                db.execute("CREATE TABLE speech_cases(clip_sha,source_sha,start_ms,end_ms,review_json,plan_json,comparison_wav,pickup_f32,feedback,lesson)")
+                db.execute("INSERT INTO speech_cases VALUES (?,?,?,?,?,?,?,?,?,?)",
+                           (pin(clip),"a",5,1005,review,"{}",b"wav",clip,"good","sentence"))
+            self.assertEqual(discover_cases(path,"b"),[])
+            decision = discover_cases(path,"a")[0]["review"]
+            for src,plan,approval in [("b",pin(b"{}"),decision),("a","stale",decision),
+                                       ("a",pin(b"{}"),None),("a",pin(b"{}"),"bad")]:
+                with self.assertRaises(ValueError):
+                    find_take(path,src,plan,approval)
+            self.assertEqual(find_take(path,"a",pin(b"{}"),decision)[1].tobytes(),clip)
+            with db:
+                db.execute("UPDATE speech_cases SET pickup_f32=x'00'")
+            with self.assertRaises(ValueError):
+                find_take(path,"a",pin(b"{}"),decision)
+            db.close()

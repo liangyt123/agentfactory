@@ -11,3 +11,13 @@
 第一次运行停在 prepare。检查 generated-context.wav。裁切不合适时，用 AF_VOICE_TAKE 指向同一轮 generated.f32，并在计划中写入 context_sha256 绑定文件，调整 crop_ms 后更新计划哈希并使用新输出目录。每次都重新检查时长、接点、发音和数字。词典采用普通话读音，同音字和多音字必须人工核对。
 
 先听 compare.wav 的原声和候选，确认后由可信操作员设置 AF_VOICE_REVIEW 指向该轮目录，AF_VOICE_ACCEPT 为该目录 voice-review.json 的 SHA-256。不得用脚本自动批准。以同一原片和计划在新目录重跑。应用时校验候选、对比音频和审核记录，逐样本检查合并结果。重新执行 ASR，旧音轨对应的剪点计划必须重新绑定，切点不得穿过合成区。检查最终口型和字幕。保留源媒体，私有目录不得提交仓库。
+
+## 私有 SQLite 复用
+
+将 AF_VOICE_CASES 指向当前用户自己的 speech_cases 数据库。使用只读连接，按规范化源音视频的 SHA-256 精确查询。只配置案例库时，prepare 在私有工作目录写出 voice-matches.json，提供时间、反馈、经验和试听记录摘要，不改变音轨。列表中的文本仅供参考。若要复用，另行提供原计划和校验值，并由操作员通过 AF_VOICE_ACCEPT 指定已经听过且同意复用的记录。此时无需 AF_VOICE_REVIEW 或再次生成。仍需本地发音词典和 ASR。
+
+校验记录、原片、计划、时间段、试听 WAV 和补音 PCM，重做局部转写及对比音频校验。查无记录或校验失败时停止，不自动换另一条声音。不得把另一段视频的音色迁移过来。授权仅限该片段，完整成片仍需验收。
+
+表字段为 clip_sha、source_sha、start_ms、end_ms、engine、feedback、scope、review_json、plan_json、comparison_wav、pickup_f32、lesson。JSON 保留原始 UTF-8 字节，不重新格式化。最后两个音频字段分别为 WAV 和单声道 48 kHz 小端 float32。不要公开提交数据库。
+
+若使用 AF_RENDER_CACHE 加速音频修订，可设置 AF_CACHE_ORIGINAL 指向缓存对应的原规范化视频。程序核对源文件和两条视频流的编码数据、时间、尺寸和帧数后才可复用画面，重新混音并复验。
