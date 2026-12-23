@@ -42,3 +42,24 @@ class TestFused(unittest.TestCase):
                 proof.unlink()
                 with self.assertRaises(ValueError):
                     main()
+
+
+class RetimedCache(unittest.TestCase):
+    def test_project_deletions_across_keys(self):
+        from render import retained_gops
+        old = list(range(60))
+        new = [i for i in old if not 17 <= i < 22]
+        offsets, changed = retained_gops([0,20,40],old,new,old,new)
+        self.assertEqual(offsets, {0:0,20:17,40:35})
+        self.assertEqual(changed, {0:(0,17),20:(17,35)})
+        with self.assertRaises(ValueError):
+            retained_gops([0,20,40],new,old,new,old)
+        with self.assertRaises(ValueError):
+            retained_gops([0,20,40],old,old[20:],old,old[20:])
+
+    def test_redraw_without_retiming(self):
+        from render import retained_gops
+        old = list(range(30))
+        new = old.copy()
+        new[18] = -1
+        self.assertEqual(retained_gops([0,10,20],old,old,old,new)[1],{10:(10,20)})

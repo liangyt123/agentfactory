@@ -684,6 +684,29 @@ def changed_gops(keys, before, after):
     ]
 
 
+def retained_gops(keys, original, retained, before, after):
+    """Project closed GOP boundaries onto a timeline with additional removals."""
+    from bisect import bisect_left
+    if original == retained:
+        spans = changed_gops(keys, before, after)
+        return {k: k for k in keys}, {a: (a, b) for a, b in spans}
+    if (not keys or keys[0] != 0 or keys != sorted(set(keys))
+            or keys[-1] >= len(original) or not retained
+            or len(before) != len(original) or len(after) != len(retained)
+            or retained != sorted(set(retained)) or original != sorted(set(original))
+            or not set(retained).issubset(original)):
+        raise ValueError("incompatible cached project")
+    offsets = {k: bisect_left(retained, original[k]) for k in keys}
+    spans = {}
+    for a, b in zip(keys, keys[1:] + [len(original)]):
+        start, end = offsets[a], offsets.get(b, len(retained))
+        if (original[a:b] != retained[start:end] or before[a:b] != after[start:end]):
+            if end - start < 5:
+                raise ValueError("incompatible cached project")
+            spans[a] = (start, end)
+    return offsets, spans
+
+
 def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
     """Reuse only unchanged closed GOPs of an operator-pinned technical candidate."""
     import av
@@ -703,15 +726,16 @@ def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
         or digest(str(source)) != r["verification"]["project"]
     ):
         raise ValueError("stale render cache")
-    if r["verification"]["cuts"] != [list(x) for x in cuts]:
-        raise ValueError("incompatible cached project")
+    original = list(range(len(project["frames"])))
+    for a, b in reversed(r["verification"]["cuts"]):
+        del original[a:b]
     previous = json.loads(source.read_bytes())
     personalize(previous)
-    if {k: v for k, v in previous.items() if k != "frames"} != {
-        k: v for k, v in project.items() if k != "frames"
+    if {k: v for k, v in previous.items() if k not in ("frames", "reviewed_retakes")} != {
+        k: v for k, v in project.items() if k not in ("frames", "reviewed_retakes")
     } or len(previous["frames"]) != len(project["frames"]):
         raise ValueError("incompatible cached project")
-    before = [previous["frames"][i] for i in indices]
+    before = [previous["frames"][i] for i in original]
     after = [project["frames"][i] for i in indices]
     keys = []
     with av.open(str(old)) as src:
@@ -720,7 +744,7 @@ def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
             W,
             H,
             30,
-        ) or video.frames != len(after):
+        ) or video.frames != len(before):
             raise ValueError("incompatible video")
         for pkt in src.demux(video):
             if pkt.is_keyframe:
@@ -728,7 +752,8 @@ def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
                 if stamp.denominator != 1:
                     raise ValueError("off-grid keyframe")
                 keys.append(int(stamp))
-    spans = changed_gops(keys, before, after)
+    offsets, changes = retained_gops(keys, original, indices, before, after)
+    spans = list(changes.values())
     if not spans:
         # Rebuild audio and mux even for an unchanged video track.
         sp.run(["ffmpeg", "-v", "error", "-n", "-i", str(old), *inputs,
@@ -790,38 +815,44 @@ def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
             if pipe.returncode:
                 raise ValueError("failed GOP")
         cache = tmp / "video.mp4"
-        pending = dict(spans)
+        pending = changes.copy()
         with av.open(str(old)) as src, av.open(str(cache), "w") as out:
             video = src.streams.video[0]
             dst = out.add_stream_from_template(video)
-            end = 0
+            skip = False
+            shift = 0
             count = 0
             for pkt in src.demux(video):
                 if pkt.dts is None:
                     continue
                 idx = int(pkt.pts * video.time_base * 30)
-                if pkt.is_keyframe and idx in pending:
-                    if count != idx:
+                if pkt.is_keyframe:
+                    if count != offsets[idx]:
                         raise ValueError("open GOP")
-                    end = pending.pop(idx)
-                    with av.open(str(tmp / f"{idx}.mp4")) as part:
+                    skip = idx in pending
+                    shift = pkt.pts - int(round(count / (30 * video.time_base)))
+                if pkt.is_keyframe and skip:
+                    start, end = pending.pop(idx)
+                    with av.open(str(tmp / f"{start}.mp4")) as part:
                         stream = part.streams.video[0]
                         if (
                             stream.time_base != video.time_base
                             or stream.codec_context.extradata
                             != video.codec_context.extradata
-                            or stream.frames != end - idx
+                            or stream.frames != end - start
                         ):
                             raise ValueError("incompatible segment")
                         for item in part.demux(stream):
                             if item.dts is None:
                                 continue
-                            item.pts += pkt.pts
-                            item.dts += pkt.pts
+                            item.pts += pkt.pts - shift
+                            item.dts += pkt.pts - shift
                             item.stream = dst
                             out.mux(item)
                             count += 1
-                if idx >= end:
+                if not skip:
+                    pkt.pts -= shift
+                    pkt.dts -= shift
                     pkt.stream = dst
                     out.mux(pkt)
                     count += 1
