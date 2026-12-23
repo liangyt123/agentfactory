@@ -152,3 +152,10 @@ class TestAdjacentMetrics(unittest.TestCase):
         for frame, expected in [(42,a["label"]),(43,b["label"])]:
             ops,_=draw(frame,expected+"30%",a,"#fff")
             self.assertEqual([x[2] for op,x,_ in ops if op=="slide"],[expected,"30%"])
+
+    def test_phrase_must_be_spoken(self):
+        fact = dict(left="需求",quote="需求同步")
+        locks = dict(protected_phrases=["需求，同步"])
+        self.assertEqual(n.protected_focus(fact,locks),"需求，同步")
+        fact["quote"]="需求上涨"
+        self.assertEqual(n.protected_focus(fact,locks),"需求")

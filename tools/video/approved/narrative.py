@@ -361,6 +361,18 @@ def screen_assets(assets, policy):
     return accepted, rejections
 
 
+def protected_focus(fact, policy):
+    """Expand only a supported fragment of a locked phrase in the spoken quote."""
+    clean = lambda text: re.sub(r"[^\w%]", "", text)
+    key = clean(fact["left"])
+    evidence = clean(fact["quote"])
+    for phrase in sorted(policy.get("protected_phrases", []), key=len, reverse=True):
+        full = clean(phrase)
+        if key and key != full and key in full and full in evidence and len(phrase) <= 10:
+            return phrase
+    return fact["left"]
+
+
 def bind_metric_changes(chosen, pool):
     """Minimum shot spacing must never extend one named measure into another."""
     candidates = sorted((s for _,s in pool if s["role"] == "metric"),key=lambda s:s["start"])
@@ -678,7 +690,7 @@ def compose_story(caps, base, cuts, assets, portrait, policy, n, rule, facts=())
         if kind == "contrast":
             offer(19, a, b, "contrast", f["right"], prefix=f["left"], **common)
         elif kind == "focus":
-            offer(14, a, b, "emphasis", f["left"], **common)
+            offer(14, a, b, "emphasis", protected_focus(f, policy), **common)
         else:
             offer(
                 23,
