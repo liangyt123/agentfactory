@@ -54,3 +54,7 @@ Protect complete terms and quantities across caption breaks. Cue numeric reveals
 ## 根据听审意见修订
 
 按原片时钟提交已复听的修订计划。AF_SPEECH_PLAN 指向本地 JSON，AF_SPEECH_PIN 是该文件的 SHA-256。source 绑定 input.json 的 source，reason 描述听感，repairs 使用 [动作, 原片毫秒] 列表，quiet_trims 使用 [开始帧, 结束帧] 列表，30 fps，结束帧不含。只对扫描命中的 onset 和 tail 轻柔收放。join 必须对应确认过的重录剪点右端，邻近原声底噪和低能量接点均合格才能使用。没有确认的条目请传空列表。禁止把疑点自动当成缺字。音频保护仍在处理后执行。每次修订复听剪点及完整语组，重新验收后才允许发布。
+
+## 中文局部 AI 补音
+
+仅在说话人已授权且原声修复不足时使用。按 tools/video/approved/VOICE-PATCH.md 绑定原片、参考语音和核准的原话。只换同一人的短语组，校验数字与词义。原速对照 compare.wav，确认音色、语气、语义、换气和衔接。拒绝不清楚的字、重复或错读。不得自动设置 AF_VOICE_ACCEPT。首次运行只产出待听审材料，复用经确认的同一音频后重新转写和验收。在交付说明中标明合成时段。

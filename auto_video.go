@@ -15,6 +15,9 @@ import (
 	"github.com/liangyt123/agentfactory/videoingest"
 )
 
+//go:embed tools/video/approved/voice_patch.py
+var voicePatchWorker string
+
 //go:embed tools/video/approved/auto.py
 var autoWorker string
 
@@ -130,7 +133,7 @@ func autoVideo(args []string) error {
 			cmd := exec.CommandContext(ctx, "python3", append([]string{"-c", worker}, a...)...)
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
-			cmd.Env = append(os.Environ(), "AF_OVERLAY_POLICY="+videoingest.OverlayPolicyJSON(), "HF_HUB_OFFLINE=1", "AF_CHECKED_SCRIPT="+reviewPin, "AF_NARRATIVE_POLICY="+narrativePolicy)
+			cmd.Env = append(os.Environ(), "AF_VOICE_WORKER="+voicePatchWorker, "AF_OVERLAY_POLICY="+videoingest.OverlayPolicyJSON(), "HF_HUB_OFFLINE=1", "AF_CHECKED_SCRIPT="+reviewPin, "AF_NARRATIVE_POLICY="+narrativePolicy)
 			if err := cmd.Run(); err != nil {
 				return err
 			}

@@ -1,0 +1,54 @@
+import unittest
+import numpy as np
+from voice_patch import blend, validate, check_text
+
+
+class VoicePatchTest(unittest.TestCase):
+    def test_requires_matching_source_and_authorization(self):
+        plan = dict(source="src", authorized=True, target_ms=[5000,6900],
+                    reference_ms=[0,4100], crop_ms=0, reference_text="原声",
+                    spoken="目标", expected="目标", context="目标")
+        validate(plan,"src",9000)
+        for changes in (dict(source="wrong"),dict(authorized=False),
+                        dict(reference_ms=[0,5100]),dict(target_ms=[5000,9999]),
+                        dict(context="目标目标")):
+            with self.assertRaises(ValueError):
+                validate({**plan,**changes},"src",9000)
+
+    def test_rejects_digit_and_word_drift(self):
+        lex = dict(益="yi4",溢="yi4",利="li4",力="li4",元="yuan2")
+        check_text("溢利5%","益力5%",lex)
+        for actual in ("益力6%","溢利5","溢5%","溢利5元"):
+            with self.assertRaises(ValueError):
+                check_text("溢利5%",actual,lex)
+
+    def test_immutable_timing_and_active_boundary(self):
+        x = np.zeros(48000,dtype="f")
+        x[2000:37000] = .08
+        y = x[:40000].copy()
+        z = blend(x,0,40000,y*.5)
+        np.testing.assert_allclose(z,y)
+        with self.assertRaises(ValueError):
+            blend(x,0,40000,y[:-1])
+        y[:500] = .04
+        with self.assertRaises(ValueError):
+            blend(x,0,40000,y)
+
+    def test_lossless_staging_leaves_original_intact(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from voice_patch import pcm
+        with tempfile.TemporaryDirectory() as folder:
+            original = Path(folder)/"source.mp4"
+            copy = Path(folder)/"copy.mp4"
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=s=64x64:r=30:d=2",
+                "-f","lavfi","-i","sine=sample_rate=48000:duration=2","-c:a","alac",str(original)],check=True)
+            x = pcm(original)
+            y = x.copy()
+            y[12000:36000] *= .8
+            subprocess.run(["ffmpeg","-v","error","-i",str(original),"-f","f32le","-ar","48000",
+                "-ac","1","-i","-","-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","alac",
+                str(copy)],input=y.tobytes(),check=True)
+            np.testing.assert_array_equal(pcm(original),x)
+            np.testing.assert_allclose(pcm(copy),y,atol=2e-6)

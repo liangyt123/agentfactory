@@ -127,12 +127,22 @@ def prepare():
         )
     if sha(src) != bound:
         raise ValueError("source changed")
+    if prior and prev.get("voice_pickup"):
+        raise ValueError("use the original unmodified normalization")
+    pickup = None
+    if os.getenv("AF_VOICE_ACCEPT") and not os.getenv("AF_VOICE_PLAN"):
+        raise ValueError("missing approved voice plan")
+    if os.getenv("AF_VOICE_PLAN"):
+        sp.run([sys.executable, "-c", os.environ["AF_VOICE_WORKER"],
+                str(video), str(out), str(model)], check=True)
+        pickup = sha(out / "voice-review.json")
     source_voice = inspect_source_voice(video, bound)
     write(
         "input.json",
         dict(
             original=bound,
             voice_scan=source_voice,
+            voice_pickup=pickup,
             master=make_master(src, out, bound, duration(video)),
             source=sha(video),
             frames=duration(video),
@@ -170,7 +180,7 @@ def transcribe():
             "-",
         ]
     )
-    cache = os.getenv("AF_MATCHED_ASR")
+    cache = None if info.get("voice_pickup") else os.getenv("AF_MATCHED_ASR")
     if cache:
         prior = Path(cache)
         cached = prior / "asr.json"
@@ -1290,6 +1300,16 @@ def direct():
                             2 + len(images),
                         )
     bridge_frames(frames, bridges, trims, 2 + len(images))
+    if info.get("voice_pickup"):
+        proof = read("voice-review.json")
+        if (sha(out / "voice-review.json") != info["voice_pickup"] or
+                not proof["accepted_review"] or proof["clip"] != sha(out / "pickup.f32")):
+            raise ValueError("unapproved replacement audio")
+        lo, hi = proof["target_ms"]
+        if (any(a*100 < hi*3 and b*100 > lo*3 for a,b in pickups + trims)
+                or any(lo-25 <= ms <= hi+25 for _,ms in repairs)):
+            raise ValueError("edit overlaps replacement speech")
+        analysis["synthetic_speech"] = proof
     project = dict(
         source_jumps=jumps,
         bridges=bridges,
@@ -1301,7 +1321,7 @@ def direct():
         version=1,
         source=info["source"],
         images=images,
-        credits="Original presenter footage, generated graphics and procedural audio. "
+        credits=("Contains AI-generated replacement speech. " if info.get("voice_pickup") else "") + "Original presenter footage, generated graphics and procedural audio. "
         + " ".join(credits),
         style=dict(
             target_entry_frames=10,
@@ -1460,6 +1480,15 @@ def finish():
     dry = out / "candidate.mp4"
     target = read("input.json")["mix_lufs"]
     receipt = read("verification.json")
+    approval = read("input.json").get("voice_pickup")
+    if approval:
+        proof = read("voice-review.json")
+        lo,hi = proof["target_ms"]
+        if (sha(out / "voice-review.json") != approval or
+                sha(video) != read("input.json")["source"] or
+                read("director.yaml")["semantic"].get("synthetic_speech") != proof or
+                any(a*100 < hi*3 and b*100 > lo*3 for a,b in receipt["cuts"])):
+            raise ValueError("unverified synthetic speech in final timeline")
     if sha(dry) != receipt["sha256"] or sha(out / "project.json") != receipt["project"]:
         raise ValueError("unbound candidate")
     before = measure(dry)
