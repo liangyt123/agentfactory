@@ -778,6 +778,9 @@ def draw(i, cap, s, accent, base=2, header=""):
                 "serif",
             )
             emit("plate", dst, 68, 665, 408 * min(1, t * 3), 4, "#ff5935")
+            for onset, end, value in s.get("timed_metrics", []):
+                if onset <= i < end:
+                    emit("slide", dst, (i-onset)/30, value, 704, 40, "#fff9ed")
             emit(
                 "mix",
                 base,
@@ -1100,6 +1103,10 @@ def join_number_panels(scenes):
             left["end"] = right["start"]
 
 
+if "media_profile" not in globals():
+    from media_plan import media_profile, compose_media, media_distribution, allocate_media, chapter_coverage
+
+
 def direct():
     global cam, detector, camera_zoom
     info = read("input.json")
@@ -1146,6 +1153,10 @@ def direct():
     policy = load_policy(out)
     vocabulary = list(dict.fromkeys(policy.get("protected_phrases", []) + vocabulary))
     assets, rejected = screen_assets(assets, policy)
+    distribution, routes = media_profile(info)
+    available_assets = assets
+    if distribution and info["frames"] >= policy["quality"]["long_frames"]:
+        assets = []
     facts = script_record["result"].get("facts", []) if checked else []
     if checked and info["frames"] >= policy["quality"]["long_frames"] and not facts:
         raise ValueError("long manuscript needs grounded semantic evidence")
@@ -1180,6 +1191,12 @@ def direct():
     caps, scenes, trace = compose_story(
         caps, scenes, pickups, assets, portrait, policy, info["frames"], rule, facts
     )
+    if distribution and info["frames"] >= policy["quality"]["long_frames"]:
+        assets = available_assets
+        scenes = (compose_media(scenes, caps, routes, assets, portrait, pickups) if routes
+                  else allocate_media(scenes, caps, assets, portrait, pickups))
+        trace["quality"] = audit_plan(scenes, trace["quality"]["facts"], policy, info["frames"])
+        trace.update(selected=len(scenes), catalog_hits=sum("asset" in s for s in scenes))
     analysis.update(
         policy=sha(out / "narrative.yaml"),
         portrait=portrait,
@@ -1262,6 +1279,17 @@ def direct():
         preferences=info["preferences"],
         audio_mode="auto",
     )
+    if distribution and len(frames) >= policy["quality"]["long_frames"]:
+        analysis["media_profile"] = distribution
+        try:
+            retained_cuts = pickups + trims + [(project["retained_frames"], len(frames))]
+            analysis["media_distribution"] = media_distribution(frames, retained_cuts, distribution)
+            analysis["media_chapters"] = chapter_coverage(scenes, frames, retained_cuts)
+        except ValueError as exc:
+            write("media-gaps.json", dict(reason=str(exc), source=info["source"], rule=info["rule"],
+                cues=[c for c in caps if not any(s["start"] <= c[0] < s["end"]
+                      and s["role"] in ("sequence","chapter","illustration") for s in scenes)]))
+            raise
     write("project.json", project)
     director = dict(
         source_jumps=jumps,

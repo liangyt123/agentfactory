@@ -5,6 +5,9 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
+if "media_distribution" not in globals():
+    from media_plan import media_distribution, chapter_coverage
+
 if "validate_delivery" not in globals():  # standalone worker, outside the embedded CLI
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from delivery_gate import validate_delivery
@@ -58,7 +61,7 @@ def edit_scene(frames, action):
             kw["op"], kw["scale"] = values[min(len(track), round((i + 1) * 1.6)) - 1]
 
 
-def audit_evidence(root, director, project, policy):
+def audit_evidence(root, director, project, policy, cuts=()):
     scenes = director["scenes"]
     result = director["semantic"]["decisions"]["quality"]
     facts = result["facts"]
@@ -100,7 +103,23 @@ def audit_evidence(root, director, project, policy):
         and not shapes
     ):
         raise ValueError("illustrative coverage missing")
+    profile = director["semantic"].get("media_profile")
+    distribution = None
+    if profile:
+        distribution = media_distribution(project["frames"], cuts, profile)
+        chapters = chapter_coverage(scenes, project["frames"], cuts)
+        if chapters != director["semantic"].get("media_chapters", chapters):
+            raise ValueError("chapter coverage changed")
+        if distribution != director["semantic"]["media_distribution"]:
+            raise ValueError("media distribution changed")
+        for s in scenes:
+            if s["role"] == "illustration":
+                for ops, _ in project["frames"][s["start"]:s["end"]]:
+                    if not any(op == "cover" and args[0] == s["image"] for op,args,_ in ops):
+                        raise ValueError("planned image missing from frame")
     return dict(
+        distribution=distribution,
+        chapters=chapters if profile else [],
         media=media,
         motion=shapes,
         counts=result["counts"],
@@ -129,7 +148,7 @@ def collect(root, movie, director, project, identity, cuts):
     rule = json.loads((root / "rule.json").read_bytes())
     policy = json.loads((root / "narrative.yaml").read_bytes())
     quality = (
-        audit_evidence(root, director, project, policy)
+        audit_evidence(root, director, project, policy, cuts)
         if policy.get("version") == 2 and director.get("semantic")
         else None
     )

@@ -30,7 +30,10 @@ var narrativeWorker string
 //go:embed tools/video/approved/narrative.yaml
 var narrativePolicy string
 
-var semanticWorker = semanticCore + "\n" + narrativeWorker
+//go:embed tools/video/approved/media_plan.py
+var mediaPlanner string
+
+var semanticWorker = semanticCore + "\n" + narrativeWorker + "\n" + mediaPlanner
 
 //go:embed tools/video/approved/review.py
 var visualReviewer string

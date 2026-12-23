@@ -32,3 +32,5 @@ Actual document comparisons require the [program-composed evidence route](../../
 ### Semantic auto jobs
 
 Rank authorized local assets by contextual relevance and image quality. Check perceptual repetition, hashes and attribution. Generic illustrations do not verify a product identity.
+
+For long narration with a measured reference, follow [media distribution](references/media-distribution.md) before locking the catalog and again after cuts. Resolve missing coverage with relevant acquisition or an approved replan.

@@ -16,7 +16,7 @@ var aestheticSource string
 //go:embed tools/video/delivery_gate.py
 var deliveryGate string
 
-var aestheticWorker = deliveryGate + "\n" + aestheticSource
+var aestheticWorker = deliveryGate + "\n" + mediaPlanner + "\n" + aestheticSource
 
 type visualNote struct {
 	Scene       int    `json:"scene"`
