@@ -153,4 +153,11 @@ result = produce(host, start, decide, resume={"job_id": jid, "sha256": movie_pin
 
 ### 通过工具继续终审
 
-当 video_next 返回 candidate，按 next_tool 调用 video_final_review，仅传 job_id。可信 Python 宿主可注入 host_decide，契约与 produce 的 decide 相同，每个终审角色须单独开启上下文并连续播放请求中的完整音视频。也可使用已有 model_review 命令。禁止由模型指定命令、文件或代填结论。缺少能力时保持 blocked，等待宿主恢复，避免循环重试。退回后复用生产修订流程，completed 时用响应中的最新 job_id 调用 video_result，导出仍须 export_verified。
+默认工具链无需模型回调或额外模型。可信宿主配置 playback_root 为播放器专用的 0700 目录，禁止模型和非可信进程写入。独立上下文由宿主隔离。若无法保证该边界，保持未配置。可用 start 和 resume 恢复已绑定候选。避免让唤醒服务和工具进程同时负责同一任务。
+
+1. video_next 返回 candidate 后，在新的审核上下文调用 video_final_next(job_id)，只获取本角色请求。
+2. 按 request.media 逐项调用 video_final_evidence(job_id, nonce, media)。播放器在私有目录读取 <handle>.json，核对媒体摘要，把 path 指向的完整原始音视频提供给该上下文。不得把路径、视频字节或前一角色结论拼进文本提示。
+3. 播放器仅在确认完整连续视听后原子写入 <handle>.played.json。字段为 handle、nonce、sha、video_ms、audio=true、continuous=true 和 context（由播放器分配的独立上下文 ID，同一角色的两份视频使用同一 ID）。文件存在性、下载成功或程序解码均不能证明已观看。该目录是信任边界，不能授权智能体自行写回执。
+4. 智能体按 request.contract 调用 video_final_submit(job_id, nonce, answer_json)。next_role 时销毁旧上下文再回到第一步。reworking 时轮询新 job_id。completed 后调用 video_result，再经 export_verified 导出。缺少能力时暂停，禁止伪造证据。
+
+原 produce 自动驱动方式仍供已经接入可信审核器的宿主使用。

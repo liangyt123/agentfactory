@@ -81,7 +81,7 @@ class HostTest(unittest.TestCase):
 
     def test_wire(self):
         for style in ["chat", "responses"]:
-            self.assertEqual(len(tools(style)), 7)
+            self.assertEqual(len(tools(style)), 9)
             fn = dict(name="video_evidence", arguments=json.dumps(self.args))
             call = (
                 dict(id="a", function=fn)
@@ -110,19 +110,7 @@ class HostTest(unittest.TestCase):
             self.host.call("video_result", self.j)
         jid = self.j["job_id"]
         state = self.host.call("video_next", dict(self.j, wait_seconds=0))
-        self.assertEqual(state["next_tool"], "video_final_review")
-        self.assertEqual(self.host.call(state["next_tool"], self.j)["status"], "blocked")
-        with patch("model_review.CommandReviewer") as reviewer, patch("produce_auto.drive") as drive:
-            self.host.model_review = {"command": ["/fixture"]}
-            drive.return_value = {"artifact_id": "repaired"}
-            self.assertEqual(self.host.call(state["next_tool"], self.j)["job_id"], "repaired")
-            reviewer.return_value.preflight.assert_called_once()
-            self.assertEqual(drive.call_args.args[-1], jid)
-            self.host.model_review = None
-            self.host.host_decide = Mock()
-            self.host.call(state["next_tool"], self.j)
-            self.assertIs(drive.call_args.args[2], self.host.host_decide)
-            self.host.host_decide = None
+        self.assertEqual(state["next_tool"], "video_final_next")
         (self.root / "result.json").write_text("{}")
         with patch("release_verified.check_candidate"), patch("audience.assess") as assess:
             with self.assertRaises(RuntimeError):
@@ -245,3 +233,69 @@ class HostTest(unittest.TestCase):
         self.assertEqual(self.host.scripts, {})
         h = VideoFunctions(src, self.root, {"clip": src}, "host", paired_sidecars=True)
         self.assertEqual(h.scripts["clip"], src.with_suffix(".txt"))
+
+
+class PullGate(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.movie = base / "job/run/review.mp4"
+        self.movie.parent.mkdir(parents=True)
+        self.movie.write_bytes(b"test movie")
+        ref = base / "ref.mp4"
+        ref.write_bytes(b"test reference")
+        from release_verified import checksum
+        self.spool = base / "private"
+        self.h = VideoFunctions(ref, base, {}, "test", playback_root=self.spool,
+                                default_reference=dict(reference=ref, reference_sha256=checksum(ref)))
+        import threading
+        self.job = dict(run=self.movie.parent, lock=threading.Lock(), key=("clip", None, None),
+                        resumed_sha=checksum(self.movie))
+        self.h.jobs["job"] = self.job
+        for name in ("input", "asr", "result", "editorial", "run"):
+            self.movie.with_name(name+".json").write_text(json.dumps(dict(status="candidate",sha=checksum(self.movie))))
+        for item in (patch("release_verified.check_candidate"),
+                     patch("audience.media", lambda p: dict(sha=checksum(p), ms=30000)),
+                     patch("audience.reference_features", return_value=(dict(stream=dict(sha=checksum(ref),ms=30000)),True))):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def call(self, kind, **kwargs):
+        return self.h.call("video_final_"+kind, dict(job_id="job", **kwargs))
+
+    def role(self, context, reject=False):
+        from test_audience import fixture
+        req = self.call("next")["request"]
+        self.assertNotIn("files", req)
+        answer = fixture(None, json.dumps(req), [])
+        if reject:
+            answer.update(status="reject", fixes=["1000 ms repair caption contrast"])
+        args = dict(nonce=req["nonce"], answer_json=json.dumps(answer))
+        for key, stream in req["media"].items():
+            handle = self.call("evidence", media=key, nonce=req["nonce"])["handle"]
+            file = self.spool / (handle+".played.json")
+            if not file.exists():
+                with self.assertRaises(ValueError):
+                    self.call("submit", **args)
+            file.write_text(json.dumps(dict(context=context,handle=handle,nonce=req["nonce"],
+                                            sha=stream["sha"],video_ms=stream["ms"],audio=True,continuous=True)))
+        return args
+
+    def test_isolation(self):
+        args = self.role("first")
+        self.assertEqual(self.call("submit", **args)["status"], "next_role")
+        with self.assertRaises(ValueError):
+            self.call("submit", **args)
+        self.job.pop("av_contexts")
+        with self.assertRaises(ValueError):
+            self.call("submit", **self.role("first"))
+        self.assertEqual(self.call("submit", **self.role("second"))["status"], "completed")
+
+    def test_retry(self):
+        self.call("submit", **self.role("first", True))
+        self.h.jobs["child"] = {}
+        with patch.object(self.h, "retry", return_value="child"), patch("video_functions.local_repairs"):
+            self.assertEqual(self.call("submit", **self.role("second"))["status"], "reworking")
+        self.assertTrue(self.h.jobs["child"]["av_feedback"])
+        self.assertNotIn("approval", self.job)
