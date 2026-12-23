@@ -109,11 +109,16 @@ class HostTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.host.call("video_result", self.j)
         jid = self.j["job_id"]
+        (self.root / "result.json").write_text("{}")
         with patch("release_verified.check_candidate"), patch("audience.assess") as assess:
             with self.assertRaises(RuntimeError):
                 self.host.finalize(jid, Mock(), {digest})
             self.host.default_reference = dict(reference="ref", reference_sha256="pin")
-            assess.return_value = (["repair the cut"], "receipt")
+            for name in ("input", "asr", "result"):
+                (self.root / (name + ".json")).write_text('{"verification":{}}')
+            (self.root / "visual.json").write_text("{}")
+            (self.root / "audience.json").write_text("{}")
+            assess.return_value = (["repair the cut"], hashlib.sha256(b"{}").hexdigest())
             previous = set()
             self.assertTrue(self.host.finalize(jid, Mock(), previous))
             self.assertIn(digest, previous)

@@ -214,7 +214,25 @@ class VideoFunctions:
                 )
             return self.review(job, name, arguments)
 
-    def start(self, upload_id, template_id=None, script_id=None):
+    def render_index(self, key, job_id=None):
+        """Private, per-host technical index. Never return an approval."""
+        import sqlite3
+        from contextlib import closing
+        from release_verified import checksum
+        with closing(sqlite3.connect(self.root / "render-index.sqlite")) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS renders (id TEXT PRIMARY KEY, job TEXT, pin TEXT)")
+            if job_id is not None:
+                run = self.jobs[job_id]["run"]
+                db.execute("INSERT OR REPLACE INTO renders VALUES (?,?,?)",
+                           (key, job_id, checksum(run / "result.json")))
+                return
+            row = db.execute("SELECT job,pin FROM renders WHERE id=?", (key,)).fetchone()
+            if row and len(row[0]) == 32 and all(c in "0123456789abcdef" for c in row[0]):
+                prior = self.root / row[0] / "run"
+                if (prior / "review.mp4").is_file() and (prior / "result.json").is_file():
+                    return prior, row[1]
+
+    def start(self, upload_id, template_id=None, script_id=None, *, parent=None):
         uid = upload_id
         if uid in self.scripts:
             if script_id and script_id != uid:
@@ -251,6 +269,27 @@ class VideoFunctions:
         folder = self.root / jid
         folder.mkdir(mode=0o700)
         run = folder / "run"
+        env = self.env.copy()
+        env.pop("AF_LOCAL_REPAIR", None)
+        from release_verified import checksum
+        cache_key = hashlib.sha256(json.dumps([
+            checksum(src), checksum(Path(self.binary)), key,
+            env.get("AF_VIDEO_USER"), env.get("AF_VIDEO_RESOLUTION"),
+            self.templates.get(template_id, {}).get("release", env.get("AF_VIDEO_RELEASE")),
+            self.templates.get(template_id, {}).get("selector", env.get("AF_VIDEO_TEMPLATE")),
+        ]).encode()).hexdigest()
+        if not parent and not env.get("AF_RENDER_CACHE"):
+            found = self.render_index(cache_key)
+            if found:
+                prior, render_pin = found
+                env.update(AF_RENDER_CACHE=str(prior), AF_RENDER_PIN=render_pin)
+        if parent:
+            prior = parent["run"]
+            env.update(AF_RENDER_CACHE=str(prior), AF_RENDER_PIN=parent["render_pin"],
+                       AF_MATCHED_ASR=str(prior), AF_PRIOR_INPUT_SHA=parent["input_pin"],
+                       AF_MATCHED_ASR_SHA256=parent["asr_pin"])
+            if parent.get("edits"):
+                env["AF_LOCAL_REPAIR"] = json.dumps(parent["edits"])
         with (folder / "production.log").open("xb") as log:
             proc = subprocess.Popen(
                 [
@@ -263,12 +302,12 @@ class VideoFunctions:
                     str(run),
                     *extra,
                 ],
-                env=self.env,
+                env=env,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
             )
-        self.jobs[jid] = dict(key=key, proc=proc, run=run, lock=threading.Lock(), seen=set())
+        self.jobs[jid] = dict(key=key, cache_key=cache_key, proc=proc, run=run, lock=threading.Lock(), seen=set())
         self.started[key] = jid
         return dict(job_id=jid)
 
@@ -427,6 +466,7 @@ class VideoFunctions:
             digest = read(movie.parent / "editorial.json")["sha"]
             check_candidate(movie, dict(artifact_id=jid, filename=movie.name,
                                         bytes=movie.stat().st_size, sha256=digest))
+            self.render_index(job["cache_key"], jid)
             if digest in previous:
                 raise RuntimeError("unchanged rejected render")
             template = job["key"][1]
@@ -435,6 +475,12 @@ class VideoFunctions:
                 raise RuntimeError("missing pinned template video")
             fixes, pin = assess(movie, cfg, decide)
             if fixes:
+                from release_verified import checksum
+                root = movie.parent
+                job.update(render_pin=checksum(root / "result.json"),
+                           input_pin=checksum(root / "input.json"),
+                           asr_pin=checksum(root / "asr.json"),
+                           edits=local_repairs(root, pin))
                 previous.add(digest)
                 job["fixes"] = fixes
             else:
@@ -447,7 +493,7 @@ class VideoFunctions:
             if not job.get("fixes") or self.started.get(job["key"]) != jid:
                 raise ValueError("stale retry")
             del self.started[job["key"]]
-            return self.start(**start)["job_id"]
+            return self.start(**start, parent=job)["job_id"]
 
     def artifact(self, jid):
         if jid not in self.jobs:
@@ -481,6 +527,39 @@ class VideoFunctions:
         check_release(path, dict(artifact_id=jid, filename=path.name, bytes=path.stat().st_size,
                                  sha256=report["sha"], audience_sha256=job["approval"]))
         return path
+
+
+def local_repairs(root, receipt):
+    """Translate output timestamps back through edits to authorized source scenes."""
+    reports = read(root / "audience.json")
+    if hashlib.sha256((root / "audience.json").read_bytes()).hexdigest() != receipt:
+        raise ValueError("changed review")
+    visual = read(root / "visual.json")
+    verification = read(root / "result.json")["verification"]
+    repairs = {}
+    for report in reports.values():
+        answer = report["answer"]
+        if answer["status"] != "reject":
+            continue
+        edits = answer.get("local_edits", [])
+        if not edits or len(edits) != len(answer["fixes"]):
+            return []
+        for edit in edits:
+            ms, action = edit["ms"], edit["action"]
+            if type(ms) is not int or ms < 0 or ms*30 >= verification["frames"]*1000:
+                raise ValueError("invalid repair time")
+            frame = ms * 30 // 1000
+            for a, b in verification["cuts"]:
+                if frame >= a:
+                    frame += b-a
+            matches = [i for i,(a,b,_) in enumerate(visual["scenes"]) if a <= frame < b]
+            if len(matches) != 1 or action not in visual["actions"][matches[0]]:
+                return []
+            i = matches[0]
+            if i in repairs and repairs[i] != action:
+                return []
+            repairs[i] = action
+    return [dict(scene=i, action=action) for i,action in repairs.items()]
 
 
 def dispatch(host, call):

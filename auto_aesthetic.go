@@ -98,7 +98,11 @@ func judgeAuto(ctx context.Context, p *decisionProvider, root string, round int)
 		if e != nil {
 			return "", e
 		}
-		prompt += string(rule) + "\n" + string(raw)
+		window, e := visualWindow(raw, manifest.Sampled, span[0], span[1])
+		if e != nil {
+			return "", e
+		}
+		prompt += string(rule) + "\n" + string(window)
 		var receipt externalDecisionReceipt
 		v, e := externalMediaDecisionWithReceipt(ctx, p, "auto-visual-review", prompt, media, func(v visualVerdict) error { return v.check(manifest.Actions) }, &receipt)
 		if e != nil {
@@ -153,4 +157,72 @@ func combineVisual(parts []visualVerdict) visualVerdict {
 		}
 	}
 	return v
+}
+
+// visualWindow preserves global rules and original scene IDs. Include the
+// intervals between samples, even if an entire short cue falls between them.
+func visualWindow(raw []byte, sampled []int, start, end int) ([]byte, error) {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	if start < 0 || end <= start || end > (len(sampled)+11)/12 {
+		return nil, fmt.Errorf("invalid evidence window")
+	}
+	lo, hi := 0, int(^uint(0)>>1)
+	if start > 0 {
+		lo = sampled[start*12-1]
+	}
+	if end*12 < len(sampled) {
+		hi = sampled[end*12]
+	}
+	delete(m, "identity")
+	delete(m, "sheets")
+	m["sampled"] = sampled[start*12 : min(end*12, len(sampled))]
+	scenes, ok := m["scenes"].([]any)
+	actions, _ := m["actions"].([]any)
+	shots, _ := m["shot_comparison"].([]any)
+	if !ok || len(scenes) != len(actions) || len(shots) != len(scenes) {
+		return nil, fmt.Errorf("invalid scene references")
+	}
+	overlaps := func(row any) (bool, error) {
+		x, ok := row.([]any)
+		if !ok || len(x) < 2 {
+			return false, fmt.Errorf("missing frame range")
+		}
+		a, okA := x[0].(float64)
+		b, okB := x[1].(float64)
+		if !okA || !okB || a > b {
+			return false, fmt.Errorf("invalid frame range")
+		}
+		return a <= float64(hi) && b >= float64(lo), nil
+	}
+	local := []any{}
+	for i, row := range scenes {
+		included, err := overlaps(row)
+		if err != nil {
+			return nil, err
+		}
+		if included {
+			local = append(local, map[string]any{"scene": i, "range_role": row, "actions": actions[i], "shot": shots[i]})
+		}
+	}
+	delete(m, "actions")
+	delete(m, "shot_comparison")
+	m["scenes"] = local
+	for _, key := range []string{"captions", "joins"} {
+		rows, _ := m[key].([]any)
+		keep := []any{}
+		for _, row := range rows {
+			included, err := overlaps(row)
+			if err != nil {
+				return nil, err
+			}
+			if included {
+				keep = append(keep, row)
+			}
+		}
+		m[key] = keep
+	}
+	return json.Marshal(m)
 }

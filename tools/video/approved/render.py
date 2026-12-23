@@ -701,9 +701,10 @@ def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
     if (
         digest(str(old)) != r["sha"]
         or digest(str(source)) != r["verification"]["project"]
-        or r["verification"]["cuts"] != [list(x) for x in cuts]
     ):
         raise ValueError("stale render cache")
+    if r["verification"]["cuts"] != [list(x) for x in cuts]:
+        raise ValueError("incompatible cached project")
     previous = json.loads(source.read_bytes())
     personalize(previous)
     if {k: v for k, v in previous.items() if k != "frames"} != {
@@ -729,7 +730,13 @@ def render_delta(root, project, cuts, indices, images, cap, inputs, movie):
                 keys.append(int(stamp))
     spans = changed_gops(keys, before, after)
     if not spans:
-        raise ValueError("no changed frame")
+        # Rebuild audio and mux even for an unchanged video track.
+        sp.run(["ffmpeg", "-v", "error", "-n", "-i", str(old), *inputs,
+                "-metadata", "comment=" + project["credits"], "-c:v", "copy",
+                "-movflags", "+faststart", str(movie)], check=True)
+        (root / "render-delta.json").write_text(json.dumps(dict(
+            parent=r["sha"], intervals=[], frames=0, total=len(after))))
+        return
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         tmp = Path(tmp)
         for a, b in spans:
@@ -988,8 +995,18 @@ def main(stage, project, pin, source, directory, start):
             inputs = mix_inputs(
                 source, stem, first, root, cuts, score(len(frames)) if music else None
             )
-        if not sample and os.getenv("AF_RENDER_CACHE"):
-            return render_delta(root, p, cuts, indices, images, cap, inputs, movie)
+        if not sample:
+            prior = root / "pass-0"
+            if (prior / "result.json").is_file():
+                os.environ["AF_RENDER_CACHE"] = str(prior)
+                os.environ["AF_RENDER_PIN"] = digest(prior / "result.json")
+            if os.getenv("AF_RENDER_CACHE"):
+                try:
+                    return render_delta(root, p, cuts, indices, images, cap, inputs, movie)
+                except ValueError as exc:
+                    if str(exc) not in ("incompatible cached project", "incompatible video"):
+                        raise
+                    print("Full render required:", exc, flush=True)
         with sp.Popen(
             [
                 "ffmpeg",

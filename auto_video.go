@@ -192,6 +192,15 @@ func autoVideo(args []string) error {
 			if err := run(strings.Split(autoPreferences, "if __name__")[0]+"\n"+strings.Split(manuscriptWorker, "if __name__")[0]+"\n"+semanticWorker+"\n"+autoWorker, stage, *src, *out, *model, *profiles, *user, *release, *sel); err != nil {
 				return err
 			}
+			if stage == "repair" && os.Getenv("AF_LOCAL_REPAIR") != "" {
+				data, e := os.ReadFile(path("project.json"))
+				if e != nil {
+					return e
+				}
+				if e = run(aestheticWorker, "repair-local", root, digest(data)); e != nil {
+					return e
+				}
+			}
 			if stage == "direct" || stage == "repair" {
 				b, e := os.ReadFile(path("project.json"))
 				if e != nil {

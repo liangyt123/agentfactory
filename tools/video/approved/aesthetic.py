@@ -215,7 +215,52 @@ def collect(root, movie, director, project, identity, cuts):
     )
 
 
+def repair_local(root, pin):
+    import os
+    prior = Path(os.environ["AF_RENDER_CACHE"])
+    if sha(prior / "result.json") != os.environ["AF_RENDER_PIN"]:
+        raise ValueError("unbound prior render")
+    result = json.loads((prior / "result.json").read_bytes())
+    if sha(prior / "project.json") != result["verification"]["project"]:
+        raise ValueError("unbound prior project")
+    if sha(root / "project.json") != pin:
+        raise ValueError("unbound regenerated project")
+    # Keep earlier local repairs only while their source project is identical.
+    old = prior / "local-repair.json"
+    base = json.loads(old.read_bytes())["base"] if old.exists() else result["verification"]["project"]
+    if base != pin:
+        print("Regenerated edit changed; require fresh visual decisions", flush=True)
+        return
+    project = json.loads((prior / "project.json").read_bytes())
+    director = json.loads((root / "director.yaml").read_bytes())
+    edits = json.loads(os.environ["AF_LOCAL_REPAIR"])
+    if director["project_sha"] != pin or not edits:
+        raise ValueError("missing local edit evidence")
+    for item in edits:
+        idx = item["scene"]
+        if type(idx) is not int or not 0 <= idx < len(director["scenes"]):
+            raise ValueError("unknown target")
+        scene = director["scenes"][idx]
+        frames = project["frames"][scene["start"]:scene["end"]]
+        if not any(item["action"] in actions(ops) for ops, _ in frames):
+            raise ValueError("unsupported repair")
+        edit_scene(frames, item["action"])
+    write(root / "project.json", project)
+    updated = sha(root / "project.json")
+    if updated == result["verification"]["project"]:
+        raise ValueError("unchanged local edit")
+    record = dict(base=base, parent=result["sha"], edits=edits)
+    write(root / "local-repair.json", record)
+    director.update(project_sha=updated, local_repair=record)
+    write(root / "director.yaml", director)
+    with sqlite3.connect(root / "run.sqlite") as db:
+        db.execute("INSERT INTO director VALUES (?,?)",
+                   (sha(root / "director.yaml"), (root / "director.yaml").read_text()))
+
+
 def main(mode, root, pin):
+    if mode == "repair-local":
+        return repair_local(root, pin)
     def read(name):
         return json.loads((root / name).read_bytes())
 

@@ -30,6 +30,10 @@ class FinalGate(unittest.TestCase):
         self.ref.write_bytes(b"other")
         self.cfg = dict(reference=self.ref, reference_sha256=checksum(self.ref))
         self.path = self.movie.parent / "audience.json"
+        cached = patch("audience.reference_features",
+                       return_value=(dict(stream=dict(sha=checksum(self.ref), ms=30000)), True))
+        cached.start()
+        self.addCleanup(cached.stop)
         fake = patch("audience.media", lambda p: dict(sha=checksum(p), ms=30000))
         fake.start()
         self.addCleanup(fake.stop)
