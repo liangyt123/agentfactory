@@ -1,0 +1,92 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from audience import assess, checksum, validate
+from produce_auto import produce
+from release_verified import check_release
+
+
+def fixture(role, prompt, images):
+    req = json.loads(prompt)
+    spans = [dict(picture="picture event " + str(i), sound="spoken line " + str(i),
+                  continuity="handoff to " + str(i), **{"from": i, "to": i+10000})
+             for i in (0, 10000, 20000)]
+    return dict(nonce=req["nonce"], media=req["media"], mode="continuous_av",
+                status="accept", overall="test overall observation", timeline=spans,
+                fixes=[], axes={key: dict(score=4, why="test reason " + key,
+                                         **{k: 500 for k in req["media"]})
+                                for key in req["axes"]})
+
+
+class FinalGate(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.movie = Path(folder.name) / "review.mp4"
+        self.movie.write_bytes(b"fixture")
+        self.ref = self.movie.with_name("reference.mp4")
+        self.ref.write_bytes(b"other")
+        self.cfg = dict(reference=self.ref, reference_sha256=checksum(self.ref))
+        self.path = self.movie.parent / "audience.json"
+        fake = patch("audience.media", lambda p: dict(sha=checksum(p), ms=30000))
+        fake.start()
+        self.addCleanup(fake.stop)
+
+    def test_receipt(self):
+        fixes, pin = assess(self.movie, self.cfg, fixture)
+        self.assertFalse(fixes)
+        result = dict(sha256=checksum(self.movie), audience_sha256=pin)
+        with patch("release_verified.check_candidate"):
+            check_release(self.movie, result)
+            self.path.write_text("{}")
+            with self.assertRaises(ValueError):
+                check_release(self.movie, result)
+
+    def test_missing_and_stale(self):
+        assess(self.movie, self.cfg, fixture)
+        reports = json.loads(self.path.read_text())
+        for role, report in reports.items():
+            r, a = report["request"], report["answer"]
+            self.assertEqual("reference" in r["media"], role == "template")
+            for bad in (dict(mode="frames"), dict(nonce="old"),
+                        dict(timeline=a["timeline"][:-1]),
+                        dict(timeline=a["timeline"][1:]), dict(axes={}),
+                        dict(fixes=["unresolved issue"])):
+                with self.assertRaises(ValueError):
+                    validate(r, dict(a, **bad))
+
+    def test_one_veto(self):
+        def reject(*args):
+            a = fixture(*args)
+            if args[0] == "auto-viewer-av":
+                a["axes"]["pace"]["score"] = 2
+                a.update(status="reject", fixes=["shorten pause at 9s"])
+            return a
+        fixes, pin = assess(self.movie, self.cfg, reject)
+        self.assertTrue(fixes)
+        with patch("release_verified.check_candidate"), self.assertRaises(ValueError):
+            check_release(self.movie, dict(sha256=checksum(self.movie), audience_sha256=pin))
+
+    def test_missing_reader(self):
+        with self.assertRaises(RuntimeError):
+            assess(self.movie, self.cfg, lambda *args: dict(status="unavailable"))
+        self.assertFalse(self.path.exists())
+
+    def test_reference(self):
+        self.cfg["reference_sha256"] = "stale"
+        with self.assertRaises(ValueError):
+            assess(self.movie, self.cfg, fixture)
+
+    def test_rework(self):
+        host = Mock()
+        host.call.side_effect = [dict(job_id="a"), dict(status="candidate"),
+                                 dict(status="candidate"), dict(status="candidate"),
+                                 dict(artifact_id="c")]
+        host.finalize.side_effect = [["adjust pacing"], ["repair mix"], []]
+        host.retry.side_effect = ["b", "c"]
+        self.assertEqual(produce(host, {}, Mock()), dict(artifact_id="c"))
+        self.assertEqual(host.retry.call_count, 2)
+        results = [c.args[1] for c in host.call.call_args_list if c.args[0] == "video_result"]
+        self.assertEqual(results, [dict(job_id="c")])

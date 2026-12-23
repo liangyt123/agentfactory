@@ -47,7 +47,7 @@ def verify_batches(root, verdict, visual):
             raise ValueError("unbound visual verdict")
 
 
-def check_release(movie, result):
+def check_candidate(movie, result):
     root = movie.parent
 
     def read(name):
@@ -64,7 +64,7 @@ def check_release(movie, result):
     ):
         raise ValueError("only the requested production master may be exported")
     run = read("run.json")
-    if run.get("stage") != "auto" or run.get("status") != "completed":
+    if run.get("stage") != "auto" or run.get("status") != "candidate":
         raise ValueError("production incomplete")
     review = read("editorial.json")
     if (
@@ -79,6 +79,20 @@ def check_release(movie, result):
         raise ValueError("unqualified legacy master")
     validate_delivery(root, review["receipt"], result["sha256"])
     verify_batches(root, review["receipt"], visual)
+
+
+def check_release(movie, result):
+    from audience import AXES, validate
+    check_candidate(movie, result)
+    receipt = movie.parent / "audience.json"
+    if checksum(receipt) != result.get("audience_sha256"):
+        raise ValueError("unapproved final review")
+    reports = json.loads(receipt.read_bytes())
+    for role in AXES:
+        req = reports[role]["request"]
+        if (req["role"] != role or req["media"]["candidate"]["sha"] != result["sha256"]
+                or not validate(req, reports[role]["answer"])):
+            raise ValueError("final review rejected")
 
 
 def export_verified(host, job_id, destination):

@@ -36,7 +36,7 @@ class ReleaseGate(unittest.TestCase):
         host.artifact.assert_not_called()
 
     def test_repack(self):
-        (self.root / "run.json").write_text('{"stage":"auto","status":"completed"}')
+        (self.root / "run.json").write_text('{"stage":"auto","status":"candidate"}')
         (self.root / "editorial.json").write_text(
             json.dumps(dict(status="sampled_visual_accept", sha=self.result["sha256"]))
         )

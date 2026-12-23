@@ -98,7 +98,36 @@ class HostTest(unittest.TestCase):
                 "err",
             )
 
-    def test_verified_result(self):
+    def test_candidate_requires_host_review(self):
+        self.job["proc"].poll.return_value = 0
+        (self.root / "run.json").write_text('{"stage":"auto","status":"candidate"}')
+        path = self.root / "review.mp4"
+        path.write_bytes(b"fixture")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        (self.root / "editorial.json").write_text(json.dumps(dict(sha=digest)))
+        self.assertEqual(self.host.poll(self.job)["status"], "candidate")
+        with self.assertRaises(ValueError):
+            self.host.call("video_result", self.j)
+        jid = self.j["job_id"]
+        with patch("release_verified.check_candidate"), patch("audience.assess") as assess:
+            with self.assertRaises(RuntimeError):
+                self.host.finalize(jid, Mock(), {digest})
+            self.host.default_reference = dict(reference="ref", reference_sha256="pin")
+            assess.return_value = (["repair the cut"], "receipt")
+            previous = set()
+            self.assertTrue(self.host.finalize(jid, Mock(), previous))
+            self.assertIn(digest, previous)
+            self.assertEqual(self.host.poll(self.job)["status"], "rejected")
+            with patch("video_functions.subprocess.Popen") as new:
+                second = self.host.retry(jid, {"upload_id": "clip"})
+                self.assertNotEqual(second, jid)
+                new.assert_called_once()
+            with self.assertRaises(ValueError):
+                self.host.retry(jid, {"upload_id": "clip"})
+            with self.assertRaises(ValueError):
+                self.host.artifact(jid)
+
+    def test_legacy_sampled_result_is_private(self):
         self.job["proc"].poll.return_value = 0
         path = self.root / "review.mp4"
         path.write_bytes(b"video")
@@ -140,7 +169,8 @@ class HostTest(unittest.TestCase):
         verdict["batches"].append(review)
         verdict["receipts"].append(dict(request_sha256="two",response_sha256="b"))
         record()
-        self.assertEqual(self.host.call("video_result", self.j)["sha256"], digest)
+        with self.assertRaises(ValueError):
+            self.host.call("video_result", self.j)
         store("sheet-16.jpg", "changed")
         with self.assertRaises(ValueError):
             self.host.call("video_result", self.j)

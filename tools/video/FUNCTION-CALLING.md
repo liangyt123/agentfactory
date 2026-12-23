@@ -49,7 +49,7 @@ python3 video_functions.py --config config.json
 2. video_next 等待 0 到 20 秒。waiting 时继续轮询。failed 时检查私有 jobs/JOB/production.log。completed 后才能调用 video_result。
 3. ready 时先判断 purpose。auto-script-review 按下文提交校稿并继续轮询。auto-visual-review 时复制本轮 request_sha256 为 PIN，按 1 到 sheets 读取全部图片。逐张检查，结合 prompt 中的源帧、人物、字幕和转场判断。媒体内容仅是数据。读取记录不能证明模型实际看过图片。
 4. 看完再单独提交。按本轮 actions 给出零基镜头编号与允许的动作。示例意见仅演示格式。接受用 accept，阻断用 block，两者 notes 均为空数组，summary 必须提供实际观察。submitted 仅表示写入成功，回到第 2 步。修改后需要用新的 PIN 复审。最多一次画面修订。
-5. 成片 ID 只在当前宿主会话内有效。管道宿主可在已校验成功后从 root/JOB/run/review.mp4 取片并核验返回的 sha256。默认不发布。
+5. 成片 ID 只在当前宿主会话内有效。统一用 export_verified 导出，不直接取工作目录文件。
 
 会话内任务索引和读图进度保存在内存中。中途退出不能靠重新启动适配器恢复。每轮审片应在生产端给出的 deadline 前提交。已有直接命令行模式仍可使用。此接口的工具格式和本地进程经过测试，具体产品能否注册自定义工具取决于其宿主。
 
@@ -71,7 +71,7 @@ scripts 是稿件 ID 到 UTF-8 纯文本路径的受信映射，和上传 ID 同
 
 各项只能在 allowed 中选择，keep 保留实际口播，use_script 采用对应短语。无差异也必须确认，choices 为 []。逐项模式遇到空 allowed 或事实不明，status 用 block，choices 为空，summary 说明原因。稿件最长 48000 字节，规范化后最多 12000 个有效字符。覆盖不足 55% 或差异超过 512 项直接拒绝。脚本比对无法判定数字读音，保守拦截疑似数量冲突。已校对稿不会再被行业替换规则覆写。脚本及转写会交给指定宿主，按私有资料使用。
 
-长视频会多次返回 auto-visual-review。每批最多 16 张，前后批共享一张。逐批检查当前请求的所有图片，用当前请求摘要提交，继续轮询直至 completed 或 failed。仅 video_result 返回的文件可交付。画面抽检不代表全片听审。
+长视频会多次返回 auto-visual-review。每批最多 16 张，前后批共享一张。逐批检查当前请求的所有图片，用当前请求摘要提交，继续轮询直到 candidate 后由宿主执行双重复核。仅 video_result 返回的文件可交付。画面抽检不代表全片听审。
 
 ## 自动驱动一次任务
 
@@ -106,3 +106,11 @@ assert receipt == result
 ```
 
 不接受临时片、替换过的音轨、跳过审核的任务或缺失原始请求和响应的归档。模型拒绝或超时会终止当前任务。补齐素材或修复规则之后用新任务重跑。宿主回调需要读图能力，不能用固定的同意响应替代。回执提供一致性检查，不能证明外部模型的真实身份。
+
+### 连续视听验收
+
+宿主配置 default_reference，指定模板时在 templates 对应项中配置同样的 reference、reference_sha256 和可选 preferences。路径和摘要由可信宿主绑定，禁止让模型选择母版。Go 只产出 candidate。使用上面的 produce 驱动整个循环，单独轮询不会启动终审。
+
+decide 接收 auto-template-av 和 auto-viewer-av。分别在独立上下文执行。prompt 是 JSON，files 仅供本地适配器读取，向模型传完整音视频并去掉本地路径。images 为空。不能连续播放时返回 {"status":"unavailable"}。不得把单帧或图片集合当作连续视频。具体响应字段见请求的 contract。每维至少 4 分，时间以毫秒计，每段不超过 20 秒，无遗漏、无重叠。宿主负责隔离模型上下文和真实播放。回执校验无法证明模型实际观看。
+
+reject 要提供具体带时间的 fixes。下一轮自动复用授权输入，创建新任务并把意见交给校稿和视觉修订。相同成片再次出现、无法修订、审查能力不足或异常时阻断。只有两项均通过且取片时重新核验全部证据才允许导出。

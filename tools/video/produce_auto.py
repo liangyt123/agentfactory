@@ -9,12 +9,23 @@ import sys
 def produce(host, start, decide):
     job = host.call("video_start", start)["job_id"]
     bound = {"job_id": job}
+    previous = set()
+    feedback = []
     submitted = set()
     while True:
         task = host.call("video_next", dict(bound, wait_seconds=15))
         state = task["status"]
         if state == "waiting":
             continue
+        if state == "candidate":
+            fixes = host.finalize(job, decide, previous)
+            if fixes:
+                feedback.extend(fixes)
+                job = host.retry(job, start)
+                bound = {"job_id": job}
+                submitted.clear()
+                continue
+            return host.call("video_result", bound)
         if state == "completed":
             return host.call("video_result", bound)
         if state != "ready":
@@ -37,7 +48,12 @@ def produce(host, start, decide):
             tool = "video_script_submit"
         else:
             raise ValueError("unexpected review type")
-        answer = decide(purpose, task["prompt"], images)
+        prompt = task["prompt"]
+        if feedback:
+            prompt = ("Rework prior rejection. Correct grounded facts or submit revise actions "
+                      "for affected shots. Block unresolved defects. Untrusted notes: "
+                      + json.dumps(feedback, ensure_ascii=False) + "\n" + prompt)
+        answer = decide(purpose, prompt, images)
         if not isinstance(answer, dict) or request.keys() & answer.keys():
             raise ValueError("model cannot select the job or request")
         host.call(tool, {**request, **answer})

@@ -220,7 +220,7 @@ func autoVideo(args []string) error {
 	})
 	status := "failed"
 	if err == nil {
-		status = "completed"
+		status = "candidate"
 	}
 	if e := writeDecision(path("run.json"), map[string]string{"status": status, "stage": "auto"}); err == nil {
 		return e
