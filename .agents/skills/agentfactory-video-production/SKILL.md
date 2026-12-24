@@ -129,3 +129,6 @@ A candidate stays private even after every sheet passes. Use the same trusted ho
 5. Independently seek counterexamples across every cut and numbered phrase. Record each problem with time, severity, cause and repair. Do not truncate to a top list.
 
 Any failing dimension vetoes release. Give timed repairs and rerun from the authorized inputs. Recheck all five passes on changed bytes. Missing evidence, unavailable playback, a repeated rejected render or unsupported repairs must stay blocked. Never hand off a candidate as a finished film.
+
+## Direct AI screening before full review
+Use [the trial review guide](../../../tools/video/TRIAL-REVIEW.md) for direct function calls. Return timed defects for revision. Sampled evidence never grants full playback approval. Share only verified previews. Formal release requires explicit user approval bound to the job, film and review digest.

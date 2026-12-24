@@ -86,10 +86,14 @@ def main():
 
     config = read(Path(sys.argv[1]))
     resume = config.pop("resume", None)
+    if config.pop("review_stdio", False):
+        from model_review import HostReviewer
+        decide = HostReviewer().preflight()
+        config.pop("model_review", None)
     host = VideoFunctions(**config)
     result = produce(host, json.loads(sys.argv[2]), None if "model_review" in config else decide, resume=resume)
     print(
-        json.dumps(dict(result=result, path=str(host.artifact(result["artifact_id"])))),
+        json.dumps(dict(result=result, status="pending_human_review")),
         flush=True,
     )
 

@@ -143,3 +143,70 @@ class TrialTests(unittest.TestCase):
         (root/"director.yaml").write_text("{}")
         with self.assertRaises(ValueError):
             scope(root,dict(ms=2667))
+
+
+class HostIntegration(unittest.TestCase):
+    def setUp(self):
+        TrialTests.setUp(self)
+        self.cfg.update(private=str(self.dir/"private"),destination=str(self.dest))
+        self.cfg["reference"]=str(self.ref)
+        from trial_review import stage
+        self.path=stage(self.movie,self.cfg,self.cfg["private"])/"review.mp4"
+
+    def test_stale(self):
+        from trial_review import run_trial
+        self.path.write_bytes(b"wrong")
+        with self.assertRaises(ValueError):
+            run_trial(self.path,self.cfg,resume=True)
+
+    def test_no_host(self):
+        from trial_review import run_trial
+        with patch("builtins.input",side_effect=EOFError),patch("builtins.print"):
+            with self.assertRaises(RuntimeError):
+                run_trial(self.path,self.cfg,resume=True,stdio=True)
+        self.assertFalse(self.dest.exists())
+
+    def test_revision(self):
+        from trial_review import run_trial
+        requests=[]
+        def reply():
+            q=requests[-1]
+            data=dict(id=q["id"],model="mock")
+            if q["purpose"]=="capabilities":
+                data.update(capabilities=["script","images","continuous_av","isolated_context"])
+            elif q["purpose"]=="revise-trial":
+                self.assertEqual(q["fixes"],["00:02 improve contrast"])
+                new=self.dir/"private"/"new.mp4"
+                new.write_bytes(b"corrected")
+                seed(new)
+                data.update(movie=str(new),sha256=q["sha256"])
+            else:
+                req=json.loads(q["prompt"])
+                req["files"]=q["files"]
+                answer=fixture(q["purpose"],json.dumps(req),[])
+                if len(requests)==2:
+                    answer.update(status="reject",issues=problem(),fixes=["00:02 improve contrast"])
+                data.update(result=answer,playback={k:dict(sha=v["sha"],video_ms=v["ms"],
+                            continuous=True,audio=True) for k,v in req["media"].items()})
+            return json.dumps(data)
+        with patch("builtins.input",side_effect=reply),patch("builtins.print",side_effect=lambda x,**kw:requests.append(json.loads(x))):
+            result=run_trial(self.path,self.cfg,resume=True,stdio=True)
+        self.assertEqual(result["status"],"reviewed_trial")
+        self.assertEqual(self.dest.read_bytes(),b"corrected")
+        self.assertEqual(len(requests),12)
+
+    def test_direct_screen(self):
+        from precheck import Precheck
+        from trial_review import run_trial
+        self.cfg["direct_precheck"]=True
+        task=run_trial(self.path,self.cfg,resume=True)
+        screen=Precheck(self.path.parent,self.cfg)
+        args=dict(nonce=task["request"]["nonce"],findings=[])
+        with self.assertRaises(ValueError):
+            screen.call("video_precheck_submit",args)
+        args["findings"]=[dict(ms=10,observed="abrupt",fix="move cut")]
+        with self.assertRaises(ValueError):
+            screen.call("video_precheck_submit",dict(args,nonce="wrong"))
+        screen.call("video_precheck_submit",args)
+        self.assertEqual(run_trial(self.path,self.cfg,resume=True)["status"],"needs_revision")
+        self.assertFalse(self.dest.exists())

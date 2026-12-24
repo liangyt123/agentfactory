@@ -35,7 +35,7 @@ def stage(movie, cfg, private):
     return root
 
 
-def review_trial(movie, cfg, private, destination, decide, revise=None, retries=0):
+def review_trial(movie, cfg, private, destination, decide, revise=None, retries=0, *, resume=False):
     """Only the host supplies decide/revise. No approval via path, CLI flag or renderer."""
     if type(retries) is not int or not 0 <= retries <= 5:
         raise ValueError("invalid revision limit")
@@ -43,13 +43,44 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
     for attempt in range(retries+1):
         if checksum(Path(movie)) in rejected:
             raise ValueError("unchanged rejected trial")
-        root = stage(movie, cfg, private)
+        if resume and attempt == 0:
+            path = Path(movie).resolve(strict=True)
+            root = path.parent
+            if (root.parent.parent != Path(private).resolve() or root.name != "run"
+                    or path.name != "review.mp4"):
+                raise ValueError("not a staged trial")
+            prior = json.loads((root/"trial.json").read_bytes())
+            if (prior.get("status") != "pending_review" or checksum(path) != prior["sha256"]
+                    or checksum(root/"scope.json") != prior["scope_sha256"]
+                    or prior["reference_sha256"] != cfg["reference_sha256"]
+                    or checksum(Path(cfg["reference"])) != cfg["reference_sha256"]):
+                raise ValueError("stale pending trial")
+        else:
+            root = stage(movie, cfg, private)
         path = root/"review.mp4"
         state = json.loads((root/"trial.json").read_bytes())
         if state["sha256"] in rejected:
             raise ValueError("unchanged rejected trial")
+        if (root/"precheck-request.json").exists() or cfg.get("direct_precheck"):
+            from precheck import Precheck
+            screen = Precheck(root, dict(cfg, private=str(private))).call("video_precheck_next", {})
+            if screen["status"] == "precheck":
+                return screen
+            if screen["status"] == "needs_revision":
+                fixes = [f'{f["ms"]}ms {f["observed"]} {f["fix"]}' for f in screen["findings"]]
+                if revise is None or attempt == retries:
+                    return dict(screen, fixes=fixes)
+                if hasattr(decide, "candidate_path"):
+                    decide.candidate_path = path
+                rejected.add(state["sha256"])
+                movie = revise(tuple(fixes))
+                continue
         if decide is None:
             return state
+        if hasattr(decide, "candidate_path"):
+            decide.candidate_path = path
+            if decide.model is None:
+                decide.preflight()
         fixes, pin = assess(path, cfg, decide)
         if fixes:
             rejected.add(state["sha256"])
@@ -69,14 +100,43 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
         return state
 
 
+
+def run_trial(movie, cfg, *, resume=False, stdio=False):
+    from model_review import CommandReviewer, HostReviewer
+    stdio = stdio or cfg.get("review_stdio") is True
+    reviewer = HostReviewer() if stdio else (
+        CommandReviewer(**cfg["model_review"]) if cfg.get("model_review") else None)
+    repair = HostReviewer() if stdio else (
+        CommandReviewer(**cfg["revision"]) if cfg.get("revision") else None)
+    if reviewer is not None:
+        reviewer.candidate_path = None
+
+    def revise(fixes):
+        source = reviewer.candidate_path
+        pin = checksum(source)
+        reply = repair.request(dict(purpose="revise-trial", candidate=str(source),
+                                    sha256=pin, fixes=list(fixes)))
+        if reply.get("sha256") != pin or checksum(source) != pin:
+            raise ValueError("wrong revision source")
+        output = Path(reply["movie"]).resolve(strict=True)
+        if (not output.is_relative_to(Path(cfg["private"]).resolve())
+                or output.suffix != ".mp4" or not output.with_suffix(".scope.json").is_file()):
+            raise ValueError("missing private revision or scope")
+        return output
+
+    return review_trial(movie, cfg, cfg["private"], cfg.get("destination"), reviewer,
+                        revise if repair and reviewer else None, cfg.get("retries", 2 if repair else 0),
+                        resume=resume)
+
+
 if __name__ == "__main__":
-    from model_review import CommandReviewer
     parser = argparse.ArgumentParser()
     parser.add_argument("movie", type=Path)
     parser.add_argument("host_config", type=Path)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--stdio", action="store_true")
     args = parser.parse_args()
     cfg = json.loads(args.host_config.read_bytes())
-    reviewer = CommandReviewer(**cfg["model_review"]).preflight() if cfg.get("model_review") else None
-    result = review_trial(args.movie, cfg, cfg["private"], cfg.get("destination"), reviewer)
+    result = run_trial(args.movie, cfg, resume=args.resume, stdio=args.stdio)
     print(json.dumps(result, ensure_ascii=False))
     raise SystemExit(0 if result["status"] == "reviewed_trial" else 2)

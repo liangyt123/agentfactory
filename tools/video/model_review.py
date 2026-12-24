@@ -75,3 +75,20 @@ class CommandReviewer:
                 or not isinstance(reply.get("result"), dict)):
             raise ValueError("incomplete or mismatched model evidence")
         return reply["result"]
+
+
+class HostReviewer(CommandReviewer):
+    """Use the existing trusted function-call host, never the rendering process."""
+    def __init__(self):
+        self.model = None
+
+    def request(self, payload):
+        payload["id"] = secrets.token_hex(24)
+        print(json.dumps(payload, ensure_ascii=False), flush=True)
+        try:
+            reply = json.loads(input())
+        except (EOFError, ValueError) as exc:
+            raise RuntimeError("review host unavailable") from exc
+        if not isinstance(reply, dict) or reply.get("id") != payload["id"]:
+            raise ValueError("stale host reply")
+        return reply

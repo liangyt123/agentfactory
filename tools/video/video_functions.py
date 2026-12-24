@@ -235,6 +235,7 @@ class VideoFunctions:
             if name == "video_result":
                 path = self.artifact(jid)
                 return dict(
+                    status="pending_human_review",
                     artifact_id=jid,
                     audience_sha256=job["approval"],
                     filename=path.name,

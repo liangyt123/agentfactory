@@ -132,13 +132,15 @@ def check_audience(movie, result):
             raise ValueError("final review rejected")
 
 
-def export_verified(host, job_id, destination):
+def export_verified(host, job_id, destination, *, human_review=None):
     result = host.call("video_result", dict(job_id=job_id))
     movie = host.artifact(result["artifact_id"])
-    return copy_verified(movie, result, destination)
+    return copy_verified(movie, result, destination, human_review=human_review)
 
 
-def copy_verified(movie, result, destination):
+def copy_verified(movie, result, destination, *, human_review=None):
+    if result.get("status") not in {"reviewed_trial", "pending_human_review"}:
+        raise ValueError("AI review incomplete or rejected")
     dest = Path(destination)
     if result.get("status") == "reviewed_trial":
         if not dest.name.endswith(".preview.mp4") or not result.get("reference_sha256"):
@@ -146,6 +148,16 @@ def copy_verified(movie, result, destination):
         check_audience(movie, result)
     else:
         check_release(movie, result)
+        if not dest.name.endswith(".preview.mp4"):
+            # Only the trusted host can inject this lookup. Never accept model flags.
+            if not callable(human_review):
+                raise ValueError("human review required")
+            key = (result["artifact_id"], result["sha256"], result["audience_sha256"])
+            receipt = human_review(*key)
+            if receipt != dict(job_id=key[0], sha256=key[1], audience_sha256=key[2],
+                               decision="approve"):
+                raise ValueError("missing or stale human approval")
+            check_release(movie, result)
     if dest.suffix != ".mp4" or dest.exists() or dest.is_symlink():
         raise ValueError("new MP4 destination required")
     with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
