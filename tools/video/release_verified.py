@@ -82,14 +82,38 @@ def check_candidate(movie, result):
 
 
 def check_release(movie, result):
-    from audience import AXES, validate, review_seams
     check_candidate(movie, result)
+    check_audience(movie, result)
+
+
+def check_audience(movie, result):
+    from audience import AXES, validate, review_seams
+    if checksum(movie) != result["sha256"]:
+        raise ValueError("changed review media")
     receipt = movie.parent / "audience.json"
     if checksum(receipt) != result.get("audience_sha256"):
         raise ValueError("unapproved final review")
     reports = json.loads(receipt.read_bytes())
+    if set(reports) != set(AXES):
+        raise ValueError("incomplete dual review")
+    template = reports["template"]["request"]
+    viewer = reports["viewer"]["request"]
+    ref = Path(template["files"]["reference"])
+    if (set(template["media"]) != {"candidate","reference"}
+            or set(viewer["media"]) != {"candidate"}
+            or template["media"]["candidate"] != viewer["media"]["candidate"]
+            or template["nonce"] == viewer["nonce"]
+            or template["reference_pin"] != viewer["reference_pin"]
+            or template["reference_pin"] != template["media"]["reference"]["sha"]
+            or template["reference_pin"] != checksum(ref)
+            or template["reference_pin"] == result["sha256"]
+            or template["reference_pin"] != result.get("reference_sha256", template["reference_pin"])):
+        raise ValueError("review media or reference mismatch")
     for role in AXES:
         req = reports[role]["request"]
+        if (req["job"] != movie.parent.parent.name or req["axes"] != AXES[role]
+                or Path(req["files"]["candidate"]).resolve() != movie.resolve()):
+            raise ValueError("review scope mismatch")
         if role=="viewer" and req.get("listen_ms",[]) != review_seams(movie.parent):
             raise ValueError("incomplete speech review scope")
         if (req["role"] != role or req["media"]["candidate"]["sha"] != result["sha256"]
@@ -100,17 +124,22 @@ def check_release(movie, result):
 def export_verified(host, job_id, destination):
     result = host.call("video_result", dict(job_id=job_id))
     movie = host.artifact(result["artifact_id"])
-    check_release(movie, result)
+    return copy_verified(movie, result, destination)
+
+
+def copy_verified(movie, result, destination):
     dest = Path(destination)
+    if result.get("status") == "reviewed_trial":
+        if not dest.name.endswith(".preview.mp4") or not result.get("reference_sha256"):
+            raise ValueError("pinned trial and preview destination required")
+        check_audience(movie, result)
+    else:
+        check_release(movie, result)
     if dest.suffix != ".mp4" or dest.exists() or dest.is_symlink():
         raise ValueError("new MP4 destination required")
     with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
         staging = Path(temp) / "approved.mp4"
-        (
-            os.link(movie, staging)
-            if movie.stat().st_dev == dest.parent.stat().st_dev
-            else shutil.copyfile(movie, staging)
-        )
+        shutil.copyfile(movie, staging)
         if checksum(staging) != result["sha256"]:
             raise ValueError("export content changed")
         os.link(staging, dest)

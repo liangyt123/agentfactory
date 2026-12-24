@@ -617,7 +617,9 @@ class VideoFunctions:
             ):
                 raise ValueError("artifact digest mismatch")
         from release_verified import check_release
-        check_release(path, dict(artifact_id=jid, filename=path.name, bytes=path.stat().st_size,
+        template = job["key"][1]
+        cfg = self.templates[template] if template else self.default_reference
+        check_release(path, dict(reference_sha256=cfg["reference_sha256"], artifact_id=jid, filename=path.name, bytes=path.stat().st_size,
                                  sha256=report["sha"], audience_sha256=job["approval"]))
         return path
 
