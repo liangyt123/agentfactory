@@ -8,12 +8,32 @@ from produce_auto import produce
 from release_verified import check_release
 
 
+def inventory(movie):
+    return dict(sha256=checksum(movie),shots=[[0,10000],[10000,30000]],
+                captions=[[0,5000,"连续31年"],[6000,12000,"智能排产"]])
+
+
+def seed(movie):
+    file = movie.with_suffix(".scope.json")
+    file.write_text(json.dumps(inventory(movie)))
+    (movie.parent/"scope.json").write_bytes(file.read_bytes())
+    (movie.parent/"trial.json").write_text(json.dumps(dict(sha256=checksum(movie),scope_sha256=checksum(file))))
+
+
+def problem():
+    return [dict(ms=400,severity="P1",cause="test problem",fix="change cut")]
+
+
 def fixture(role, prompt, images):
     req = json.loads(prompt)
     spans = [dict(picture="picture event " + str(i), sound="spoken line " + str(i),
                   continuity="handoff to " + str(i), **{"from": i, "to": i+10000})
              for i in (0, 10000, 20000)]
-    return dict(nonce=req["nonce"], media=req["media"], mode="continuous_av",
+    checks = [dict(id=r["id"],ok=True,heard_numbers=r.get("numbers",[]),
+                   caption_numbers=r.get("numbers",[]),visual_states=r.get("numbers",[]),
+                   **{k:"test observation "+k+r["id"] for k in req["required_fields"]})
+              for r in req.get("scope",[])]
+    return dict(issues=[],checks=checks,nonce=req["nonce"], media=req["media"], mode="continuous_av",
                 status="accept", overall="test overall observation", timeline=spans,
                 fixes=[], axes={key: dict(score=4, why="test reason " + key,
                                          **{k: 500 for k in req["media"]})
@@ -26,6 +46,7 @@ class FinalGate(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.movie = Path(folder.name) / "review.mp4"
         self.movie.write_bytes(b"fixture")
+        seed(self.movie)
         self.ref = self.movie.with_name("reference.mp4")
         self.ref.write_bytes(b"other")
         self.cfg = dict(reference=self.ref, reference_sha256=checksum(self.ref))
@@ -66,7 +87,7 @@ class FinalGate(unittest.TestCase):
             a = fixture(*args)
             if args[0] == "auto-viewer-av":
                 a["axes"]["pace"]["score"] = 2
-                a.update(status="reject", fixes=["shorten pause at 9s"])
+                a.update(status="reject",issues=problem(), fixes=["shorten pause at 9s"])
             return a
         fixes, pin = assess(self.movie, self.cfg, reject)
         self.assertTrue(fixes)
@@ -103,6 +124,7 @@ class Restart(unittest.TestCase):
             root.mkdir(parents=True)
             movie, ref = root/"review.mp4",root/"ref.mp4"
             movie.write_bytes(b"movie")
+            seed(movie)
             ref.write_bytes(b"ref")
             cfg=dict(reference=ref,reference_sha256=checksum(ref))
             calls=[]
@@ -118,7 +140,7 @@ class Restart(unittest.TestCase):
                 self.assertFalse((root/"audience.json").exists())
                 result=assess(movie,cfg,callback)
                 self.assertEqual(result,assess(movie,cfg,callback))
-                self.assertEqual([x[0] for x in calls],["auto-template-av","auto-viewer-av","auto-viewer-av"])
+                self.assertEqual([x[0] for x in calls],["auto-template-av","auto-shots-av","auto-shots-av","auto-semantics-av","auto-viewer-av","auto-challenge-av"])
                 self.assertEqual(calls[1],calls[2])
                 probe.assert_called_once()
                 with self.assertRaises(ValueError):
@@ -150,7 +172,7 @@ class SpeechSeams(unittest.TestCase):
             answer["seam_checks"][0]["clear"] = False
             with self.assertRaises(ValueError):
                 validate(req,answer)
-            answer.update(status="reject", fixes=["400ms remove broken restart"])
+            answer.update(status="reject",issues=problem(), fixes=["400ms remove broken restart"])
             self.assertFalse(validate(req,answer))
             proof.write_text("{}")
             with self.assertRaises(ValueError):

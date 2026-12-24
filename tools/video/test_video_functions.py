@@ -248,6 +248,8 @@ class PullGate(unittest.TestCase):
         self.movie = base / "job/run/review.mp4"
         self.movie.parent.mkdir(parents=True)
         self.movie.write_bytes(b"test movie")
+        from test_audience import seed
+        seed(self.movie)
         ref = base / "ref.mp4"
         ref.write_bytes(b"test reference")
         from release_verified import checksum
@@ -275,7 +277,8 @@ class PullGate(unittest.TestCase):
         self.assertNotIn("files", req)
         answer = fixture(None, json.dumps(req), [])
         if reject:
-            answer.update(status="reject", fixes=["1000 ms repair caption contrast"])
+            from test_audience import problem
+            answer.update(status="reject",issues=problem(), fixes=["1000 ms repair caption contrast"])
         args = dict(nonce=req["nonce"], answer_json=json.dumps(answer))
         for key, stream in req["media"].items():
             handle = self.call("evidence", media=key, nonce=req["nonce"])["handle"]
@@ -295,10 +298,14 @@ class PullGate(unittest.TestCase):
         self.job.pop("av_contexts")
         with self.assertRaises(ValueError):
             self.call("submit", **self.role("first"))
-        self.assertEqual(self.call("submit", **self.role("second"))["status"], "completed")
+        for context in ["second","third","fourth"]:
+            self.assertEqual(self.call("submit", **self.role(context))["status"], "next_role")
+        self.assertEqual(self.call("submit", **self.role("fifth"))["status"], "completed")
 
     def test_retry(self):
         self.call("submit", **self.role("first", True))
+        for context in ["third","fourth","fifth"]:
+            self.assertEqual(self.call("submit", **self.role(context))["status"], "next_role")
         self.h.jobs["child"] = {}
         with patch.object(self.h, "retry", return_value="child"), patch("video_functions.local_repairs"):
             self.assertEqual(self.call("submit", **self.role("second"))["status"], "reworking")

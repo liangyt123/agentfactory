@@ -5,6 +5,7 @@ from pathlib import Path
 import secrets
 import subprocess
 from release_verified import checksum
+from review_scope import AXES
 
 
 class CommandReviewer:
@@ -46,7 +47,7 @@ class CommandReviewer:
             self.preflight()
         files = {}
         expected = {}
-        if purpose in ("auto-viewer-av", "auto-template-av"):
+        if purpose in {"auto-"+r+"-av" for r in AXES}:
             req = json.loads(prompt)
             files = req.pop("files")
             required = {"candidate"}

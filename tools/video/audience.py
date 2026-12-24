@@ -5,15 +5,7 @@ import subprocess
 from pathlib import Path
 from release_verified import checksum
 
-RULES = {
-    "template": "Compare full reference and candidate in motion. Cite paired times and concrete differences in framing and headroom, typography, visual hierarchy, material quality, motion and sound. Respect approved palette changes.",
-    "viewer": "Watch the entire candidate in order with audio, without prior verdicts or script. Explain what a first-time viewer understands, where attention drops and how each passage connects. Check opening, argument, captions, pauses, music masking, effects, close and cumulative repetition.",
-}
-AXES = {
-    "template": ["framing", "type", "composition", "assets", "motion", "mix"],
-    "viewer": ["hook", "logic", "readability", "pace", "speech", "attention", "ending"],
-}
-
+from review_scope import RULES, AXES, FIELDS, VERSION, scope, CONTRACT, validate_checks
 
 def media(path):
     path = Path(path)
@@ -33,7 +25,7 @@ def media(path):
 
 
 def reference_features(ref, pin, database):
-    """Cache technical reference analysis only. Both reviewers still receive AV."""
+    """Cache technical reference analysis only. All reviewers still receive AV."""
     import hashlib
     import sqlite3
     from contextlib import closing
@@ -123,6 +115,7 @@ def validate(req, answer):
             raise ValueError("missing or repeated observation")
         seen.add(value.strip())
 
+    validate_checks(req,answer,observation)
     movie = req["media"]["candidate"]["ms"]
     spans = answer["timeline"]
     end = 0
@@ -212,6 +205,7 @@ def _assess(movie, cfg, decide, db):
     reference = features["stream"]
     if reference["sha"] != cfg["reference_sha256"] or candidate["sha"] == reference["sha"]:
         raise ValueError("wrong template reference")
+    inventory = scope(movie.parent,candidate)
     reports = {}
     fixes = []
     for role, rule in RULES.items():
@@ -227,10 +221,12 @@ def _assess(movie, cfg, decide, db):
         if role == "template":
             req["technical_baseline"] = features
             req["cache_hit"] = hit
+        req.update(version=VERSION,scope=inventory.get(role,[]),required_fields=FIELDS.get(role,[]))
+        req["contract"] += CONTRACT
         req["job"] = movie.parent.parent.name
         req["reference_pin"] = reference["sha"]
         db.execute("BEGIN IMMEDIATE")
-        current = load(role)
+        current = load(VERSION+role)
         if role == "viewer":
             points = review_seams(movie.parent)
             if points:
@@ -252,12 +248,12 @@ def _assess(movie, cfg, decide, db):
                 raise ValueError("review scope changed")
         else:
             current = dict(request=req)
-            save(role, current)
+            save(VERSION+role, current)
         db.commit()
         answer = current.get("answer")
         if answer is None:
             db.execute("BEGIN IMMEDIATE")
-            current = load(role)
+            current = load(VERSION+role)
             if current["request"] != req:
                 raise ValueError("concurrent review changed")
             answer = current.get("answer")
@@ -269,7 +265,7 @@ def _assess(movie, cfg, decide, db):
             fixes.extend(answer["fixes"])
         reports[role] = dict(request=req, answer=answer)
         if "answer" not in current:
-            save(role, reports[role])
+            save(VERSION+role, reports[role])
         else:
             db.commit()
     if checksum(movie) != candidate["sha"] or checksum(ref) != reference["sha"]:

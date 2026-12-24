@@ -109,8 +109,19 @@ def check_audience(movie, result):
             or template["reference_pin"] == result["sha256"]
             or template["reference_pin"] != result.get("reference_sha256", template["reference_pin"])):
         raise ValueError("review media or reference mismatch")
+    from review_scope import VERSION, FIELDS, RULES, scope
+    candidate = template["media"]["candidate"]
+    inventory = scope(movie.parent,candidate)
+    if len({v["request"]["nonce"] for v in reports.values()}) != len(AXES):
+        raise ValueError("reused request")
     for role in AXES:
         req = reports[role]["request"]
+        if (req.get("version")!=VERSION or req.get("instruction")!=RULES[role]
+                or req.get("scope")!=inventory.get(role,[]) or req.get("required_fields")!=FIELDS.get(role,[])
+                or req["reference_pin"]!=template["reference_pin"]
+                or req["media"]["candidate"]!=candidate
+                or role!="template" and (set(req["media"])!={"candidate"} or set(req["files"])!={"candidate"})):
+            raise ValueError("changed review scope")
         if (req["job"] != movie.parent.parent.name or req["axes"] != AXES[role]
                 or Path(req["files"]["candidate"]).resolve() != movie.resolve()):
             raise ValueError("review scope mismatch")

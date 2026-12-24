@@ -23,7 +23,14 @@ def stage(movie, cfg, private):
     shutil.copyfile(movie, path)
     if checksum(path) != digest:
         raise ValueError("candidate changed during staging")
-    (root/"trial.json").write_text(json.dumps(dict(sha256=digest,
+    scope_pin = None
+    source = movie.with_suffix(".scope.json")
+    if source.exists():
+        scope_pin = checksum(source)
+        shutil.copyfile(source,root/"scope.json")
+        if checksum(root/"scope.json") != scope_pin:
+            raise ValueError("changed scope")
+    (root/"trial.json").write_text(json.dumps(dict(sha256=digest,scope_sha256=scope_pin,
         reference_sha256=cfg["reference_sha256"], status="pending_review")))
     return root
 
