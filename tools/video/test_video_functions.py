@@ -81,7 +81,7 @@ class HostTest(unittest.TestCase):
 
     def test_wire(self):
         for style in ["chat", "responses"]:
-            self.assertEqual(len(tools(style)), 9)
+            self.assertEqual(len(tools(style)), 12)
             fn = dict(name="video_evidence", arguments=json.dumps(self.args))
             call = (
                 dict(id="a", function=fn)

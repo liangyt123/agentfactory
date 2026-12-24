@@ -5,7 +5,28 @@ let src=fs.readFileSync(__dirname+'/commerce_canvas.html','utf8').split('<script
 function render(n,H){
  const shot=plan.shots.find(s=>s.start<=Math.round(n*1000/30)&&Math.round(n*1000/30)<s.end)
  const key=shot.layout,u=(n*1000/30-shot.start)/(shot.end-shot.start),t=u*(shot.end-shot.start)/1000
- if(shot.kind==='footage'){g.drawImage(H,0,0,960,540);return}
+ if(shot.kind==='footage'){
+  const a=shot.asset
+  if(a.usage!=='industry_example'){g.drawImage(H,0,0,960,540);return}
+  if(H.width<620){
+   g.drawImage(I['paper.png'],0,0)
+   const w=Math.min(H.width-40,400)
+   g.drawImage(H,Math.max(0,(H.width-w)/2),0,w,540,0,0,w,540)
+   const x=w+42
+   txt('物流设备  /  行业案例',x,108,23,red)
+   line(x,128,919,128)
+   txt(key==='agv'?'AGV 智能搬运':'智能吊挂',x,234,48)
+   txt(key==='agv'?'沿预设路线运输物料':'衣片沿轨道流转',x,292,26)
+   rect(x,327,Math.round(410*ease(u)),4,red)
+  }else{
+   g.drawImage(H,0,0,960,540)
+   rect(25,22,171,45,'#100c0adb');txt('行业案例',43,54,24,iv)
+  }
+  rect(0,391,960,46,'#151210e6')
+  g.save();g.fillStyle=iv;g.font='17px "Noto Sans CJK SC"';g.textAlign='center'
+  g.fillText(a.author+'  ·  Wikimedia Commons  ·  '+a.license+'  ·  剪辑及裁切',480,420,916)
+  g.restore();return
+ }
  if(shot.kind==='host'){
   let x=480,w=468+Math.min(24,t*(shot.example.motion>2?7:4))
   photo(key==='origin'?0:1,0,0,960,540,1.12,.02)

@@ -34,3 +34,20 @@ Use commerce_build.sh for the 30 fps, 63-second commerce sample. This adapter co
 5. Record a trusted user's confirmed stricter boundaries using template_direction.feedback(db,pin,owner,source,setting,value). Source identifies the feedback case. A repeated case replaces its own limit. The most restrictive current limit wins. Delete an obsolete case via a trusted DB migration before rebuilding. Do not turn a model opinion into a user preference. A new plan needs new review.
 
 For a different narration bind DirectorCalls to the approved inputs and use director_next and director_submit. The response is a proposed plan, never renderer code or an approval. The trusted adapter maps a reviewed beat list to its supported layouts and chooses the diagram policy. The bundled commerce_beats.json and static titles apply only to the original excerpt. Do not use them on arbitrary footage. The feedback function is host-only.
+
+## Shared motion search
+The same motion_source.MotionLibrary feeds DirectorCalls, VideoFunctions and template_direction.direct. Bind a trusted motion configuration to both video host and renderer. Use the same owner, cache, database (the renderer direction_db), queries and durations. Never send transcripts, client names or private URLs as search terms. Example host configuration fragment:
+
+    "motion": {
+      "owner": "demo",
+      "database": "/private/template.sqlite",
+      "cache": "/private/footage",
+      "queries": {
+        "agv": {"query":"automated guided vehicle","categories":["Automated guided vehicles"],"durations":[3500]},
+        "hang": {"query":"garment overhead conveyor","categories":["Garment conveyors","Hanging conveyors","Overhead conveyors"],"durations":[3533]}
+      }
+    }
+
+Select verified brand footage first. Search Commons by topic then category. The motion_next and motion_submit calls operate inside the trusted director. On the external video host, use video_motion_next(job_id,tag,duration_ms), video_motion_evidence(job_id,tag,duration_ms,ticket,candidate) for every result, then video_motion_submit(job_id,tag,duration_ms,ticket,selected,notes). Supply notes for every candidate as objects with candidate and note. Use reject_all for irrelevant results. No model-provided download URLs. Never use the five-frame contact sheet as full playback evidence. Rerun the original plan after selection. No eligible result permits local fallback then only an explicitly approved diagram. A total provider outage blocks that query. Metadata and user acceptance are cached for 24 hours, empty results for 15 minutes.
+
+This adapter searches only Commons and accepts matching CC0 or CC BY 4.0 metadata without listed restrictions. Check underlying rights, author information, depicted persons, trademarks, use and context separately. Keep the credits JSON with the film and include attribution, source link, license link and edit notice when publishing. Online examples must be labeled as such. Never imply the example depicts the named enterprise. Do not conceal watermarks or alter media to evade matching. Metadata can be wrong. Do not treat the intake filter as a legal conclusion.

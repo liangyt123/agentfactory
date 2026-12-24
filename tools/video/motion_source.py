@@ -1,0 +1,303 @@
+"""Reusable search -> rights filter -> silent clip candidates -> host selection."""
+import hashlib
+import html
+import json
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, HTTPRedirectHandler, build_opener
+
+from release_verified import checksum
+
+API = "https://commons.wikimedia.org/w/api.php?"
+UA = "AgentFactory/1.0 (https://github.com/liangyt123/agentfactory)"
+MAX = 96 * 1024**2
+LICENSES = {"CC BY 4.0": "https://creativecommons.org/licenses/by/4.0",
+            "CC0": "https://creativecommons.org/publicdomain/zero/1.0"}
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def fetch(url, limit):
+    with build_opener(NoRedirect).open(Request(url, headers={"User-Agent": UA}), timeout=25) as r:
+        data = r.read(limit+1)
+        if len(data)>limit:
+            raise ValueError("download limit")
+        return data
+
+
+def entry(page):
+    info = page["imageinfo"][0]
+    meta = {k:v["value"] for k,v in info["extmetadata"].items()}
+    license = meta.get("LicenseShortName")
+    url = urlsplit(info["url"])
+    source = urlsplit(info["descriptionurl"])
+    if (license not in LICENSES or meta.get("LicenseUrl","").rstrip("/") != LICENSES[license]
+            or meta.get("Restrictions","").strip() or info["mime"] not in ("video/webm","video/ogg")
+            or url.scheme!="https" or url.netloc!="upload.wikimedia.org"
+            or not url.path.startswith("/wikipedia/commons/")
+            or source.scheme!="https" or source.netloc!="commons.wikimedia.org"
+            or not source.path.startswith("/wiki/File:") or not 0<info["size"]<=MAX
+            or not re.fullmatch("[0-9a-f]{40}",info["sha1"])):
+        return None
+    author = " ".join(html.unescape(re.sub("<[^>]*>", "",meta.get("Artist",""))).split())
+    if license=="CC BY 4.0" and not author:
+        return None
+    return dict(source=info["descriptionurl"],url=info["url"],title=page["title"],
+                author=author,license=license,license_url=LICENSES[license],
+                sha1=info["sha1"],size=info["size"])
+
+
+def search(spec, log):
+    seen=set()
+    for mode,value in [("search",spec["query"])]+[("categorymembers",c) for c in spec.get("categories",[])[:3]]:
+        args=dict(action="query",format="json",generator=mode,prop="imageinfo",
+                  iiprop="url|size|mime|extmetadata|sha1",
+                  iiextmetadatafilter="LicenseShortName|LicenseUrl|Artist|Restrictions|Copyrighted")
+        if mode=="search":
+            args.update(gsrsearch=value+" filetype:video",gsrnamespace=6,gsrlimit=12)
+        else:
+            args.update(gcmtitle="Category:"+value,gcmtype="file",gcmlimit=100)
+        try:
+            data=json.loads(fetch(API+urlencode(args),6*1024**2))
+            if "error" in data:
+                log.append([mode,value,data["error"]["code"]])
+                continue
+            pages=data.get("query",{}).get("pages",{})
+            log.append([mode,value,len(pages)])
+            for page in pages.values():
+                if not page["title"].lower().endswith((".webm",".ogv")):
+                    continue
+                try:
+                    row=entry(page)
+                except (ValueError, KeyError, IndexError, TypeError):
+                    row=None
+                if row is None:
+                    log.append(["not_cleared",page["title"]])
+                elif row["sha1"] not in seen:
+                    seen.add(row["sha1"])
+                    yield row
+        except (ValueError, OSError, KeyError) as e:
+            log.append([mode,value,type(e).__name__])
+
+
+def download(row,cache):
+    path=cache/(row["sha1"]+".webm")
+    if path.is_symlink():
+        raise ValueError("linked cache")
+    data=path.read_bytes() if path.exists() else fetch(row["url"],row["size"])
+    if len(data)!=row["size"] or hashlib.sha1(data).hexdigest()!=row["sha1"]:
+        raise ValueError("source changed")
+    if not path.exists():
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            f=Path(tmp)/"download"
+            f.write_bytes(data)
+            os.replace(f,path)
+    return path
+
+
+def ffmpeg(src,options,timeout=65):
+    return subprocess.check_output(["ffmpeg","-nostdin","-v","error","-xerror","-threads","3",
+        "-protocol_whitelist","file","-format_whitelist","matroska,webm,ogg","-i",str(src),
+        "-map","0:v:0","-an","-sn","-dn",*options],timeout=timeout)
+
+
+def windows(src,ms):
+    import numpy as np
+    raw=ffmpeg(src,["-t","60","-vf","fps=3,scale=96:54,format=gray","-f","rawvideo","-"])
+    a=np.frombuffer(raw,dtype="u1").reshape(-1,54,96).astype(float)
+    n=max(3,(ms*3+999)//1000)
+    choices=[]
+    for start in range(0,len(a)-n,3):
+        segment=a[start:start+n]
+        delta=np.abs(np.diff(segment,axis=0)).mean((1,2))
+        active=np.where(segment.mean((0,1))>12)[0]
+        if len(active)<22 or delta.max()>38 or np.median(delta)<.20:
+            continue
+        inset=min(int(active[0]),95-int(active[-1]))
+        choices.append((float(np.median(delta)),start//3,max(0,inset-1)))
+    out=[]
+    for score,sec,inset in sorted(choices,reverse=True):
+        if all(abs(r["start_ms"]-sec*1000)>=ms for r in out):
+            out.append(dict(start_ms=sec*1000,inset=inset,score=round(score,2)))
+        if len(out)==3:
+            break
+    return out
+
+
+def make_clip(path,row,tag,window,ms,cache):
+    start=window["start_ms"]
+    inset=window["inset"]
+    frames=round(ms*.03)
+    key=hashlib.sha256(json.dumps([row,tag,start,inset,frames],sort_keys=True).encode()).hexdigest()
+    with tempfile.TemporaryDirectory(dir=cache) as tmp:
+        f=Path(tmp)/"clip.mp4"
+        ffmpeg(path,["-ss",str(start/1000),"-vf",
+            f"crop=trunc(iw*(96-{2*inset})/96/2)*2:ih,fps=30,scale=-2:720,setsar=1",
+            "-frames:v",str(frames),"-threads","2","-c:v","libx264","-crf","18",
+            "-pix_fmt","yuv420p",str(f)])
+        count=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0",
+            "-show_entries","stream=nb_frames","-of","csv=p=0",str(f)],timeout=10)
+        if int(count)!=frames:
+            raise ValueError("short clip")
+        dest=cache/(key+".mp4")
+        os.replace(f,dest)
+    return dict(**row,**window,tags=[tag],sha256=checksum(dest),path=str(dest),
+                duration_ms=ms,rights="licensed",usage="industry_example",
+                changes="Trim, crop, scale, silence, overlay",id=key)
+
+
+def discover(spec,tag,ms,cache):
+    cache=Path(cache).resolve()
+    cache.mkdir(mode=0o700,parents=True,exist_ok=True)
+    result=dict(tag=tag,duration_ms=ms,candidates=[],log=[])
+    for i,row in enumerate(search(spec,result["log"])):
+        if i>=3:
+            break
+        try:
+            path=download(row,cache)
+            choices=windows(path,ms)
+            for window in choices[:1]:
+                result["candidates"].append(make_clip(path,row,tag,window,ms,cache))
+            if not choices:
+                result["log"].append(["no_moving_window",row["title"]])
+        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+            result["log"].append([row["title"],type(exc).__name__])
+    return result
+
+
+if __name__=="__main__":
+    import sys
+    spec=json.loads(Path(sys.argv[1]).read_bytes())
+    print(json.dumps(discover(spec,sys.argv[2],int(sys.argv[3]),sys.argv[4]),ensure_ascii=False))
+
+
+class MotionLibrary:
+    """Trusted query map and owner-scoped SQLite receipts shared across renderers."""
+    def __init__(self,db,owner,config):
+        self.db,self.owner,self.cfg=db,owner,config
+        db.execute("CREATE TABLE IF NOT EXISTS motion_search (ticket TEXT PRIMARY KEY, created INTEGER, report TEXT, decision TEXT)")
+
+    def next(self,tag,ms):
+        import time
+        if not self.owner or type(ms)!=int or not 500<=ms<=30000:
+            raise ValueError("invalid footage request")
+        spec=self.cfg["queries"][tag]
+        key=hashlib.sha256(json.dumps([self.owner,tag,ms,spec],sort_keys=True).encode()).hexdigest()
+        saved=self.db.execute("SELECT created,report,decision FROM motion_search WHERE ticket=?",(key,)).fetchone()
+        if saved and time.time()-saved[0]<(86400 if json.loads(saved[1])["candidates"] else 900):
+            report=json.loads(saved[1])
+            decision=json.loads(saved[2]) if saved[2] else None
+        else:
+            report=discover(spec,tag,ms,self.cfg["cache"])
+            if not report["candidates"] and not any(type(x[-1]) is int for x in report["log"]):
+                return dict(report,ticket=key,decision=None)
+            decision=None
+            self.db.execute("INSERT OR REPLACE INTO motion_search VALUES(?,?,?,NULL)",
+                            (key,int(time.time()),json.dumps(report)))
+            self.db.commit()
+        ticket=hashlib.sha256((key+json.dumps(report,sort_keys=True)).encode()).hexdigest()
+        return dict(report,ticket=ticket,decision=decision)
+
+    def call(self,name,args):
+        request=self.next(args["tag"],args["duration_ms"])
+        candidates=request["candidates"]
+        if name=="motion_next":
+            return request
+        if name!="motion_submit" or request["ticket"]!=args["ticket"] or request["decision"]:
+            raise ValueError("stale footage request")
+        notes=args["observations"]
+        if (not candidates or set(notes)!={a["id"] for a in candidates} or
+                not all(isinstance(v,str) and v.strip() for v in notes.values())):
+            raise ValueError("inspect all clips")
+        selected=args["selected"]
+        if selected is not None and selected not in notes:
+            raise ValueError("unknown candidate")
+        decision=dict(selected=selected,observations=notes)
+        key=hashlib.sha256(json.dumps([self.owner,args["tag"],args["duration_ms"],
+                                       self.cfg["queries"][args["tag"]]],sort_keys=True).encode()).hexdigest()
+        updated=self.db.execute("UPDATE motion_search SET decision=? WHERE ticket=? AND decision IS NULL AND report=?",
+            (json.dumps(decision),key,json.dumps({k:v for k,v in request.items() if k not in ("ticket","decision")})))
+        self.db.commit()
+        if updated.rowcount!=1:
+            raise ValueError("stale footage decision")
+        return decision
+
+    def resolve(self,tag,ms):
+        if tag not in self.cfg["queries"]:
+            return None
+        r=self.next(tag,ms)
+        if not r["candidates"]:
+            if not any(type(item[-1]) is int for item in r["log"]):
+                raise RuntimeError("all motion searches failed: "+tag)
+            return None
+        if not r["decision"]:
+            raise ValueError("motion_next required for "+tag+" "+str(ms)+"ms")
+        if r["decision"]["selected"] is None:
+            return None
+        row=next(a for a in r["candidates"] if a["id"]==r["decision"]["selected"])
+        if checksum(Path(row["path"]))!=row["sha256"]:
+            raise ValueError("changed footage")
+        return row
+
+
+def host_call(job,config,name,args):
+    """Expose only sanitized metadata, contact sheets and selection handles."""
+    import base64
+    import sqlite3
+    from contextlib import closing
+    if not config:
+        raise ValueError("motion library not configured")
+    tag,ms=args["tag"],args["duration_ms"]
+    if tag not in config["queries"] or ms not in config["queries"][tag]["durations"]:
+        raise ValueError("not a scheduled shot")
+    with closing(sqlite3.connect(config["database"])) as db:
+        library=MotionLibrary(db,config["owner"],config)
+        r=library.next(tag,ms)
+        if name=="video_motion_next":
+            rows=[{k:c[k] for k in ("id","source","license","author","start_ms","title")} for c in r["candidates"]]
+            return dict(candidates=rows,ticket=r["ticket"],decision=r["decision"],log=r["log"])
+        if args["ticket"]!=r["ticket"]:
+            raise ValueError("wrong source ticket")
+        seen=job.setdefault("motion_seen",{}).setdefault(r["ticket"],set())
+        ids={c["id"] for c in r["candidates"]}
+        if name=="video_motion_evidence":
+            for i,c in enumerate(r["candidates"]):
+                if c["id"]!=args["candidate"]:
+                    continue
+                src=Path(c["path"])
+                if checksum(src)!=c["sha256"]:
+                    raise ValueError("changed footage")
+                data=subprocess.check_output(["ffmpeg","-v","error","-i",str(src),"-an","-vf",
+                    f"fps=5000/{ms},scale=270:180:force_original_aspect_ratio=decrease,pad=270:180:(ow-iw)/2:(oh-ih)/2,tile=5x1",
+                    "-frames:v","1","-f","image2pipe","-c:v","mjpeg","-"],timeout=15)
+                if not data:
+                    raise ValueError("no evidence")
+                seen.add(c["id"])
+                return dict(sheet=i+1,image_url="data:image/jpeg;base64,"+base64.b64encode(data).decode())
+            raise ValueError("invalid clip ID")
+        if name!="video_motion_submit" or ids!=seen:
+            raise ValueError("inspect every clip")
+        observations={v["candidate"]:v["note"] for v in args["notes"]}
+        return library.call("motion_submit",dict(tag=tag,duration_ms=ms,ticket=r["ticket"],
+                            observations=observations,selected=None if args["selected"]=="reject_all" else args["selected"]))
+
+
+def credits(movie):
+    side=movie.parent/"scope.json"
+    if not side.is_file():
+        return []
+    rows=json.loads(side.read_bytes()).get("direction",{}).get("shots",[])
+    out=[]
+    for row in rows:
+        a=row.get("asset") or {}
+        if a.get("usage")=="industry_example":
+            out.append(dict(start_ms=row["start"],end_ms=row["end"],
+                            **{k:a[k] for k in ("title","author","source","license","license_url","changes")}))
+    return out

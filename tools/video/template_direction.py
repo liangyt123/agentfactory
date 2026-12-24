@@ -131,7 +131,7 @@ def inspect(rows, reference, limits):
     return report,issues
 
 
-def direct(db,pin,owner,captions,beats,catalog=()):
+def direct(db,pin,owner,captions,beats,catalog=(),motion=None):
     ref=[dict(start=a,end=b,kind=k,motion=m,dbfs=v) for a,b,k,m,v in db.execute(
         "SELECT start,end,kind,motion,dbfs FROM rhythm WHERE pin=? ORDER BY start",(pin,))]
     limits=LIMITS.copy()
@@ -155,7 +155,13 @@ def direct(db,pin,owner,captions,beats,catalog=()):
             kind,move=POLICY["evidence"]
         asset=None
         if intent=="action":
-            asset=material(catalog,beat["tag"],end-start)
+            tag=beat["tag"]
+            asset=material([a for a in catalog if a.get("brand_verified")],tag,end-start)
+            if not asset and motion is not None:
+                from motion_source import MotionLibrary
+                asset=MotionLibrary(db,owner,motion).resolve(tag,end-start)
+            if not asset:
+                asset=material(catalog,tag,end-start)
             if not asset:
                 missing.append(beat["tag"])
                 if not beat.get("diagram"):
@@ -234,10 +240,14 @@ def validate_notes(plan,notes):
 
 class DirectorCalls:
     """Bind authorized inputs once. The model cannot choose asset paths or user IDs."""
-    def __init__(self,db,pin,owner,captions,catalog=()):
+    def __init__(self,db,pin,owner,captions,catalog=(),motion=None):
+        self.motion=motion
         self.db,self.pin,self.owner,self.captions,self.catalog=db,pin,owner,captions,catalog
 
     def call(self,name,args):
+        if name in ("motion_next","motion_submit") and self.motion:
+            from motion_source import MotionLibrary
+            return MotionLibrary(self.db,self.owner,self.motion).call(name,args)
         if name=="director_next":
             sections=[dict(start=a,end=b,kind=k,change=d,motion=m,level=v)
                       for a,b,k,d,m,v in self.db.execute(
@@ -246,14 +256,14 @@ class DirectorCalls:
             if not sections:
                 raise ValueError("missing template")
             return dict(captions=self.captions,clock=digest(self.captions),reference=self.pin,
-                        examples=sections,intents=POLICY,assets=[a["tags"] for a in self.catalog],
+                        examples=sections,intents=POLICY,assets=[a["tags"] for a in self.catalog],online=list((self.motion or {}).get("queries",{})),
                         instructions="Group complete phrases. Supply exclusive caption index until, exact anchor, intent and layout. For action include tag. Respect host-controlled asset policy.")
         if name!="director_submit" or args["clock"]!=digest(self.captions) or args["reference"]!=self.pin:
             raise ValueError("stale direction")
         beats=args["beats"]
         if any(b.get("diagram") for b in beats):
             raise ValueError("only trusted host permits diagrams")
-        plan=direct(self.db,self.pin,self.owner,self.captions,beats,self.catalog)
+        plan=direct(self.db,self.pin,self.owner,self.captions,beats,self.catalog,self.motion)
         return dict(status="revise" if plan["issues"] else "planned",
                     id=digest(plan),issues=plan["issues"],comparison=plan["comparison"])
 
@@ -276,7 +286,7 @@ def prepare(config,subtitles,beats,stage):
     if checksum(Path(config["reference"]))!=pin:
         raise ValueError("master changed")
     with closing(sqlite3.connect(config["direction_db"])) as db:
-        plan=direct(db,pin,config["owner"],captions,beats,config.get("catalog",[]))
+        plan=direct(db,pin,config["owner"],captions,beats,config.get("catalog",[]),config.get("motion"))
         if plan["issues"]:
             raise ValueError("revise storyboard: "+json.dumps(plan["issues"]))
     approve_plan(plan,captions,pin)
@@ -289,8 +299,9 @@ def prepare(config,subtitles,beats,stage):
         if s["kind"]=="footage":
             dest=stage/str(i)
             dest.mkdir()
-            subprocess.run(["ffmpeg","-v","error","-i",s["asset"]["path"],"-an","-vf",
-                            "fps=30,scale=960:540:force_original_aspect_ratio=increase,crop=960:540",
+            fit=("fps=30,scale=-2:540" if s["asset"].get("usage")=="industry_example"
+                 else "fps=30,scale=960:540:force_original_aspect_ratio=increase,crop=960:540")
+            subprocess.run(["ffmpeg","-v","error","-i",s["asset"]["path"],"-an","-vf",fit,
                             "-frames:v",str(round(s["end"]*.03)-round(s["start"]*.03)),
                             "-start_number","0",str(dest/"%d.jpg")],check=True)
     (stage/"plan.json").write_text(json.dumps(plan,ensure_ascii=False))

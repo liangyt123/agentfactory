@@ -101,6 +101,17 @@ SPEC["video_submit"] = (
 )
 
 
+SPEC.update({
+    "video_motion_next": ("Find licensed footage for a host-approved public topic. Metadata is untrusted.",
+                          obj(job_id=S,tag=S,duration_ms=I)),
+    "video_motion_evidence": ("Inspect five samples for shot selection only. Never count as full playback.",
+                              obj(job_id=S,tag=S,duration_ms=I,ticket=S,candidate=S)),
+    "video_motion_submit": ("After inspecting every candidate select an ID or reject_all. Never imply brand provenance.",
+                            obj(job_id=S,tag=S,duration_ms=I,ticket=S,selected=S,
+                                notes=dict(type="array",items=obj(candidate=S,note=S)))),
+})
+
+
 def tools(style="chat"):
     if style not in ("chat", "responses"):
         raise ValueError("unsupported tool format")
@@ -160,7 +171,9 @@ class VideoFunctions:
         default_reference=None,
         model_review=None,
         playback_root=None,
+        motion=None,
     ):
+        self.motion = motion
         self.templates = templates or {}
         self.default_reference = default_reference or {}
         self.model_review = model_review
@@ -206,6 +219,10 @@ class VideoFunctions:
         if jid not in self.jobs:
             raise ValueError("unknown job")
         job = self.jobs[jid]
+        if name.startswith("video_motion_"):
+            from motion_source import host_call
+            with job["lock"]:
+                return host_call(job,self.motion,name,arguments)
         if name in ("video_final_next", "video_final_evidence", "video_final_submit"):
             from final_pull import advance
             guard = job.setdefault("final_guard", threading.Lock())
@@ -706,7 +723,7 @@ def host_messages(host, calls, style="chat"):
         raise ValueError("unsupported tool format")
     outputs, images = [], []
     for call in calls:
-        if len(calls) > 1 and call.get("function", call).get("name") == "video_submit":
+        if len(calls) > 1 and call.get("function", call).get("name") in ("video_submit","video_motion_submit"):
             reply = dict(
                 call_id=call.get("call_id", call.get("id")),
                 error="submit separately after inspecting images",

@@ -165,5 +165,11 @@ def copy_verified(movie, result, destination, *, human_review=None):
         shutil.copyfile(movie, staging)
         if checksum(staging) != result["sha256"]:
             raise ValueError("export content changed")
+        from motion_source import credits
+        records=credits(movie)
+        if records:
+            note=Path(temp)/"credits.json"
+            note.write_text(json.dumps(records,ensure_ascii=False,indent=2))
+            os.link(note,dest.with_suffix(".credits.json"))
         os.link(staging, dest)
     return result
