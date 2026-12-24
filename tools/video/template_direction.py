@@ -131,6 +131,32 @@ def inspect(rows, reference, limits):
     return report,issues
 
 
+def animation_options(beat):
+    options=beat.get("animation")
+    if options is None:
+        return {}
+    if beat["layout"] not in ("dashboard","board","flow") or not isinstance(options,dict):
+        raise ValueError("unsupported animation override")
+    if set(options)-{"title","topic","items"}:
+        raise ValueError("unexpected animation fields")
+    def text(t):
+        return isinstance(t,str) and 0<len(t.strip())<=24 and t.isprintable()
+    if not all(text(options[k]) for k in ("title","topic") if k in options):
+        raise ValueError("invalid animation text")
+    if "items" in options:
+        rows=options["items"]
+        if not isinstance(rows,list) or len(rows)!=3:
+            raise ValueError("supply three animation cues")
+        prior=-1
+        for row in rows:
+            if (not isinstance(row,list) or len(row)!=4 or row[0] not in ("order","machine","roll")
+                    or not text(row[1]) or not text(row[2]) or type(row[3]) not in (int,float)
+                    or not (0<=row[3]<.9 and row[3]>prior)):
+                raise ValueError("invalid animation cue")
+            prior=row[3]
+    return {"animation":options}
+
+
 def direct(db,pin,owner,captions,beats,catalog=(),motion=None,diagram_engine="canvas"):
     ref=[dict(start=a,end=b,kind=k,motion=m,dbfs=v) for a,b,k,m,v in db.execute(
         "SELECT start,end,kind,motion,dbfs FROM rhythm WHERE pin=? ORDER BY start",(pin,))]
@@ -172,12 +198,12 @@ def direct(db,pin,owner,captions,beats,catalog=(),motion=None,diagram_engine="ca
             raise ValueError("no template example")
         sample=min(match,key=lambda r:abs(r["end"]-r["start"]-(end-start))+.06*abs(start-r["start"]))
         engine="footage" if kind=="footage" else "canvas"
-        if kind=="illustration" and beat["layout"]=="hang":
+        if kind!="footage" and beat["layout"] in ("dashboard","board","flow","hang"):
             if diagram_engine!="canvas":
                 raise ValueError("unknown renderer")
             engine="konva-anime"
         rows.append(dict(start=start,end=end,kind=kind,intent=intent,layout=beat["layout"],renderer=engine,
-                         cue=beat["anchor"],move=move,example=sample,asset=asset))
+                         cue=beat["anchor"],move=move,example=sample,asset=asset,**animation_options(beat)))
         prev=i
     if prev!=len(captions):
         raise ValueError("missing ending")

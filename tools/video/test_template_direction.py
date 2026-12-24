@@ -96,3 +96,11 @@ class Director(unittest.TestCase):
         self.beats[0]["diagram"]=True
         with self.assertRaises(ValueError):
             tools.call("director_submit",answer)
+
+    def test_animation_cues(self):
+        from template_direction import animation_options
+        options=dict(title="订单进度",items=[["order","订单","已到",0],["machine","产线","排产",.4],["roll","布料","发货",.7]])
+        self.assertEqual(animation_options(dict(layout="dashboard",animation=options)),dict(animation=options))
+        for invalid in (dict(options,frames=25),dict(options,items=options["items"][::-1]),dict(title="")):
+            with self.assertRaises(ValueError):
+                animation_options(dict(layout="dashboard",animation=invalid))

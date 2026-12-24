@@ -1,5 +1,5 @@
 const fs=require('fs'),{createCanvas,loadImage}=require('@napi-rs/canvas')
-let lineScene
+const diagrams=new Map()
 const plan=JSON.parse(fs.readFileSync(process.env.PLAN))
 const window={},document={querySelector:()=>createCanvas(960,540)},S=require(process.cwd()+'/sub.json')
 let src=fs.readFileSync(__dirname+'/commerce_canvas.html','utf8').split('<script>')[1].split('</script>')[0].replace('let im=new Image;im.src=p;await im.decode();','let im=await loadImage(p);').replace("C.toDataURL('image/jpeg',.93).split(',')[1]","C.toBuffer('image/jpeg',94)").replaceAll('Impact, sans-serif','DejaVu Sans').replace("font='sans-serif'","font='Noto Sans CJK SC'")
@@ -48,13 +48,15 @@ function render(n,H){
   }
  }else if(key==='jacket'){g.drawImage(I['paper.png'],0,0);card(225,247,308,343,0,-.1,t+.2);card(650,245,371,361,1,.08,t);txt('→',437,264,63,red)}
  else if(key==='swap'){photo(4,0,0,960,540,1.07+.055*u);rect(0,0,960,540,'#170c0ac0');txt('AI 如何给订单排产？',480,130,33,iv,'center');for(let i=0;i<2;i++){g.globalAlpha=ease((t+.1-i*1.76)*4);box(113+i*449,211,285,112,i?red:iv);txt(i?'料等人':'人等料',255+i*449,291,68,i?iv:ink,'center')}txt('→',480,286,63,iv,'center')}
- else if(key==='dashboard'||key==='board'){board(t,key==='board'?1:0)}
- else if(key==='empty'){photo(2,0,0,960,540,1.07+.055*u);rect(0,0,960,540,'#140c0aa0');txt('工位已空，布料未到',480,277,52,iv,'center')}
- else if(key==='flow'){paper('PRODUCTION LINE','智能排产  /  流程演示');for(let i=0;i<3;i++){let x=169+310*i;g.globalAlpha=ease((t-[0,2.2,3][i]+.12)*3);if(i)txt('→',x-155,290,42,red,'center');dot(x,268,111,i===2?red:ink);txt(['实时接单','匹配产能','调拨物料'][i],x,282,36,iv,'center')}}
- else if(key==='hang'){
-  if(!lineScene)lineScene=require('./animation/node.cjs')()
-  lineScene.draw(g,Math.max(0,Math.min(1,u))*106000/30)
+ else if(['dashboard','board','flow','hang'].includes(key)){
+  if(!diagrams.has(shot)){
+   const defaults=require('./animation/scenes.js').scheduleSpecs.find(s=>s.layout===key)
+   const spec={...defaults,...shot.animation,layout:key,frames:Math.round((shot.end-shot.start)*.03)}
+   diagrams.set(shot,require('./animation/node.cjs').schedule({specs:[spec]}))
+  }
+  diagrams.get(shot).draw(g,key,u)
  }
+ else if(key==='empty'){photo(2,0,0,960,540,1.07+.055*u);rect(0,0,960,540,'#140c0aa0');txt('工位已空，布料未到',480,277,52,iv,'center')}
  else if(key==='agv'){track(3,u);txt('流程演示',862,63,21,iv,'center')}
  else throw Error('unknown layout '+key)
 }
@@ -76,5 +78,5 @@ window.input=n=>{
  }else for(let n=0;n<1871;n++){
   if(!process.stdout.write(await window.draw(n)))await new Promise(r=>process.stdout.once('drain',r))
  }
- if(lineScene)lineScene.destroy()
+ for(const diagram of diagrams.values())diagram.destroy()
 })()
