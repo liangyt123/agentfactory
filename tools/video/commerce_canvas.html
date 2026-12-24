@@ -1,0 +1,64 @@
+<!doctype html><meta charset=utf-8><canvas width=960 height=540></canvas>
+<script>
+let C=document.querySelector('canvas'),g=C.getContext('2d'),I={},ink='#191615',red='#bf3723',blue='#42869b',iv='#fff5dc',pi=Math.PI;
+async function load(p){if(I[p])return I[p];let im=new Image;im.src=p;await im.decode();return I[p]=im}
+function rect(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
+function txt(s,x,y,h,c=ink,a='left',font='sans-serif'){g.fillStyle=c;g.font='900 '+h+'px '+font;g.textAlign=a;g.fillText(s,x,y)}
+function line(x,y,u,v,c=ink,w=2){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()}
+function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,2*pi);g.fill()}
+function ease(t){return 1-Math.pow(1-Math.min(1,Math.max(0,t)),3)}
+function photo(j,x,y,w,h,z=1,k=0,print=false){let a=I[(print?'print':'shot')+j+(print?'.jpg':'.png')],s=Math.max(w,h)*z;g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.drawImage(a,x+(w-s)/2,y+(h-s)*(.5+k),s,s);g.restore()}
+function paper(head,id){g.drawImage(I['paper.png'],0,0);txt(head,38,78,42,ink,'left','Impact, sans-serif');txt(id,920,72,17,red,'right');line(38,98,920,98)}
+function box(x,y,w,h,c=iv){rect(x-2,y-2,w+4,h+4,ink);rect(x,y,w,h,c)}
+function card(x,y,w,h,j,ang,t){g.save();g.globalAlpha=ease(t*2.6);g.translate(x,y+60*(1-ease(t*2.6)));g.rotate(ang);g.shadowBlur=18;g.shadowColor='#20100699';g.shadowOffsetY=9;rect(-w/2-9,-h/2-9,w+18,h+18,iv);g.shadowColor='transparent';photo(j,-w/2,-h/2,w,h,1+.03*t,0,true);g.restore()}
+function burst(t){rect(0,0,960,540,'#112c3b');for(let i=0;i<68;i++){g.save();g.translate(480,270);g.rotate(i*pi/34+.02*t);g.fillStyle=[red,'#c59446','#173646'][i%3];g.beginPath();g.moveTo(0,0);g.lineTo(720,0);g.lineTo(720,35);g.fill();g.restore()}}
+function host(n,h,t){
+ let at=n<510?0:n<697?1:n<1250?6:2,w=469+Math.min(t,5)*4
+ photo(at,0,0,960,540,1.15,.06);rect(0,0,960,540,'#150e09a8')
+ let x=n<510?630:n<697?420:304
+ g.save();g.translate(x,0);g.beginPath();g.roundRect(-w/2,8,w,552,24);g.clip();g.drawImage(h,-w/2,-w*.285,w,w*960/544);g.globalCompositeOperation='multiply';rect(-w/2,0,w,540,'#fff0e1');g.restore()
+ if(n>=975){let a=n<1250?['01','手动排产','计划员协调']:['02','人等料','产线等待'];txt(a[0],591,184,39,'#ffca78');line(593,205,869,205,iv);txt(a[1],585,286,60,iv);txt(a[2],590,346,30,iv)}
+}
+function track(j,u){
+ let h=I['shot'+j+'.png'];g.save()
+ if(j==3){
+ photo(3,0,0,960,540,1.1,-.43);rect(0,0,960,540,'#211e19a8')
+ let f=g.createLinearGradient(0,114,0,540);f.addColorStop(0,'#59514c00');f.addColorStop(.21,'#59514c');f.addColorStop(1,'#26242a');rect(0,114,960,426,f)
+ for(let k=-4;k<14;k++)line(k*130+u*130,182,k*160-210+u*170,540,'#ffffff17',2)
+ for(let k=-4;k<12;k++){let x=k*165+u*320;line(x,421,x+90,421,'#f6bd44',8)}
+ g.translate(684-379*ease(.85*u),269+13*u);let z=1.08+.27*u;g.scale(z,z);g.translate(-213,-230)
+ g.save();g.translate(211,339);g.scale(1,.13);dot(0,0,145,'#18110dc7');g.restore()
+ g.beginPath();[[80,335],[80,284],[92,275],[118,273],[119,267],[81,266],[81,257],[96,255],[89,230],[99,214],[111,213],[104,193],[116,170],[110,144],[119,122],[144,121],[153,111],[185,111],[190,118],[304,117],[322,132],[316,157],[331,162],[338,182],[332,198],[347,214],[341,238],[350,237],[350,245],[331,250],[347,263],[348,307],[338,312],[329,322],[318,321],[267,337],[256,350],[243,347],[239,339],[190,349]].forEach(([a,b])=>g.lineTo(a,b));g.closePath();g.clip();g.drawImage(h,0,0);dot(178,336,3,'#56ffff');for(let [x,y] of [[255,324],[328,300]])line(x,y,x+6*Math.cos(u*16),y-10*Math.sin(u*16),'#bcafa5',2)
+ }else{
+ photo(4,0,0,960,540,1.18,-.22);rect(0,0,960,540,'#21120fe0')
+ line(-50,3,1060,105,'#312524',47);line(-50,0,1060,102,'#b93723',19)
+ for(let k=5;k>=-2;k--){let x=k*241-300*u+125;let z=1.33-x*.00059;g.save();g.translate(x,12+x*.095);g.scale(z,z);g.rotate(.025*Math.sin(u*7+k));rect(-24,-15,48,39,'#bca88a');rect(-19,-9,38,25,ink);line(0,15,0,63,'#efbc61',5);g.translate(-109,-40);g.beginPath();[[0,247],[13,156],[33,142],[32,125],[85,98],[107,95],[144,108],[170,128],[197,217],[222,330],[154,348],[145,383],[61,376],[0,384]].forEach(([a,b])=>g.lineTo(a,b));g.closePath();g.clip();g.drawImage(h,0,0);g.restore()}
+ }
+ g.restore();if(j!=3)return;
+ rect(44,153,113,245,'#302521');photo(5,49,161,103,162);txt('工位',100,367,25,iv,'center')
+ if(u>.65){g.save();g.globalAlpha=ease((u-.65)*4);rect(553,195,310,114,'#153028ea');txt('✓  布料到位',708,262,38,iv,'center');g.restore()}
+ rect(33,37,249,45,'#161514e6');rect(33,37,7,45,red);txt(j===3?'AGV  /  智能搬运':'智能吊挂  /  衣片流转',53,68,21,iv)
+}
+function board(t,phase){
+ paper('PRODUCTION LINE','生产排程   /   '+['订单跟踪','人工协调','智能调度'][phase])
+ let c=phase==1?red:'#216077'
+ rect(50,130,860,60,ink);txt('红色羽绒服订单  /  流程演示',76,171,25,iv)
+ txt(['订单跟踪','等待物料',t>3.83?'排产完成':'自动排产'][phase],876,171,24,'#ffcf73','right')
+ let rows=['订单','车间','物料'],photos=[1,5,3]
+ let labels=[['已接单','待排产','查库存'],['哪单最急？','哪里有空？','哪批先到？'],['实时接单','匹配产能','调拨布料']][phase]
+ let times=[[0,1,1.8],[2.67,0,1.34],[.25,1.81,2.87]][phase]
+ for(let i=0;i<3;i++){
+ let x=51+i*296,r=ease((t-times[i])*1.8)
+ box(x,210,265,210);photo(photos[i],x+5,215,255,118,1+.08*r,.03)
+ rect(x+5,215,255,118,'rgba(15,12,9,'+(.61-.61*r)+')')
+ txt(rows[i],x+14,388,23,ink);g.save();g.globalAlpha=r;txt(labels[i],x+254,388,24,c,'right');g.restore()
+ rect(x,411,265,9,c);if(phase==0){dot(x+238,239,11,iv);dot(x+238,239,6+3*Math.sin(t*6-i*2),blue)}
+ }
+ if(phase==1&&t>5.49){g.save();g.translate(480,263);g.rotate(-.09);let k=1+.3*(1-ease((t-5.49)*3));g.scale(k,k);box(-130,-43,260,86,red);txt('人 等 料',0,20,46,iv,'center');g.restore()}
+}
+async function draw(n){let H=await load(window.input(n));g.save();render(n,H); g.restore();
+ let shade=g.createLinearGradient(0,411,0,540);shade.addColorStop(0,'#0000');shade.addColorStop(1,'#0008');rect(0,411,960,129,shade)
+ g.save();g.transform(1,0,-.13,1,64,0);g.font='bold 29px "Noto Sans CJK SC"';g.textAlign='center';g.lineWidth=4;g.lineJoin='round';g.strokeStyle='#161516c9';g.strokeText(S[n],480,506);g.fillStyle='white';g.fillText(S[n],480,506);g.restore();delete I['host/'+n+'.jpg'];return C.toDataURL('image/jpeg',.93).split(',')[1]
+}
+window.ready=Promise.all(['paper.png','warm.jpg',...Array.from({length:9},(_,j)=>'shot'+j+'.png'),...Array.from({length:9},(_,j)=>'print'+j+'.jpg')].map(load))
+</script>

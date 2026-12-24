@@ -1,0 +1,146 @@
+[
+  {
+    "until": 3,
+    "anchor": "1976",
+    "intent": "reaction",
+    "layout": "origin",
+    "tag": "origin",
+    "diagram": true
+  },
+  {
+    "until": 5,
+    "anchor": "50年",
+    "intent": "reaction",
+    "layout": "era",
+    "tag": "era",
+    "diagram": true
+  },
+  {
+    "until": 6,
+    "anchor": "龙头",
+    "intent": "turn",
+    "layout": "jacket",
+    "tag": "jacket",
+    "diagram": true
+  },
+  {
+    "until": 7,
+    "anchor": "31年",
+    "intent": "reaction",
+    "layout": "rank",
+    "tag": "rank",
+    "diagram": true
+  },
+  {
+    "until": 9,
+    "anchor": "500强",
+    "intent": "reaction",
+    "layout": "honors",
+    "tag": "honors",
+    "diagram": true
+  },
+  {
+    "until": 11,
+    "anchor": "情怀",
+    "intent": "reaction",
+    "layout": "story",
+    "tag": "story",
+    "diagram": true
+  },
+  {
+    "until": 13,
+    "anchor": "AI",
+    "intent": "reaction",
+    "layout": "turn",
+    "tag": "turn",
+    "diagram": true
+  },
+  {
+    "until": 15,
+    "anchor": "料等人",
+    "intent": "turn",
+    "layout": "swap",
+    "tag": "swap",
+    "diagram": true
+  },
+  {
+    "until": 18,
+    "anchor": "屏幕",
+    "intent": "evidence",
+    "layout": "dashboard",
+    "tag": "dashboard",
+    "diagram": true
+  },
+  {
+    "until": 19,
+    "anchor": "手动",
+    "intent": "judgment",
+    "layout": "manual",
+    "tag": "manual",
+    "diagram": true
+  },
+  {
+    "until": 22,
+    "anchor": "先到",
+    "intent": "evidence",
+    "layout": "board",
+    "tag": "board",
+    "diagram": true
+  },
+  {
+    "until": 24,
+    "anchor": "协调",
+    "intent": "judgment",
+    "layout": "wait",
+    "tag": "wait",
+    "diagram": true
+  },
+  {
+    "until": 25,
+    "anchor": "不到位",
+    "intent": "context",
+    "layout": "empty",
+    "tag": "empty",
+    "diagram": true
+  },
+  {
+    "until": 27,
+    "anchor": "秒级",
+    "intent": "evidence",
+    "layout": "flow",
+    "tag": "flow",
+    "diagram": true
+  },
+  {
+    "until": 29,
+    "anchor": "搬运",
+    "intent": "action",
+    "layout": "agv",
+    "tag": "agv",
+    "diagram": true
+  },
+  {
+    "until": 31,
+    "anchor": "吊挂",
+    "intent": "action",
+    "layout": "hang",
+    "tag": "hang",
+    "diagram": true
+  },
+  {
+    "until": 33,
+    "anchor": "机器",
+    "intent": "judgment",
+    "layout": "factory",
+    "tag": "factory",
+    "diagram": true
+  },
+  {
+    "until": 35,
+    "anchor": "成本",
+    "intent": "judgment",
+    "layout": "payoff",
+    "tag": "payoff",
+    "diagram": true
+  }
+]

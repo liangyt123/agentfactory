@@ -26,6 +26,8 @@ class Precheck:
         rows = scope(root, dict(sha=pin, ms=data["shots"][-1][1]))
         ticket = root/"precheck-request.json"
         report = root/"precheck-result.json"
+        from template_direction import review_plan, validate_notes, AXES
+        plan = review_plan(data, self.cfg)
         bound = dict(sha256=pin, scope_sha256=state["scope_sha256"],
                      reference_sha256=state["reference_sha256"])
         if name == "video_precheck_next" and not ticket.exists():
@@ -42,6 +44,9 @@ class Precheck:
                 if result["request"] != req:
                     raise ValueError("stale report")
                 return result
+            if plan:
+                return dict(status="precheck",request=req,shots=rows["shots"],captions=rows["semantics"],
+                            direction=plan, axes=AXES)
             return dict(status="precheck", request=req, shots=rows["shots"], captions=rows["semantics"])
         if name != "video_precheck_submit" or args["nonce"] != req["nonce"]:
             raise ValueError("unknown or stale call")
@@ -49,6 +54,9 @@ class Precheck:
         if not isinstance(findings,list):
             raise ValueError("invalid findings")
         notes = args.get("observations", {})
+        comparisons = args.get("comparisons", {})
+        if plan:
+            findings = findings + validate_notes(plan, comparisons)
         if not findings:
             required = {r["id"] for r in rows["shots"]+rows["semantics"]} | {"template","audio","transitions"}
             if (not isinstance(notes,dict) or set(notes)!=required or
@@ -58,6 +66,6 @@ class Precheck:
             if (type(f["ms"]) is not int or not 0 <= f["ms"] < rows["shots"][-1]["end"]
                     or not all(isinstance(f[k],str) and f[k].strip() for k in ("observed","fix"))):
                 raise ValueError("invalid finding")
-        result = dict(request=req,status="needs_revision" if findings else "pending_full_review",observations=notes,evidence="sampled_av",findings=findings)
+        result = dict(request=req,comparisons=comparisons,status="needs_revision" if findings else "pending_full_review",observations=notes,evidence="sampled_av",findings=findings)
         private_write(report,result)
         return result

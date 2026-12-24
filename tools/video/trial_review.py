@@ -61,7 +61,7 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
         state = json.loads((root/"trial.json").read_bytes())
         if state["sha256"] in rejected:
             raise ValueError("unchanged rejected trial")
-        if (root/"precheck-request.json").exists() or cfg.get("direct_precheck"):
+        if (root/"precheck-request.json").exists() or cfg.get("direct_precheck") or cfg.get("direction_db"):
             from precheck import Precheck
             screen = Precheck(root, dict(cfg, private=str(private))).call("video_precheck_next", {})
             if screen["status"] == "precheck":
