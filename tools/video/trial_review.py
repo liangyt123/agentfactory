@@ -35,7 +35,7 @@ def stage(movie, cfg, private):
     return root
 
 
-def review_trial(movie, cfg, private, destination, decide, revise=None, retries=0, *, resume=False):
+def review_trial(movie, cfg, private, destination, decide, revise=None, retries=0, *, resume=False, screen_host=None):
     """Only the host supplies decide/revise. No approval via path, CLI flag or renderer."""
     if type(retries) is not int or not 0 <= retries <= 5:
         raise ValueError("invalid revision limit")
@@ -61,13 +61,28 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
         state = json.loads((root/"trial.json").read_bytes())
         if state["sha256"] in rejected:
             raise ValueError("unchanged rejected trial")
-        if (root/"precheck-request.json").exists() or cfg.get("direct_precheck") or cfg.get("direction_db"):
+        portrait = bool(cfg.get("profile"))
+        if state.get("scope_sha256"):
+            portrait = portrait or "portrait" in json.loads((root/"scope.json").read_bytes())
+        if portrait or (root/"precheck-request.json").exists() or cfg.get("direct_precheck") or cfg.get("direction_db"):
             from precheck import Precheck
-            screen = Precheck(root, dict(cfg, private=str(private))).call("video_precheck_next", {})
+            checker = Precheck(root, dict(cfg, private=str(private)))
+            screen = checker.call("video_precheck_next", {})
+            if portrait and screen["status"] == "precheck" and screen_host:
+                reply = screen_host(dict(purpose="video_precheck", candidate=str(path),
+                                         reference=str(cfg["reference"]), task=screen))
+                screen = checker.call("video_precheck_submit",reply)
             if screen["status"] == "precheck":
-                return screen
+                return dict(screen,candidate=str(path))
             if screen["status"] == "needs_revision":
                 fixes = [f'{f["ms"]}ms {f["observed"]} {f["fix"]}' for f in screen["findings"]]
+                if screen.get("requires_assets"):
+                    return dict(screen,fixes=fixes)
+                if portrait and attempt < retries:
+                    from portrait_trial import repair
+                    rejected.add(state["sha256"])
+                    movie = repair(root, cfg, screen)
+                    continue
                 if revise is None or attempt == retries:
                     return dict(screen, fixes=fixes)
                 if hasattr(decide, "candidate_path"):
@@ -124,9 +139,11 @@ def run_trial(movie, cfg, *, resume=False, stdio=False):
             raise ValueError("missing private revision or scope")
         return output
 
+    screen_host = (CommandReviewer(**cfg["screen_command"]).request
+                   if cfg.get("screen_command") else None)
     return review_trial(movie, cfg, cfg["private"], cfg.get("destination"), reviewer,
-                        revise if repair and reviewer else None, cfg.get("retries", 2 if repair else 0),
-                        resume=resume)
+                        revise if repair and reviewer else None, cfg.get("retries", 2 if repair or cfg.get("profile") else 0),
+                        resume=resume,screen_host=screen_host)
 
 
 if __name__ == "__main__":

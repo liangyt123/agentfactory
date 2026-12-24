@@ -34,3 +34,10 @@ Actual document comparisons require the [program-composed evidence route](../../
 Rank authorized local assets by contextual relevance and image quality. Check perceptual repetition, hashes and attribution. Generic illustrations do not verify a product identity.
 
 For long narration with a measured reference, follow [media distribution](references/media-distribution.md) before locking the catalog and again after cuts. Resolve missing coverage with relevant acquisition or an approved replan.
+
+## 竖屏动态素材审核
+
+- 将人物口播、独立实拍视频、信息动画、静态图片分开登记。逐镜记录主画面中哪个物体发生了什么变化。静图推拉、平移、缩放、圆窗说话、字幕动画和摄像机运动均不构成主物体运动。
+- 静图推拉一律退回。不能确定主物体运动时提交 reject，保留具体时码和整改目标。即使其余维度合格也不得只写备注放行。
+- 先验证素材授权、来源、摘要与时长，再检查不带小窗和字层的素材。动作类缺口优先检索免费授权视频，只有语义匹配的组件可作为动画替代。图解独立计量。缺素材时输出缺口，禁止复制旧成片中的局部画面。
+- 初审必须给出逐镜运动、逐句语义和八项带时间的母版对照。技术检查和抽样均不能代替连续音画终审。退回后按新片摘要发起新审核，不能沿用旧通过记录。

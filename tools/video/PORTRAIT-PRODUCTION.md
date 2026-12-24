@@ -1,0 +1,40 @@
+# 竖屏试剪与返工
+
+## 接入
+
+在现有 AgentFactory 工作树内使用 tools/video/portrait_trial.py。当前入口接在口播对齐之后。宿主提供已对齐的字幕与独立混音，不能把旧横屏成片当作音轨或图层来源。此阶段不替换网页默认模板、原始转写入口和最终导出授权。
+
+使用 Python 3.11 以上、NumPy、Pillow、FFmpeg、ffprobe、Linux Noto Sans CJK 字体。组件渲染使用 Node、可解析的 @napi-rs/canvas 和 animation 目录下 npm ci 安装的固定依赖。SQLite 与 JSON 使用同一份提取包，均在受信宿主本地保存。
+
+运行 `python tools/video/portrait_trial.py CONFIG.json`。配置为宿主持有的 JSON，建议全部使用绝对路径。私有工作目录下每次生成独立文件夹。只有 reviewed_trial 返回零，其他结果由宿主读取 JSON 或捕获异常，禁止视为通过。
+
+| 字段 | 含义 |
+|---|---|
+| reference、reference_sha256 | 母版文件与 SHA-256 |
+| profile、portrait_db | 模板 JSON 及含 segments 表的 SQLite，默认同名 .sqlite |
+| private、destination | 私有目录和五轮通过后才写入的 .preview.mp4 路径 |
+| host、cuts | 原口播及 30fps 帧区间数组，左闭右开，不重叠 |
+| audio、captions | 与切后时钟一致的 WAV 及 [起始毫秒,结束毫秒,文本] 数组 |
+| topics | 素材标签到词组数组的映射，通用规划器按字幕匹配，无标签词典时使用标签自身 |
+| catalog | 已审核的素材条目，含 tags、path、sha256、source、rights 和必要的作者、许可、credit |
+| motion、owner、search_db | 已有免费库的 cache、queries 与宿主用户和检索库。只允许批准的公共关键词，配置 durations 时按允许时长检索 |
+| components | 标签到已登记动画的映射。当前 dashboard、board、flow、hang 是服装制造组件，不得套给无关行业 |
+| retries | 默认 2，至多 5。无有效修订或超限时停止 |
+| asset_command、screen_command | 可选的宿主绝对命令配置，遵循 CommandReviewer 的 id 绑定。分别用于候选素材审核与初审 |
+| model_review、revision | 现有连续终审及外部修订宿主，见 TRIAL-REVIEW.md |
+
+## 审核与恢复
+
+有候选但没有素材审核器时，按 motion_next 的 ticket 使用 MotionLibrary.call 提交真实选片记录，补齐素材后重新规划。未启用在线检索或授权素材不足时查看 requires_assets、requests 和 coverage。每个请求给出所缺片段的时间或检索标识。不发送整段私有稿件到素材站。
+
+已配置的 screen_command 会收到 purpose=video_precheck、candidate、reference 和 task。无命令时，从 Python 调用 portrait_trial.produce(cfg)，仅宿主保留 candidate 路径。以 portrait_trial.submit_screen(cfg, candidate, answer) 提交真实意见并恢复。同一个候选只提交一次。已有记录时用 `python tools/video/portrait_trial.py CONFIG.json --resume PRIVATE/run/review.mp4`。不要把模型返回的路径当作可信路径。
+
+answer 包含 nonce、findings、observations、comparisons、motion。退回必须提供具体 ms、observed、fix。没有发现时逐镜提交 shot、ms、motion、observed，主体真实运动为 subject，真人为 speaker，信息动画为 animation，无法判断为 reject。对照维度采用 template_direction.AXES，每项有 shot、ms、reference_ms、observed、ok，失败附 fix。通过初审仅进入 pending_full_review。旧版缺少证据的任务必须使用独立原料重建，不能补写旧审批。
+
+## 已验证范围
+
+- 在原配置上重查波司登 V3 返回 needs_revision。芯片样本 14.7 秒验证了退回、修订、重新进入初审。波司登约 7 秒的 AGV 和吊挂片段从实拍及 Konva、Anime.js 组件独立渲染。未对这些片段授予连续终审。
+- 旧的 90% 构图下限沿用在分屏和圆窗上。新口径仅计通过运动预筛的独立实拍素材，严格于母版按布局抽样的定义。静图、图解和说话小窗不再凑时长。母版比例为估计值，不能当作真实动作的人工标注。
+- 全片现有素材预检为 5.603%，模板布局估算 42.3%。当前预检据此阻断，未渲染新版全片。
+- 平移缩放补偿以每秒四帧估计，慢动作可能误报，复杂合成也可能漏报。需人工或 AI 逐镜核对，禁止仅凭技术检测放行。在线站点的实时下载及外部连续审核器本次未做端到端验证。
+- 在 tools/video 运行 python -m unittest discover，236 项中 235 项通过，1 项可选的原生 SkillOpt 验证跳过。animation 目录的 node --test *.test.cjs 有 3 项通过。建议部署前使用本地真实原料复验。

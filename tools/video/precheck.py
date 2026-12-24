@@ -27,7 +27,11 @@ class Precheck:
         ticket = root/"precheck-request.json"
         report = root/"precheck-result.json"
         from template_direction import review_plan, validate_notes, AXES
-        plan = review_plan(data, self.cfg)
+        from portrait_recut import review, check_motion, still_reported
+        portrait = "portrait" in data or bool(self.cfg.get("profile"))
+        legacy = portrait and "portrait" not in data
+        plan = (review(data, self.cfg) if portrait and not legacy
+                else None if legacy else review_plan(data, self.cfg))
         bound = dict(sha256=pin, scope_sha256=state["scope_sha256"],
                      reference_sha256=state["reference_sha256"])
         if name == "video_precheck_next" and not ticket.exists():
@@ -38,15 +42,40 @@ class Precheck:
         req = json.loads(ticket.read_bytes())
         if any(req[k]!=v for k,v in bound.items()):
             raise ValueError("stale request")
+        if legacy:
+            if name != "video_precheck_next":
+                raise ValueError("legacy portrait requires new render")
+            return dict(status="needs_revision", request=req, findings=[
+                dict(ms=0, observed="旧版未绑定逐镜素材、运动证据及母版对照",
+                     fix="按新模板规则重新规划，不得复用旧初审结论")])
+        if portrait and not plan["coverage"]["ok"]:
+            # A template shortfall needs more vetted source material, not a blind retry.
+            if name!="video_precheck_next":
+                raise ValueError("footage required")
+            return dict(status="needs_revision",request=req,requires_assets=True,
+                        coverage=plan["coverage"],findings=[dict(ms=0,
+                        observed="真实分屏与圆窗素材时长未达到模板下限",
+                        fix="按口播补充已审核动态素材，不能用图解或静图凑比例")])
         if name == "video_precheck_next":
             if report.exists():
                 result = json.loads(report.read_bytes())
                 if result["request"] != req:
                     raise ValueError("stale report")
+                if result["status"] == "pending_full_review":
+                    if portrait:
+                        if check_motion(plan,result.get("motion")) or validate_notes(plan,result["comparisons"]):
+                            raise ValueError("stale review evidence")
+                    if still_reported(result["observations"]):
+                        return dict(result,status="needs_revision",findings=[
+                            dict(ms=0,observed="旧初审含静图推拉",fix="更换动态素材并重新送审")])
                 return result
             if plan:
                 return dict(status="precheck",request=req,shots=rows["shots"],captions=rows["semantics"],
-                            direction=plan, axes=AXES)
+                            direction=plan, axes=AXES,
+                            motion_policy=("逐镜提交 motion 数组，每项含 shot、ms、observed、motion。"
+                                "主体真实运动 subject，真人 speaker，信息动画 animation。"
+                                "静图推拉、只有镜头移动或无法确定时填 reject，必须返工。"
+                                if portrait else None))
             return dict(status="precheck", request=req, shots=rows["shots"], captions=rows["semantics"])
         if name != "video_precheck_submit" or args["nonce"] != req["nonce"]:
             raise ValueError("unknown or stale call")
@@ -55,8 +84,23 @@ class Precheck:
             raise ValueError("invalid findings")
         notes = args.get("observations", {})
         comparisons = args.get("comparisons", {})
-        if plan:
-            findings = findings + validate_notes(plan, comparisons)
+        motion = args.get("motion")
+        if not findings and still_reported([notes, comparisons, motion]):
+            hits = [r["start"] for r in rows["shots"] if isinstance(notes,dict)
+                    and still_reported(notes.get(r["id"]))]
+            for records in (motion, list(comparisons.values()) if isinstance(comparisons,dict) else []):
+                if isinstance(records,list):
+                    hits.extend(r["ms"] for r in records if isinstance(r,dict)
+                                and type(r.get("ms")) is int and still_reported(r))
+            if not hits and portrait:
+                hits = [s["start"] for s in plan["shots"] if s.get("asset")]
+            findings = [dict(ms=t, observed="审核记录报告静图推拉",
+                             fix="替换静图推拉并重新提交逐镜证据") for t in sorted(set(hits or [0]))]
+        if plan and not findings:
+            if portrait:
+                findings = check_motion(plan,motion)
+            if not findings:
+                findings = validate_notes(plan, comparisons)
         if not findings:
             required = {r["id"] for r in rows["shots"]+rows["semantics"]} | {"template","audio","transitions"}
             if (not isinstance(notes,dict) or set(notes)!=required or
@@ -66,6 +110,6 @@ class Precheck:
             if (type(f["ms"]) is not int or not 0 <= f["ms"] < rows["shots"][-1]["end"]
                     or not all(isinstance(f[k],str) and f[k].strip() for k in ("observed","fix"))):
                 raise ValueError("invalid finding")
-        result = dict(request=req,comparisons=comparisons,status="needs_revision" if findings else "pending_full_review",observations=notes,evidence="sampled_av",findings=findings)
+        result = dict(request=req,motion=motion,comparisons=comparisons,status="needs_revision" if findings else "pending_full_review",observations=notes,evidence="sampled_av",findings=findings)
         private_write(report,result)
         return result
