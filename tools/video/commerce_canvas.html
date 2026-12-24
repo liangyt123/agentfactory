@@ -58,7 +58,7 @@ function board(t,phase){
 }
 async function draw(n){let H=await load(window.input(n));g.save();render(n,H); g.restore();
  let shade=g.createLinearGradient(0,411,0,540);shade.addColorStop(0,'#0000');shade.addColorStop(1,'#0008');rect(0,411,960,129,shade)
- g.save();g.transform(1,0,-.13,1,64,0);g.font='bold 29px "Noto Sans CJK SC"';g.textAlign='center';g.lineWidth=4;g.lineJoin='round';g.strokeStyle='#161516c9';g.strokeText(S[n],480,506);g.fillStyle='white';g.fillText(S[n],480,506);g.restore();delete I['host/'+n+'.jpg'];return C.toDataURL('image/jpeg',.93).split(',')[1]
+ g.save();g.transform(1,0,-.13,1,64,0);g.font='bold 29px "Noto Sans CJK SC"';g.textAlign='center';g.lineWidth=4;g.lineJoin='round';g.strokeStyle='#161516c9';g.strokeText(S[n],480,506);g.fillStyle='white';g.fillText(S[n],480,506);g.restore();delete I[window.input(n)];return C.toDataURL('image/jpeg',.93).split(',')[1]
 }
 window.ready=Promise.all(['paper.png','warm.jpg',...Array.from({length:9},(_,j)=>'shot'+j+'.png'),...Array.from({length:9},(_,j)=>'print'+j+'.jpg')].map(load))
 </script>

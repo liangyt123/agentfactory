@@ -1,4 +1,5 @@
 const fs=require('fs'),{createCanvas,loadImage}=require('@napi-rs/canvas')
+let lineScene
 const plan=JSON.parse(fs.readFileSync(process.env.PLAN))
 const window={},document={querySelector:()=>createCanvas(960,540)},S=require(process.cwd()+'/sub.json')
 let src=fs.readFileSync(__dirname+'/commerce_canvas.html','utf8').split('<script>')[1].split('</script>')[0].replace('let im=new Image;im.src=p;await im.decode();','let im=await loadImage(p);').replace("C.toDataURL('image/jpeg',.93).split(',')[1]","C.toBuffer('image/jpeg',94)").replaceAll('Impact, sans-serif','DejaVu Sans').replace("font='sans-serif'","font='Noto Sans CJK SC'")
@@ -24,7 +25,7 @@ function render(n,H){
   }
   rect(0,391,960,46,'#151210e6')
   g.save();g.fillStyle=iv;g.font='17px "Noto Sans CJK SC"';g.textAlign='center'
-  g.fillText(a.author+'  ·  Wikimedia Commons  ·  '+a.license+'  ·  剪辑及裁切',480,420,916)
+  g.fillText(a.author+'  ·  '+(a.provider||'Wikimedia Commons')+'  ·  '+a.license+'  ·  剪辑及裁切',480,420,916)
   g.restore();return
  }
  if(shot.kind==='host'){
@@ -50,7 +51,11 @@ function render(n,H){
  else if(key==='dashboard'||key==='board'){board(t,key==='board'?1:0)}
  else if(key==='empty'){photo(2,0,0,960,540,1.07+.055*u);rect(0,0,960,540,'#140c0aa0');txt('工位已空，布料未到',480,277,52,iv,'center')}
  else if(key==='flow'){paper('PRODUCTION LINE','智能排产  /  流程演示');for(let i=0;i<3;i++){let x=169+310*i;g.globalAlpha=ease((t-[0,2.2,3][i]+.12)*3);if(i)txt('→',x-155,290,42,red,'center');dot(x,268,111,i===2?red:ink);txt(['实时接单','匹配产能','调拨物料'][i],x,282,36,iv,'center')}}
- else if(key==='agv'||key==='hang'){track(key==='agv'?3:4,u);txt('流程演示',862,63,21,iv,'center')}
+ else if(key==='hang'){
+  if(!lineScene)lineScene=require('./animation/node.cjs')()
+  lineScene.draw(g,Math.max(0,Math.min(1,u))*106000/30)
+ }
+ else if(key==='agv'){track(3,u);txt('流程演示',862,63,21,iv,'center')}
  else throw Error('unknown layout '+key)
 }
 src=render.toString()+'\n'+src
@@ -71,4 +76,5 @@ window.input=n=>{
  }else for(let n=0;n<1871;n++){
   if(!process.stdout.write(await window.draw(n)))await new Promise(r=>process.stdout.once('drain',r))
  }
+ if(lineScene)lineScene.destroy()
 })()

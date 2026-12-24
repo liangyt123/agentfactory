@@ -11,6 +11,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 from release_verified import checksum
+from free_motion import candidates, mode, stock_download
 
 API = "https://commons.wikimedia.org/w/api.php?"
 UA = "AgentFactory/1.0 (https://github.com/liangyt123/agentfactory)"
@@ -88,6 +89,8 @@ def search(spec, log):
 
 
 def download(row,cache):
+    if row.get("provider"):
+        return stock_download(row,cache,MAX)
     path=cache/(row["sha1"]+".webm")
     if path.is_symlink():
         raise ValueError("linked cache")
@@ -104,7 +107,7 @@ def download(row,cache):
 
 def ffmpeg(src,options,timeout=65):
     return subprocess.check_output(["ffmpeg","-nostdin","-v","error","-xerror","-threads","3",
-        "-protocol_whitelist","file","-format_whitelist","matroska,webm,ogg","-i",str(src),
+        "-protocol_whitelist","file","-format_whitelist","matroska,webm,ogg,mov,mp4,m4a,3gp,3g2,mj2","-i",str(src),
         "-map","0:v:0","-an","-sn","-dn",*options],timeout=timeout)
 
 
@@ -157,11 +160,18 @@ def discover(spec,tag,ms,cache):
     cache=Path(cache).resolve()
     cache.mkdir(mode=0o700,parents=True,exist_ok=True)
     result=dict(tag=tag,duration_ms=ms,candidates=[],log=[])
-    for i,row in enumerate(search(spec,result["log"])):
-        if i>=3:
+    distinct=set()
+    for i,row in enumerate(candidates(spec,ms,cache,search,result["log"])):
+        if i>=6 or len(result["candidates"])>=3:
             break
         try:
             path=download(row,cache)
+            source_hash=checksum(path)
+            if source_hash in distinct:
+                continue
+            distinct.add(source_hash)
+            row=dict(row,original_sha256=source_hash)
+            row.pop("url",None)
             choices=windows(path,ms)
             for window in choices[:1]:
                 result["candidates"].append(make_clip(path,row,tag,window,ms,cache))
@@ -189,7 +199,7 @@ class MotionLibrary:
         if not self.owner or type(ms)!=int or not 500<=ms<=30000:
             raise ValueError("invalid footage request")
         spec=self.cfg["queries"][tag]
-        key=hashlib.sha256(json.dumps([self.owner,tag,ms,spec],sort_keys=True).encode()).hexdigest()
+        key=hashlib.sha256(json.dumps([mode(),self.owner,tag,ms,spec],sort_keys=True).encode()).hexdigest()
         saved=self.db.execute("SELECT created,report,decision FROM motion_search WHERE ticket=?",(key,)).fetchone()
         if saved and time.time()-saved[0]<(86400 if json.loads(saved[1])["candidates"] else 900):
             report=json.loads(saved[1])
@@ -220,7 +230,7 @@ class MotionLibrary:
         if selected is not None and selected not in notes:
             raise ValueError("unknown candidate")
         decision=dict(selected=selected,observations=notes)
-        key=hashlib.sha256(json.dumps([self.owner,args["tag"],args["duration_ms"],
+        key=hashlib.sha256(json.dumps([mode(),self.owner,args["tag"],args["duration_ms"],
                                        self.cfg["queries"][args["tag"]]],sort_keys=True).encode()).hexdigest()
         updated=self.db.execute("UPDATE motion_search SET decision=? WHERE ticket=? AND decision IS NULL AND report=?",
             (json.dumps(decision),key,json.dumps({k:v for k,v in request.items() if k not in ("ticket","decision")})))
@@ -261,7 +271,7 @@ def host_call(job,config,name,args):
         library=MotionLibrary(db,config["owner"],config)
         r=library.next(tag,ms)
         if name=="video_motion_next":
-            rows=[{k:c[k] for k in ("id","source","license","author","start_ms","title")} for c in r["candidates"]]
+            rows=[{k:c[k] for k in ("id","source","license","license_url","author","start_ms","title")} for c in r["candidates"]]
             return dict(candidates=rows,ticket=r["ticket"],decision=r["decision"],log=r["log"])
         if args["ticket"]!=r["ticket"]:
             raise ValueError("wrong source ticket")

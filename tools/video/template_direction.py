@@ -131,7 +131,7 @@ def inspect(rows, reference, limits):
     return report,issues
 
 
-def direct(db,pin,owner,captions,beats,catalog=(),motion=None):
+def direct(db,pin,owner,captions,beats,catalog=(),motion=None,diagram_engine="canvas"):
     ref=[dict(start=a,end=b,kind=k,motion=m,dbfs=v) for a,b,k,m,v in db.execute(
         "SELECT start,end,kind,motion,dbfs FROM rhythm WHERE pin=? ORDER BY start",(pin,))]
     limits=LIMITS.copy()
@@ -171,7 +171,12 @@ def direct(db,pin,owner,captions,beats,catalog=(),motion=None):
         if not match:
             raise ValueError("no template example")
         sample=min(match,key=lambda r:abs(r["end"]-r["start"]-(end-start))+.06*abs(start-r["start"]))
-        rows.append(dict(start=start,end=end,kind=kind,intent=intent,layout=beat["layout"],
+        engine="footage" if kind=="footage" else "canvas"
+        if kind=="illustration" and beat["layout"]=="hang":
+            if diagram_engine!="canvas":
+                raise ValueError("unknown renderer")
+            engine="konva-anime"
+        rows.append(dict(start=start,end=end,kind=kind,intent=intent,layout=beat["layout"],renderer=engine,
                          cue=beat["anchor"],move=move,example=sample,asset=asset))
         prev=i
     if prev!=len(captions):
@@ -286,7 +291,7 @@ def prepare(config,subtitles,beats,stage):
     if checksum(Path(config["reference"]))!=pin:
         raise ValueError("master changed")
     with closing(sqlite3.connect(config["direction_db"])) as db:
-        plan=direct(db,pin,config["owner"],captions,beats,config.get("catalog",[]),config.get("motion"))
+        plan=direct(db,pin,config["owner"],captions,beats,config.get("catalog",[]),config.get("motion"),config.get("diagram_engine","canvas"))
         if plan["issues"]:
             raise ValueError("revise storyboard: "+json.dumps(plan["issues"]))
     approve_plan(plan,captions,pin)

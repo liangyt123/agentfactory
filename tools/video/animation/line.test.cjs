@@ -1,0 +1,21 @@
+const test=require('node:test'), assert=require('node:assert/strict')
+const make=require('./node.cjs')
+const {createCanvas}=require('@napi-rs/canvas')
+const {createHash}=require('node:crypto')
+test('timeline scrubbing, stage bounds and no stale pixels',()=>{
+ const s=make(),c=createCanvas(960,540)
+ function frame(t,i){
+  const status=s.draw(c.getContext('2d'),t)
+  assert.equal(status.index,i)
+  const b=c.toBuffer('image/png')
+  if(process.env.PROOF)require('fs').writeFileSync(process.env.PROOF+'/'+t+'.png',b)
+  assert.equal(c.getContext('2d').getImageData(953,539,1,1).data[3],255)
+  return createHash('sha256').update(b).digest('hex')
+ }
+ const a=frame(0,0),b=frame(1750,1),d=frame(3520,2)
+ assert.equal(new Set([a,b,d]).size,3)
+ assert.equal(frame(1750,1),b)
+ assert.equal(frame(0,0),a)
+ assert.throws(()=>s.draw(c.getContext('2d'),NaN))
+ s.destroy()
+})

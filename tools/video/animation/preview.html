@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智能吊挂 · 衣片流转</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:grid;min-height:100svh;place-items:center;background:#211c18;color:#faead1;font:16px system-ui}
+main{width:min(94vw,1100px)}canvas{display:block;width:100%;border-radius:10px}
+section{display:flex;align-items:center;gap:12px;padding:16px 0}
+button,select{cursor:pointer;border:0;background:#493a30;color:inherit;font:inherit;padding:8px 13px;border-radius:40px}
+input{flex:1;min-width:35px;accent-color:#f8ae5b}output{font-variant-numeric:tabular-nums}
+</style>
+<main><canvas width="1920" height="1080" aria-label="智能吊挂输送衣片"></canvas>
+<section><button>暂停</button><input type="range" min="0" max="105" value="0" aria-label="帧"><output></output>
+<select aria-label="播放速度"><option value="0.5">0.5×</option><option selected value="1">1×</option></select></section></main>
+<!--libraries-->
+<script>
+const get=s=>document.querySelector(s), slider=get('input'),button=get('button')
+Konva.autoDrawEnabled=false
+const scene=createLine(Konva,anime,{scale:2}),ctx=get('canvas').getContext('2d')
+ctx.scale(2,2)
+let active=true,clock=0,last=performance.now(),drawn=-1
+function play(on){active=on;button.textContent=on?'暂停':'播放'}
+button.onclick=()=>play(!active)
+slider.oninput=()=>{clock=Number(slider.value);play(false)}
+function tick(now){
+ if(active)clock=(clock+(now-last)*.03*Number(get('select').value))%106
+ last=now
+ const f=Math.floor(clock)
+ if(f!==drawn){
+  scene.draw(ctx,f*1000/30);slider.value=f
+  get('output').textContent=(f/30).toFixed(2)+' s';drawn=f
+ }
+ requestAnimationFrame(tick)
+}
+requestAnimationFrame(tick)
+</script></html>

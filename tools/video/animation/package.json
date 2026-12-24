@@ -1,0 +1,11 @@
+{
+  "name": "agentfactory-animation",
+  "private": true,
+  "scripts": {
+    "test": "node --test *.test.cjs"
+  },
+  "dependencies": {
+    "animejs": "5.1.0",
+    "konva": "10.14.0"
+  }
+}
