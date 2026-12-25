@@ -20,7 +20,9 @@ def environment():
         "ffmpeg": ["ffmpeg", "-version"], "ffprobe": ["ffprobe", "-version"],
         "node": ["node", "--version"], "hyperframes": ["hyperframes", "--version"],
         "browser": ["hyperframes","browser","path"], "subset": ["pyftsubset","--help"],
-        "canvas": ["node", "-p", "require('@napi-rs/canvas').createCanvas(1,1).width"],
+        "canvas": ["node", "-e",
+                   "console.log(require('module').createRequire(process.argv[1])('@napi-rs/canvas').createCanvas(1,1).width)",
+                   str(Path(__file__).resolve().with_name("animation")/"package.json")],
         "font": ["fc-match", "-f", "%{family}", "Noto Sans CJK SC"],
     }
     result = {}
