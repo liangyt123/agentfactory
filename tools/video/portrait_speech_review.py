@@ -67,6 +67,18 @@ def semantic(cfg,path,host):
     return request(dict(cfg,_portrait_host=host),"portrait_speech_audit",task,validate)
 
 
+def original_samples(source,end):
+    # Trimming by container duration can discard a partial resampler packet.
+    # Count decoded samples; never pad an incomplete recording for review.
+    count=round(end*16000/30)
+    buf=subprocess.check_output(["ffmpeg","-nostdin","-v","error","-xerror","-i",str(source),
+        "-map","0:a:0","-af",f"aresample=16000,atrim=end_sample={count}",
+        "-ac","1","-f","f32le","-"],timeout=90)
+    if len(buf)!=4*count:
+        raise ValueError("incomplete original audio")
+    return buf
+
+
 def review(cfg,model,names):
     import numpy as np
     import faster_whisper
@@ -83,7 +95,7 @@ def review(cfg,model,names):
     if type(end)!=int or not 0<end<=1800:
         raise ValueError("invalid sample duration")
     pins={n:checksum(model/n) for n in ("model.bin","config.json","tokenizer.json","vocabulary.txt")}
-    identity=dict(source=checksum(source),frames=end,model=pins,engine=faster_whisper.__version__,
+    identity=dict(source=checksum(source),frames=end,model=pins,engine=faster_whisper.__version__,clock="sample16k",
                   language="zh",beam_size=8,condition_on_previous_text=False,device="cpu",compute_type="int8",
                   decoder=subprocess.check_output(["ffmpeg","-version"],text=True).splitlines()[0])
     key=digest(identity)
@@ -94,10 +106,7 @@ def review(cfg,model,names):
             raise ValueError("changed speech evidence")
         alt=saved["words"]
     else:
-        buf=subprocess.check_output(["ffmpeg","-v","error","-xerror","-i",str(source),
-            "-map","0:a:0","-t",str(end/30),"-ac","1","-ar","16000","-f","f32le","-"],timeout=90)
-        if abs(len(buf)//4-round(end*16000/30))>2:
-            raise ValueError("incomplete original audio")
+        buf=original_samples(source,end)
         engine=WhisperModel(str(model),device="cpu",compute_type="int8",cpu_threads=6,local_files_only=True)
         segments,_=engine.transcribe(np.frombuffer(buf,"<f4").copy(),language="zh",beam_size=8,
             temperature=0,condition_on_previous_text=False,word_timestamps=True)

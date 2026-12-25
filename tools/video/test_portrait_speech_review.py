@@ -1,5 +1,6 @@
 import unittest
-from portrait_speech_review import compare,semantic
+from portrait_speech_review import compare,semantic,original_samples
+import subprocess
 import tempfile
 import json
 from pathlib import Path
@@ -8,6 +9,15 @@ from template_direction import digest
 
 
 class SpeechReview(unittest.TestCase):
+    def test_aac_prefix_has_exact_sample_count_and_short_input_blocks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            audio=Path(folder)/"a.m4a"
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i",
+                            "sine=sample_rate=48000:duration=1.2",str(audio)],check=True)
+            self.assertEqual(len(original_samples(audio,30)),64000)
+            with self.assertRaisesRegex(ValueError,"incomplete"):
+                original_samples(audio,60)
+
     def test_decimal_is_not_punctuation(self):
         row=compare([[0,1200,"2.6倍"]],[],[[0,1000,"26倍"]],[])[0]
         self.assertFalse(row["matched"])
