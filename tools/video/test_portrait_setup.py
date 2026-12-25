@@ -51,8 +51,8 @@ class Setup(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         setup.ENV["PORTRAIT_FONT"] = str(self.root/"absent")
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            self.assertEqual(setup.install(self.root, None, [self.root/"missing"]), 1)
-        for item in ("Unreadable input", "Python", "Node", "PORTRAIT_FONT", "Chrome", "Go DAG"):
+            self.assertEqual(setup.install(self.root, None), 1)
+        for item in ("Python", "Node", "PORTRAIT_FONT", "Chrome", "Go DAG"):
             self.assertIn(item, err.getvalue())
         self.assertEqual(out.getvalue(), "")
         self.assertTrue(any("node@22" in call.args for call in execute.call_args_list))
@@ -71,6 +71,8 @@ class Setup(unittest.TestCase):
         self.assertEqual(server["environment"]["PORTRAIT_FONT"], "/a b/font")
         cfg = json.loads(Path(server["command"][-1]).read_text())
         self.assertNotIn("profile", cfg["templates"]["rabbit"])
+        self.assertFalse((self.root/"portrait").exists())
+        setup.write_launcher(self.root, settings, "/node/bin")
         self.assertIn("export PORTRAIT_FONT='/a b/font'", (self.root/"portrait").read_text())
 
     @patch("portrait_setup.apt")
@@ -92,7 +94,7 @@ class Setup(unittest.TestCase):
         setup.ENV.update(PORTRAIT_FONT=str(font), AF_SKILLOPT_MODE="off")
         (self.root/"portrait").write_text("stale")
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            setup.install(self.root, None, [])
+            setup.install(self.root, None)
         self.assertIn("export AF_PORTRAIT_DAG", (self.root/"portrait").read_text())
         self.assertTrue(any("node@22" in call.args for call in execute.call_args_list))
         self.assertTrue(any("build" in call.args for call in execute.call_args_list))
@@ -117,7 +119,7 @@ class Setup(unittest.TestCase):
             out = io.StringIO()
             argv = list(map(str, ["setup", "--mcp", video, video, *flags]))
             with self.subTest(flags=flags), patch("sys.argv", argv), patch.object(
-                    setup, "install", side_effect=provision), contextlib.redirect_stdout(out):
+                    setup, "configure", side_effect=provision), contextlib.redirect_stdout(out):
                 setup.main()
                 server = json.loads(out.getvalue())["mcp"]["servers"]["agentfactory-video"]
                 config = json.loads(Path(server["command"][-1]).read_text(encoding="utf8"))
@@ -130,7 +132,7 @@ class Setup(unittest.TestCase):
     def test_duplicate_inputs(self):
         for flags in (["p", "--profile", "q"], ["--script", "a", "--script", "b"]):
             with patch("sys.argv", ["setup", "--mcp", "a", "b", *flags]), patch.object(
-                    setup, "install") as install, contextlib.redirect_stderr(io.StringIO()):
+                    setup, "configure") as install, contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     setup.main()
                 install.assert_not_called()
@@ -168,3 +170,37 @@ class Setup(unittest.TestCase):
         execute.return_value = "/worker"
         self.assertEqual(setup.skillopt(self.root, [], []), "/worker")
         self.assertFalse((self.root/".skillopt-unavailable").exists())
+
+    @patch("portrait_setup.run", side_effect=AssertionError("external command"))
+    @patch("portrait_setup.install", side_effect=AssertionError("unexpected install"))
+    def test_run_without_runtime_never_installs(self, install, run):
+        with patch("sys.argv", ["setup", "--mcp", "a", "b"]), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(setup.main(), 1)
+        self.assertIn("--install-mcp", err.getvalue())
+        self.assertIn("Unreadable input", err.getvalue())
+
+    @patch("portrait_setup.install")
+    def test_install_without_inputs(self, install):
+        with patch("sys.argv", ["setup", "--install-mcp"]):
+            setup.main()
+        install.assert_called_once()
+        self.assertEqual(install.call_args.args[1].name, "video-mcp")
+
+    @patch("portrait_setup.run", side_effect=AssertionError("external command"))
+    @patch("portrait_setup.shutil.which", return_value="/bin/tool")
+    def test_registered_runtime_offline(self, which, run):
+        private = self.root/"private"
+        private.mkdir(mode=0o700)
+        for path in (private/"mcp-env/bin/python", self.root/"venv/bin/python",
+                     self.root/"portrait-dag", self.root/"node_modules/.bin/hyperframes"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch(mode=0o700)
+        video = self.root/"test.mp4"
+        video.touch(mode=0o700)
+        env = dict(AF_PORTRAIT_RUNTIME=str(self.root), HYPERFRAMES_BROWSER_PATH=str(video),
+                   PORTRAIT_FONT=str(video))
+        (private/"runtime.json").write_text(json.dumps(dict(root=str(setup.ROOT), settings=env, prefix="/bin")))
+        with patch.object(setup.os, "access", return_value=True), contextlib.redirect_stdout(io.StringIO()) as out:
+            setup.configure(self.root, private, [video, video])
+        self.assertIn("agentfactory-video", json.loads(out.getvalue())["mcp"]["servers"])
+        self.assertFalse((self.root/"portrait").exists())

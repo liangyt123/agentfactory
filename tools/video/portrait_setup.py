@@ -264,24 +264,11 @@ def build_dag(runtime):
     return run(go, "build", "-mod=readonly", "-o", runtime/"portrait-dag", "./cmd/portrait-dag")
 
 
-def install(runtime, private, files, *, profile=None, script=None):
+def install(runtime, private):
     errors, warnings = [], []
-    for path in [*files, profile, script]:
-        if path is None:
-            continue
-        if not path.is_file() or not os.access(path, os.R_OK):
-            errors.append("Unreadable input: " + str(path))
-    if script:
-        try:
-            if not script.read_text(encoding="utf-8-sig").strip():
-                errors.append("Empty manuscript: " + str(script))
-        except UnicodeError:
-            errors.append("Manuscript must be UTF-8 text: " + str(script))
-        except OSError as exc:
-            errors.append(str(exc))
     if private:
         private.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if private.stat().st_mode & 0o077:
+        if os.name != "nt" and private.stat().st_mode & 0o077:
             errors.append("AF_PORTRAIT_HOME must be private (0700): " + str(private))
 
     tools = runtime/"tools"
@@ -339,11 +326,16 @@ def install(runtime, private, files, *, profile=None, script=None):
     settings = dict(AF_PORTRAIT_DAG=str(runtime/"portrait-dag"), AF_PORTRAIT_RUNTIME=str(runtime),
                     PORTRAIT_FONT=str(Path(font).resolve()), HYPERFRAMES_BROWSER_PATH=browser,
                     AF_SKILLOPT_PYTHON=worker)
-    publish(runtime, private, files, settings, os.pathsep.join(dict.fromkeys(paths)),
-            profile=profile, script=script)
+    prefix = os.pathsep.join(dict.fromkeys(paths))
+    write_launcher(runtime, settings, prefix)
+    if private:
+        with tempfile.NamedTemporaryFile("w", dir=private, delete=False) as tmp:
+            json.dump(dict(root=str(ROOT), settings=settings, prefix=prefix), tmp)
+        os.replace(tmp.name, private/"runtime.json")
+    print(runtime/"portrait")
 
 
-def publish(runtime, private, files, settings, prefix, *, profile=None, script=None):
+def write_launcher(runtime, settings, prefix):
     launcher = runtime/"portrait"
     with tempfile.NamedTemporaryFile("w", dir=runtime, delete=False) as launcher_file:
         print("#!/usr/bin/env bash", file=launcher_file)
@@ -357,9 +349,52 @@ def publish(runtime, private, files, settings, prefix, *, profile=None, script=N
         print("exec python", shlex.quote(str(BASE/"portrait_trial.py")), '"$@"', file=launcher_file)
     os.chmod(launcher_file.name, 0o700)
     os.replace(launcher_file.name, launcher)
-    if not private:
-        print(launcher)
-        return
+
+
+def configure(runtime, private, files, *, profile=None, script=None):
+    errors = []
+    for path in [*files, profile, script]:
+        if path is None:
+            continue
+        if not path.is_file() or not os.access(path, os.R_OK):
+            errors.append("Unreadable input: " + str(path))
+    if script:
+        try:
+            if not script.read_text(encoding="utf-8-sig").strip():
+                errors.append("Empty manuscript: " + str(script))
+        except UnicodeError:
+            errors.append("Manuscript must be UTF-8 text: " + str(script))
+        except OSError as exc:
+            errors.append(str(exc))
+    try:
+        if os.name != "nt" and private.stat().st_mode & 0o077:
+            raise ValueError("AF_PORTRAIT_HOME must be private (0700)")
+        data = json.loads((private/"runtime.json").read_text())
+        settings = data["settings"]
+        prefix = data["prefix"]
+        if data["root"] != str(ROOT) or settings["AF_PORTRAIT_RUNTIME"] != str(runtime):
+            raise ValueError("Runtime belongs to another installation")
+        for binary in (private/"mcp-env/bin/python", runtime/"venv/bin/python",
+                       runtime/"portrait-dag", runtime/"node_modules/.bin/hyperframes",
+                       Path(settings["HYPERFRAMES_BROWSER_PATH"])):
+            if not binary.is_file() or not os.access(binary, os.X_OK):
+                errors.append("Missing executable: " + str(binary))
+        if not os.access(settings["PORTRAIT_FONT"], os.R_OK):
+            errors.append("Missing font: " + settings["PORTRAIT_FONT"])
+        for name in ("node", "ffmpeg", "ffprobe"):
+            if not shutil.which(name, path=prefix + os.pathsep + ENV["PATH"]):
+                errors.append("Missing " + name)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        errors.append(str(exc))
+    if errors:
+        for message in errors:
+            log("ERROR:", message)
+        log("For missing runtime dependencies run: bash tools/video/setup-portrait.sh --install-mcp")
+        return 1
+    return publish(runtime, private, files, settings, prefix, profile=profile, script=script)
+
+
+def publish(runtime, private, files, settings, prefix, *, profile=None, script=None):
     source, reference = files
     with reference.open("rb") as stream:
         pin = hashlib.sha256()
@@ -385,7 +420,9 @@ def publish(runtime, private, files, settings, prefix, *, profile=None, script=N
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mcp", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mcp", action="store_true")
+    mode.add_argument("--install-mcp", action="store_true")
     parser.add_argument("paths", nargs="*")
     parser.add_argument("--script", action="append", metavar="TEXT", help="UTF-8 manuscript for the narration")
     parser.add_argument("--profile", action="append", metavar="JSON", help="existing template profile")
@@ -394,6 +431,10 @@ def main():
         parser.error("--script and --profile require setup-portrait-mcp.sh")
     home = Path.home()/".local/share/agentfactory"
     runtime = Path(ENV.get("AF_PORTRAIT_RUNTIME") or home/"portrait")
+    if args.install_mcp:
+        if args.paths:
+            parser.error("--install-mcp takes no media inputs")
+        return install(runtime.resolve(), Path(ENV.get("AF_PORTRAIT_HOME") or home/"video-mcp").resolve())
     if args.mcp:
         if not 2 <= len(args.paths) <= 4:
             parser.error("narration.mp4 reference.mp4 [profile.json] [script.txt]")
@@ -404,11 +445,11 @@ def main():
             return Path(values[0]).resolve() if values else None
 
         private = Path(ENV.get("AF_PORTRAIT_HOME") or home/"video-mcp")
-        return install(runtime.resolve(), private.resolve(), [Path(p).resolve() for p in args.paths[:2]],
+        return configure(runtime.resolve(), private.resolve(), [Path(p).resolve() for p in args.paths[:2]],
                        profile=optional("profile", 2), script=optional("script", 3))
     if len(args.paths) > 1:
         parser.error("expected [runtime]")
-    return install(Path(args.paths[0] if args.paths else runtime).resolve(), None, [])
+    return install(Path(args.paths[0] if args.paths else runtime).resolve(), None)
 
 
 if __name__ == "__main__":
