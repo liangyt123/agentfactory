@@ -142,6 +142,13 @@ V3 先按 30 fps 解码。以下四类请求以全片绝对帧表示，区间左
 
 ## 原口播入口
 
+已有同步词钟的首分钟可用 `python tools/video/portrait_speech_review.py CONFIG MODEL_DIR --term 专名`
+在原音轨上追加一次本地识别。仅支持从第 0 帧开始的连续区间，最多 1800 帧。
+MODEL_DIR 指向已校验的本地 faster-whisper 权重；换模型、片源、解码器或区间才重新推理。
+`portrait_speech_review.semantic(cfg, path, host)` 使用现有宿主请求和回放协议收集候选。
+比较视图按词时间中点归属，跨句数字需要回听相邻句。输出不改写原词钟，不签发对齐批准。
+遇到可疑同音词应连同上下文交给宿主；数字、金额和指定专名必须保留原声复核。
+
 上文的对齐音频、字幕和镜头配置适用于旧版输入。新任务使用 narration 即自动进入原口播路径。在 Linux 上准备 Python 3.12、venv、Node 22 以上、npm、FFmpeg、ffprobe、Chromium 和 Noto Sans CJK。可指定 HYPERFRAMES_BROWSER_PATH、PORTRAIT_FONT 和 PORTRAIT_FONT_FACE。首次安装需要访问 npm、PyPI。
 
 ```bash

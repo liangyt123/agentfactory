@@ -90,6 +90,11 @@ Keep inspect, repair, recheck and decoded receipts together. Block unresolved is
 
 ### 原口播和稿件校对
 
+首分钟已有词钟时，按 `tools/video/PORTRAIT-PRODUCTION.md` 的原口播入口复用
+`portrait_speech_review`，对照原声与两次识别。检查数字跨句、术语、同音词及重录。
+语义建议保留为独立回执，不能代替原声对齐；回归 `test_portrait_speech_review`、
+`test_portrait_input` 和 `test_observe_dual_asr`。
+
 口播必填，未指定模板用当前默认兔子念经。指定模板时核对冻结版本与响度标定，禁止静默换回默认。配套稿件必须在分镜前由宿主 LLM 比对原转写和完整稿件。仅纠正有依据的误识，不把没说的句子塞进口播。临场发挥要保留，疑似金额、数量、单位冲突需阻断。按本轮摘要提交 video_script_submit，审美请求另用 video_submit。无稿走原转写路径。运行库保存每次校对的选择和理由。
 
 ## Original narration via video-produce auto
