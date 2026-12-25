@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 from pathlib import Path
 from unittest import TestCase
@@ -34,16 +35,19 @@ class Incremental(TestCase):
         with self.assertRaises(ValueError):
             workers(dict(render_workers=0))
 
-    def test_cache_and_corruption(self):
+    @patch("portrait_incremental.sp.check_output",return_value=b"ffmpeg test")
+    def test_cache_and_corruption(self,version):
         cache=Prepared(self.root,[720,1280])
         path=self.root/"host.mp4"
         cache.obtain(path,["hash1"],lambda:path.write_bytes(b"first"))
         path.unlink()
         cache.obtain(path,["hash1"],lambda:self.fail("cache missed"))
         self.assertEqual(path.read_bytes(),b"first")
-        next(cache.root.glob("*/clip.mp4")).write_bytes(b"wrong")
-        with self.assertRaisesRegex(ValueError,"corrupt"):
-            cache.obtain(path,["hash1"],lambda:None)
+        blob=self.root/".content"/hashlib.sha256(b"first").hexdigest()
+        blob.write_bytes(b"wrong")
+        cache.obtain(path,["hash1"],lambda:path.write_bytes(b"first"))
+        self.assertEqual(blob.read_bytes(),b"first")
+        self.assertEqual(cache.hits,["host.mp4"])
         cache.obtain(path,["hash2"],lambda:path.write_bytes(b"new"))
         self.assertEqual(path.read_bytes(),b"new")
 

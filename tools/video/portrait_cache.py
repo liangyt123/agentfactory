@@ -1,20 +1,12 @@
-"""Workspace-private content index for validated portrait DAG inputs and products."""
-from contextlib import closing, contextmanager
+"""Portrait dependency declarations for the StepHarbor cache plugin."""
+from contextlib import closing
 import hashlib
-import json
 import os
 from pathlib import Path
-import re
 import shutil
 import sqlite3
-import tempfile
 
-from release_verified import checksum
-
-
-def digest(data):
-    return hashlib.sha256(json.dumps(data,sort_keys=True,separators=(",",":"),
-                                     allow_nan=False).encode()).hexdigest()
+from stepharbor_vendor.stepharbor_cache import Cache, checksum, digest, manifest, intact as verify
 
 
 def revision(*names):
@@ -63,6 +55,7 @@ def job_key(cfg,python):
     for pattern in ("portrait*.json","animation/*.js","animation/*.cjs","animation/package-lock.json"):
         for p in base.glob(pattern):
             code[p.name]=checksum(p)
+    code["middleware"]=checksum(base/"stepharbor_vendor/stepharbor_cache.py")
     controller=os.environ.get("AF_PORTRAIT_DAG")
     dag=Path(controller) if controller else base.parents[1]/"cmd/portrait-dag/main.go"
     code["dag"]=checksum(dag) if dag.is_file() else None
@@ -92,93 +85,19 @@ def products(root,result):
                 paths.append(path.with_suffix(".scope.json"))
     if len(paths)==1:
         return {}
-    if any(not p.resolve().is_relative_to(root) for p in paths):
-        return {}
-    return {str(p.relative_to(root)):checksum(p) for p in paths}
+    return manifest(root, paths)
 
 
 def intact(root,state):
-    manifest=state.get("products")
-    if not manifest or "outcome.json" not in manifest or len(manifest)<2:
-        return False
-    try:
-        return all((root/p).resolve().is_relative_to(root) and checksum(root/p)==pin
-                   for p,pin in manifest.items())
-    except (ValueError,OSError):
-        return False
+    pins=state.get("products")
+    return isinstance(pins,dict) and "outcome.json" in pins and len(pins)>=2 and verify(root,pins)
 
 
-class Cache:
-    def __init__(self,workspace,versions=None):
-        self.root=workspace/".content"
-        self.root.mkdir(mode=0o700,exist_ok=True)
-        if self.root.is_symlink() or (os.name!="nt" and self.root.stat().st_mode & 0o077):
-            raise ValueError("private cache required")
-        self.versions=versions or {}
-        self.hits=[]
-        with self.db() as db:
-            db.execute("create table if not exists jobs(k text primary key, job text not null)")
-            db.execute("create table if not exists nodes(k text primary key, kind text, pin text, data blob)")
-
-    @contextmanager
-    def db(self):
-        with closing(sqlite3.connect(self.root/"index.sqlite",timeout=30)) as db,db:
-            yield db
-
-    def key(self,node,inputs):
-        return digest([1,node,self.versions.get("epoch"),self.versions.get(node),inputs])
-
-    def lookup(self,key):
-        with self.db() as db:
-            return db.execute("select pin,data from nodes where k=?",(key,)).fetchone()
-
-    def put(self,key,node,data):
-        raw=json.dumps(data,allow_nan=False).encode()
-        with self.db() as db:
-            db.execute("insert or replace into nodes values(?,?,?,?)",
-                       (key,node,hashlib.sha256(raw).hexdigest(),raw))
-
-    def get(self,key):
-        row=self.lookup(key)
-        if row and isinstance(row[1],bytes) and hashlib.sha256(row[1]).hexdigest()==row[0]:
-            return json.loads(row[1])
+def decision(versions,purpose,task):
+    if purpose not in ("narration_transcribe","narration_align") or not task.get("sha256"):
         return None
-
-    def publish(self,src,pin):
-        if not re.fullmatch("[a-f0-9]{64}",pin):
-            raise ValueError("invalid content digest")
-        dst=self.root/pin
-        if dst.is_file() and not dst.is_symlink() and checksum(dst)==pin:
-            return dst
-        with tempfile.TemporaryDirectory(dir=self.root) as temp:
-            tmp=Path(temp)/"blob"
-            shutil.copyfile(src,tmp)
-            if checksum(tmp)!=pin:
-                raise ValueError("input changed while caching")
-            os.replace(tmp,dst)
-        return dst
-
-    def artifact(self,node,inputs,path,create):
-        key=self.key(node,inputs)
-        pin=self.get(key)
-        if isinstance(pin,str) and re.fullmatch("[a-f0-9]{64}",pin):
-            src=self.root/pin
-            if src.is_file() and not src.is_symlink():
-                shutil.copyfile(src,path)
-                if checksum(path)==pin:
-                    self.hits.append(node)
-                    return
-                path.unlink()
-        create()
-        pin=checksum(path)
-        self.publish(path,pin)
-        self.put(key,node,pin)
-
-    def decision(self,purpose,task):
-        if purpose not in ("narration_transcribe","narration_align") or not task.get("sha256"):
-            return None
-        content={k:v for k,v in task.items() if k!="source"}
-        if purpose=="narration_align":
-            content["asr_version"]=self.versions.get("narration_transcribe")
-        return self.key(purpose,[self.versions.get("model"),revision("portrait_input.py",
-                        "portrait_pipeline.py","portrait_voice.py"),content])
+    content={k:v for k,v in task.items() if k!="source"}
+    if purpose=="narration_align":
+        content["asr_version"]=versions.get("narration_transcribe")
+    return [versions.get("model"),revision("portrait_input.py",
+                    "portrait_pipeline.py","portrait_voice.py"),content]

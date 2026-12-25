@@ -41,7 +41,9 @@ music_curve_v1 按母版摘要缓存六秒窗口的总电平、低频能量占�
 ### 竖屏增量返修和初审接管
 
 - 渲染并发按可用核心、内存和配额限制。render_workers 默认上限 2，可选 1 至 8。选择 1 时使用低内存模式。并行加速与机器负载有关。
-- 私有工作目录的 .portrait-layers 只存静音派生图层。来源、裁切参数、帧数、画布、组件依赖或编译器发生变化时重新准备。命中仍检查文件摘要和帧数。清理私有任务时一并清理缓存。
+- Python 节点使用 StepHarbor 的 plugins/cache 中间件。AgentFactory 声明内容摘要、节点版本、模型、工具与业务校验。MCP 在工作区的 .content 中共享任务索引、转写、对齐、模板扫描、语音和静音图层。非共享模式仅在任务目录复用图层。旧 .portrait-layers 不迁移，首次访问重新生成。
+- 任务回执和审核证据独立保存，不跨任务复用审核结论。中间件校验产物摘要，损坏时按节点重建。清理共享缓存前先停止工作区任务。
+- 离线和容器部署须包含 tools/video/stepharbor_vendor 目录。上游提交与文件摘要见该目录的 README.md。升级时同步上游原文件和许可，运行上游缓存测试与本仓库 test_portrait_cache、test_portrait_incremental、test_portrait_mcp。
 - 首次生成记录 composition.runtime_key。一次返修只从已验证的本任务 review.mp4 复用画面。比较分镜、文字、素材和重音，向前后扩到关键帧，多处修改使用包围所有改动的连续范围。纯声音调整可直接复用画面。旧版缺少运行签名、签名变化或不兼容时钟需要全片生成。拼接后再次验证时间戳和完整解码。检查失败不交付。composition.performance 保留重算区间、复用帧数、并发数、各阶段用时和命中图层。
 - 宿主可直接调用 produce(cfg, resume=已暂存的审片路径, screen_host=审核函数)。也可走 --stdio JSON 行协议或显式配置 screen_command。每个请求包括 purpose、candidate、reference、task、fresh_context，标准输入输出或命令模式另需回传 id。答复复用 video_precheck_submit 契约并回传 task.request.nonce。宿主需实际读取本轮媒体。默认精简直接调用与标准输入输出的渲染元数据，compact_screen=false 可恢复完整载荷。原始审核证据保留在本次私有 scope。
 - 同一审核票据由进程锁保护，重复调用返回 precheck_running，异常退出释放锁。缺席的宿主保留 precheck。若退回，原生产生命周期最多修订一次并自动送回复核。任何技术检查和审核传输都不能授权发布。

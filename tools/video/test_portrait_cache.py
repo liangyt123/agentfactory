@@ -2,11 +2,12 @@
 from pathlib import Path
 from contextlib import closing
 import sqlite3
+import hashlib
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from portrait_cache import Cache,job_key,template_digest
+from portrait_cache import Cache,decision,job_key,template_digest
 from portrait_mcp import PortraitHost,read,save
 
 
@@ -47,35 +48,34 @@ class ContentIndex(unittest.TestCase):
 
     def test_cross_template_and_workspace(self):
         task=dict(source="old",sha256="source",manuscript="script")
-        key=self.cache.decision("narration_align",task)
-        self.cache.put(key,"narration_align",[1])
-        self.assertEqual(key,self.cache.decision("narration_align",dict(task,source="renamed")))
-        self.assertNotEqual(key,self.cache.decision("narration_align",dict(task,manuscript="new")))
-        self.assertIsNone(self.cache.decision("video_precheck",task))
-        self.assertIsNone(self.cache.decision("template_learning_verify",task))
+        key=decision({},"narration_align",task)
+        self.assertEqual(key,decision({},"narration_align",dict(task,source="renamed")))
+        self.assertNotEqual(key,decision({},"narration_align",dict(task,manuscript="new")))
+        self.assertNotEqual(key,decision({"narration_transcribe":2},"narration_align",task))
+        self.assertIsNone(decision({},"video_precheck",task))
+        self.assertIsNone(decision({},"template_learning_verify",task))
+
+    def test_dependency_pin(self):
+        vendor=Path(__file__).parent/"stepharbor_vendor"
+        sha=hashlib.sha256((vendor/"stepharbor_cache.py").read_text().encode()).hexdigest()
+        self.assertIn("SHA256 "+sha,(vendor/"README.md").read_text())
+
+    @patch("portrait_usage.record")
+    @patch("portrait_usage.invoke")
+    def test_shared_receipt(self,invoke,record):
+        from portrait_input import request
+        invoke.side_effect=lambda path,host,msg:dict(nonce=msg["nonce"],result=[1])
+        def run(name,cache):
+            cfg=dict(private=str(self.base/name),_cache=cache,_portrait_host=True)
+            return request(cfg,"narration_transcribe",dict(source=name,sha256="same"),tuple)
+        self.assertEqual(run("one",self.cache),(1,))
+        self.assertEqual(run("two",Cache(self.base)),(1,))
+        self.assertEqual(run("two",None),(1,))
+        self.assertEqual(invoke.call_count,1)
         other=self.base/"other"
         other.mkdir()
-        self.assertIsNone(Cache(other).get(key))
-        with self.cache.db() as db:
-            db.execute("update nodes set data=?",(b"[2]",))
-        self.assertIsNone(self.cache.get(key))
-
-    def test_verified_blob_repair(self):
-        dst=self.base/"layer"
-        writes=[]
-        def render():
-            writes.append(1)
-            dst.write_bytes(b"fresh")
-        self.cache.artifact("layer",[1],dst,render)
-        self.cache.artifact("layer",[1],dst,render)
-        self.assertEqual(len(writes),1)
-        pin=self.cache.get(self.cache.key("layer",[1]))
-        (self.cache.root/pin).write_bytes(b"damaged")
-        self.cache.artifact("layer",[1],dst,render)
-        self.assertEqual(len(writes),2)
-        self.assertEqual(dst.read_bytes(),b"fresh")
-        self.cache.artifact("layer",[2],dst,render)
-        self.assertEqual(len(writes),3)
+        run("three",Cache(other))
+        self.assertEqual(invoke.call_count,2)
 
     @patch("portrait_mcp.launch")
     def test_reopen_and_version_binding(self,launch):
@@ -91,3 +91,25 @@ class ContentIndex(unittest.TestCase):
         self.assertFalse(PortraitHost(dict(config,cache_versions=dict(epoch="2"))).start(args)["reused"])
         save(root/"state.json",dict(status="cancelled"))
         self.assertFalse(first.start(args)["reused"])
+
+    @patch("portrait_mcp.launch")
+    def test_concurrent_claim_then_corrupt_output(self,launch):
+        from concurrent.futures import ThreadPoolExecutor
+        from portrait_cache import products
+        cfg=dict(root=str(self.base),uploads={"source":str(self.src)},portrait=dict(voice_only=True))
+        host=PortraitHost(cfg)
+        args=dict(upload_id="source")
+        with ThreadPoolExecutor(4) as pool:
+            results=list(pool.map(host.start,[args]*4))
+        self.assertEqual(launch.call_count,1)
+        self.assertEqual(len({r["job_id"] for r in results}),1)
+        root=host.root/results[0]["job_id"]
+        clip=root/"preview.mp4"
+        clip.write_bytes(b"ok")
+        result=dict(candidate=str(clip))
+        save(root/"outcome.json",result)
+        save(root/"state.json",dict(status="finished",products=products(root,result)))
+        self.assertTrue(host.start(args)["reused"])
+        clip.write_bytes(b"changed")
+        self.assertFalse(host.start(args)["reused"])
+        self.assertEqual(launch.call_count,2)

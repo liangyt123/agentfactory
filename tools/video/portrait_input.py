@@ -33,20 +33,30 @@ def request(cfg,purpose,task,validate):
         os.replace(f.name,path)
 
     cache=cfg.get("_cache")
-    shared=cache.decision(purpose,task) if cache else None
-    if shared:
-        data=cache.get(shared)
-        if data is not None:
-            try:
-                checked=validate(data)
-            except (ValueError,KeyError,TypeError,IndexError):
-                pass
-            else:
+    if cache:
+        from portrait_cache import decision
+        inputs=decision(cache.versions,purpose,task)
+        if inputs is not None:
+            def on_hit(data):
                 from portrait_usage import record
                 commit(data)
-                cache.hits.append(purpose)
                 record(cfg["private"],purpose,"shared_hit")
-                return checked
+
+            # Fresh results have already passed the host retry validator.
+            fresh=None
+            def load():
+                nonlocal fresh
+                fresh=_ask(cfg,purpose,task,validate,commit)
+                return fresh[0]
+
+            def check(data):
+                return fresh[1] if fresh is not None else validate(data)
+
+            return cache.through(purpose,inputs,load,validate=check,on_hit=on_hit)
+    return _ask(cfg,purpose,task,validate,commit)[1]
+
+
+def _ask(cfg,purpose,task,validate,commit):
     host=cfg.get("_portrait_host")
     if not host:
         raise HostDisconnected(purpose)
@@ -71,9 +81,7 @@ def request(cfg,purpose,task,validate):
             error=str(exc) or "invalid result"
             continue
         commit(data)
-        if shared:
-            cache.put(shared,purpose,data)
-        return checked
+        return data,checked
     if purpose in ("portrait_direct","portrait_replan") and task.get("director_skill_sha256"):
         from portrait_skillopt import DEFECTS, RejectedPlan, reject
         if error in DEFECTS:

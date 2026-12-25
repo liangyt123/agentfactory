@@ -1,7 +1,7 @@
 """Private media cache and keyframe-bounded visual repairs for portrait trials."""
 import json
 import os
-import shutil
+from portrait_cache import Cache
 import subprocess as sp
 import tempfile
 from pathlib import Path
@@ -32,40 +32,16 @@ def workers(cfg):
 class Prepared:
     """Cache only derived silent layers; original hashes must be checked on every call."""
     def __init__(self, cache_parent, size, shared=None):
-        self.shared=shared
-        self.root = cache_parent / ".portrait-layers"
-        self.root.mkdir(mode=0o700, exist_ok=True)
+        self.shared = shared if shared is not None else Cache(cache_parent)
         self.context = [size,checksum(Path(__file__).with_name("portrait_hf.py")),
                         sp.check_output(["ffmpeg","-version"]).decode().splitlines()[0]]
         self.hits = []
 
     def obtain(self, path, source, create):
-        if self.shared:
-            hits=len(self.shared.hits)
-            self.shared.artifact("layer",[self.context,source],path,create)
-            if len(self.shared.hits)>hits:
-                self.hits.append(path.name)
-            return
-        key = digest([self.context,source])
-        cached = self.root / key
-        if cached.is_dir():
-            pin = (cached/"sha").read_text()
-            shutil.copyfile(cached/"clip.mp4",path)
-            if checksum(path) != pin:
-                raise ValueError("corrupt prepared layer")
+        hits = len(self.shared.hits)
+        self.shared.artifact("layer", [self.context, source], path, create)
+        if len(self.shared.hits) > hits:
             self.hits.append(path.name)
-            return
-        create()
-        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
-            staging = Path(tmp)/"new"
-            staging.mkdir()
-            shutil.copyfile(path,staging/"clip.mp4")
-            (staging/"sha").write_text(checksum(path))
-            try:
-                staging.rename(cached)
-            except OSError:
-                if not cached.is_dir():
-                    raise
 
 
 def visual_keys(direction):

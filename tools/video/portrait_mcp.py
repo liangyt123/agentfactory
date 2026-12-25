@@ -286,25 +286,18 @@ class PortraitHost:
             raise ValueError("invalid version map")
         cache=Cache(self.root,cfg["cache_versions"])
         key=job_key(cfg,self.python)
-        # Compare and swap after validating large artifacts outside the write transaction.
-        while True:
-            with cache.db() as db:
-                row=db.execute("select job from jobs where k=?",(key,)).fetchone()
-            if row and not force:
-                hit=self.reuse(row[0],key)
-                if hit:
-                    return hit
-            with cache.db() as db:
-                db.execute("begin immediate")
-                if db.execute("select job from jobs where k=?",(key,)).fetchone()!=row:
-                    continue
-                root=self.root/secrets.token_hex(16)
-                root.mkdir(mode=0o700)
-                cfg.update(private=str(root),_job_key=key,skip_shared_cache=force)
-                save(root/"config.json",cfg)
-                save(root/"state.json",dict(status="starting",job_id=root.name,started=time.time()))
-                db.execute("insert or replace into jobs values(?,?)",(key,root.name))
-                break
+        def create():
+            root=self.root/secrets.token_hex(16)
+            root.mkdir(mode=0o700)
+            cfg.update(private=str(root),_job_key=key,skip_shared_cache=force)
+            save(root/"config.json",cfg)
+            save(root/"state.json",dict(status="starting",job_id=root.name,started=time.time()))
+            return root.name
+
+        jid,hit=cache.claim(key,lambda jid:self.reuse(jid,key),create,force=force)
+        if hit is not None:
+            return hit
+        root=self.root/jid
         launch(root,self.python)
         return dict(status="starting",job_id=root.name,reused=False)
 
