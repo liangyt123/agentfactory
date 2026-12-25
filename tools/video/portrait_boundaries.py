@@ -144,6 +144,18 @@ def apply(cuts,edits,scores,window):
     return sorted(output)
 
 
+def dense_groups(cuts):
+    """Flag clusters for review without suppressing flashes or inferring cuts."""
+    groups=[]
+    for i,frame in enumerate(cuts):
+        if not i or frame-cuts[i-1]>=6:
+            groups.append([frame,frame,1])
+        else:
+            groups[-1][1]=frame
+            groups[-1][2]+=1
+    return [dict(first=a,last=b,count=n) for a,b,n in groups if n>=3]
+
+
 def review_window(scan,start,ask,feedback,previous=None):
     scores=scan["scores"]
     n=len(scores)
@@ -155,6 +167,12 @@ def review_window(scan,start,ask,feedback,previous=None):
         task=dict(window=[start,end],frames=n,fps=30,cuts=cuts,peaks=peaks,
                   context=[max(0,start-15),min(n,end+15)],feedback=feedback,
                   instruction="核对整个窗口和两侧上下文，含无候选的区间。帧号从0开始，左闭右开。只判主镜头，字幕和运镜不单独切。返回 checked 等于 cuts、ok 布尔值、observed 具体依据。")
+        groups=dense_groups(cuts)
+        if groups:
+            task.update(dense_groups=groups,dense_policy=(
+                "first 至 last 含两端，逐帧对照 cuts 中每个候选与前后画面。区分连续主体运动、"
+                "曝光变化、叠化和主镜头变化。检查单帧插入和闪回。不得按整组删除或仅保留峰值。"
+                "在 observed 说明每组的判断依据，无法确认时阻断。"))
         verdict=ask(REVIEW,task)
         if verdict["ok"]:
             break

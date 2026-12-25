@@ -192,3 +192,7 @@ python portrait_versions.py --draft "$PRIVATE/portrait-skillopt/$JOB"
 - 草稿中 job、reference、axis、registry、parent、candidate、version 和 addition 来自当前任务。candidate 对应含末尾换行的文件，version 对应去除首尾空白后的生效指令。不要公开私有媒体、原始请求或敏感文本。
 - 独立复核人核实原失败、冻结正常样本、非触发样本和新题材留出成片的真实凭证。填写 reviewer 和 evidence 下的 failure、good、nontrigger、holdout。各项包含 input 和 receipt 的 SHA-256、baseline_ok、candidate_ok、regressions 数组、elapsed_ms 与 tokens（未知填 null）。holdout 另需 movie 和 acceptance 摘要。原失败须由失败变通过，其余两版都通过且无回归。复核人应在私有环境比对原始凭证和版本。程序只检查声明结构和摘要约束，不能鉴别人工声明真伪。
 - 经授权评审后将脱敏记录追加到 portrait-versions.json 的 versions，用 active 中的母版摘要指向 version，走代码评审。未选择则使用原始基线。回滚指向 parent，保留历史。严禁从运行配置、模型答复或私有工作目录加载生效目录。候选不会自行启用。版本仅对该母版生效，切换后旧任务须核对原始基线再恢复。
+
+### 密集切点复核
+
+在 30 fps 的单个审核窗口内，连续至少三个候选且相邻间隔都小于六帧时，template_boundary_review 附带 dense_groups。首尾帧都包含在内。核对各候选前后内容，检查闪切、叠化、主体运动和曝光变化。每轮修正后重新分组。原始候选仍逐个核对，不能用分组自动删帧。未收到独立审核结果时保持 waiting_for_template_host。

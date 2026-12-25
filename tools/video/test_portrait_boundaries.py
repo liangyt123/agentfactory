@@ -24,6 +24,24 @@ class Boundaries(TestCase):
                dict(action="move",frame=4,target=3,kind="hard")]
         self.assertEqual(b.apply([4,8,9,14],edits,scan["scores"],[0,50]),[3,8,9,30])
 
+    def test_dense_review_preserves_flash_and_recomputes_hints(self):
+        cuts=[3,8,9,15,16]
+        self.assertEqual(b.dense_groups(cuts),[dict(first=3,last=9,count=3)])
+        seen=[]
+        def review(purpose,t):
+            seen.append((purpose,t.get("dense_groups"),t["cuts"]))
+            if purpose==b.REVIEW:
+                return dict(ok=len(seen)>1,observed="check motion")
+            if purpose==b.REPAIR:
+                return dict(edits=[dict(action="merge",frame=3)],observed="continuous motion")
+            return t
+        task,error=b.review_window(dict(scores=[[0,0]]*40,cuts=cuts),0,review,"")
+        self.assertIsNone(error)
+        self.assertEqual(seen[0][1],seen[1][1])
+        self.assertIsNone(seen[2][1])
+        self.assertEqual(task["cuts"],[8,9,15,16])
+        self.assertEqual(cuts,[3,8,9,15,16])
+
     def test_selective_recheck(self):
         seen=[]
         def host(k,t):
