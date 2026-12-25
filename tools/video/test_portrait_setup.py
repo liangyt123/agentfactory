@@ -1,0 +1,96 @@
+"""Offline installer regression tests. No sudo, network or real package installs."""
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import portrait_setup as setup
+
+
+class Setup(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        env = patch.dict(setup.ENV, {"PATH": "/bin"}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+
+    @patch("portrait_setup.needs_gh", return_value=True)
+    @patch("portrait_setup.python_bin", return_value=None)
+    @patch("portrait_setup.shutil.which", return_value=None)
+    @patch("portrait_setup.os.access", return_value=False)
+    @patch("portrait_setup.browser_bin", return_value="/chrome")
+    def test_batch(self, *_):
+        self.assertEqual(setup.packages(self.root), sorted([
+            "gh", "python3-pip", "python3-venv", "ffmpeg", "fonts-noto-cjk",
+            "npm", "golang-go", "coreutils", "git", "util-linux"]))
+
+    @patch("portrait_setup.run", return_value=None)
+    def test_optional_and_required(self, execute):
+        errors, warnings = [], []
+        setup.skillopt(self.root, errors, warnings)
+        self.assertEqual((len(errors), len(warnings)), (0, 1))
+        setup.ENV["AF_SKILLOPT_MODE"] = "required"
+        setup.skillopt(self.root, errors, warnings)
+        self.assertEqual(len(errors), 1)
+        setup.ENV["AF_SKILLOPT_MODE"] = "off"
+        self.assertEqual(setup.skillopt(self.root, errors, warnings), "disabled")
+        self.assertEqual(execute.call_count, 2)
+
+    @patch("portrait_setup.apt")
+    @patch("portrait_setup.packages", return_value=[])
+    @patch("portrait_setup.provision_python", return_value=False)
+    @patch("portrait_setup.shutil.which", return_value="/bin/npm")
+    @patch("portrait_setup.run", return_value=None)
+    def test_aggregate_errors(self, execute, *_):
+        out, err = io.StringIO(), io.StringIO()
+        setup.ENV["PORTRAIT_FONT"] = str(self.root/"absent")
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(setup.install(self.root, None, [self.root/"missing"]), 1)
+        for item in ("Unreadable input", "Python", "Node", "PORTRAIT_FONT", "Chrome", "Go DAG"):
+            self.assertIn(item, err.getvalue())
+        self.assertEqual(out.getvalue(), "")
+        self.assertTrue(any("node@22" in call.args for call in execute.call_args_list))
+        self.assertFalse((self.root/"portrait").exists())
+
+    def test_publish(self):
+        video = self.root/"sample.mp4"
+        video.write_bytes(b"input")
+        out = io.StringIO()
+        settings = dict(PORTRAIT_FONT="/a b/font", HYPERFRAMES_BROWSER_PATH="/chrome",
+                        AF_SKILLOPT_PYTHON="disabled")
+        with contextlib.redirect_stdout(out):
+            setup.publish(self.root, self.root, [video, video], settings, "/node/bin")
+        server = json.loads(out.getvalue())["mcp"]["servers"]["agentfactory-video"]
+        self.assertTrue(server["environment"]["PATH"].startswith("/node/bin"))
+        self.assertEqual(server["environment"]["PORTRAIT_FONT"], "/a b/font")
+        cfg = json.loads(Path(server["command"][-1]).read_text())
+        self.assertNotIn("profile", cfg["templates"]["rabbit"])
+        self.assertIn("export PORTRAIT_FONT='/a b/font'", (self.root/"portrait").read_text())
+
+    @patch("portrait_setup.apt")
+    @patch("portrait_setup.packages", return_value=[])
+    @patch("portrait_setup.provision_python", return_value=True)
+    @patch("portrait_setup.shutil.which", return_value="/bin/node")
+    @patch("portrait_setup.chrome", return_value="/chrome")
+    @patch("portrait_setup.node_ok", side_effect=[False, True])
+    @patch("portrait_setup.run")
+    def test_existing_runtime_rechecked(self, execute, *_):
+        def fake(*cmd, **kw):
+            if "--version" in cmd:
+                return "0.10.30"
+            return "" if kw.get("capture") else True
+        execute.side_effect = fake
+        font = self.root/"font"
+        font.write_bytes(b"x")
+        setup.ENV.update(PORTRAIT_FONT=str(font), AF_SKILLOPT_MODE="off")
+        (self.root/"portrait").write_text("stale")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            setup.install(self.root, None, [])
+        self.assertIn("export AF_PORTRAIT_DAG", (self.root/"portrait").read_text())
+        self.assertTrue(any("node@22" in call.args for call in execute.call_args_list))
+        self.assertTrue(any("build" in call.args for call in execute.call_args_list))

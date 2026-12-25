@@ -57,11 +57,13 @@ python3 video_functions.py --config config.json
 
 默认 workflow 为 portrait。video_mcp.py 只做 MCP 传输，portrait_mcp.py 保管任务、票据和证据，后台调用 portrait_pipeline.Production，使用同一套 StepHarbor 节点。旧 video-produce auto 客户端需要显式设置 workflow 为 legacy_auto。两套工具不会在同一个服务中同时注册。
 
-在 WSL 的项目根目录运行以下命令。要求 Python 3.11+、Go 和本机媒体运行环境。首次安装会下载依赖。脚本输出一段 OpenCode V2 JSON，合并到本地配置，保留其他服务器。配置文件单独保存，同一 AF_PORTRAIT_HOME 下的新配置共用私有 workspace。不同用户或授权范围必须使用独立目录。已有配置继续使用原 root。第三个参数可省略，但模板尚未冻结时需要候选 profile.json 和同目录的同名 SQLite 才能预览。第四个参数可以绑定原稿。
+在 WSL 的项目根目录运行以下命令。Linux/WSL 两个安装入口共用预检。Debian/Ubuntu 下按需通过 apt 安装系统包，可能需要 sudo。优先复用已有工具，按需安装运行目录内的 Node 22、npm、Chrome、虚拟环境和 HyperFrames。Python 版本不匹配时尝试通过 uv 获取 Python 3.13。Go 构建需要 1.25 或支持自动下载该工具链的版本。首次安装会下载依赖。脚本输出一段 OpenCode V2 JSON，合并到本地配置，保留其他服务器。配置文件单独保存，同一 AF_PORTRAIT_HOME 下的新配置共用私有 workspace。不同用户或授权范围必须使用独立目录。已有配置继续使用原 root。第三个参数可省略，但模板尚未冻结时需要候选 profile.json 和同目录的同名 SQLite 才能预览。第四个参数可以绑定原稿。
 
 ```bash
-bash tools/video/setup-portrait-mcp.sh "$SOURCE" "$REFERENCE" "$PROFILE"
+bash tools/video/setup-portrait-mcp.sh "$SOURCE" "$REFERENCE"
 ```
+
+日志写入 stderr，成功时 stdout 只输出配置。默认 SkillOpt 下载失败时汇总警告，设 AF_SKILLOPT_MODE=required 或指定源码、解释器后失败会阻止发布配置。GitHub 授权需要本人执行 gh auth login。处理汇总错误后重跑原命令，已有启动器不会跳过检查。
 
 手动配置示例。MCP 进程安装 requirements-mcp.txt，worker_python 指向安装了 requirements-director.txt 的 Python。每个受信用户使用独立 root 和本地配置，禁止对外公开。模板可设置 reference_sha256 绑定原始文件。
 

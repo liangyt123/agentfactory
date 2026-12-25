@@ -1,0 +1,330 @@
+"""Linux/WSL installer. Run only at setup time, never from a production job."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+BASE = Path(__file__).resolve().parent
+ROOT = BASE.parents[1]
+FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+ENV = os.environ
+
+
+def log(*args):
+    print(*args, file=sys.stderr, flush=True)
+
+
+def run(*cmd, capture=False, diagnostics=False, cwd=ROOT, timeout=600):
+    try:
+        result = subprocess.run(list(map(str, cmd)), cwd=cwd, timeout=timeout,
+                                stdout=subprocess.PIPE if capture else sys.stderr,
+                                stderr=subprocess.PIPE if capture and not diagnostics else sys.stderr, text=True)
+        if result.returncode == 0:
+            return result.stdout.strip() if capture else True
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log(exc)
+    return None
+
+
+def version(command, args, pattern):
+    value = run(command, *args, capture=True, timeout=30) or ""
+    match = re.search(pattern, value)
+    return tuple(map(int, match.groups())) if match else (0, 0)
+
+
+def python_bin():
+    for name in ("python3", "python3.13", "python3.12", "python3.11"):
+        path = shutil.which(name)
+        if path and (3, 11) <= version(path, ["-V"], r"Python (\d+)\.(\d+)") <= (3, 13):
+            if run(path, "-c", "import venv,ensurepip", capture=True) is not None:
+                return path
+
+
+def node_ok():
+    return version("node", ["-v"], r"^v(\d+)\.(\d+)") >= (22, 0)
+
+
+def browser_bin():
+    if ENV.get("HYPERFRAMES_BROWSER_PATH"):
+        return ENV["HYPERFRAMES_BROWSER_PATH"]
+    for name in ("chromium", "google-chrome", "chromium-browser", "google-chrome-stable"):
+        if shutil.which(name):
+            return shutil.which(name)
+
+
+def needs_gh(runtime):
+    if ENV.get("AF_SKILLOPT_MODE") == "off" or any(ENV.get(k) for k in
+            ("AF_SKILLOPT_PYTHON", "AF_SKILLOPT_SOURCE", "AF_GITHUB_CLI")):
+        return False
+    pin = run("python3", BASE/"skillopt_runtime.py", "pin", capture=True)
+    return not (pin and (runtime/("skillopt-"+pin)/"bin/python").is_file())
+
+
+def packages(runtime):
+    missing = set()
+    for tool, package in (("ffmpeg","ffmpeg"), ("ffprobe","ffmpeg"), ("flock","util-linux"),
+                          ("timeout","coreutils"), ("npm","npm"), ("go","golang-go"),
+                          ("git","git")):
+        if not shutil.which(tool):
+            missing.add(package)
+    if not ENV.get("PORTRAIT_FONT") and not os.access(FONT, os.R_OK):
+        missing.add("fonts-noto-cjk")
+    if not python_bin() and not shutil.which("uv"):
+        missing.update(["python3-venv", "python3-pip"])
+    if not browser_bin() and not list((runtime/"browsers").glob("chrome/*/chrome-linux*/chrome")):
+        missing.update(["libnss3", "libatk-bridge2.0-0", "libgbm1", "libxkbcommon0",
+                        "libxcomposite1", "libxdamage1", "libxfixes3", "libxrandr2",
+                        "libasound2", "libcups2", "libdrm2", "libpango-1.0-0", "libcairo2"])
+    if not shutil.which("gh") and needs_gh(runtime):
+        missing.add("gh")
+    return sorted(missing)
+
+
+def apt(items):
+    if not items:
+        return
+    log("System packages:", *items)
+    if not shutil.which("apt-get"):
+        return
+    prefix = [] if os.geteuid() == 0 else ["sudo"]
+    if prefix and not shutil.which("sudo"):
+        return
+    if prefix and not sys.stdin.isatty():
+        prefix.append("-n")
+    if prefix and not run(*prefix, "-v"):
+        return
+    run(*prefix, "apt-get", "update")
+    # A missing optional package must not block the other installs.
+    available = []
+    ENV["LC_MESSAGES"] = "C"
+    for package in items:
+        for name in (package, package+"t64"):
+            policy = run("apt-cache", "policy", name, capture=True) or ""
+            if re.search(r"Candidate: [0-9]", policy):
+                available.append(name)
+                break
+    if available and not run(*prefix, "apt-get", "install", "-y", "--no-remove", *available):
+        log("Package installation incomplete. Rechecking installed tools.")
+
+
+def prepend(path):
+    ENV["PATH"] = os.pathsep.join(dict.fromkeys([str(path)] + ENV["PATH"].split(os.pathsep)))
+
+
+def provision_python(runtime):
+    chosen = python_bin()
+    if not chosen:
+        uv = shutil.which("uv")
+        if not uv:
+            target = runtime/"bootstrap"
+            if run("python3", "-m", "pip", "install", "--target", target, "uv"):
+                uv = target/"bin/uv"
+        if uv and run(uv, "python", "install", "3.13"):
+            chosen = run(uv, "python", "find", "3.13", capture=True)
+    if chosen:
+        link = runtime/"tools/python3"
+        chosen = Path(chosen).resolve()
+        if link.is_symlink() and link.resolve() == chosen:
+            return True
+        if link.is_symlink():
+            link.unlink()
+        if not link.exists():
+            link.symlink_to(Path(chosen).resolve())
+        return True
+    return False
+
+
+def environment(folder, requirements):
+    interpreter = folder/"bin/python"
+    if not run("python3", "-m", "venv", "--upgrade" if interpreter.exists() else "--copies", folder):
+        return False
+    return (run(interpreter, "-m", "pip", "install", "-r", BASE/requirements)
+            and run(interpreter, "-m", "pip", "check"))
+
+
+def chrome(runtime):
+    browser = browser_bin()
+    cache = runtime/"browsers"
+    if not browser:
+        found = sorted(cache.glob("chrome/*/chrome-linux*/chrome"))
+        if not found and shutil.which("npm"):
+            run("npm", "exec", "--yes", "--package=@puppeteer/browsers@2",
+                "--", "browsers", "install", "chrome@stable", "--path", cache)
+            found = sorted(cache.glob("chrome/*/chrome-linux*/chrome"))
+        browser = str(found[-1]) if found else None
+    if browser and run(browser, "--version", capture=True):
+        return browser
+
+
+def skillopt(runtime, errors, warnings):
+    mode = ENV.get("AF_SKILLOPT_MODE") or "auto"
+    if mode == "off":
+        return "disabled"
+    if mode not in ("required", "auto"):
+        errors.append("AF_SKILLOPT_MODE must be auto, required or off")
+        return "unavailable"
+    worker = run("bash", BASE/"setup-skillopt.sh", runtime, capture=True, diagnostics=True)
+    if worker:
+        return worker
+    fatal = mode == "required" or ENV.get("AF_SKILLOPT_SOURCE") or ENV.get("AF_SKILLOPT_PYTHON")
+    (errors if fatal else warnings).append(
+        "SkillOpt: check gh auth status / gh auth login and Actions read access, "
+        "or set AF_SKILLOPT_SOURCE / AF_SKILLOPT_PYTHON")
+    return "unavailable"
+
+def build_dag(runtime):
+    # Go 1.21+ selects the toolchain from go.mod. Older distributions
+    # can use the official Go downloader without replacing system Go.
+    go = "go"
+    current = version(go, ["version"], r"go version go(\d+)\.(\d+)")
+    if (1, 16) <= current < (1, 21):
+        wrapper = runtime/"tools/go1.25.0"
+        if not wrapper.exists():
+            if not run("env", "GOBIN="+str(runtime/"tools"), go, "install",
+                       "golang.org/dl/go1.25.0@latest", cwd=runtime):
+                return False
+        if not run(wrapper, "version", capture=True) and not run(wrapper, "download"):
+            return False
+        go = wrapper
+    return run(go, "build", "-mod=readonly", "-o", runtime/"portrait-dag", "./cmd/portrait-dag")
+
+
+def install(runtime, private, files):
+    errors, warnings = [], []
+    for path in files:
+        if not path.is_file() or not os.access(path, os.R_OK):
+            errors.append("Unreadable input: " + str(path))
+    if private:
+        private.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if private.stat().st_mode & 0o077:
+            errors.append("AF_PORTRAIT_HOME must be private (0700): " + str(private))
+
+    tools = runtime/"tools"
+    tools.mkdir(parents=True, exist_ok=True)
+    node_bin = runtime/"node_modules/.bin"
+    if (node_bin/"node").exists():
+        prepend(node_bin)
+    if (tools/"python3").exists():
+        prepend(tools)
+    apt(packages(runtime))
+    ready = provision_python(runtime)
+    prepend(tools)
+    if not ready:
+        errors.append("Python 3.11–3.13 with venv required. Install uv or python3-venv.")
+    if not node_ok() and shutil.which("npm"):
+        run("npm", "install", "--prefix", runtime, "--no-audit", "--no-fund",
+            "--save-exact", "node@22", "npm@10")
+    prepend(node_bin)
+    js = node_ok() and bool(run("npm", "--version", capture=True))
+    if not js:
+        errors.append("Node >=22 and npm required. Check npm registry access.")
+    for tool in ("ffmpeg", "ffprobe", "flock", "timeout", "git"):
+        if not shutil.which(tool):
+            errors.append("Missing " + tool)
+    font = ENV.get("PORTRAIT_FONT") or FONT
+    if not Path(font).is_file() or not os.access(font, os.R_OK):
+        errors.append("Install fonts-noto-cjk or set PORTRAIT_FONT to a readable font")
+    browser = chrome(runtime)
+    if not browser:
+        errors.append("Chrome/Chromium unavailable. Set HYPERFRAMES_BROWSER_PATH.")
+    ENV["GOWORK"] = "off"
+    if not build_dag(runtime):
+        errors.append("Go DAG build failed. Check Go >=1.25, module access and build log.")
+    if ready:
+        if not environment(runtime/"venv", "requirements-director.txt"):
+            errors.append("Director environment: check pip installation log")
+        if private and not private.stat().st_mode & 0o077:
+            if not environment(private/"mcp-env", "requirements-mcp.txt"):
+                errors.append("MCP environment: check pip installation log")
+    if js:
+        animation = BASE/"animation"
+        if not (run("npm", "ci", "--prefix", animation, "--ignore-scripts", "--no-audit", "--no-fund")
+                and run("node", "--test", *sorted(animation.glob("*.test.cjs")), cwd=animation)):
+            errors.append("Animation dependency install or Node tests failed")
+        if not (run("npm", "install", "--prefix", runtime, "--no-audit", "--no-fund",
+                    "--save-exact", "hyperframes@0.10.30")
+                and run(node_bin/"hyperframes", "--version", capture=True) == "0.10.30"):
+            errors.append("HyperFrames 0.10.30 installation or version check failed")
+    worker = skillopt(runtime, errors, warnings) if ready else "unavailable"
+    for warning in warnings:
+        log("WARNING:", warning)
+    for problem in errors:
+        log("ERROR:", problem)
+    if errors:
+        log("Setup incomplete:", len(errors), "blocking issue(s). Fix and rerun the same command.")
+        return 1
+    log("Ready: Python, Node, Go DAG, FFmpeg, font, browser, HyperFrames. SkillOpt:", worker)
+    paths = [str(runtime/"venv/bin"), str(node_bin), str(tools), str(Path(shutil.which("node")).parent)]
+    settings = dict(AF_PORTRAIT_DAG=str(runtime/"portrait-dag"), AF_PORTRAIT_RUNTIME=str(runtime),
+                    PORTRAIT_FONT=str(Path(font).resolve()), HYPERFRAMES_BROWSER_PATH=browser,
+                    AF_SKILLOPT_PYTHON=worker)
+    publish(runtime, private, files, settings, os.pathsep.join(dict.fromkeys(paths)))
+
+
+def publish(runtime, private, files, settings, prefix):
+    launcher = runtime/"portrait"
+    with tempfile.NamedTemporaryFile("w", dir=runtime, delete=False) as script:
+        print("#!/usr/bin/env bash", file=script)
+        for key, value in settings.items():
+            print("export " + key + "=" + shlex.quote(value), file=script)
+        print("export PATH=" + shlex.quote(prefix) + ':"$PATH"', file=script)
+        print('if [[ "${1:-}" = --check-skillopt ]]; then', file=script)
+        print('  [[ "$AF_SKILLOPT_PYTHON" = /* ]] || { echo "SkillOpt: $AF_SKILLOPT_PYTHON" >&2; exit 2; }', file=script)
+        print('  exec "$AF_SKILLOPT_PYTHON" -E -s', shlex.quote(str(BASE/"skillopt_runtime.py")), "check", file=script)
+        print("fi", file=script)
+        print("exec python", shlex.quote(str(BASE/"portrait_trial.py")), '"$@"', file=script)
+    os.chmod(script.name, 0o700)
+    os.replace(script.name, launcher)
+    if not private:
+        print(launcher)
+        return
+    source, reference, *optional = files
+    with reference.open("rb") as stream:
+        pin = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024*1024), b""):
+            pin.update(chunk)
+    template = dict(reference=str(reference), reference_sha256=pin.hexdigest())
+    if optional:
+        template["profile"] = str(optional[0])
+    config = dict(workflow="portrait", root=str(private/"workspace"), uploads=dict(clip=str(source)),
+                  templates=dict(rabbit=template), default_template="rabbit", portrait=dict(allow_draft_preview=True),
+                  worker_python=str(runtime/"venv/bin/python"))
+    if len(optional) == 2:
+        config.update(scripts=dict(original=str(optional[1])), paired_scripts=dict(clip="original"))
+    folder = private/secrets.token_hex(8)
+    folder.mkdir(mode=0o700)
+    path = folder/"host.json"
+    path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf8")
+    cmd = [str(private/"mcp-env/bin/python"), str(BASE/"video_mcp.py"), "--config", str(path)]
+    settings["PATH"] = os.pathsep.join(dict.fromkeys((prefix + os.pathsep + ENV["PATH"]).split(os.pathsep)))
+    server = dict(type="local", command=cmd, codemode=False, cwd=str(ROOT), environment=settings)
+    print(json.dumps({"mcp":{"servers":{"agentfactory-video":server}}}, ensure_ascii=False, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mcp", action="store_true")
+    parser.add_argument("paths", nargs="*")
+    args = parser.parse_args()
+    home = Path.home()/".local/share/agentfactory"
+    runtime = Path(ENV.get("AF_PORTRAIT_RUNTIME") or home/"portrait")
+    if args.mcp:
+        if not 2 <= len(args.paths) <= 4:
+            parser.error("narration.mp4 reference.mp4 [profile.json] [script.txt]")
+        private = Path(ENV.get("AF_PORTRAIT_HOME") or home/"video-mcp")
+        return install(runtime.resolve(), private.resolve(), [Path(p).resolve() for p in args.paths])
+    if len(args.paths) > 1:
+        parser.error("expected [runtime]")
+    return install(Path(args.paths[0] if args.paths else runtime).resolve(), None, [])
+
+
+if __name__ == "__main__":
+    sys.exit(main())
