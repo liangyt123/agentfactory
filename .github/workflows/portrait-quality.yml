@@ -1,0 +1,75 @@
+name: Portrait quality
+on:
+  pull_request:
+    paths:
+      - 'tools/video/**'
+      - '.github/workflows/portrait-quality.yml'
+  push:
+    branches: [feat/automatic-narration-production, feat/portrait-skillopt-runtime, main]
+    paths:
+      - 'tools/video/*skillopt*'
+      - '.github/workflows/portrait-quality.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.pin.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pin
+        run: |
+          pin="$(python3 -E -s tools/video/skillopt_runtime.py pin)"
+          echo "commit=$pin" >> "$GITHUB_OUTPUT"
+          echo "artifact=skillopt-source-$pin" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/SkillOpt
+          ref: ${{ steps.pin.outputs.commit }}
+          path: upstream
+          persist-credentials: false
+      - run: bash tools/video/pack-skillopt.sh upstream source-pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pin.outputs.artifact }}
+          path: source-pack/
+          if-no-files-found: error
+  portrait:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.source.outputs.name }}
+          path: ${{ runner.temp }}/skillopt-source
+      - name: Install media dependencies
+        env:
+          AF_SKILLOPT_MODE: required
+          AF_SKILLOPT_SOURCE: ${{ runner.temp }}/skillopt-source
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          bash tools/video/setup-portrait.sh "$RUNNER_TEMP/runtime"
+      - name: Validate pinned SkillOpt without model calls
+        run: |
+          "$RUNNER_TEMP/runtime/portrait" --check-skillopt
+          pin="$(python3 tools/video/skillopt_runtime.py pin)"
+          AF_TEST_NATIVE_SKILLOPT_GATE=1 "$RUNNER_TEMP/runtime/skillopt-$pin/bin/python" -m unittest discover -s tools/video -p test_skillopt_editorial_regression.py -v
+      - name: Run portrait suite with local fixtures
+        run: |
+          export PATH="$RUNNER_TEMP/runtime/venv/bin:$RUNNER_TEMP/runtime/node_modules/.bin:$PATH"
+          export HYPERFRAMES_BROWSER_PATH="$(command -v google-chrome)"
+          python -m unittest discover -s tools/video -p 'test_portrait*.py' -v
+          python -m unittest discover -s tools/video -p 'test_skillopt*.py' -v

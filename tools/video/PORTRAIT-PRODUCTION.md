@@ -50,3 +50,121 @@ pending_human_review 仅供私下看样片。查看 ai_status、rechecks 和 fin
 - visual_intents 按动作 ID 扩展口播触发词。visual_evidence 按素材 SHA-256 指定 actions 数组及 observed 动作实证。目录标签只用于召回。
 - music_intent 由用户或宿主提供。aligned_mixes 为已审同口播 WAV 数组，字段为 path、sha256、base_sha256（原 audio 摘要）、source、rights、mood。无候选时初版沿用原混音，音乐退回则须补充。
 - director_shots 每镜一条，含 shot、ms、claim、visible、reason、ok，未通过另填 fix。director_axes 按 comparisons 双时间码提供 music_mood、music_curve、music_ducking、visual_diversity。缺证据禁止通过。调度画面要展示订单与产能分配，吊挂图解应看到衣片被输送的过程。
+
+## 直接从竖屏母版学习
+
+在 Linux 上准备带音轨的竖屏口播母版、FFmpeg 及 requirements-director.txt 中的 Python 依赖。仅学习时配置文件可以只含以下内容。
+
+```json
+{"reference":"/private/reference.mp4","private":"/private/runs"}
+```
+
+使用已连接宿主执行 `python tools/video/portrait_trial.py CONFIG.json --learn-only`。普通生产配置省略 profile 时也会先走同一流程。已有 profile 时继续读取原库。使用同一配置重新运行可恢复已完成的批次。未接宿主时可用 --pull 进行本地提取，随后需要连接宿主重跑。template_command 可以单独指定学习命令，否则复用 screen_host、review_session 或 screen_command。CLI 默认通过标准输入输出交换单行 JSON。宿主需要访问原片和 evidence_path 指向的本地证据，按 fresh_context 请求隔离每次判断。
+
+V3 先按 30 fps 解码。以下四类请求以全片绝对帧表示，区间左闭右开。每次需提供 observed，宿主应读原片，候选仅作定位。旧 profile 显式传入仍会复用，去掉 profile 并提供 reference 才会触发新版学习。
+
+1. template_boundary_review 每 360 帧复核一个窗口，两侧另看 15 帧上下文。检查无候选区间、单帧插入、叠化与连续运动。返回 checked 原样列出 cuts 和布尔 ok。
+2. 未通过由 template_boundary_repair 返回 edits。每项包含 reason，action 为 merge 时删除 frame，split 时新增 target，move 时从 frame 移到 target。新增和移动指定 kind 为 hard 或 gradual。硬切在同窗口相邻边界之间搜索前后四帧，渐变保留指定代表帧。程序执行后重新审查，最多修两轮。跨窗口移动要在两个窗口分别删除和新增。
+3. template_transition_review 的 boundaries 逐项包含 frame、kind、start、end、observed。硬切 hard 占一帧，dissolve、wipe、fade、other 记录覆盖切点的完整区间。tracks 包含 camera、layout、subtitle、effect、animation、sfx、bgm、voice，每轨数组元素为 start、end、observed，按起点归属窗口。确实没有事件可用空数组，无法审阅应阻断。
+4. template_coverage_review 对照 manifest 和原片，返回 digest、reviewed 全部窗口起点、ok、revisit 待重审窗口起点。允许一次定向重审后再核对全表。主轨写 segments，其余写 timeline_events。voice 标记实听重音词起止，无法听辨时阻断。混音观察不能替代分轨标定。
+
+每次原样返回 id（若提供）、nonce、reference_sha256 及 result。无法实际审阅时返回 blocked 和原因。下表前四类按 task.segments 顺序逐段返回对象数组，字段为 task.fields，ordinal 为段号，ms 为段内绝对毫秒，其余是观察文字。每批最多 12 段。
+
+| 请求 | 审阅范围 |
+|---|---|
+| template_visual_review | 主布局从 task.layouts 选择，记录构图和主体 |
+| template_motion_review | 主体动作及转场 |
+| template_style_review | 配色、字幕和特效 |
+| template_av_review | 实际听辨音乐、音效和声画关系，candidates 仅提示时刻 |
+| template_rule_synthesis | 读取证据，按每种布局返回 rule 和 examples 段号数组 |
+| template_learning_verify | 复核原片及规则，返回 ok 布尔值、observed 及 evidence_sha256 |
+
+输出 template_ready 提供 profile、portrait_db 和 reference_sha256。waiting_for_template_host、template_learning_running 和 template_needs_revision 均未完成。当前检测统一按 30 fps 估计，输出画布 720×1280。需有 host 样例。边界仍未解决时返回 boundary_blocked，存档后等待重新学习。没有可靠声音锚点时不能启用自动声效对齐。
+
+## 原口播入口
+
+上文的对齐音频、字幕和镜头配置适用于旧版输入。新任务使用 narration 即自动进入原口播路径。在 Linux 上准备 Python 3.12、venv、Node 22 以上、npm、FFmpeg、ffprobe、Chromium 和 Noto Sans CJK。可指定 HYPERFRAMES_BROWSER_PATH、PORTRAIT_FONT 和 PORTRAIT_FONT_FACE。首次安装需要访问 npm、PyPI。
+
+```bash
+bash tools/video/setup-portrait.sh
+"$HOME/.local/share/agentfactory/portrait/portrait" job.json
+```
+
+由受信宿主启动以上程序，标准输入输出按行传输 JSON。也可在 Python 通过 review_session(function_call) 绑定宿主。没有宿主时会停在待处理阶段。最小输入如下，manuscript 是可选稿件正文。已有模板可额外给 profile、reference_sha256、portrait_db。
+
+```json
+{
+  "private": "/private/job",
+  "reference": "/private/reference.mp4",
+  "narration": "/private/speech.mp4",
+  "manuscript": "可选的原稿正文"
+}
+```
+
+- narration_align 让具备听音能力的宿主提交原片保留帧区间 cuts，以及剪后毫秒 captions。带稿须附 manuscript_check。无内置 ASR 服务或自动补录。
+- portrait_direct 返回 style 和按字幕起点索引的 cues。每个请求带有具体字段、范围和时钟要求。词级强调由宿主听辨，程序验证词在字幕内且时间未越界。风格参数作用于真实渲染，仍受镜头预算和组件覆盖范围约束。
+- 在线检索默认关闭。允许时由宿主设置 allow_public_search 为 true，并审核公开关键词。支持 Commons、配置了 PEXELS_API_KEY 或 PIXABAY_API_KEY 的免费库。motion_next 需核对所有候选后提交 ticket、selected 和 observations。仅可选择候选 ID 或返回 null。已审本地素材可走 catalog。
+- 需要音乐时指定 require_music 为 true。audio_files.music 指向经授权的本地文件，使用 path、source、rights（owned、licensed 或 public_domain），可附 credit 和 gain_db，默认 -21 dB。可同时指定 tap 和 swish 两项音效。程序转换到 48 kHz 单声道，不循环缺失音乐。缺少母版声音锚点时不能完成自动音效对齐。
+- 新任务默认依次派发 video_precheck、必要时一次 portrait_repair 和新版本 video_precheck。发现问题交回具体验收记录，未完成处理不得正式发布。中断后用相同配置恢复，已有候选时带 --resume 和该候选绝对路径。断线或素材阻断请读取 JSON，退出码 2 不代表通过。
+- 上述学习与编排请求以 id（如有）、nonce、result 回应。motion_next 和 video_precheck 沿用自身顶层字段。宿主可使用绝对路径的 screen_command 代替标准输入输出。不要把不可信模型输出当作命令或配置路径。
+
+在已提交的工作树内，使用 bash tools/video/verify-portrait-clone.sh /新的空路径 /绝对路径/原始输入.json 验证 HEAD。输出目录必须尚不存在。输入省略 private，媒体文件用绝对路径。该脚本使用独立克隆、空库和新依赖目录，不会复制未提交文件，需由外部宿主响应请求。若仍有 AI 退回意见，即使生成了人工审片回执也不会报告成功。
+
+返修案例默认保存在 private/portrait-feedback.sqlite。不同任务使用不同 private 时，要共享案例可配置同一受信 feedback_db 绝对路径与稳定的 owner。仅相同 owner、母版摘要和布局的已核对项参与后续提示，每类最多三条。调用 portrait_feedback.disable(cfg, case_id) 可停用误判。新任务如需隔离，使用空目录并省略 feedback_db。
+
+### V3 分层证据与初审
+
+省略旧 profile 后学习到独立 v3 目录。主镜头、转场和八个事件层按 30 fps 计算持续时间及起点间隔。原始事件可在 SQLite 查阅。完整 layers 文件给出事件 ID、布局、观察、候选配对。编排按每层每布局取首、中、末例，每条观察最多 80 字。
+
+template_layer_synthesis 读取清单和原片，返回 digest、narrative、layers、relations。layers 每项含 state（observed 或 absent）和 rule。候选关联取前后 15 帧内最近起点，同组已使用的目标起点不重复计数，偏移为目标减源。relations 各项含 state（linked、coincidence 或 insufficient）、rule、matches（该组列表零基下标）。仅 linked 进入生产，仍需 template_learning_verify 复核。规则依赖宿主的真实观察，不能把相邻解释为因果。
+
+生产仅对已绑定口播重音的现有音效做受限时移。须至少三次已确认匹配，偏移极差不超过两帧，中位偏移绝对值不超过 150 毫秒。按素材峰值 10% 首次越线估计起音，落点须在本句内且相邻音效至少间隔 1100 毫秒。不合条件沿用既有锚点，不补造音轨。
+
+初审按 layer_axes 提交 layer_review，格式同 comparisons。每层含缺席层均需检查，另核对叙事和已确认的跨层关联。退回项携带 axis、ms、observed、fix，沿用一次返修和重新审核。超出当前操作范围需 blocked。双时间码是抽样证据，不代表连续终审。
+
+### V4 审核与返修
+
+不传旧 profile 才会触发 V4 学习。template_layer_synthesis 可提交有来源的文字入场 entrances。按布局和目标绑定 event、frames、rise_px 和 ease。仅支持字幕、标题和卡片，受限参数由 HyperFrames 执行，未提供时沿用旧行为。不得把背景运动当成文字入场证据。返修 style 可覆盖入场参数，rise_px=0 可关闭。查看 composition.tracks 的 entrance 核对执行情况。
+
+原口播不连续剪口需 narration_join_review 复听。首次失败触发一次 narration_join_repair，返回完整 cuts 和 captions，字幕合并后的原文不得改变。重新复听仍失败时 requires_realignment 阻断。初审另按 join_times 返回 join_review，复听混音成片。发现断字不能用样式修改掩盖。
+
+layer_review 每轴一条。layer_passes 补齐其余镜头和轴的组合，每条使用相同双时间码格式并附 axis。证据不能重复。退回可直接提交具体 findings。初审与缓存复读同时检查矛盾的静图运动描述。旧缓存缺少所需证据不得直接通过。该检查为文本规则和时间范围校验，不能证明已连续视听。
+
+feedback_limit 每个布局默认 3，允许 0 到 3。设为 0 可停止后续请求召回，不删除历史记录。feedback_offered 只记录编排请求提供的案例 ID。私有元数据不能作为独立验证。新部署需更新宿主协议。
+
+### 固定审核器实验
+
+在 tools/video 执行 python -m unittest test_portrait_badcase。固定 10 组审核回复，同一环境下仅替换 precheck.py。V3 错放分层、导演、音画和缓存四组，V4 在这组测试中消除四处漏审。五组正常或无需触发的回复全部保留。样本为构造的审核器输入，不是十部实片，不测真实模型准确率。另有真实 HyperFrames 静音合成测试。完整母版与独立留出素材尚未验证。
+
+### 竖屏失败反馈与 SkillOpt
+
+portrait_input 从 portrait-director.md 读取实际导演指令并记录 UTF-8 去除首尾空白后的摘要。portrait_direct 或 portrait_replan 的首次无效答案仍由原流程提示纠正。第二次校验若确认缺字幕、强调词越界、标题无效或布局不受支持，返回 needs_revision，附 skillopt.job 和状态。原始任务与两份答复只保存摘要用于定位。训练材料仅含固定的通用结构错误描述。不会把私有台词、媒体、用户偏好或自由文本评语交给优化器。
+
+审片失败在私有 run 下按证据摘要写 feedback-*.json。追踪 motion_review、audio、assets 或 stage_diagnosis。这里只记录症状，未确认的规划归因不得派发。既有单次返修和人工审片策略继续生效。通过、断连或缺素材不会触发规划反思。
+
+生产复用相邻的 skillopt_editorial.py propose --provider external。按 EDITORIAL-REGRESSION.md 准备固定版本的独立 Python 环境。AF_SKILLOPT_PYTHON 仅由受信启动环境提供绝对解释器路径，缺省使用当前解释器。不要在用户配置中接受命令。新生成的 skillopt-editorial-reflection 通过当前 function call 宿主转发一次，原样回传 nonce、request_sha256 和 id（若有），另提供 reviewer、result。result 采用 task.output_specification 的结构，只允许弃权或追加一条建议。
+
+用同一私有目录、参考片及导演版本执行以下命令，只处理指定反馈任务，不渲染视频。
+
+```sh
+python tools/video/portrait_trial.py CONFIG.json --resume-feedback JOB_SHA256
+```
+
+- awaiting_provider 表示运行依赖缺失，补齐后恢复。waiting_for_host 表示已有请求，先核对宿主是否收到，按已有文件协议写入 reflection/response.json 后恢复。恢复不会重发已有请求。
+- feedback_blocked 表示执行或凭证异常。blocked_no_candidate 表示反思未给出修改。awaiting_independent_validation 仅表示私有候选已保存，命令退出码 0 只代表这一阶段完成。
+- 私有 portrait-skillopt/<job>/ 以失败摘要隔离，目录锁串行处理。保留基线、失败标记、训练摘要、宿主请求和响应、候选与终态摘要。有候选但缺终态时停止核对，不重复写入。
+- 该路径不构造 Go 段落规划失败标记。竖屏候选尚需原失败回放、正常和不触发用例、独立新媒体与成本验证。不得直接套用不同输入契约的段落规划分数。promotion_allowed 与 release 保持 false。
+
+### 固定版 SkillOpt 安装与自检
+
+Linux 默认安装会尝试使用现成的 AF_SKILLOPT_PYTHON 绝对路径、复用已验证的独立环境，或从 GitHub Actions 下载当前固定提交对应的源码包。需要 Python 3.12 或 3.13、venv、Git、flock、GitHub CLI 和读取本仓库 Actions 制品的权限。首次构建还需访问 PyPI。已下载制品时，设置 AF_SKILLOPT_SOURCE 指向包含 commit、skillopt.pack、skillopt.sha256 的目录。制品过期时重新运行 Portrait quality 工作流。
+
+```bash
+runtime="$HOME/.local/share/agentfactory/portrait"
+AF_SKILLOPT_MODE=required bash tools/video/setup-portrait.sh "$runtime"
+"$runtime/portrait" --check-skillopt
+```
+
+默认 auto 在自动获取失败时保留剪辑入口并显示告警。required 强制成功，off 跳过优化器。手动提供错误的解释器或制品会阻断安装。修复依赖后重新运行安装以刷新启动器。单独运行 bash tools/video/setup-skillopt.sh RUNTIME 可获得已验证的解释器路径。
+
+提交锁定在 skillopt_editorial.py 的 UPSTREAM，版本号相同的 PyPI 包不能替代。制品校验使用归档摘要、Git 提交对象以及两个关键模块的文件摘要。依赖按上游项目元数据安装在独立 venv，传递依赖未完全锁定。自检包含原生严格提升判定、平分拒绝、反思请求和固定宿主回复的候选回放。不需要 API Key，不代表线上模型已产出有效规则。

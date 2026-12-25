@@ -60,7 +60,7 @@ def bind_anchors(shots, anchors):
         raise ValueError("unknown caption clock")
 
 
-def timeline(cfg, shots):
+def timeline(cfg, shots, layer_model=None):
     with sqlite3.connect(Path(cfg.get("portrait_db") or Path(cfg["profile"]).with_suffix(".sqlite"))) as db:
         rows=db.execute("select kind,delta_ms from av_events where pin=? and abs(delta_ms)<=100",
                         (cfg["reference_sha256"],)).fetchall()
@@ -91,6 +91,9 @@ def timeline(cfg, shots):
                                at=anchor+offsets[kind],effect=sound if audible else None))
             if bound:
                 events[-1].update(anchor=anchor,word=word)
+    if layer_model:
+        from portrait_layers import align_effects
+        align_effects(events,layer_model)
     return events
 
 
@@ -144,7 +147,9 @@ def mix(cfg, events, output):
         peak=int(np.argmax(abs(y)))
         if abs(y[peak])<1:
             raise ValueError("empty effect")
-        left=e["at"]*48-peak
+        # Learned times refer to the audible onset, legacy anchors to the peak.
+        origin=int(np.flatnonzero(abs(y)>=.1*abs(y[peak]))[0]) if e.get("onset_sync") else peak
+        left=e["at"]*48-origin
         i=max(0,left)
         j=min(len(x),left+len(y))
         if i>=j:

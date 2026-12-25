@@ -6,7 +6,7 @@ from portrait_hf import compose_project
 from audience import media
 from portrait_recut import plan, template, AssetGap
 from release_verified import checksum
-from trial_review import run_trial, review_session
+from trial_review import run_trial, review_session, current_review_host
 
 
 def render(cfg,work,previous=None,findings=(),*,base=None):
@@ -25,10 +25,14 @@ def render(cfg,work,previous=None,findings=(),*,base=None):
     count = sum(b-a for a,b in cuts)
     end = round(count*1000/30)
     inputs = dict(host=checksum(Path(cfg["host"])),audio=checksum(Path(cfg["audio"])),cuts=cuts)
+    if cfg.get("_source_pin",inputs["host"])!=inputs["host"]:
+        raise ValueError("narration changed before rendering")
     if previous and previous["inputs"] != inputs:
         raise ValueError("repair cannot change inputs")
     music_retry=any(f.get("axis") in ("music_mood","music_curve","music_ducking") for f in findings)
     selected=None
+    if music_retry and cfg.get("_gain_repair"):
+        music_retry=False
     if music_retry or cfg.get("aligned_mixes"):
         from portrait_director import choose_mix,reference_music
         prior_mix=(previous or {}).get("music_source",inputs["audio"])
@@ -45,6 +49,9 @@ def render(cfg,work,previous=None,findings=(),*,base=None):
         raise AssetGap(audio_gaps)
     if cfg.get("bgm_track") and cfg.get("aligned_mixes"):
         raise ValueError("choose one music source")
+    for shot in direction["shots"]:
+        if cfg.get("render_style"):
+            shot.setdefault("render_style",cfg["render_style"])
     events = {}
     if cfg.get("av_effects"):
         from portrait_av import timeline,bind_anchors
@@ -53,14 +60,25 @@ def render(cfg,work,previous=None,findings=(),*,base=None):
         from portrait_recut import rebalance_footage,coverage
         rebalance_footage(direction["shots"],profile,template(cfg)[1])
         direction["coverage"]=coverage(direction["shots"],profile)
-        direction["av_events"]=timeline(cfg,direction["shots"])
+        direction["av_events"]=timeline(cfg,direction["shots"],direction.get("layer_model"))
         events={e["ms"]:e for e in direction["av_events"]}
+    elif cfg.get("word_anchors"):
+        from portrait_av import bind_anchors
+        bind_anchors(direction["shots"],cfg["word_anchors"])
     if not direction["coverage"]["ok"]:
         raise AssetGap([dict(start=s["start"],end=s["end"],intent=s["intent"],
                              cues=[c[2] for c in s["cues"]])
                         for s in direction["shots"] if not s.get("asset") and not s.get("component")],
                        direction["coverage"])
     direction.update(inputs=inputs,revision=previous["revision"]+1 if previous else 0)
+    if profile.get("rules"):
+        direction["template_rules"]=profile["rules"]
+    if cfg.get("narration"):
+        recalled=cfg.get("_director_task",{}).get("repair_examples_by_layout",{})
+        direction["director_skill_sha256"]=cfg.get("_director_task",{}).get("director_skill_sha256")
+        direction["feedback_offered"]={k:[r["id"] for r in v] for k,v in recalled.items()}
+        direction["production_controls"]={k:cfg[k] for k in
+            ("render_style","topics","word_anchors","preferred_layouts","caption_titles","components","public_queries")}
     if selected:
         cfg=dict(cfg,audio=selected["path"])
         direction["music_source"]=selected["sha256"]
@@ -97,6 +115,8 @@ def render(cfg,work,previous=None,findings=(),*,base=None):
         credits = [dict(start_ms=s["start"], **{k:s["asset"].get(k) for k in
                    ("source","title","author","license","license_url","credit")})
                    for s in direction["shots"] if s.get("asset")]
+        for name,stem in cfg.get("audio_files",{}).items():
+            credits.append(dict(kind=name,source=stem["source"],credit=stem.get("credit"),rights=stem["rights"]))
         movie.with_suffix(".credits.json").write_text(json.dumps(credits,ensure_ascii=False))
         movie.with_suffix(".scope.json").write_text(json.dumps(scope,ensure_ascii=False))
         tmpfile.replace(movie)
@@ -109,11 +129,34 @@ def repair(root,cfg,screen):
     from template_direction import digest
     data = json.loads((root/"scope.json").read_bytes())
     prior = data.get("portrait")
+    if cfg.get("narration") and prior and prior.get("production_controls"):
+        cfg.update(prior["production_controls"])
+        if cfg.get("allow_public_search") is True:
+            cfg["motion"]=dict(cfg["motion"],queries=cfg["public_queries"])
+    if cfg.get("narration") and prior and not (root/"repair-first.json").exists():
+        cfg["_resume_candidate"]=str(root/"review.mp4")
+        from portrait_input import repair_controls
+        edits_by_shot=repair_controls(cfg,prior,screen,root/"review.mp4")
+        cfg=dict(cfg,_shot_edits=edits_by_shot,word_anchors=dict(cfg.get("word_anchors",{})))
+        cfg["caption_repairs"]=list(cfg.get("caption_repairs",[]))
+        for change in edits_by_shot.values():
+            if "gain_db" in change:
+                cfg.update(bgm_track=dict(cfg["bgm_track"],gain_db=change["gain_db"]),_gain_repair=True)
+            if "caption" in change:
+                start,old,new=change["caption"]
+                end=next(b for a,b,text in cfg["captions"] if a==start and text==old)
+                cfg["caption_repairs"].append([start,end,old,new])
+                cfg["word_anchors"].pop(str(start),None)
+            if "emphasis" in change:
+                start,word,ms=change["emphasis"]
+                cfg["word_anchors"][str(start)]=[word,ms]
     if not prior:
         raise ValueError("legacy portrait blocked: rebuild from aligned source and original audio")
     if data["captions"] != cfg["captions"]:
         raise ValueError("changed captions")
     edits = cfg.get("caption_repairs", [])
+    if cfg.get("narration") and (root/"repair-first.json").exists():
+        edits=json.loads((root/"repair-first.json").read_bytes()).get("edits",[])
     if edits:
         captions = [list(c) for c in cfg["captions"]]
         for edit in edits:
@@ -161,6 +204,15 @@ def submit_screen(cfg, candidate, answer):
     path = Path(candidate).resolve(strict=True)
     if path.name != "review.mp4":
         raise ValueError("invalid candidate")
+    if not cfg.get("profile"):
+        cfg=dict(cfg)
+        stopped=prepare_template(cfg)
+        if stopped:
+            return stopped
+    if cfg.get("narration"):
+        from portrait_input import prepare
+        cfg=dict(cfg,_portrait_host=current_review_host())
+        prepare(cfg)
     checker = Precheck(path.parent,cfg)
     task = checker.call("video_precheck_next",{})
     if task["status"] != "precheck":
@@ -169,11 +221,54 @@ def submit_screen(cfg, candidate, answer):
     return produce(cfg,path)
 
 
+def prepare_template(cfg, screen_host=None):
+    from portrait_learning import ensure
+    host = screen_host or current_review_host()
+    if cfg.get("template_command"):
+        host = None
+    elif not host and cfg.get("screen_command"):
+        from model_review import CommandReviewer
+        host = CommandReviewer(**cfg["screen_command"]).request
+    return ensure(cfg,host)
+
+
 def produce(cfg, resume=None, *, screen_host=None):
+    from portrait_skillopt import RejectedPlan
     cfg = dict(cfg,direct_precheck=True)
+    if cfg.get("narration") or cfg.get("learn_only"):
+        Path(cfg["private"]).mkdir(mode=0o700,parents=True,exist_ok=True)
+    if not cfg.get("profile") or cfg.get("learn_only"):
+        stopped=prepare_template(cfg,screen_host)
+        if stopped:
+            return stopped
+        if cfg.get("learn_only"):
+            return dict(status="template_ready",profile=cfg["profile"],portrait_db=cfg["portrait_db"],
+                        reference_sha256=cfg["reference_sha256"],release=False)
+    from model_review import HostDisconnected,CommandReviewer
+    cfg["_portrait_host"]=screen_host or current_review_host()
+    if not cfg["_portrait_host"] and cfg.get("screen_command"):
+        cfg["_portrait_host"]=CommandReviewer(**cfg["screen_command"]).request
     try:
-        movie = Path(resume) if resume else render(cfg,cfg["private"])
+        if cfg.get("narration"):
+            from portrait_input import prepare, UnresolvedJoin
+            try:
+                prepare(cfg)
+            except UnresolvedJoin as error:
+                return dict(status="needs_revision",requires_realignment=True,
+                            failed_joins=error.args[0],release=False)
+        try:
+            movie = Path(resume) if resume else render(cfg,cfg["private"])
+        except AssetGap as gap:
+            if not cfg.get("narration") or not cfg.get("_portrait_host"):
+                raise
+            from portrait_input import replan
+            replan(cfg,gap.requests)
+            movie=render(cfg,cfg["private"])
         return run_trial(movie,cfg,resume=bool(resume),screen_host=screen_host)
+    except RejectedPlan as exc:
+        return dict(status="needs_revision",reason=str(exc),skillopt=exc.feedback,release=False)
+    except HostDisconnected as exc:
+        return dict(status="waiting_for_production_host",reason=str(exc),candidate=cfg.get("_resume_candidate"),release=False)
     except AssetGap as gap:
         return dict(status="needs_revision",requires_assets=True,
                     requests=gap.requests,coverage=gap.coverage)
@@ -183,15 +278,26 @@ if __name__=="__main__":
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("config",type=Path)
+    parser.add_argument("--resume-feedback",help="Resume one private SkillOpt job without rendering")
+    parser.add_argument("--learn-only",action="store_true",help="Learn the reference without rendering")
     parser.add_argument("--resume",type=Path)
     parser.add_argument("--stdio",action="store_true",help="Send precheck to the trusted host over JSON lines")
     parser.add_argument("--pull",action="store_true",help="Return a pending ticket for manual polling")
     args = parser.parse_args()
+    cfg=json.loads(args.config.read_text())
+    if args.resume_feedback:
+        from portrait_skillopt import resume
+        cfg["reference_sha256"]=checksum(Path(cfg["reference"]))
+        answer=resume(cfg,args.resume_feedback)
+        print(json.dumps(answer,ensure_ascii=False))
+        raise SystemExit(0 if answer["status"]=="awaiting_independent_validation" else 2)
+    if args.learn_only:
+        cfg["learn_only"]=True
     if args.pull and args.stdio:
         parser.error("--pull and --stdio are mutually exclusive")
-    cfg=json.loads(args.config.read_text())
     if args.pull:
         cfg.pop("screen_command",None)
+        cfg.pop("template_command",None)
         cfg["review_stdio"]=False
         result=produce(cfg,args.resume)
     elif cfg.get("screen_command") and not args.stdio:
@@ -203,4 +309,4 @@ if __name__=="__main__":
         with review_session(HostReviewer().request):
             result=produce(cfg,args.resume)
     print(json.dumps(result,ensure_ascii=False))
-    raise SystemExit(0 if result["status"] in ("reviewed_trial","pending_human_review") else 2)
+    raise SystemExit(0 if result["status"] in ("reviewed_trial","pending_human_review","template_ready") else 2)

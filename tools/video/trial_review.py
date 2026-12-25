@@ -59,6 +59,9 @@ def human_preview(root, state, plan, screen, cfg):
     except FileExistsError:
         if json.loads(receipt.read_bytes())!=result:
             raise ValueError("changed human review")
+    if plan.get("revision"):
+        from portrait_feedback import remember
+        remember(cfg,plan,result)
     return dict(result,similarity_report=str(root/"template-similarity.json"))
 
 
@@ -77,12 +80,16 @@ def review_session(function_call):
         _screen_host.reset(token)
 
 
+def current_review_host():
+    return _screen_host.get()
+
+
 def review_payload(task):
     """Keep evidence clocks and policy; leave renderer internals in the pinned scope."""
     if not task.get("direction"):
         return task
     plan=task["direction"]
-    brief={k:plan[k] for k in ("pin","profile","revision","coverage","av_events") if k in plan}
+    brief={k:plan[k] for k in ("pin","profile","revision","coverage","av_events","template_rules","layer_model") if k in plan}
     brief["shots"]=[]
     for shot in plan["shots"]:
         row={k:v for k,v in shot.items() if k not in ("asset","retired_assets")}
@@ -171,12 +178,17 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
             if screen["status"] == "precheck":
                 return dict(screen,candidate=str(path),release=False,
                             waiting_for="review_host",action="video_precheck",running=False)
+            if portrait and plan and screen["status"]=="needs_revision":
+                from portrait_skillopt import record_review
+                record_review(root,plan,screen)
             if (plan and cfg.get("direct_precheck") and not screen.get("requires_assets")
                     and screen["status"] in ("pending_full_review","needs_revision")
                     and (plan.get("revision",0) or screen["status"]=="pending_full_review")):
                 return human_preview(root,state,plan,screen,cfg)
             if screen["status"] == "needs_revision":
                 fixes = [f'{f["ms"]}ms {f["observed"]} {f["fix"]}' for f in screen["findings"]]
+                if any(f.get("axis")=="speech_join" for f in screen["findings"]):
+                    return dict(screen,fixes=fixes,requires_realignment=True,release=False)
                 if screen.get("requires_assets"):
                     return dict(screen,fixes=fixes)
                 if portrait and plan and plan.get("revision",0)>=1:

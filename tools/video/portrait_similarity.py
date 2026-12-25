@@ -37,7 +37,7 @@ def compare(profile,plan,screen):
                             reference_ms=baseline.get("median_ms"),
                             candidate_ms=median(spans[k]) if spans[k] else None))
     axes={}
-    for key in ("comparisons","av_review","director_axes"):
+    for key in ("comparisons","av_review","director_axes","layer_review"):
         axes.update(screen.get(key) or {})
     audio={}
     for key in ("reference","candidate"):
@@ -88,7 +88,11 @@ def markdown(d):
     out+=["","按六秒窗口统计，包含人声和音效。未独立测得母版 BGM 响度、节拍或压低量。","",
           "## 抽样对照记录","","时间单位为秒。观察来自所列片段，不能代替连续视听终审。未提供证据的项目保留为空缺。","",
           "|维度|母版|审片版|局部观察|","|---|---:|---:|---|"]
-    for k,name in AXES.items():
+    labels=dict(shot="主镜头",transition="转场",camera="运镜",layout="布局",subtitle="字幕",
+                effect="特效",animation="动画",sfx="音效",bgm="配乐",voice="口播重音",narrative="叙事")
+    extra={k:"·".join(labels.get(x,x) for x in k.split("_")[1:]) for k in d["axes"]
+           if k.startswith(("layer_","sync_"))}
+    for k,name in {**AXES,**extra}.items():
         r=d["axes"].get(k)
         if r and isinstance(r.get("reference_ms"),int) and isinstance(r.get("ms"),int):
             out.append(f'|{name}|{r["reference_ms"]/1000:.2f}|{r["ms"]/1000:.2f}|{str(r.get("observed","")).replace("|","／")}|')
