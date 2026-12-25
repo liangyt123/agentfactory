@@ -80,7 +80,14 @@ def search(spec, log):
                 except (ValueError, KeyError, IndexError, TypeError):
                     row=None
                 if row is None:
-                    log.append(["not_cleared",page["title"]])
+                    try:
+                        info=page["imageinfo"][0]
+                        license_name=info["extmetadata"]["LicenseShortName"]["value"]
+                        reason=("license" if license_name not in LICENSES else
+                                "size" if info["size"]>MAX else "metadata_or_restrictions")
+                    except (KeyError,IndexError,TypeError):
+                        reason="missing_metadata"
+                    log.append(["not_cleared",page["title"],reason])
                 elif row["sha1"] not in seen:
                     seen.add(row["sha1"])
                     yield row
@@ -176,6 +183,7 @@ def discover(spec,tag,ms,cache,*,metadata=None):
     for i,row in enumerate(candidates(spec,ms,cache,commons,result["log"])):
         if i>=6 or len(result["candidates"])>=3:
             break
+        stage="download"
         try:
             path=download(row,cache)
             source_hash=checksum(path)
@@ -184,13 +192,15 @@ def discover(spec,tag,ms,cache,*,metadata=None):
             distinct.add(source_hash)
             row=dict(row,original_sha256=source_hash)
             row.pop("url",None)
+            stage="motion_probe"
             choices=windows(path,ms)
+            stage="clip_encode"
             for window in choices[:1]:
                 result["candidates"].append(make_clip(path,row,tag,window,ms,cache))
             if not choices:
                 result["log"].append(["no_moving_window",row["title"]])
         except (ValueError,OSError,subprocess.SubprocessError) as exc:
-            result["log"].append([row["title"],type(exc).__name__])
+            result["log"].append([stage+"_failed",row["title"],type(exc).__name__])
     return result
 
 

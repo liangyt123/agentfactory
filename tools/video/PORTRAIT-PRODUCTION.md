@@ -36,6 +36,11 @@
 `search_db`、`motion.cache` 和 `motion.queries`，只使用宿主批准的公开关键词。
 同一次规划内，Commons 相同关键词与分类共用元数据，每个时长仍独立检测运动。
 `motion_unavailable` 的 `outage` 为真表示没有服务成功返回检索计数；
+检索每个授权主题最多扩展六个公开词，按标题匹配排序后仍须宿主逐片复核。
+`not_cleared` 区分许可、体积和元数据限制；`download_failed`、
+`motion_probe_failed`、`no_moving_window`、`clip_encode_failed` 分别定位下载、
+运动测量、无可用动态区间和编码失败。`excluded_source` 只表示命中排除表，
+语义拒选理由以绑定该候选的 motion_submit 为准。
 检查 `log` 区分服务异常、空结果及许可不合格。其他镜头的 `motion_next`
 仍可处理。`word_clock=invalid` 时保留原始阻塞记录，数字提示不能替代校稿。
 

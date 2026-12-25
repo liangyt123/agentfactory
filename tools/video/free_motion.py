@@ -8,6 +8,12 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from concurrent.futures import ThreadPoolExecutor
 
 TOPICS=(
+    (("semiconductor manufacturing","半导体制造"),
+     ("wafer fabrication cleanroom","semiconductor lithography","晶圆加工")),
+    (("NAND flash memory","闪存"),
+     ("solid state drive assembly","flash storage chips","固态存储")),
+    (("datacenter","数据中心"),
+     ("server rack maintenance","high performance computing cluster","机房机柜")),
     (("garment overhead conveyor","智能吊挂","衣片流转"),
      ("garment overhead conveyor","garment hanging system","服装吊挂生产线")),
     (("automated guided vehicle","AGV","智能搬运车"),
@@ -25,7 +31,7 @@ def terms(spec):
     words=[base,*spec.get("aliases",[]),*extra]
     if any(not isinstance(w,str) or not 0<len(w)<=100 or "://" in w for w in words):
         raise ValueError("only public topic keywords")
-    return list(dict.fromkeys(words))[:4]
+    return list(dict.fromkeys(words))[:6]
 
 
 def mode():
@@ -111,15 +117,23 @@ def candidates(spec,ms,cache,commons,log):
         raise ValueError("invalid excluded sources")
     excluded=set(excluded)
     def eligible(rows):
-        return [row for row in rows if row["source"] not in excluded]
+        found=[]
+        for row in rows:
+            if row["source"] in excluded:
+                log.append(["excluded_source",row["source"]])
+            else:
+                found.append(row)
+        return found
     with ThreadPoolExecutor(max_workers=2) as workers:
         jobs=[workers.submit(stock,s,words,ms,cache) for s in SITES]
         wc=eligible(commons(dict(spec,query=words[0]),log))
-        if not wc:
-            for q in words[1:]:
-                wc=eligible(commons(dict(query=q),log))
-                if wc:
-                    break
+        for q in words[1:]:
+            if len({r["source"] for r in wc})>=6:
+                break
+            wc.extend(eligible(commons(dict(query=q),log)))
+        # Rank before applying the download budget. Relevance never grants rights.
+        tokens={s.casefold() for q in words for s in q.split() if len(s)>2}
+        wc.sort(key=lambda r:sum(t in r.get("title","").casefold() for t in tokens),reverse=True)
         pools=[wc]
         for job in jobs:
             found,events=job.result()

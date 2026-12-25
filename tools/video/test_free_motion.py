@@ -8,6 +8,15 @@ from free_motion import candidates, query, terms, stock_download
 
 
 class FreeSearch(unittest.TestCase):
+    def test_sparse_first_result_does_not_hide_more_specific_alias(self):
+        def commons(spec,log):
+            if spec["query"]=="datacenter":
+                return [dict(source="talk",title="Opening speech")]
+            return [dict(source="rack",title="Server rack maintenance")]
+        with patch.dict(os.environ,clear=True):
+            rows=list(candidates(dict(query="datacenter"),2000,self.cache,commons,[]))
+        self.assertEqual([r["source"] for r in rows],["rack","talk"])
+
     def test_rejected_sources_do_not_stop_alias_search(self):
         spec=dict(query="factory",aliases=["production line"],excluded_sources=["rejected"])
         def commons(query,log):
