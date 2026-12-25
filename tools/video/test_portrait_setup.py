@@ -14,7 +14,7 @@ class Setup(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         env = patch.dict(setup.ENV, {"PATH": "/bin"}, clear=True)
         env.start()
         setup.ENV.update(HOME=str(self.root), USERPROFILE=str(self.root))
@@ -204,3 +204,47 @@ class Setup(unittest.TestCase):
             setup.configure(self.root, private, [video, video])
         self.assertIn("agentfactory-video", json.loads(out.getvalue())["mcp"]["servers"])
         self.assertFalse((self.root/"portrait").exists())
+
+    @patch("portrait_mcp.launch")
+    @patch("portrait_setup.run", side_effect=AssertionError("external command"))
+    @patch("portrait_setup.shutil.which", return_value="/bin/tool")
+    def test_reusable_server(self, which, run, launch):
+        from video_mcp import load_host, call_host, tool_catalog
+        from portrait_mcp import read
+        private = self.root/"private"
+        private.mkdir(mode=0o700)
+        inputs = self.root/"media"
+        inputs.mkdir()
+        source, ref, draft = [inputs/name for name in ("口播 1.mp4", "下载.mp4", "原稿.txt")]
+        for path in (source, ref, draft):
+            path.write_text(path.name, encoding="utf8")
+        env = dict(AF_PORTRAIT_RUNTIME=str(self.root), HYPERFRAMES_BROWSER_PATH=str(ref),
+                   PORTRAIT_FONT=str(ref))
+        setup.ENV.update(AF_PORTRAIT_HOME=str(private), AF_PORTRAIT_RUNTIME=str(self.root))
+        (private/"runtime.json").write_text(json.dumps(dict(root=str(setup.ROOT), settings=env, prefix="/bin")))
+        for path in (private/"mcp-env/bin/python", self.root/"venv/bin/python",
+                     self.root/"portrait-dag", self.root/"node_modules/.bin/hyperframes"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch(mode=0o700)
+        with patch("sys.argv", ["setup","--mcp","--allow-dir",str(inputs)]), contextlib.redirect_stdout(io.StringIO()) as out:
+            setup.main()
+        server = json.loads(out.getvalue())["mcp"]["servers"]["agentfactory-video"]
+        which.return_value = None
+        host = load_host(server["command"][-1])
+        schema = next(t["inputSchema"] for t in tool_catalog(host.spec) if t["name"]=="video_start")
+        self.assertEqual(schema["required"], ["narration_path","reference_path"])
+        args = dict(narration_path=str(source),reference_path=str(ref),script_path=str(draft))
+        first = call_host(host,"video_start",args)["result"]
+        self.assertTrue(call_host(host,"video_start",args)["result"]["reused"])
+        self.assertEqual(read(host.root/first["job_id"]/"config.json")["manuscript"],draft.name)
+        other = inputs/"next.mp4"
+        other.write_bytes(b"other")
+        second = call_host(host,"video_start",dict(narration_path=str(other),reference_path=str(ref)))["result"]
+        self.assertNotEqual(first["job_id"],second["job_id"])
+        self.assertNotIn("manuscript",read(host.root/second["job_id"]/"config.json"))
+        outside = self.root/"outside.txt"
+        outside.write_text("private")
+        for invalid in (dict(script_path=str(inputs/".."/outside.name)), dict(script_path=str(ref)),
+                        dict(reference_path="relative.mp4"), dict(upload_id="clip")):
+            self.assertIn("error",call_host(host,"video_start",dict(args,**invalid)))
+        self.assertEqual(launch.call_count,2)

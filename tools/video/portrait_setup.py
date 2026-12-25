@@ -351,7 +351,7 @@ def write_launcher(runtime, settings, prefix):
     os.replace(launcher_file.name, launcher)
 
 
-def configure(runtime, private, files, *, profile=None, script=None):
+def configure(runtime, private, files, *, profile=None, script=None, roots=None):
     errors = []
     for path in [*files, profile, script]:
         if path is None:
@@ -391,6 +391,11 @@ def configure(runtime, private, files, *, profile=None, script=None):
             log("ERROR:", message)
         log("For missing runtime dependencies run: bash tools/video/setup-portrait.sh --install-mcp")
         return 1
+    if roots:
+        config = dict(workflow="portrait", root=str(private/"workspace"),
+                      input_roots=[str(r) for r in roots], portrait=dict(allow_draft_preview=True),
+                      worker_python=str(runtime/"venv/bin/python"))
+        return emit_server(private, config, settings, prefix)
     return publish(runtime, private, files, settings, prefix, profile=profile, script=script)
 
 
@@ -408,6 +413,10 @@ def publish(runtime, private, files, settings, prefix, *, profile=None, script=N
                   worker_python=str(runtime/"venv/bin/python"))
     if script:
         config.update(scripts=dict(original=str(script)), paired_scripts=dict(clip="original"))
+    return emit_server(private, config, settings, prefix)
+
+
+def emit_server(private, config, settings, prefix):
     folder = private/secrets.token_hex(8)
     folder.mkdir(mode=0o700)
     path = folder/"host.json"
@@ -424,9 +433,17 @@ def main():
     mode.add_argument("--mcp", action="store_true")
     mode.add_argument("--install-mcp", action="store_true")
     parser.add_argument("paths", nargs="*")
+    parser.add_argument("--allow-dir", action="append", help="approve an input directory for future jobs")
     parser.add_argument("--script", action="append", metavar="TEXT", help="UTF-8 manuscript for the narration")
     parser.add_argument("--profile", action="append", metavar="JSON", help="existing template profile")
     args = parser.parse_intermixed_args()
+    if args.allow_dir:
+        if not args.mcp or args.paths or args.script or args.profile:
+            parser.error("--allow-dir requires run-portrait-mcp.sh without media arguments")
+        roots = [Path(r).resolve() for r in args.allow_dir]
+        if any(not Path(r).is_absolute() for r in args.allow_dir) or any(
+                not r.is_dir() or r.parent == r for r in roots):
+            parser.error("provide absolute input directories, not a filesystem root")
     if not args.mcp and (args.script or args.profile):
         parser.error("--script and --profile require setup-portrait-mcp.sh")
     home = Path.home()/".local/share/agentfactory"
@@ -436,6 +453,9 @@ def main():
             parser.error("--install-mcp takes no media inputs")
         return install(runtime.resolve(), Path(ENV.get("AF_PORTRAIT_HOME") or home/"video-mcp").resolve())
     if args.mcp:
+        if args.allow_dir:
+            private = Path(ENV.get("AF_PORTRAIT_HOME") or home/"video-mcp")
+            return configure(runtime.resolve(), private.resolve(), [], roots=roots)
         if not 2 <= len(args.paths) <= 4:
             parser.error("narration.mp4 reference.mp4 [profile.json] [script.txt]")
         def optional(name, index):

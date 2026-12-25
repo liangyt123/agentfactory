@@ -57,7 +57,20 @@ python3 video_functions.py --config config.json
 
 默认 workflow 为 portrait。video_mcp.py 只做 MCP 传输，portrait_mcp.py 保管任务、票据和证据，后台调用 portrait_pipeline.Production，使用同一套 StepHarbor 节点。旧 video-produce auto 客户端需要显式设置 workflow 为 legacy_auto。两套工具不会在同一个服务中同时注册。
 
-先在 WSL 项目根目录执行 `bash tools/video/setup-portrait.sh --install-mcp` 安装环境。首次安装、依赖或 Go 源码变化时运行。日常换片只执行下方 run 命令，不安装、不编译。旧 setup-portrait-mcp.sh 无参数时安装，有视频参数时只登记输入。旧版环境需要先安装一次以生成 runtime.json。登记完成后由 OpenCode 调用 video_start。Linux/WSL 两个安装入口共用预检。Debian/Ubuntu 下按需通过 apt 安装系统包，可能需要 sudo。优先复用已有工具，按需安装运行目录内的 Node 22、npm、Chrome、虚拟环境和 HyperFrames。Python 版本不匹配时尝试通过 uv 获取 Python 3.13。Go 构建需要 1.25 或支持自动下载该工具链的版本。首次安装会下载依赖。run 命令输出一段 OpenCode V2 JSON，合并到本地配置，保留其他服务器。配置文件单独保存，同一 AF_PORTRAIT_HOME 下的新配置共用私有 workspace。不同用户或授权范围必须使用独立目录。已有配置继续使用原 root。原稿与模板配置独立可选。模板尚未冻结时需要候选 profile.json 和同目录的同名 SQLite 才能预览。兼容旧顺序 SOURCE REFERENCE PROFILE SCRIPT。原稿须为非空 UTF-8 文本，绑定后 video_start 只需指定 upload_id 为 clip。
+推荐一次配置，后续直接在 OpenCode 提供路径。只授权专用素材目录，其下所有子目录的受支持视频与 TXT 都可以作为输入。目录列表在本地配置，模型不能添加目录。
+
+```bash
+bash tools/video/setup-portrait.sh --install-mcp
+bash tools/video/run-portrait-mcp.sh --allow-dir "/mnt/e/video/input" --allow-dir "/mnt/e/video/templates"
+```
+
+将输出合入 OpenCode 一次。换片直接调用 video_start，使用 MCP 进程所在环境的绝对路径，原稿可省略。沿用 video_next、video_submit 和 video_result。修改授权目录时重新生成配置。
+
+```json
+{"narration_path":"/mnt/e/video/input/take.mp4","reference_path":"/mnt/e/video/templates/example.mp4","script_path":"/mnt/e/video/input/draft.txt","duration_seconds":60}
+```
+
+以下为兼容旧 ID 模式的固定输入配置。先在 WSL 项目根目录执行 `bash tools/video/setup-portrait.sh --install-mcp` 安装环境。首次安装、依赖或 Go 源码变化时运行。日常换片只执行下方 run 命令，不安装、不编译。旧 setup-portrait-mcp.sh 无参数时安装，有视频参数时只登记输入。旧版环境需要先安装一次以生成 runtime.json。登记完成后由 OpenCode 调用 video_start。Linux/WSL 两个安装入口共用预检。Debian/Ubuntu 下按需通过 apt 安装系统包，可能需要 sudo。优先复用已有工具，按需安装运行目录内的 Node 22、npm、Chrome、虚拟环境和 HyperFrames。Python 版本不匹配时尝试通过 uv 获取 Python 3.13。Go 构建需要 1.25 或支持自动下载该工具链的版本。首次安装会下载依赖。run 命令输出一段 OpenCode V2 JSON，合并到本地配置，保留其他服务器。配置文件单独保存，同一 AF_PORTRAIT_HOME 下的新配置共用私有 workspace。不同用户或授权范围必须使用独立目录。已有配置继续使用原 root。原稿与模板配置独立可选。模板尚未冻结时需要候选 profile.json 和同目录的同名 SQLite 才能预览。兼容旧顺序 SOURCE REFERENCE PROFILE SCRIPT。原稿须为非空 UTF-8 文本，绑定后 video_start 只需指定 upload_id 为 clip。
 
 ```bash
 bash tools/video/run-portrait-mcp.sh "$SOURCE" "$REFERENCE"

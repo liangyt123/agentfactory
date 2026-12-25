@@ -14,7 +14,7 @@ import time
 import threading
 
 from portrait_lock import exclusive
-from portrait_cache import Cache, job_key, products, intact
+from portrait_cache import checksum, Cache, job_key, products, intact
 from video_functions import obj
 
 S = dict(type="string", minLength=1)
@@ -243,11 +243,41 @@ def launch(root,python):
     threading.Thread(target=proc.wait,daemon=True).start()
 
 
+def input_file(value, roots, suffixes):
+    path=Path(value)
+    if not path.is_absolute():
+        raise ValueError("absolute input path required")
+    path=path.resolve(strict=True)
+    if (not any(path.is_relative_to(root) for root in roots)
+            or path.suffix.lower() not in suffixes or not path.is_file()):
+        raise ValueError("unapproved input")
+    return path
+
+
+def path_spec():
+    schema=obj(narration_path=S,reference_path=S,script_path=S,
+               duration_seconds=START["properties"]["duration_seconds"],force_new={"type":"boolean"})
+    schema["required"]=["narration_path","reference_path"]
+    desc=("Start or reuse a video job with user-supplied absolute local paths in configured directories. "
+          "narration_path is the original video, reference_path the template video, script_path optional "
+          "UTF-8 .txt manuscript. Poll video_next with job_id. Only force_new on explicit request.")
+    return dict(SPEC,video_start=(desc,schema))
+
+
 class PortraitHost:
     spec=SPEC
 
     def __init__(self,config):
         self.config=config
+        self.input_roots=()
+        if "input_roots" in config:
+            roots=config["input_roots"]
+            if not isinstance(roots,list) or not roots:
+                raise ValueError("missing allowed directories")
+            self.input_roots=tuple(Path(r).resolve(strict=True) for r in roots)
+            if any(not r.is_dir() or r==r.parent for r in self.input_roots):
+                raise ValueError("invalid allowed directory")
+            self.spec=path_spec()
         self.root=Path(config["root"]).resolve()/"portrait-jobs"
         self.root.mkdir(mode=0o700,parents=True,exist_ok=True)
         if self.root.is_symlink() or (os.name!="nt" and self.root.stat().st_mode & 0o077):
@@ -258,28 +288,41 @@ class PortraitHost:
 
     def start(self,args):
         c=self.config
-        uid=args["upload_id"]
-        template=args.get("template_id",c.get("default_template"))
         cfg=dict(c.get("portrait",{}))
-        if template is not None:
-            cfg.update(c["templates"][template])
-        if not cfg.get("voice_only") and not cfg.get("reference"):
-            raise ValueError("missing registered template")
-        for k in ("reference","profile","portrait_db"):
-            if cfg.get(k):
-                cfg[k]=str(Path(cfg[k]).resolve(strict=True))
-        cfg["narration"]=str(Path(c["uploads"][uid]).resolve(strict=True))
+        if self.input_roots:
+            videos={".mp4",".mov",".mkv",".webm",".m4v"}
+            source=input_file(args["narration_path"],self.input_roots,videos)
+            reference=input_file(args["reference_path"],self.input_roots,videos)
+            cfg.update(narration=str(source),reference=str(reference),reference_sha256=checksum(reference))
+            if "script_path" in args:
+                script=input_file(args["script_path"],self.input_roots,{".txt"})
+                if script.stat().st_size>4*1024*1024:
+                    raise ValueError("oversized manuscript")
+                cfg["manuscript"]=script.read_text(encoding="utf-8-sig")
+                if not cfg["manuscript"].strip():
+                    raise ValueError("empty manuscript")
+        else:
+            uid=args["upload_id"]
+            template=args.get("template_id",c.get("default_template"))
+            if template is not None:
+                cfg.update(c["templates"][template])
+            if not cfg.get("voice_only") and not cfg.get("reference"):
+                raise ValueError("missing registered template")
+            for k in ("reference","profile","portrait_db"):
+                if cfg.get(k):
+                    cfg[k]=str(Path(cfg[k]).resolve(strict=True))
+            cfg["narration"]=str(Path(c["uploads"][uid]).resolve(strict=True))
+            paired=c.get("paired_scripts",{}).get(uid)
+            script=args.get("script_id",paired)
+            if paired and script!=paired:
+                raise ValueError("paired manuscript required")
+            if script is not None:
+                cfg["manuscript"]=Path(c["scripts"][script]).read_text(encoding="utf8")
         if "duration_seconds" in args:
             seconds=args["duration_seconds"]
             if type(seconds)!=int or not 1<=seconds<=1800:
                 raise ValueError("invalid duration")
             cfg["target_frames"]=seconds*30
-        paired=c.get("paired_scripts",{}).get(uid)
-        script=args.get("script_id",paired)
-        if paired and script!=paired:
-            raise ValueError("paired manuscript required")
-        if script is not None:
-            cfg["manuscript"]=Path(c["scripts"][script]).read_text(encoding="utf8")
         if any(cfg.get(k) for k in ("review_stdio","screen_command","template_command","roughcut_dir","destination")):
             raise ValueError("incompatible MCP configuration")
         force=args.get("force_new",False)
@@ -335,7 +378,7 @@ class PortraitHost:
 
     def call(self,name,args):
         try:
-            schema=SPEC[name][1]
+            schema=self.spec[name][1]
             if not isinstance(args,dict) or set(args)-schema["properties"].keys() or not set(schema["required"])<=args.keys():
                 raise ValueError("invalid arguments")
             for key,val in args.items():
