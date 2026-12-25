@@ -87,6 +87,31 @@ A host must enforce its own deadline for in-process callbacks.
 
 ## 直接从竖屏母版学习
 
+### 宿主能力与窗口证据
+
+`media_tool` 是私有受信配置，仅对 `template_window_review` 生效。缺省沿用现有宿主。
+`{"kind":"measure"}` 在相同母版、帧区间和解码器下缓存 FFV1/PCM，检查帧数、
+声道下混后的样本数及摘要，并停在待审。`python tools/video/portrait_media.py REQUEST PRIVATE
+--view visual|audio|av` 分别提供连续片段定位、混音曲线或完整证据。视觉和音频的
+统计都不能代替声画理解。窗口使用绝对帧；音频 48 kHz，30 fps，每帧 1600 样本。
+
+受信适配器示例：`{"kind":"local","model":"替换为部署标识","reviewer":{"command":["/绝对路径/模型桥"],"timeout":1800}}`。
+外部桥改用 `kind=external` 且必须有明确的 `allow_private_media=true`。只传当前片段路径，
+不传原片路径。沿用 CommandReviewer 的单请求独立进程、能力探测和 id 校验；桥须
+实际消费完整音画并绑定 model、nonce、reference_sha256、playback 和 result。
+保留同一 private 目录恢复。切换模型时，已验证的领域回执仍按原学习协议复用。
+
+| 生产节点 | 所需证据及适配器 |
+|---|---|
+| 窗口边界、转场、密集插帧 | `media_tool` 或原宿主，逐帧和连续声音；拆分请求走原宿主 |
+| 分段视觉、运动、风格、音画及四专项 | `template_command` 或会话宿主，按原片时间复核 |
+| 分层、规则归纳、覆盖和独立核验 | 原宿主，需全片与分层时钟；新上下文独立验证 |
+| 口播对齐、接缝、重音、导演、重排 | `screen_command` 或会话宿主，原声及剪后时钟 |
+| 选材、预审、修订 | `asset_command`、`screen_command` 或会话宿主，核实动作与实际素材 |
+| 五轮终审 | `model_review` 或受信会话，连续 AV、独立上下文、媒体摘要与完整时间线 |
+
+不得将前一节点的播放或批准记录代入后一节点。没有连续视听能力时返回 blocked。
+
 在 Linux 上准备带音轨的竖屏口播母版、FFmpeg 及 requirements-director.txt 中的 Python 依赖。仅学习时配置文件可以只含以下内容。
 
 ```json

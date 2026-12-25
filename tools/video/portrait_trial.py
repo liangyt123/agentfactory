@@ -223,13 +223,16 @@ def submit_screen(cfg, candidate, answer):
 
 def prepare_template(cfg, screen_host=None):
     from portrait_learning import ensure
+    from model_review import CommandReviewer
     host = screen_host or current_review_host()
     if cfg.get("template_command"):
         host = None
     elif not host and cfg.get("screen_command"):
-        from model_review import CommandReviewer
         host = CommandReviewer(**cfg["screen_command"]).request
-    return ensure(cfg,host)
+    from portrait_media import route
+    if cfg.get("media_tool") and cfg.get("template_command"):
+        host = CommandReviewer(**cfg["template_command"]).request
+    return ensure(cfg,route(cfg,host))
 
 
 def produce(cfg, resume=None, *, screen_host=None):
