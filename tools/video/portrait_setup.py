@@ -60,7 +60,15 @@ def browser_bin():
             return shutil.which(name)
 
 
+def skip_optional(runtime):
+    return ((runtime/".skillopt-unavailable").is_file()
+            and (ENV.get("AF_SKILLOPT_MODE") or "auto") == "auto"
+            and not any(ENV.get(k) for k in ("AF_SKILLOPT_PYTHON", "AF_SKILLOPT_SOURCE", "AF_GITHUB_CLI")))
+
+
 def needs_gh(runtime):
+    if skip_optional(runtime):
+        return False
     if ENV.get("AF_SKILLOPT_MODE") == "off" or any(ENV.get(k) for k in
             ("AF_SKILLOPT_PYTHON", "AF_SKILLOPT_SOURCE", "AF_GITHUB_CLI")):
         return False
@@ -142,12 +150,64 @@ def provision_python(runtime):
     return False
 
 
+def verified_env(interpreter, requirements):
+    # pip check alone does not detect a completely missing top-level package.
+    check = """
+import sys
+from importlib.metadata import version
+from pathlib import Path
+for line in Path(sys.argv[1]).read_text().splitlines():
+    line = line.split('#', 1)[0].strip()
+    if line:
+        name, pin = line.split('==')
+        if version(name) != pin:
+            sys.exit(1)
+"""
+    return (interpreter.is_file() and
+            run(interpreter, "-I", "-c", check, requirements, capture=True) is not None and
+            run(interpreter, "-I", "-m", "pip", "check", capture=True) is not None)
+
+
 def environment(folder, requirements):
     interpreter = folder/"bin/python"
+    requirements = BASE/requirements
+    if verified_env(interpreter, requirements):
+        log("Reusing", folder)
+        return True
     if not run("python3", "-m", "venv", "--upgrade" if interpreter.exists() else "--copies", folder):
         return False
-    return (run(interpreter, "-m", "pip", "install", "-r", BASE/requirements)
+    return (run(interpreter, "-m", "pip", "install", "-r", requirements)
             and run(interpreter, "-m", "pip", "check"))
+
+
+def animation_ready(folder):
+    marker = folder/"node_modules/.portrait-lock"
+    digest = hashlib.sha256()
+    for name in ("package.json", "package-lock.json"):
+        digest.update((folder/name).read_bytes())
+    pin = digest.hexdigest()
+    def test():
+        return run("node", "--test", *sorted(folder.glob("*.test.cjs")), cwd=folder)
+    if (marker.is_file() and marker.read_bytes() == pin.encode()
+            and run("npm", "ls", "--offline", "--depth=0", cwd=folder, capture=True) is not None
+            and test()):
+        log("Reusing animation dependencies")
+        return True
+    if not run("npm", "ci", "--prefix", folder, "--ignore-scripts", "--no-audit", "--no-fund") or not test():
+        return False
+    if marker.parent.is_dir():
+        marker.write_bytes(pin.encode())
+    return True
+
+
+def hyperframes_ready(runtime):
+    binary = runtime/"node_modules/.bin/hyperframes"
+    if binary.is_file() and run(binary, "--version", capture=True) == "0.10.30":
+        log("Reusing HyperFrames")
+        return True
+    return (run("npm", "install", "--prefix", runtime, "--no-audit", "--no-fund",
+                "--save-exact", "hyperframes@0.10.30")
+            and run(binary, "--version", capture=True) == "0.10.30")
 
 
 def chrome(runtime):
@@ -171,10 +231,17 @@ def skillopt(runtime, errors, warnings):
     if mode not in ("required", "auto"):
         errors.append("AF_SKILLOPT_MODE must be auto, required or off")
         return "unavailable"
+    marker = runtime/".skillopt-unavailable"
+    if skip_optional(runtime):
+        warnings.append("SkillOpt previously unavailable. Retry with AF_SKILLOPT_MODE=required.")
+        return "unavailable"
     worker = run("bash", BASE/"setup-skillopt.sh", runtime, capture=True, diagnostics=True)
     if worker:
+        marker.unlink(missing_ok=True)
         return worker
     fatal = mode == "required" or ENV.get("AF_SKILLOPT_SOURCE") or ENV.get("AF_SKILLOPT_PYTHON")
+    if not fatal:
+        marker.touch()
     (errors if fatal else warnings).append(
         "SkillOpt: check gh auth status / gh auth login and Actions read access, "
         "or set AF_SKILLOPT_SOURCE / AF_SKILLOPT_PYTHON")
@@ -255,13 +322,9 @@ def install(runtime, private, files, *, profile=None, script=None):
             if not environment(private/"mcp-env", "requirements-mcp.txt"):
                 errors.append("MCP environment: check pip installation log")
     if js:
-        animation = BASE/"animation"
-        if not (run("npm", "ci", "--prefix", animation, "--ignore-scripts", "--no-audit", "--no-fund")
-                and run("node", "--test", *sorted(animation.glob("*.test.cjs")), cwd=animation)):
+        if not animation_ready(BASE/"animation"):
             errors.append("Animation dependency install or Node tests failed")
-        if not (run("npm", "install", "--prefix", runtime, "--no-audit", "--no-fund",
-                    "--save-exact", "hyperframes@0.10.30")
-                and run(node_bin/"hyperframes", "--version", capture=True) == "0.10.30"):
+        if not hyperframes_ready(runtime):
             errors.append("HyperFrames 0.10.30 installation or version check failed")
     worker = skillopt(runtime, errors, warnings) if ready else "unavailable"
     for warning in warnings:

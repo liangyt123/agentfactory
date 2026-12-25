@@ -65,6 +65,8 @@ bash tools/video/setup-portrait-mcp.sh "$SOURCE" "$REFERENCE" --script "$SCRIPT"
 bash tools/video/setup-portrait-mcp.sh "$SOURCE" "$REFERENCE" --profile "$PROFILE" --script "$SCRIPT"
 ```
 
+重复初始化先在本地核对 Python 依赖版本、动画锁文件和 HyperFrames。旧安装没有动画校验标记时会重装一次。SkillOpt 自动安装失败后会记录状态，完成 GitHub 授权后用 AF_SKILLOPT_MODE=required 重试。转写请求提示宿主优先离线复用，下载模型须先取得用户同意。
+
 日志写入 stderr，成功时 stdout 只输出配置。默认 SkillOpt 下载失败时汇总警告，设 AF_SKILLOPT_MODE=required 或指定源码、解释器后失败会阻止发布配置。GitHub 授权需要本人执行 gh auth login。处理汇总错误后重跑原命令，已有启动器不会跳过检查。
 
 手动配置示例。MCP 进程安装 requirements-mcp.txt，worker_python 指向安装了 requirements-director.txt 的 Python。每个受信用户使用独立 root 和本地配置，禁止对外公开。模板可设置 reference_sha256 绑定原始文件。

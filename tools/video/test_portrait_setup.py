@@ -80,7 +80,8 @@ class Setup(unittest.TestCase):
     @patch("portrait_setup.chrome", return_value="/chrome")
     @patch("portrait_setup.node_ok", side_effect=[False, True])
     @patch("portrait_setup.run")
-    def test_existing_runtime_rechecked(self, execute, *_):
+    @patch("portrait_setup.animation_ready", return_value=True)
+    def test_existing_runtime_rechecked(self, animation, execute, *_):
         def fake(*cmd, **kw):
             if "--version" in cmd:
                 return "0.10.30"
@@ -133,3 +134,37 @@ class Setup(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     setup.main()
                 install.assert_not_called()
+
+    @patch("portrait_setup.run")
+    def test_warm_dependencies_and_invalidation(self, execute):
+        modules = self.root/"node_modules"
+        (modules/".bin").mkdir(parents=True)
+        (modules/".bin/hyperframes").touch()
+        for name in ("package.json", "package-lock.json"):
+            (self.root/name).write_text("{}")
+        (self.root/"bin").mkdir()
+        (self.root/"bin/python").touch()
+        def fake(*args, **kw):
+            if "--version" in args:
+                return "0.10.30"
+            return "" if kw.get("capture") else True
+        execute.side_effect = fake
+        self.assertTrue(setup.animation_ready(self.root))
+        execute.reset_mock()
+        self.assertTrue(setup.animation_ready(self.root))
+        self.assertTrue(setup.environment(self.root, "requirements-mcp.txt"))
+        self.assertTrue(setup.hyperframes_ready(self.root))
+        self.assertFalse(any("ci" in c.args or "install" in c.args for c in execute.call_args_list))
+        (self.root/"package-lock.json").write_text("changed")
+        self.assertTrue(setup.animation_ready(self.root))
+        self.assertEqual(sum("ci" in c.args for c in execute.call_args_list), 1)
+
+    @patch("portrait_setup.run", return_value=None)
+    def test_optional_failure_retry(self, execute):
+        for _ in range(2):
+            self.assertEqual(setup.skillopt(self.root, [], []), "unavailable")
+        self.assertEqual(execute.call_count, 1)
+        setup.ENV["AF_SKILLOPT_MODE"] = "required"
+        execute.return_value = "/worker"
+        self.assertEqual(setup.skillopt(self.root, [], []), "/worker")
+        self.assertFalse((self.root/".skillopt-unavailable").exists())

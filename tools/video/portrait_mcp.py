@@ -135,6 +135,10 @@ def worker(root):
                 raise HostDisconnected("independent template reviewer required")
             return CommandReviewer(**cfg["independent_template_review"]).request(request)
         item=describe(request,root,cfg,media)
+        if purpose=="narration_transcribe":
+            item["model_policy"]=("Reuse verified local ASR results or installed models offline. "
+                                  "Do not download model weights without explicit user approval. "
+                                  "If unavailable, report blocked. Never invent timestamps.")
         item["answer_format"]=("direct screen fields, including findings" if purpose=="video_precheck"
                                else "result containing the requested JSON value, or blocked with a reason")
         with transaction(root) as state:
