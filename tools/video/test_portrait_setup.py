@@ -248,3 +248,40 @@ class Setup(unittest.TestCase):
                         dict(reference_path="relative.mp4"), dict(upload_id="clip")):
             self.assertIn("error",call_host(host,"video_start",dict(args,**invalid)))
         self.assertEqual(launch.call_count,2)
+
+    @patch("portrait_setup.browser_bin", return_value=None)
+    @patch("portrait_setup.shutil.which", return_value="/bin/npm")
+    @patch("portrait_setup.run")
+    def test_recover_partial_chrome_and_reuse(self, execute, *_):
+        build = Path("chrome/linux-159.0.8154.112/chrome-linux64")
+        partial = self.root/"browsers"/build
+        partial.mkdir(parents=True)
+        (partial/"partial").touch()
+        def fake(*args, **kwargs):
+            if args[0] == "npm":
+                dest = Path(args[-1])/build
+                self.assertFalse(dest.exists())
+                dest.mkdir(parents=True)
+                (dest/"chrome").write_bytes(b"complete")
+                (dest/"resources.pak").touch()
+                return True
+            return "Chrome 159" if Path(args[0]).read_bytes() == b"complete" else None
+        execute.side_effect = fake
+        browser = Path(setup.chrome(self.root))
+        self.assertTrue((partial/"partial").exists())
+        self.assertTrue((browser.parent/"resources.pak").exists())
+        self.assertEqual(setup.chrome(self.root), str(browser))
+        self.assertEqual(sum(c.args[0]=="npm" for c in execute.call_args_list), 1)
+
+    @patch("portrait_setup.browser_bin", return_value=None)
+    @patch("portrait_setup.shutil.which", return_value="/bin/npm")
+    @patch("portrait_setup.run")
+    def test_failed_chrome_not_published(self, execute, *_):
+        def interrupted(*args, **kwargs):
+            partial = Path(args[-1])/"chrome/linux-159/chrome-linux64"
+            partial.mkdir(parents=True)
+            (partial/"chrome").touch()
+            return None
+        execute.side_effect = interrupted
+        self.assertIsNone(setup.chrome(self.root))
+        self.assertFalse(list((self.root/"browsers").rglob("chrome-linux64")))

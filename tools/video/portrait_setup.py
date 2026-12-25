@@ -210,18 +210,42 @@ def hyperframes_ready(runtime):
             and run(binary, "--version", capture=True) == "0.10.30")
 
 
+def checked_chrome(cache):
+    for binary in sorted(cache.glob("chrome/*/chrome-linux*/chrome"), reverse=True):
+        if binary.is_file() and run(binary, "--version", capture=True):
+            return binary
+
+
 def chrome(runtime):
     browser = browser_bin()
-    cache = runtime/"browsers"
-    if not browser:
-        found = sorted(cache.glob("chrome/*/chrome-linux*/chrome"))
-        if not found and shutil.which("npm"):
-            run("npm", "exec", "--yes", "--package=@puppeteer/browsers@2",
-                "--", "browsers", "install", "chrome@stable", "--path", cache)
-            found = sorted(cache.glob("chrome/*/chrome-linux*/chrome"))
-        browser = str(found[-1]) if found else None
     if browser and run(browser, "--version", capture=True):
         return browser
+    if ENV.get("HYPERFRAMES_BROWSER_PATH"):
+        log("Invalid HYPERFRAMES_BROWSER_PATH:", browser)
+        return None
+    cache = runtime/"browsers"
+    existing = checked_chrome(cache)
+    if existing:
+        return str(existing)
+    if not shutil.which("npm"):
+        return None
+    # Puppeteer refuses an existing build directory without its executable.
+    # Install privately and publish the entire validated build by atomic rename.
+    builds = cache/"chrome"
+    builds.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache, prefix=".install-") as tmp:
+        stage = Path(tmp)
+        if not run("npm", "exec", "--yes", "--package=@puppeteer/browsers@2",
+                   "--", "browsers", "install", "chrome@stable", "--path", stage):
+            return None
+        binary = checked_chrome(stage)
+        if not binary:
+            log("Chrome download incomplete or not runnable. Check Linux shared libraries.")
+            return None
+        build = binary.parents[1]
+        destination = builds/(build.name + "-" + secrets.token_hex(6))
+        build.rename(destination)
+        return str(destination/binary.relative_to(build))
 
 
 def skillopt(runtime, errors, warnings):
