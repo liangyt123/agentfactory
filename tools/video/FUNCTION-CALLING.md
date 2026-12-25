@@ -53,6 +53,56 @@ python3 video_functions.py --config config.json
 
 会话内任务索引和读图进度保存在内存中。中途退出不能靠重新启动适配器恢复。每轮审片应在生产端给出的 deadline 前提交。已有直接命令行模式仍可使用。此接口的工具格式和本地进程经过测试，具体产品能否注册自定义工具取决于其宿主。
 
+## OpenCode 本地 MCP
+
+仓库提供 `video_mcp.py`，通过官方 Python MCP SDK 的 stdio transport 暴露同一 `VideoFunctions` 工具集。它不启动端口、不创建第二套生产调度器，也不绕过已有的稿件、画面审核、连续视听或导出门禁。每个 MCP 进程持有一个 host 实例；退出后内存中的任务索引和读图进度不会自动恢复，候选恢复仍须使用受信配置中的 `start` 和 `resume`。
+
+官方 MCP SDK 要求 Python 3.11+；视频运行环境可继续使用现有解释器。为 MCP 单独创建环境并安装固定依赖：
+
+```bash
+python3.11 -m venv /absolute/path/to/video-mcp-venv
+/absolute/path/to/video-mcp-venv/bin/python -m pip install -r /absolute/path/to/agentfactory/tools/video/requirements-mcp.txt
+```
+
+在宿主私有位置创建配置文件，限制文件权限；不要把该配置提交到仓库。路径、上传 ID、模板/稿件映射、母版摘要和审片者均由可信宿主绑定，不能让模型填写：
+
+```json
+{
+  "binary": "/absolute/path/to/agent",
+  "root": "/private/video/jobs",
+  "uploads": {"clip": "/private/video/authorized-input.mp4"},
+  "reviewer": "trusted-host",
+  "templates": {},
+  "scripts": {},
+  "default_reference": {}
+}
+```
+
+将下面的服务器放入 OpenCode V2 配置的 `mcp.servers`。替换绝对路径；每个 OpenCode 目录各自启动一个本地进程。`codemode: false` 让 OpenCode 直接接收视频工具及其图片证据内容：
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "agentfactory-video": {
+        "type": "local",
+        "command": [
+          "/absolute/path/to/video-mcp-venv/bin/python",
+          "/absolute/path/to/agentfactory/tools/video/video_mcp.py",
+          "--config",
+          "/private/video/mcp-config.json"
+        ],
+        "cwd": "/absolute/path/to/agentfactory",
+        "codemode": false
+      }
+    }
+  }
+}
+```
+
+检查连接可用 `opencode mcp list`。`video_evidence` 返回 MCP image 内容和对应摘要；不再要求宿主把 data URL 转成视觉消息。图像工具调用只证明服务返回了图像，不证明模型实际查看、连续播放或接受了视频。依旧按原流程先审核 5 秒样片；在真实连续视听回执和正式交付门禁完成前，结果仍只是候选。
+
 ## 原口播、模板与配套文字稿
 
 video_start 必填 upload_id。未传 template_id 时使用已配置的默认模板，发行包默认兔子念经。指定模板需要宿主事先注册 templates 映射，值含 db、release、selector，分别对应冻结模板库、版本摘要和模板选择器。新模板还须在偏好库中有同版本响度校准。未知模板拒绝启动。
