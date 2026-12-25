@@ -2,6 +2,14 @@
 
 ## 单一生产入口
 
+导演为同一 topic 的多个字幕分别给出 query 时，`public_queries` 按 `by_cue`
+保留每条字幕的起始毫秒和公开词。镜头检索只使用相交字幕对应的已配置查询；
+`portrait_director.json` 的 `shot_topics` 提供补充的公开主题词和原字幕窗口。
+原句和时间范围用于本地摘要及宿主复核，不拼接到公网检索词。`motion_search`
+复用已有授权、来源、运动检查和选择回执；不同时间窗口不能沿用同一选择。
+标题排序只影响候选优先级。企业身份、业绩或协议不能由通用库存镜头证明。
+`motion_rejected` 表示宿主已拒选，`motion_next` 才表示等待审片。
+
 OpenCode、Codex 和命令行均调用 portrait_trial.py 或同模块的 produce。安装时在仓库根目录执行 bash tools/video/setup-portrait.sh，使用 go.mod 固定的 Go 版本和 StepHarbor 依赖。更新代码后重新运行安装脚本。安装器构建 cmd/portrait-dag 并在启动器中设置 AF_PORTRAIT_DAG 绝对路径。源码模式未指定该变量时会通过 go build -mod=readonly 构建。构建失败即停止。
 
 没有绑定原始词时钟时，宿主处理 narration_transcribe，返回按时间排序的 [开始毫秒,结束毫秒,原词,置信度,非递减语句编号] 数组。narration_align 收到原词、重说和停顿候选，核实后决定保留片段和纠错字幕。拼接复听后运行接缝检测，并把精剪重点候选和评分传给 portrait_direct。无法听辨时返回 blocked。仅检查口播用 --voice-only。

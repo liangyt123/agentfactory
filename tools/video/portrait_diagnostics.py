@@ -57,7 +57,7 @@ def motion_gaps(requests):
     """Keep query evidence distinct from a human rejection and a motion failure."""
     by_span=defaultdict(list)
     for r in requests:
-        if r.get("action") in ("motion_unavailable","motion_next"):
+        if r.get("action") in ("motion_unavailable","motion_next","motion_rejected"):
             by_span[r["start"],r["end"]].append(r)
     rows=[]
     for r in requests:
@@ -66,7 +66,9 @@ def motion_gaps(requests):
         attempts=[]
         for q in by_span[r["start"],r["end"]]:
             reasons=Counter()
-            if q.get("ticket"):
+            if q.get("action")=="motion_rejected":
+                reasons["host_rejected"]+=1
+            elif q.get("ticket"):
                 reasons["awaiting_host"]+=1
             for event in q.get("log",[]):
                 name=event[0]

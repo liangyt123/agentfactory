@@ -164,7 +164,8 @@ def controls(result,captions,profile):
                 query=row["query"]
                 if not re.fullmatch(r"[\w -]{2,60}",query) or query in text:
                     raise ValueError("use a public generic search phrase")
-                queries[tag]=dict(query=query)
+                spec=queries.setdefault(tag,dict(query=query,by_cue={}))
+                spec["by_cue"][k]=query
             if row.get("component"):
                 if row["component"] not in {"hang","flow","board","dashboard"}:
                     raise ValueError("unknown component")

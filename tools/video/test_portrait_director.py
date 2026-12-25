@@ -8,6 +8,32 @@ from portrait_director import (AXES,assess_asset,brief,choose_mix,curve_distance
 
 
 class Director(unittest.TestCase):
+    def test_rejected_ticket_is_not_pending(self):
+        from portrait_diagnostics import motion_gaps
+        rows=motion_gaps([dict(action="motion_rejected",start=0,end=1200,tag="chip",ticket="old"),
+                          dict(action="source_motion",start=0,end=1200,tags=["chip"])])
+        self.assertEqual(rows[0]["attempts"][0]["events"],{"host_rejected":1})
+
+    def test_private_speech_never_becomes_a_public_keyword(self):
+        from portrait_director import shot_topics,shot_query
+        from free_motion import terms
+        from portrait_input import controls
+        cues=[[0,900,"闪迪股价私有句"],[900,1800,"闪存私有句"]]
+        result=controls(dict(style=dict(accent="#EECC55"),cues={
+            "0":dict(topic="storage",layout="host",query="stock ticker"),
+            "900":dict(topic="storage",layout="host",query="flash chip")}),
+            cues,dict(layouts={"host":{}}))
+        spec=result["public_queries"]["storage"]
+        first,second=[shot_query(spec,[c],shot_topics([c]),[]) for c in cues]
+        self.assertEqual(first["query"],"stock ticker")
+        self.assertEqual(second["query"],"flash chip")
+        self.assertNotIn("stock ticker",terms(second))
+        self.assertNotIn("私有句",str(terms(first)))
+        self.assertNotEqual(first["scope"],second["scope"])
+        self.assertIsNone(shot_query(spec,[[2000,2900,"别的句子"]],[],[]))
+        self.assertNotEqual(shot_query(spec,cues,[],[],window=[0,900])["scope"],
+                            shot_query(spec,cues,[],[],window=[900,1800])["scope"])
+
     @patch("portrait_director.fingerprints",return_value=[0])
     def test_subject_detail_preserves_action_and_source_checks(self,_):
         item=dict(source="a",sha256="1")

@@ -133,7 +133,10 @@ def candidates(spec,ms,cache,commons,log):
             wc.extend(eligible(commons(dict(query=q),log)))
         # Rank before applying the download budget. Relevance never grants rights.
         tokens={s.casefold() for q in words for s in q.split() if len(s)>2}
-        wc.sort(key=lambda r:sum(t in r.get("title","").casefold() for t in tokens),reverse=True)
+        def rank(row):
+            title=row.get("title","").casefold().replace("_"," ")
+            return (words[0].casefold() in title,sum(t in title for t in tokens))
+        wc.sort(key=rank,reverse=True)
         pools=[wc]
         for job in jobs:
             found,events=job.result()

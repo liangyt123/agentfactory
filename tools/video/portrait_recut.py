@@ -157,7 +157,7 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
     if previous:
         chosen.update(h for s in previous for h in s.get("retired_assets", []))
         chosen.update(s["asset"]["sha256"] for s in previous if s.get("asset"))
-    from portrait_director import assess_asset,brief,audit
+    from portrait_director import assess_asset,brief,audit,shot_topics,shot_query
     history=[]
     rejected=[]
     catalog_index = {}
@@ -253,6 +253,7 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
         from portrait_motion import check_footage
         asset = None
         needs=brief(words,cfg)
+        topics_for_shot=shot_topics(words)
         def screened(item):
             if not item or item["sha256"] in chosen:
                 return None
@@ -277,6 +278,22 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
             tags=["repair-"+str(a)]
             motion=dict(motion,queries={tags[0]:dict(query=change["query"])})
         wanted = tags if not slot or slot["layout"] in FOOTAGE else []
+        if wanted and not (change and change.get("query")):
+            queries={}
+            for tag in wanted:
+                spec=motion.get("queries",{}).get(tag)
+                if spec is not None:
+                    if "query" not in spec:
+                        queries[tag]=spec
+                        continue
+                    matches=topics.get(tag,[])
+                    relevant=[t for t in topics_for_shot if any(
+                        l==t["start"] and any(term and term.casefold() in cue.casefold() for term in matches)
+                        for l,_,cue in words)]
+                    scoped=shot_query(spec,words,relevant,needs,window=[a,b])
+                    if scoped:
+                        queries[tag]=scoped
+            motion=dict(motion,queries=queries)
         for tag in wanted:
             for item in catalog_index.get(tag, []):
                 if item["sha256"] in chosen:
@@ -299,7 +316,7 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
                     library = MotionLibrary(db, cfg["owner"], motion,metadata=public_metadata)
                     request = library.next(tag,b-a)
                     if not request["candidates"]:
-                        pending.append(dict(action="motion_unavailable",tag=tag,start=a,end=b,
+                        pending.append(dict(action="motion_unavailable",tag=tag,start=a,end=b,query=spec.get("query"),
                             duration_ms=b-a,log=request["log"],outage=not any(
                                 type(row[-1]) is int for row in request["log"])))
                         continue
@@ -312,7 +329,8 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
                         callback=(CommandReviewer(**cfg["asset_command"]).request
                                   if cfg.get("asset_command") else cfg["_portrait_host"])
                         answer=callback(dict(purpose="motion_next",request=request,context=text,needs=needs,
-                            instruction="实际查看全部候选视频，返回 ticket、selected 候选ID或null、observations 每个ID的动作说明。"))
+                            shot_topics=topics_for_shot,window=[a,b],
+                            instruction="实际查看全部候选视频，按 window 和 shot_topics 核对主体、动作和出现时间。通用画面不能证明具体公司、股价或合同。返回 ticket、selected 候选ID或null、observations 每个ID的动作说明。"))
                         if answer.get("blocked"):
                             from model_review import HostDisconnected
                             raise HostDisconnected("motion_next")
@@ -322,7 +340,11 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
                     if not request["candidates"]:
                         missing.append(dict(action="source_motion",tag=tag,start=a,end=b,reason="no_licensed_candidates"))
                         continue
-                    asset = screened(library.resolve(tag,b-a))
+                    resolved=library.resolve(tag,b-a)
+                    if not resolved:
+                        pending.append(dict(action="motion_rejected",tag=tag,start=a,end=b,
+                                            ticket=request["ticket"],query=spec.get("query")))
+                    asset = screened(resolved)
             if asset and asset["sha256"] not in chosen:
                 break
             asset = None
@@ -331,7 +353,8 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
         if slot and slot["layout"] in FOOTAGE and not asset:
             missing.append(dict(action="source_motion",start=a,end=b,tags=tags,
                                 duration_ms=b-a,layout=slot["layout"],needs=needs,
-                                speech=[w[2] for w in words],plan_id=blueprint["id"]))
+                                speech=[w[2] for w in words],shot_topics=topics_for_shot,
+                                queries=motion.get("queries",{}),plan_id=blueprint["id"]))
             if not draft:
                 continue
             # Only a missing footage slot can be reassigned in a diagnostic.
@@ -385,6 +408,7 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
             history.append(asset["director_mark"])
             chosen.add(asset["sha256"])
         shots.append(dict(start=a, end=b, layout=layout, intent=role,
+                          shot_topics=topics_for_shot,
                           example=example(examples,layout,b-a), cues=words,
                           asset=asset, component=component if not asset else None, repairs=fixes))
         titles=[v for v in cfg.get("caption_titles",{}).values() if a<=v[0]<b]

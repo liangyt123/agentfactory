@@ -20,6 +20,34 @@ def brief(words,cfg):
     return classes(text,{**RULES["intents"],**cfg.get("visual_intents",{})})
 
 
+def shot_topics(words):
+    """Public discovery vocabulary only. A title match cannot verify an action."""
+    return [dict(start=a,end=b,topic=k,terms=terms)
+            for a,b,text in words for k,(triggers,terms) in RULES["shot_topics"].items()
+            if any(t in text for t in triggers)]
+
+
+def shot_query(spec,words,topics,needs,*,window=None):
+    from template_direction import digest
+    by_cue=spec.get("by_cue",{})
+    explicit=[by_cue[str(a)] for a,_,_ in words if str(a) in by_cue]
+    if by_cue and not explicit:
+        return None
+    if not topics and not explicit and not needs and not window:
+        return spec
+    # Only public terms leave the process. Keep the local review scoped to
+    # this speech window even when two shots have identical durations.
+    terms=[*explicit,*(r["terms"][0] for r in topics)]
+    if not by_cue:
+        terms.append(spec["query"])
+    terms.extend(t for r in topics for t in r["terms"][1:])
+    terms.extend(spec.get("aliases",[]))
+    terms=list(dict.fromkeys(terms))
+    result=dict(spec,query=terms[0],aliases=terms[1:6],scope=digest([window,words,needs,topics]))
+    result.pop("by_cue",None)
+    return result
+
+
 def fingerprints(item):
     raw=subprocess.check_output(["ffmpeg","-v","error","-threads","1","-i",item["path"],
         "-an","-vf","fps=2,scale=9:8,format=gray","-frames:v","12","-f","rawvideo","-"],timeout=30)

@@ -1,4 +1,15 @@
 {
+  "shot_topics": {
+    "stock_price": [["股价","单日暴涨"],["stock exchange trading screen","stock market ticker"]],
+    "margin": [["毛利率"],["financial results presentation","earnings report"]],
+    "foundry": [["中芯国际","晶圆"],["wafer fabrication","semiconductor cleanroom","silicon wafer"]],
+    "flash": [["闪存","闪迪"],["NAND flash","flash memory chip","solid state drive"]],
+    "compute": [["大模型","推理阶段"],["GPU cluster","supercomputer racks","AI accelerator"]],
+    "storage": [["数据储存","数据存储","储存行业","存储行业"],["storage array","storage servers"]],
+    "datacenter": [["数据中心"],["data center server racks","server room"]],
+    "capacity": [["扩产过剩","产能过剩"],["semiconductor production line","wafer fab automation"]],
+    "chip": [["芯片"],["integrated circuit","semiconductor die"]]
+  },
   "intents": {
     "scheduling": ["智能排产", "秒级排产", "自动匹配产能", "生产调度"],
     "hanging": ["吊挂系统", "吊挂线"],
