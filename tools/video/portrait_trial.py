@@ -9,10 +9,12 @@ from release_verified import checksum
 from trial_review import run_trial, review_session, current_review_host
 
 
-def render(cfg,work,previous=None,findings=(),*,base=None):
+def render(cfg,work,previous=None,findings=(),*,base=None,draft=None):
     if checksum(Path(cfg["reference"])) != cfg["reference_sha256"]:
         raise ValueError("changed reference")
     profile,_ = template(cfg)
+    if profile.get("candidate_only") and not draft:
+        raise ValueError("candidate template requires private draft rendering")
     w,h = profile["canvas"]
     if cfg.get("motion_source") or cfg.get("motion_windows"):
         raise ValueError("use original assets, not a previous render")
@@ -42,7 +44,7 @@ def render(cfg,work,previous=None,findings=(),*,base=None):
         audio_gaps.append(dict(action="aligned_music_mix",target=cfg.get("music_intent"),
                                reason="no_verified_alternate",base_sha256=inputs["audio"]))
     try:
-        direction = plan(cfg,end,previous["shots"] if previous else None,findings)
+        direction = plan(cfg,end,previous["shots"] if previous else None,findings,**({"draft":True} if draft else {}))
     except AssetGap as gap:
         raise AssetGap(gap.requests+audio_gaps,gap.coverage) from gap
     if audio_gaps:
@@ -65,7 +67,11 @@ def render(cfg,work,previous=None,findings=(),*,base=None):
     elif cfg.get("word_anchors"):
         from portrait_av import bind_anchors
         bind_anchors(direction["shots"],cfg["word_anchors"])
-    if not direction["coverage"]["ok"]:
+    if draft:
+        direction.update(draft=draft,release=False)
+        if not direction["coverage"]["ok"]:
+            direction["missing"].append(dict(action="coverage",metrics=direction["coverage"]))
+    elif not direction["coverage"]["ok"]:
         raise AssetGap([dict(start=s["start"],end=s["end"],intent=s["intent"],
                              cues=[c[2] for c in s["cues"]])
                         for s in direction["shots"] if not s.get("asset") and not s.get("component")],
@@ -89,7 +95,8 @@ def render(cfg,work,previous=None,findings=(),*,base=None):
     work = Path(work)
     work.mkdir(parents=True,exist_ok=True)
     root = Path(tempfile.mkdtemp(dir=work,prefix="render-"))
-    movie = root/"candidate.mp4"
+    movie = root/("diagnostic.preview.mp4" if draft and direction["missing"] else
+                  "draft.preview.mp4" if draft else "candidate.mp4")
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         tmpfile = Path(tmp)/"encode.mp4"
         audio = cfg["audio"]
@@ -235,14 +242,53 @@ def prepare_template(cfg, screen_host=None):
     return ensure(cfg,route(cfg,host))
 
 
+def preview(cfg,source,stopped):
+    from portrait_learning import draft_template
+    from portrait_input import cut_audio
+    if source.get("profile") and not Path(source["profile"]).is_file():
+        return dict(stopped,draft_blocker="missing candidate profile")
+    if not all(cfg.get(k) for k in ("host","cuts","captions","audio")) or cfg.get("narration"):
+        return dict(stopped,draft_blocker="aligned source, cuts, audio and captions required")
+    try:
+        identity=draft_template(cfg,source)
+    except (ValueError,FileNotFoundError) as exc:
+        return dict(stopped,draft_blocker=str(exc))
+    work=Path(cfg["profile"]).parent/"previews"
+    work.mkdir(exist_ok=True,mode=0o700)
+    if cfg.get("draft_sample") is True:
+        if len(cfg["cuts"])!=1 or cfg["cuts"][0][1]-cfg["cuts"][0][0]<150:
+            raise ValueError("sample requires five continuous seconds")
+        a=cfg["cuts"][0][0]
+        cfg["cuts"]=[[a,a+150]]
+        cfg["captions"]=[[l,min(r,5000),t] for l,r,t in cfg["captions"] if l<5000]
+        audio=Path(tempfile.mkdtemp(dir=work))/"sample.wav"
+        cut_audio(Path(cfg["host"]),cfg["cuts"],audio)
+        cfg["audio"]=str(audio)
+    try:
+        movie=render(cfg,work,draft=identity)
+    except AssetGap as exc:
+        return dict(stopped,draft_blocker="unresolved plan",requests=exc.requests)
+    scope=json.loads(movie.with_suffix(".scope.json").read_bytes())
+    if draft_template(cfg,source)!=identity:
+        raise ValueError("candidate changed while rendering")
+    missing=scope["portrait"]["missing"]
+    return dict(status="diagnostic_preview" if missing else "candidate_preview",
+                template_status=stopped["status"],reason=stopped["reason"],candidate=str(movie),
+                sha256=scope["sha256"],requests=missing,template_id=identity,release=False)
+
+
 def produce(cfg, resume=None, *, screen_host=None):
     from portrait_skillopt import RejectedPlan
     cfg = dict(cfg,direct_precheck=True)
     if cfg.get("narration") or cfg.get("learn_only"):
         Path(cfg["private"]).mkdir(mode=0o700,parents=True,exist_ok=True)
-    if not cfg.get("profile") or cfg.get("learn_only"):
+    draft=cfg.get("allow_draft_preview") is True and not resume and not cfg.get("learn_only")
+    if not cfg.get("profile") or cfg.get("learn_only") or draft:
+        source=dict(cfg)
         stopped=prepare_template(cfg,screen_host)
         if stopped:
+            if draft and stopped["status"]=="waiting_for_template_host":
+                return preview(cfg,source,stopped)
             return stopped
         if cfg.get("learn_only"):
             return dict(status="template_ready",profile=cfg["profile"],portrait_db=cfg["portrait_db"],
@@ -315,4 +361,5 @@ if __name__=="__main__":
         cfg["review_stdio"]=not cfg.get("model_review")
         result=produce(cfg,args.resume,screen_host=HostReviewer().request)
     print(json.dumps(result,ensure_ascii=False))
-    raise SystemExit(0 if result["status"] in ("reviewed_trial","pending_human_review","template_ready") else 2)
+    raise SystemExit(0 if result["status"] in ("reviewed_trial","pending_human_review","template_ready",
+                                              "candidate_preview","diagnostic_preview") else 2)

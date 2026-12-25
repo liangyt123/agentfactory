@@ -87,6 +87,27 @@ A host must enforce its own deadline for in-process callbacks.
 
 ## 直接从竖屏母版学习
 
+### 宿主离线时的私有试剪
+
+使用已对齐的 `host`、`audio`、`cuts`、`captions` 及同一 `reference`、`private`。
+`profile` 指向已有布局 JSON，`portrait_db` 缺省取同名 SQLite。设置
+`allow_draft_preview: true`，首次加 `draft_sample: true`，运行
+`python tools/video/portrait_trial.py CONFIG --pull`。先检查前 150 帧、音轨、
+字幕与布局，再移除 `draft_sample` 运行完整时钟。原始 `narration` 尚未对齐时阻断。
+`--learn-only`、已有试剪恢复、锁冲突、审核拒绝和损坏证据不触发降级。
+
+V6 学习仍优先执行。只有 `waiting_for_template_host` 可以使用旧布局的只读快照。
+检查母版摘要、画布、帧率、布局和连续时钟与扫描总长；旧采样无法补齐多轨观察。
+`lifecycle.sqlite` 记录 measured、candidate、reviewing、rejected、frozen 事件；
+`drafts/<摘要>/` 独立保存布局与规划。正式冻结须绑定 V6 learned_profile 与
+template_learning_verify。恢复审核时沿用同一 private 和母版，重新生成正式计划。
+
+`candidate_preview` 和 `diagnostic_preview` 仅返回私有路径，均为 `release=false`。
+授权检索复用 MotionLibrary、公开别名与排除表；无可用实拍时重新按可用布局排序，
+保留讲者或数字卡片，`requests` 和同名 `.scope.json` 保存原始缺口与实拍覆盖率。
+不得以诊断片补足实拍占比。两者均不能进入交付；正式文件仍要求原成片审核和人工批准。
+回归：`python -m unittest test_portrait_draft test_portrait_learning test_portrait test_trial_review`。
+
 ### 宿主能力与窗口证据
 
 `media_tool` 是私有受信配置，仅对 `template_window_review` 生效。缺省沿用现有宿主。

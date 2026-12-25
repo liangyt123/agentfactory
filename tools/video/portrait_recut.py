@@ -133,7 +133,7 @@ def rebalance_footage(shots, profile, examples):
                         reframed_from="full_scene", recheck="crop, inset and subject visibility")
 
 
-def plan(cfg, end, previous=None, findings=()):
+def plan(cfg, end, previous=None, findings=(), *, draft=False):
     profile, examples = template(cfg)
     layouts = profile["layouts"]
     target = max(1500, min(5000, int(layouts["host"]["median_ms"]*.65)))
@@ -332,7 +332,14 @@ def plan(cfg, end, previous=None, findings=()):
             missing.append(dict(action="source_motion",start=a,end=b,tags=tags,
                                 duration_ms=b-a,layout=slot["layout"],needs=needs,
                                 speech=[w[2] for w in words],plan_id=blueprint["id"]))
-            continue
+            if not draft:
+                continue
+            # Only a missing footage slot can be reassigned in a diagnostic.
+            available={"host"}
+            if number and len(words)<=3:
+                available.update({"paper","dark"})
+            tags=[]
+            component=None
         fallback = None
         if asset:
             if asset.get("license")=="CC BY 4.0" and not asset.get("credit"):
@@ -349,8 +356,10 @@ def plan(cfg, end, previous=None, findings=()):
             available = {"host"}
             fallback = dict(reason="replacement_exhausted", tags=tags)
         elif tags:
-            missing.append(dict(start=a, end=b, tags=tags))
-            if cfg.get("require_footage", True):
+            missing.append(dict(action="source_motion",start=a, end=b, tags=tags))
+            if draft:
+                available.intersection_update({"host","paper","dark"})
+            elif cfg.get("require_footage", True):
                 continue
         choices = available.intersection(examples)
         preferred=slot["layout"] if slot else cfg.get("preferred_layouts",{}).get(str(a))
@@ -405,7 +414,9 @@ def plan(cfg, end, previous=None, findings=()):
             missing.append(dict(action="budget_summary",plan_id=blueprint["id"],
                                 planned=blueprint["selected"],matched=sum(bool(s.get("asset")) for s in shots),
                                 unresolved=sum(r.get("action")=="source_motion" for r in missing)))
-        raise AssetGap(missing+rejected)
+        if not draft:
+            raise AssetGap(missing+rejected)
+        missing.extend(rejected)
     issues=[r for r in audit(shots,cfg) if r["reasons"]]
     if issues:
         raise AssetGap(issues)
@@ -414,7 +425,9 @@ def plan(cfg, end, previous=None, findings=()):
     if blueprint:
         actual=metric(shots,profile,end)
         if actual["issues"]:
-            raise AssetGap([dict(action="replan",metrics=actual)])
+            if not draft or not missing:
+                raise AssetGap([dict(action="replan",metrics=actual)])
+            missing.append(dict(action="replan",metrics=actual))
     return dict(shots=shots, layer_model=profile.get("layer_model"), visual_budget=blueprint, pin=profile["pin"], profile=digest(profile), missing=missing,
                 coverage=coverage(shots,profile))
 

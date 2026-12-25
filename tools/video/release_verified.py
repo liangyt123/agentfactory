@@ -47,7 +47,48 @@ def verify_batches(root, verdict, visual):
             raise ValueError("unbound visual verdict")
 
 
+def verify_frozen(root,pin,profile_digest):
+    import sqlite3
+    from contextlib import closing
+    from portrait_recut import template
+    from template_direction import digest
+    dbfile=root/"portrait.sqlite"
+    file=root/"portrait.json"
+    if not file.is_file() or not dbfile.is_file() or file.is_symlink() or dbfile.is_symlink():
+        raise ValueError("missing frozen template")
+    profile,_=template(dict(profile=str(file),portrait_db=str(dbfile),reference_sha256=pin))
+    verdict=profile.get("verification",{})
+    if digest(profile)!=profile_digest or verdict.get("ok") is not True:
+        raise ValueError("unverified portrait template")
+    with closing(sqlite3.connect(dbfile.as_uri()+"?mode=ro",uri=True)) as db:
+        bound=db.execute("select profile_digest from learned_profile where pin=?",(pin,)).fetchone()
+        records=db.execute("select result from decisions where purpose='template_learning_verify'").fetchall()
+        if bound!=(profile_digest,) or not any(json.loads(row[0])==verdict for row in records):
+            raise ValueError("missing independent template verification")
+
+
+def check_portrait(movie,result,formal):
+    scope=movie.parent/"scope.json"
+    if not scope.exists():
+        scope=movie.with_suffix(".scope.json")
+    if not scope.exists():
+        return
+    data=json.loads(scope.read_bytes())
+    plan=data.get("portrait")
+    if plan is None:
+        return
+    if "draft" in plan or plan.get("release") is False or data["sha256"]!=checksum(movie):
+        raise ValueError("draft portrait cannot be exported")
+    if formal:
+        from portrait_learning import learning_root
+        pin=plan["pin"]
+        if result.get("reference_sha256")!=pin or result.get("scope_sha256")!=checksum(scope):
+            raise ValueError("unbound portrait scope")
+        verify_frozen(learning_root(movie.resolve().parents[2],pin),pin,plan["profile"])
+
+
 def check_candidate(movie, result):
+    check_portrait(movie,result,True)
     root = movie.parent
 
     def read(name):
@@ -87,6 +128,7 @@ def check_release(movie, result):
 
 
 def check_audience(movie, result):
+    check_portrait(movie,result,False)
     from audience import AXES, validate, review_seams
     if checksum(movie) != result["sha256"]:
         raise ValueError("changed review media")

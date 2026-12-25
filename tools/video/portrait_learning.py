@@ -279,12 +279,94 @@ def run(db,root,cfg,host,ref,pin):
     tmp.replace(cfg["profile"])
 
 
+def learning_root(private,pin):
+    return Path(private).resolve()/"templates"/("v%d-"%VERSION+STAMP["sha256"][:16]+"-"+CHECK_SHA[:16]+"-"+pin)
+
+
+def lifecycle(root,state,identity,detail):
+    if state not in ("measured","candidate","reviewing","rejected","frozen"):
+        raise ValueError("invalid template state")
+    with closing(sqlite3.connect(root/"lifecycle.sqlite")) as db,db:
+        db.execute("create table if not exists history(identity,state,detail)")
+        last=db.execute("select state,detail from history where identity=? order by rowid desc limit 1",
+                        (identity,)).fetchone()
+        if last and last[0]=="rejected" and state!="rejected":
+            raise ValueError("rejected candidate")
+        if last and last[0]=="candidate" and state=="measured":
+            return
+        if last!=(state,detail):
+            db.execute("insert into history values(?,?,?)",(identity,state,detail))
+
+
+def draft_template(cfg,source):
+    """Snapshot measured layouts only. Never import old decisions into V6."""
+    pin=cfg["reference_sha256"]
+    root=learning_root(cfg["private"],pin)
+    if (root/"portrait.json").exists():
+        raise ValueError("template changed during draft selection")
+    with closing(sqlite3.connect((root/"portrait.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+        if db.execute("select 1 from rejections").fetchone():
+            lifecycle(root,"rejected",pin,"learning rejected")
+            raise ValueError("rejected template")
+        scan=db.execute("select detail from scans where pin=?",(pin,)).fetchone()
+        frames=len(json.loads(scan[0])["scores"])
+    if not source.get("profile"):
+        history=root/"lifecycle.sqlite"
+        with closing(sqlite3.connect(history.as_uri()+"?mode=ro",uri=True)) as db:
+            row=db.execute("select identity from history where state='candidate' and detail=? order by rowid desc limit 1",(pin,)).fetchone()
+        if not row:
+            raise ValueError("missing candidate profile")
+        source=dict(source,profile=str(root/"drafts"/row[0]/"profile.json"))
+        source.pop("portrait_db",None)
+    old=dict(source,reference_sha256=pin)
+    profile,examples=template(old)
+    path=Path(old.get("portrait_db") or Path(old["profile"]).with_suffix(".sqlite")).resolve()
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
+        rows=db.execute("select start_ms,end_ms,layout from segments where pin=? order by start_ms",(pin,)).fetchall()
+    end=0
+    for a,b,k in rows:
+        if (type(a)!=int or type(b)!=int or a!=end or b<=a or k not in KINDS
+                or k not in profile["layouts"] or not 0<profile["layouts"][k]["pct"]<=100
+                or not profile["layouts"][k]["median_ms"]>0):
+            raise ValueError("invalid candidate layout")
+        end=b
+    if ("host" not in examples or end!=round(frames*1000/30)
+            or any(k not in KINDS for k in profile["layouts"])):
+        raise ValueError("incomplete candidate clock")
+    durations=Counter()
+    for a,b,k in rows:
+        durations[k]+=b-a
+    if any(abs(v["pct"]-durations[k]*100/end)>.01 for k,v in profile["layouts"].items()):
+        raise ValueError("layout shares differ from measured segments")
+    snapshot={k:profile[k] for k in ("pin","canvas","fps","layouts","transitions","sampling") if k in profile}
+    snapshot["candidate_only"]=True
+    identity=digest([snapshot,rows])
+    folder=root/"drafts"/identity
+    folder.mkdir(parents=True,exist_ok=True,mode=0o700)
+    if source.get("profile") and profile.get("candidate_only") and Path(source["profile"]).parent!=folder:
+        raise ValueError("changed candidate identity")
+    lifecycle(root,"measured",identity,digest(rows))
+    file=folder/"profile.json"
+    if not file.exists():
+        with file.open("x") as out:
+            json.dump(snapshot,out)
+    with closing(sqlite3.connect(file.with_suffix(".sqlite"))) as db,db:
+        db.execute("create table if not exists segments(pin,start_ms primary key,end_ms,layout)")
+        db.executemany("insert or ignore into segments values(?,?,?,?)",[(pin,*r) for r in rows])
+        if db.execute("select start_ms,end_ms,layout from segments order by start_ms").fetchall()!=rows or json.loads(file.read_bytes())!=snapshot:
+            raise ValueError("changed candidate snapshot")
+    cfg.update(profile=str(file),portrait_db=str(file.with_suffix(".sqlite")))
+    template(cfg)
+    lifecycle(root,"candidate",identity,pin)
+    return identity
+
+
 def ensure(cfg,host=None):
     ref=Path(cfg["reference"]).resolve(strict=True)
     pin=checksum(ref)
     if cfg.get("reference_sha256",pin)!=pin:
         raise ValueError("reference changed")
-    root=Path(cfg["private"]).resolve()/"templates"/("v%d-"%VERSION+STAMP["sha256"][:16]+"-"+CHECK_SHA[:16]+"-"+pin)
+    root=learning_root(cfg["private"],pin)
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     cfg.update(reference_sha256=pin,profile=str(root/"portrait.json"),portrait_db=str(root/"portrait.sqlite"))
     if not host and cfg.get("template_command"):
@@ -295,6 +377,7 @@ def ensure(cfg,host=None):
         except BlockingIOError:
             return dict(status="template_learning_running",release=False)
         if not Path(cfg["profile"]).exists():
+            lifecycle(root,"reviewing","review:"+pin,"V6")
             with closing(sqlite3.connect(cfg["portrait_db"])) as db:
                 try:
                     stopped=run(db,root,cfg,host,ref,pin)
@@ -303,5 +386,10 @@ def ensure(cfg,host=None):
                 except HostDisconnected as exc:
                     return dict(status="waiting_for_template_host",reason=str(exc),release=False)
                 if stopped:
+                    if stopped["status"]=="template_needs_revision":
+                        lifecycle(root,"rejected",pin,"learning rejected")
                     return stopped
-        template(cfg)
+        profile,_=template(cfg)
+        from release_verified import verify_frozen
+        verify_frozen(root,pin,digest(profile))
+        lifecycle(root,"frozen",digest(profile),pin)

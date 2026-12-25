@@ -115,6 +115,13 @@ class Learning(TestCase):
         with self.assertRaisesRegex(ValueError,"stale learned"):
             produce(self.cfg)
 
+    def test_frozen_requires_independent_decision_on_resume(self):
+        ready=produce(self.cfg,screen_host=self.host)
+        with sqlite3.connect(ready["portrait_db"]) as db:
+            db.execute("delete from decisions where purpose='template_learning_verify'")
+        with self.assertRaisesRegex(ValueError,"independent template verification"):
+            produce(dict(self.cfg,allow_draft_preview=True))
+
     def test_tampered_tracks(self):
         ready=produce(self.cfg,screen_host=self.host)
         with sqlite3.connect(ready["portrait_db"]) as db:
