@@ -17,6 +17,7 @@ class Setup(unittest.TestCase):
         self.root = Path(tmp.name)
         env = patch.dict(setup.ENV, {"PATH": "/bin"}, clear=True)
         env.start()
+        setup.ENV.update(HOME=str(self.root), USERPROFILE=str(self.root))
         self.addCleanup(env.stop)
 
     @patch("portrait_setup.needs_gh", return_value=True)
@@ -94,3 +95,41 @@ class Setup(unittest.TestCase):
         self.assertIn("export AF_PORTRAIT_DAG", (self.root/"portrait").read_text())
         self.assertTrue(any("node@22" in call.args for call in execute.call_args_list))
         self.assertTrue(any("build" in call.args for call in execute.call_args_list))
+
+    def test_input_combinations(self):
+        video = self.root/"sample.mp4"
+        video.write_bytes(b"input")
+        draft = self.root/"原稿 1.txt"
+        draft.write_text("口播", encoding="utf8")
+        profile = self.root/"profile.json"
+        profile.write_text("{}")
+
+        def provision(runtime, private, files, **options):
+            setup.publish(self.root, self.root, files, {}, "/bin", **options)
+
+        for flags, has_script, has_profile in [
+            ([], False, False), (["--script", draft], True, False),
+            (["--profile", profile], False, True),
+            (["--script", draft, "--profile", profile], True, True),
+            ([profile, draft], True, True), ([profile, "--script", draft], True, True)
+        ]:
+            out = io.StringIO()
+            argv = list(map(str, ["setup", "--mcp", video, video, *flags]))
+            with self.subTest(flags=flags), patch("sys.argv", argv), patch.object(
+                    setup, "install", side_effect=provision), contextlib.redirect_stdout(out):
+                setup.main()
+                server = json.loads(out.getvalue())["mcp"]["servers"]["agentfactory-video"]
+                config = json.loads(Path(server["command"][-1]).read_text(encoding="utf8"))
+                self.assertEqual(config["templates"]["rabbit"].get("profile"),
+                                 str(profile.resolve()) if has_profile else None)
+                self.assertEqual(config.get("paired_scripts"), {"clip":"original"} if has_script else None)
+                if has_script:
+                    self.assertEqual(config["scripts"]["original"], str(draft.resolve()))
+
+    def test_duplicate_inputs(self):
+        for flags in (["p", "--profile", "q"], ["--script", "a", "--script", "b"]):
+            with patch("sys.argv", ["setup", "--mcp", "a", "b", *flags]), patch.object(
+                    setup, "install") as install, contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    setup.main()
+                install.assert_not_called()

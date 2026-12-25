@@ -197,11 +197,21 @@ def build_dag(runtime):
     return run(go, "build", "-mod=readonly", "-o", runtime/"portrait-dag", "./cmd/portrait-dag")
 
 
-def install(runtime, private, files):
+def install(runtime, private, files, *, profile=None, script=None):
     errors, warnings = [], []
-    for path in files:
+    for path in [*files, profile, script]:
+        if path is None:
+            continue
         if not path.is_file() or not os.access(path, os.R_OK):
             errors.append("Unreadable input: " + str(path))
+    if script:
+        try:
+            if not script.read_text(encoding="utf-8-sig").strip():
+                errors.append("Empty manuscript: " + str(script))
+        except UnicodeError:
+            errors.append("Manuscript must be UTF-8 text: " + str(script))
+        except OSError as exc:
+            errors.append(str(exc))
     if private:
         private.mkdir(mode=0o700, parents=True, exist_ok=True)
         if private.stat().st_mode & 0o077:
@@ -266,39 +276,40 @@ def install(runtime, private, files):
     settings = dict(AF_PORTRAIT_DAG=str(runtime/"portrait-dag"), AF_PORTRAIT_RUNTIME=str(runtime),
                     PORTRAIT_FONT=str(Path(font).resolve()), HYPERFRAMES_BROWSER_PATH=browser,
                     AF_SKILLOPT_PYTHON=worker)
-    publish(runtime, private, files, settings, os.pathsep.join(dict.fromkeys(paths)))
+    publish(runtime, private, files, settings, os.pathsep.join(dict.fromkeys(paths)),
+            profile=profile, script=script)
 
 
-def publish(runtime, private, files, settings, prefix):
+def publish(runtime, private, files, settings, prefix, *, profile=None, script=None):
     launcher = runtime/"portrait"
-    with tempfile.NamedTemporaryFile("w", dir=runtime, delete=False) as script:
-        print("#!/usr/bin/env bash", file=script)
+    with tempfile.NamedTemporaryFile("w", dir=runtime, delete=False) as launcher_file:
+        print("#!/usr/bin/env bash", file=launcher_file)
         for key, value in settings.items():
-            print("export " + key + "=" + shlex.quote(value), file=script)
-        print("export PATH=" + shlex.quote(prefix) + ':"$PATH"', file=script)
-        print('if [[ "${1:-}" = --check-skillopt ]]; then', file=script)
-        print('  [[ "$AF_SKILLOPT_PYTHON" = /* ]] || { echo "SkillOpt: $AF_SKILLOPT_PYTHON" >&2; exit 2; }', file=script)
-        print('  exec "$AF_SKILLOPT_PYTHON" -E -s', shlex.quote(str(BASE/"skillopt_runtime.py")), "check", file=script)
-        print("fi", file=script)
-        print("exec python", shlex.quote(str(BASE/"portrait_trial.py")), '"$@"', file=script)
-    os.chmod(script.name, 0o700)
-    os.replace(script.name, launcher)
+            print("export " + key + "=" + shlex.quote(value), file=launcher_file)
+        print("export PATH=" + shlex.quote(prefix) + ':"$PATH"', file=launcher_file)
+        print('if [[ "${1:-}" = --check-skillopt ]]; then', file=launcher_file)
+        print('  [[ "$AF_SKILLOPT_PYTHON" = /* ]] || { echo "SkillOpt: $AF_SKILLOPT_PYTHON" >&2; exit 2; }', file=launcher_file)
+        print('  exec "$AF_SKILLOPT_PYTHON" -E -s', shlex.quote(str(BASE/"skillopt_runtime.py")), "check", file=launcher_file)
+        print("fi", file=launcher_file)
+        print("exec python", shlex.quote(str(BASE/"portrait_trial.py")), '"$@"', file=launcher_file)
+    os.chmod(launcher_file.name, 0o700)
+    os.replace(launcher_file.name, launcher)
     if not private:
         print(launcher)
         return
-    source, reference, *optional = files
+    source, reference = files
     with reference.open("rb") as stream:
         pin = hashlib.sha256()
         for chunk in iter(lambda: stream.read(1024*1024), b""):
             pin.update(chunk)
     template = dict(reference=str(reference), reference_sha256=pin.hexdigest())
-    if optional:
-        template["profile"] = str(optional[0])
+    if profile:
+        template["profile"] = str(profile)
     config = dict(workflow="portrait", root=str(private/"workspace"), uploads=dict(clip=str(source)),
                   templates=dict(rabbit=template), default_template="rabbit", portrait=dict(allow_draft_preview=True),
                   worker_python=str(runtime/"venv/bin/python"))
-    if len(optional) == 2:
-        config.update(scripts=dict(original=str(optional[1])), paired_scripts=dict(clip="original"))
+    if script:
+        config.update(scripts=dict(original=str(script)), paired_scripts=dict(clip="original"))
     folder = private/secrets.token_hex(8)
     folder.mkdir(mode=0o700)
     path = folder/"host.json"
@@ -313,14 +324,25 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mcp", action="store_true")
     parser.add_argument("paths", nargs="*")
-    args = parser.parse_args()
+    parser.add_argument("--script", action="append", metavar="TEXT", help="UTF-8 manuscript for the narration")
+    parser.add_argument("--profile", action="append", metavar="JSON", help="existing template profile")
+    args = parser.parse_intermixed_args()
+    if not args.mcp and (args.script or args.profile):
+        parser.error("--script and --profile require setup-portrait-mcp.sh")
     home = Path.home()/".local/share/agentfactory"
     runtime = Path(ENV.get("AF_PORTRAIT_RUNTIME") or home/"portrait")
     if args.mcp:
         if not 2 <= len(args.paths) <= 4:
             parser.error("narration.mp4 reference.mp4 [profile.json] [script.txt]")
+        def optional(name, index):
+            values = args.paths[index:index+1] + (getattr(args, name) or [])
+            if len(values) > 1:
+                parser.error("duplicate --" + name)
+            return Path(values[0]).resolve() if values else None
+
         private = Path(ENV.get("AF_PORTRAIT_HOME") or home/"video-mcp")
-        return install(runtime.resolve(), private.resolve(), [Path(p).resolve() for p in args.paths])
+        return install(runtime.resolve(), private.resolve(), [Path(p).resolve() for p in args.paths[:2]],
+                       profile=optional("profile", 2), script=optional("script", 3))
     if len(args.paths) > 1:
         parser.error("expected [runtime]")
     return install(Path(args.paths[0] if args.paths else runtime).resolve(), None, [])
