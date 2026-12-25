@@ -52,6 +52,40 @@ def review_flags(captions, words):
     return flags
 
 
+def motion_gaps(requests):
+    """Keep query evidence distinct from a human rejection and a motion failure."""
+    by_span=defaultdict(list)
+    for r in requests:
+        if r.get("action") in ("motion_unavailable","motion_next"):
+            by_span[r["start"],r["end"]].append(r)
+    rows=[]
+    for r in requests:
+        if r.get("action")!="source_motion" or not {"start","end","tags"}<=r.keys():
+            continue
+        attempts=[]
+        for q in by_span[r["start"],r["end"]]:
+            reasons=Counter()
+            if q.get("ticket"):
+                reasons["awaiting_host"]+=1
+            for event in q.get("log",[]):
+                name=event[0]
+                if name in ("search","categorymembers","Pexels","Pixabay"):
+                    reason=("provider_unconfigured" if event[-1]=="key_unavailable" else
+                            "search_failed" if type(event[-1])!=int else
+                            "empty" if not event[-1] else "metadata_returned")
+                elif name=="not_cleared":
+                    reason="clearance_"+(event[2] if len(event)>2 else "unknown")
+                elif name in ("download_failed","motion_probe_failed","clip_encode_failed",
+                              "no_moving_window","excluded_source"):
+                    reason=name
+                else:
+                    reason="unknown"
+                reasons[reason]+=1
+            attempts.append(dict(tag=q["tag"],events=dict(reasons)))
+        rows.append(dict(start=r["start"],end=r["end"],tags=r["tags"],attempts=attempts))
+    return rows
+
+
 def measured_layouts(cfg):
     """Derive candidate timing rules from bound observations, never overwrite a profile."""
     from portrait_recut import template
@@ -131,6 +165,7 @@ def record(cfg,result):
         except (OSError, ValueError, TypeError) as exc:
             word_error = str(exc)
     report = dict(environment=env,reference=cfg["reference_sha256"],timing=measured_layouts(cfg),
+                  motion_gaps=motion_gaps(result["requests"]),
                   requests_by_action=dict(Counter(r.get("action","other") for r in result["requests"])),
                   caption_digest=hashlib.sha256(json.dumps(cfg["captions"]).encode()).hexdigest(),
                   profile=checksum(Path(cfg["profile"])),review_flags=review_flags(cfg["captions"],words),

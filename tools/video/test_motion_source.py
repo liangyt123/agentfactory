@@ -11,6 +11,17 @@ from release_verified import checksum
 
 
 class MotionTests(unittest.TestCase):
+    def test_gap_log_distinguishes_download_motion_and_license(self):
+        from portrait_diagnostics import motion_gaps
+        rows=motion_gaps([dict(action="motion_unavailable",tag="a",start=0,end=800,
+            log=[["search","q",0],["search","r","busy"],["not_cleared","x","license"],
+                 ["no_moving_window","clip"],["download_failed","other","TimeoutError"],
+                 ["excluded_source","old"]]),
+            dict(action="source_motion",start=0,end=800,tags=["a"]),
+            dict(action="source_motion",start=800,end=1600,tags=["a"])])
+        self.assertEqual(rows[0]["attempts"][0]["events"],dict(empty=1,search_failed=1,
+                         clearance_license=1,no_moving_window=1,download_failed=1,excluded_source=1))
+        self.assertFalse(rows[1]["attempts"])
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
