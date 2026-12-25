@@ -27,9 +27,17 @@ work="$(mktemp -d "$runtime/.source-XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 source_dir="${AF_SKILLOPT_SOURCE:-}"
 if [[ -z "$source_dir" ]]; then
-  command -v gh >/dev/null || { echo "Set AF_SKILLOPT_SOURCE or install GitHub CLI" >&2; exit 2; }
+  cli="${AF_GITHUB_CLI:-$(command -v gh || true)}"
+  if [[ "$cli" != /* || ! -x "$cli" ]] || ! "$cli" --version 2>/dev/null | grep -q '^gh version '; then
+    echo "GitHub CLI missing or wrong gh executable. Set AF_GITHUB_CLI to the official absolute path or supply AF_SKILLOPT_SOURCE." >&2
+    exit 2
+  fi
+  if ! GH_PROMPT_DISABLED=1 timeout 20 "$cli" auth status --hostname github.com >/dev/null 2>&1; then
+    echo "GitHub authorization unavailable. Use GitHub CLI login with Actions read access or provide AF_SKILLOPT_SOURCE." >&2
+    exit 2
+  fi
   source_dir="$work/artifact"
-  GH_PROMPT_DISABLED=1 timeout 120 gh run download -R liangyt123/agentfactory -n "skillopt-source-$pin" -D "$source_dir" >&2
+  GH_PROMPT_DISABLED=1 timeout 120 "$cli" run download -R liangyt123/agentfactory -n "skillopt-source-$pin" -D "$source_dir" >&2
 fi
 python3 -E -s "$check" unpack "$source_dir" "$work/checkout"
 # Build at its final location. Never overwrite a working runtime on a failed upgrade.

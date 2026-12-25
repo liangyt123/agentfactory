@@ -32,6 +32,18 @@ class Runtime(TestCase):
         self.assertNotEqual(result.returncode,0)
         self.assertEqual(result.stdout,b"")
 
+    def test_unauthorized_cli_never_downloads_or_prints_auth(self):
+        cli=self.root/"gh"
+        cli.write_text('#!/bin/sh\ncase "$1" in\n--version) echo "gh version 2.0";;\nauth) echo private-auth-detail >&2; exit 1;;\n*) touch "$0.called";;\nesac\n')
+        cli.chmod(0o700)
+        env=dict(os.environ,AF_GITHUB_CLI=str(cli),AF_SKILLOPT_SOURCE="",AF_SKILLOPT_PYTHON="")
+        result=subprocess.run(["bash",self.base/"setup-skillopt.sh",self.root],env=env,
+                              capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,2)
+        self.assertIn(b"authorization unavailable",result.stderr)
+        self.assertNotIn(b"private-auth-detail",result.stderr)
+        self.assertFalse((self.root/"gh.called").exists())
+
     def test_pack_content_and_commit(self):
         src=self.root/"repo"
         dest=self.root/"source"
