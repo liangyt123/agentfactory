@@ -101,6 +101,101 @@ class Portrait(unittest.TestCase):
         cfg["components"]={"process":"flow"}
         self.assertEqual(plan(cfg,2000)["shots"][0]["component"],"flow")
 
+    def test_exhausted_replacement(self):
+        cfg=dict(self.cfg,topics={"process":["增长"]})
+        old=[dict(self.plan["shots"][0],layout="circle",asset={"sha256":"rejected"})]
+        findings=[dict(ms=500)]
+        with self.assertRaisesRegex(ValueError,"missing approved"):
+            plan(dict(cfg,require_footage=True),2000,old,findings)
+        row=plan(cfg,2000,old,findings)["shots"][0]
+        self.assertEqual(row["layout"],"host")
+        self.assertEqual(row["retired_assets"],["rejected"])
+        self.assertIsNone(row["asset"])
+        cfg["components"]={"process":"flow"}
+        self.assertEqual(plan(cfg,2000,old,findings)["shots"][0]["layout"],"diagram_host")
+
+    def test_rebalance_never_counts_host(self):
+        from portrait_recut import coverage, rebalance_footage
+        profile={"layouts":{"circle":{"pct":45}}}
+        shots=[dict(start=0,end=1000,layout="host"),
+               dict(start=1000,end=2000,layout="full_scene",asset={"motion_probe":{"pairs":3}})]
+        examples={"circle":[dict(start=30,end=1030)]}
+        rebalance_footage(shots,profile,{})
+        self.assertFalse(coverage(shots,profile)["ok"])
+        rebalance_footage(shots,profile,examples)
+        self.assertEqual(coverage(shots,profile)["actual"],50)
+        self.assertEqual(shots[1]["example"],examples["circle"][0])
+        self.assertEqual(shots[0]["layout"],"host")
+        profile["layouts"]["circle"]["pct"]=70
+        self.assertFalse(coverage(shots,profile)["ok"])
+
+    def test_pending_motion_ticket_blocks_repair(self):
+        cfg=dict(self.cfg,topics={"process":["增长"]},motion={"queries":{"process":{}}},
+                 owner="test",search_db=":memory:",require_footage=False)
+        old=[dict(self.plan["shots"][0],layout="circle",asset={"sha256":"rejected"})]
+        with patch("motion_source.MotionLibrary") as library:
+            library.return_value.next.return_value=dict(candidates=[{}],decision=None,ticket="open")
+            with self.assertRaisesRegex(ValueError,"motion_next"):
+                plan(cfg,2000,old,[dict(ms=500)])
+
+    def test_spoken_pivot_returns_to_host(self):
+        from portrait_hf import spans
+        shot=self.plan["shots"][0]
+        self.assertEqual(shot["return_to_host"],1000)
+        rows=list(spans([shot],round(shot["end"]*.03)))
+        self.assertEqual(rows[0][2],30)
+        self.assertEqual(rows[1][1:],(30,round(shot["end"]*.03),"host"))
+
+    def test_caption_repair_bound_to_rejected_cue(self):
+        from portrait_trial import repair
+        root=self.path/"root"
+        root.mkdir()
+        (root/"scope.json").write_text(json.dumps(self.scope))
+        cfg=dict(self.cfg,caption_repairs=[[0,1000,"增长12%","增长百分之十二"]])
+        screen=dict(request={},findings=[dict(ms=1100)])
+        with self.assertRaisesRegex(ValueError,"unbound caption"):
+            repair(root,cfg,screen)
+        screen["findings"]=[dict(ms=100)]
+        edited=root/"edited.mp4"
+        edited.write_bytes(b"edited")
+        with patch("portrait_trial.render",return_value=edited) as render:
+            repair(root,cfg,screen)
+            self.assertEqual(render.call_args.args[0]["captions"][0],[0,1000,"增长百分之十二"])
+        self.assertEqual(cfg["captions"][0][2],"增长12%")
+
+    def test_single_repair_survives_resume(self):
+        from portrait_trial import produce,submit_screen
+        first=produce(self.cfg,self.screen.root/"review.mp4")
+        issue=dict(ms=100,observed="数字信息层级不清楚",fix="提高数字对比度")
+        edited=self.path/"changed.mp4"
+        edited.write_bytes(b"changed")
+        self.plan["revision"]=1
+        self.plan["shots"][0]["repairs"]=[issue]
+        edited.with_suffix(".scope.json").write_text(json.dumps(dict(self.scope,sha256=checksum(edited))))
+        with patch("portrait_trial.render",return_value=edited) as render:
+            second=submit_screen(self.cfg,first["candidate"],
+                dict(nonce=first["request"]["nonce"],findings=[issue]))
+            self.assertEqual(second["repair_checks"],[issue])
+            self.assertNotEqual(first["request"]["nonce"],second["request"]["nonce"])
+            answer=dict(nonce=second["request"]["nonce"],findings=[issue])
+            with self.assertRaisesRegex(ValueError,"verification"):
+                submit_screen(self.cfg,second["candidate"],answer)
+            answer["rechecks"]=[dict(ms=100,ok=False,observed="调整后仍看不清关键数字")]
+            result=submit_screen(self.cfg,second["candidate"],answer)
+            self.assertEqual(result["status"],"pending_human_review")
+            self.assertFalse(result["release"])
+            self.assertEqual(result["findings"],[issue])
+            self.assertEqual(result,produce(self.cfg,first["candidate"]))
+            self.assertEqual(render.call_count,1)
+
+    def test_clean_screen_to_human(self):
+        from portrait_trial import produce
+        self.submit(self.args())
+        result=produce(self.cfg,self.screen.root/"review.mp4")
+        self.assertEqual(result["status"],"pending_human_review")
+        self.assertEqual(result["revision"],0)
+        self.assertFalse(result["release"])
+
     def test_reject_wrong_reference(self):
         with self.assertRaises(ValueError):
             plan(dict(self.cfg,reference_sha256="other"),2000)
@@ -114,13 +209,10 @@ class Portrait(unittest.TestCase):
                     check_footage("test",1000)
 
     def test_reject_short_read(self):
-        from portrait_trial import frames
-        with patch("portrait_trial.sp.run"),patch("portrait_trial.sp.Popen") as popen:
-            popen.return_value.__enter__.return_value.stdout.read.return_value=b""
-            with patch("portrait_trial.select.select",return_value=([1],[],[])), \
-                    patch("portrait_trial.os.read",return_value=b""), frames("fake",20,20,1) as read:
-                with self.assertRaisesRegex(ValueError,"short frame"):
-                    read()
+        from portrait_hf import verify_frames
+        with patch("portrait_hf.sp.check_output",return_value=b'{"streams":[{"nb_frames":"14","r_frame_rate":"30/1"}]}'):
+            with self.assertRaisesRegex(ValueError,"short frame"):
+                verify_frames(Path("fake"),15)
 
     def test_no_old_composite(self):
         from portrait_trial import render
@@ -154,7 +246,18 @@ class Portrait(unittest.TestCase):
             f.setparams((1,2,48000,0,"NONE","NONE"))
             f.writeframes(bytes(48000))
         cfg=dict(self.cfg,host=str(source),audio=str(audio),cuts=[[0,15]],captions=[[0,500,"test"]])
+        # A real, silent reference fixture exercises mixed-track measurement.
+        subprocess.run(["ffmpeg","-v","error","-y","-i",str(source),"-i",str(audio),
+                        "-c:v","copy","-c:a","aac",str(cfg["reference"])],check=True)
+        pin=checksum(cfg["reference"])
+        cfg["reference_sha256"]=pin
+        profile=Path(cfg["profile"])
+        profile.write_text(json.dumps(dict(json.loads(profile.read_bytes()),pin=pin)))
+        with sqlite3.connect(profile.with_suffix(".sqlite")) as db:
+            db.execute("update segments set pin=?",(pin,))
         task=produce(cfg)
+        self.assertIn("music_mood",task["director_axes"])
+        self.assertFalse(task["direction"]["director"]["candidate"]["isolated_bgm"])
         self.assertEqual(task["status"],"precheck")
         stream=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0",
             "-show_entries","stream=width,height,nb_frames","-of","json",task["candidate"]]))["streams"][0]
@@ -177,7 +280,7 @@ class Portrait(unittest.TestCase):
         data["layouts"]["split"]["pct"]=30
         file.write_text(json.dumps(data))
         cfg=dict(self.cfg,host=str(self.movie),audio=str(self.movie),cuts=[[0,60]])
-        with patch("portrait_trial.frames") as decode:
+        with patch("portrait_trial.compose_project") as decode:
             result=produce(cfg)
             self.assertEqual(result["status"],"needs_revision")
             self.assertTrue(result["requires_assets"])

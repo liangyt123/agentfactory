@@ -38,3 +38,15 @@ answer 包含 nonce、findings、observations、comparisons、motion。退回必
 - 全片现有素材预检为 5.603%，模板布局估算 42.3%。当前预检据此阻断，未渲染新版全片。
 - 平移缩放补偿以每秒四帧估计，慢动作可能误报，复杂合成也可能漏报。需人工或 AI 逐镜核对，禁止仅凭技术检测放行。在线站点的实时下载及外部连续审核器本次未做端到端验证。
 - 在 tools/video 运行 python -m unittest discover，236 项中 235 项通过，1 项可选的原生 SkillOpt 验证跳过。animation 目录的 node --test *.test.cjs 有 3 项通过。建议部署前使用本地真实原料复验。
+
+## 声画联动与人工审片
+
+配置 av_effects 时先用 portrait_av.learn(cfg) 对固定母版提取事件，详见 ../../docs/DESIGN.md。可用 word_anchors 传入经核对的词级起点，如 {"120":["成本",860]} 表示第 120 毫秒开始的字幕中，成本在 860 毫秒起读。未经核对的候选落点需复听。退回意见使用 axis=subtitle_sync 时宿主应提供对应词时钟，保留原镜头，只修强调与声音。字幕全文仍按原时钟展示。
+
+pending_human_review 仅供私下看样片。查看 ai_status、rechecks 和 findings，不允许从该状态直接正式导出。
+
+## 导演输入与退回
+
+- visual_intents 按动作 ID 扩展口播触发词。visual_evidence 按素材 SHA-256 指定 actions 数组及 observed 动作实证。目录标签只用于召回。
+- music_intent 由用户或宿主提供。aligned_mixes 为已审同口播 WAV 数组，字段为 path、sha256、base_sha256（原 audio 摘要）、source、rights、mood。无候选时初版沿用原混音，音乐退回则须补充。
+- director_shots 每镜一条，含 shot、ms、claim、visible、reason、ok，未通过另填 fix。director_axes 按 comparisons 双时间码提供 music_mood、music_curve、music_ducking、visual_diversity。缺证据禁止通过。调度画面要展示订单与产能分配，吊挂图解应看到衣片被输送的过程。

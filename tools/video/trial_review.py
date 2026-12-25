@@ -1,5 +1,7 @@
 """Trusted host entry for external renderer trials. Never promotes a production master."""
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 import json
 from pathlib import Path
 import shutil
@@ -35,15 +37,107 @@ def stage(movie, cfg, private):
     return root
 
 
+def human_preview(root, state, plan, screen, cfg):
+    """Expose only the checked private copy. No release or playback approval."""
+    from final_pull import private_write
+    path = root/"review.mp4"
+    if checksum(path)!=state["sha256"] or checksum(root/"scope.json")!=state["scope_sha256"]:
+        raise ValueError("stale human preview")
+    checks = [f for shot in plan["shots"] for f in shot.get("repairs",[])]
+    if plan.get("revision") and (not checks or len(screen.get("rechecks",[]))!=len(checks)):
+        raise ValueError("repair verification required")
+    result = dict(status="pending_human_review", candidate=str(path.resolve()),
+                  sha256=state["sha256"], scope_sha256=state["scope_sha256"],
+                  revision=plan.get("revision",0), ai_status=screen["status"],
+                  original_findings=checks, rechecks=screen.get("rechecks",[]),
+                  findings=screen["findings"], evidence=screen["evidence"], release=False)
+    from portrait_similarity import report
+    report(root,state,plan,screen,cfg)
+    receipt = root/"human-review.json"
+    try:
+        private_write(receipt,result)
+    except FileExistsError:
+        if json.loads(receipt.read_bytes())!=result:
+            raise ValueError("changed human review")
+    return dict(result,similarity_report=str(root/"template-similarity.json"))
+
+
+_screen_host = ContextVar("portrait_screen_host", default=None)
+
+
+@contextmanager
+def review_session(function_call):
+    """Bind a trusted host to this task, never globally across workspaces."""
+    if not callable(function_call):
+        raise TypeError("function-call host must be callable")
+    token = _screen_host.set(function_call)
+    try:
+        yield
+    finally:
+        _screen_host.reset(token)
+
+
+def review_payload(task):
+    """Keep evidence clocks and policy; leave renderer internals in the pinned scope."""
+    if not task.get("direction"):
+        return task
+    plan=task["direction"]
+    brief={k:plan[k] for k in ("pin","profile","revision","coverage","av_events") if k in plan}
+    brief["shots"]=[]
+    for shot in plan["shots"]:
+        row={k:v for k,v in shot.items() if k not in ("asset","retired_assets")}
+        asset=shot.get("asset")
+        row["asset"]={k:asset[k] for k in ("title","credit","usage","sha256","process_steps")
+                      if k in asset} if asset else None
+        brief["shots"].append(row)
+    if plan.get("visual_budget"):
+        data=plan["visual_budget"]
+        brief["visual_budget"]={k:data[k] for k in ("id","budget_ms","selected") if k in data}
+    if plan.get("director"):
+        director=plan["director"]
+        brief["director"]=dict(director,shots=[
+            {k:v for k,v in row.items() if k not in ("hashes","source")}
+            for row in director.get("shots",[])])
+    return dict(task,direction=brief)
+
+
+def dispatch_screen(root, checker, path, cfg, host):
+    """Serialize only this ticket, release automatically on process exit."""
+    import fcntl
+    with (root/"precheck.dispatch.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return dict(status="precheck_running",candidate=str(path),release=False)
+        task=checker.call("video_precheck_next",{})
+        if task["status"]!="precheck":
+            return task
+        request=dict(purpose="video_precheck",candidate=str(path),
+                     reference=str(cfg["reference"]),fresh_context=True,
+                     task=review_payload(task) if cfg.get("compact_screen",not cfg.get("screen_command")) else task)
+        from model_review import HostDisconnected
+        try:
+            reply=host(request)
+        except HostDisconnected:
+            return task
+        if not isinstance(reply,dict) or reply.get("nonce")!=task["request"]["nonce"]:
+            raise ValueError("stale screen host response")
+        if checksum(Path(cfg["reference"]))!=task["request"]["reference_sha256"]:
+            raise ValueError("reference changed during precheck")
+        return checker.call("video_precheck_submit",reply)
+
+
 def review_trial(movie, cfg, private, destination, decide, revise=None, retries=0, *, resume=False, screen_host=None):
     """Only the host supplies decide/revise. No approval via path, CLI flag or renderer."""
     if type(retries) is not int or not 0 <= retries <= 5:
         raise ValueError("invalid revision limit")
     rejected = set()
+    staged = resume
     for attempt in range(retries+1):
         if checksum(Path(movie)) in rejected:
             raise ValueError("unchanged rejected trial")
-        if resume and attempt == 0:
+        if staged:
+            staged = False
             path = Path(movie).resolve(strict=True)
             root = path.parent
             if (root.parent.parent != Path(private).resolve() or root.name != "run"
@@ -62,26 +156,37 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
         if state["sha256"] in rejected:
             raise ValueError("unchanged rejected trial")
         portrait = bool(cfg.get("profile"))
+        plan = None
         if state.get("scope_sha256"):
-            portrait = portrait or "portrait" in json.loads((root/"scope.json").read_bytes())
+            plan = json.loads((root/"scope.json").read_bytes()).get("portrait")
+            portrait = portrait or plan is not None
         if portrait or (root/"precheck-request.json").exists() or cfg.get("direct_precheck") or cfg.get("direction_db"):
             from precheck import Precheck
             checker = Precheck(root, dict(cfg, private=str(private)))
             screen = checker.call("video_precheck_next", {})
             if portrait and screen["status"] == "precheck" and screen_host:
-                reply = screen_host(dict(purpose="video_precheck", candidate=str(path),
-                                         reference=str(cfg["reference"]), task=screen))
-                screen = checker.call("video_precheck_submit",reply)
+                screen = dispatch_screen(root,checker,path,cfg,screen_host)
+                if screen["status"]=="precheck_running":
+                    return screen
             if screen["status"] == "precheck":
-                return dict(screen,candidate=str(path))
+                return dict(screen,candidate=str(path),release=False,
+                            waiting_for="review_host",action="video_precheck",running=False)
+            if (plan and cfg.get("direct_precheck") and not screen.get("requires_assets")
+                    and screen["status"] in ("pending_full_review","needs_revision")
+                    and (plan.get("revision",0) or screen["status"]=="pending_full_review")):
+                return human_preview(root,state,plan,screen,cfg)
             if screen["status"] == "needs_revision":
                 fixes = [f'{f["ms"]}ms {f["observed"]} {f["fix"]}' for f in screen["findings"]]
                 if screen.get("requires_assets"):
+                    return dict(screen,fixes=fixes)
+                if portrait and plan and plan.get("revision",0)>=1:
                     return dict(screen,fixes=fixes)
                 if portrait and attempt < retries:
                     from portrait_trial import repair
                     rejected.add(state["sha256"])
                     movie = repair(root, cfg, screen)
+                    if cfg.get("direct_precheck") and Path(movie).name=="review.mp4":
+                        staged = True
                     continue
                 if revise is None or attempt == retries:
                     return dict(screen, fixes=fixes)
@@ -116,7 +221,7 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
 
 
 
-def run_trial(movie, cfg, *, resume=False, stdio=False):
+def run_trial(movie, cfg, *, resume=False, stdio=False, screen_host=None):
     from model_review import CommandReviewer, HostReviewer
     stdio = stdio or cfg.get("review_stdio") is True
     reviewer = HostReviewer() if stdio else (
@@ -139,8 +244,13 @@ def run_trial(movie, cfg, *, resume=False, stdio=False):
             raise ValueError("missing private revision or scope")
         return output
 
-    screen_host = (CommandReviewer(**cfg["screen_command"]).request
-                   if cfg.get("screen_command") else None)
+    if screen_host is None:
+        if cfg.get("screen_command"):
+            screen_host=CommandReviewer(**cfg["screen_command"]).request
+        elif stdio:
+            screen_host=reviewer.request
+        else:
+            screen_host=_screen_host.get()
     return review_trial(movie, cfg, cfg["private"], cfg.get("destination"), reviewer,
                         revise if repair and reviewer else None, cfg.get("retries", 2 if repair or cfg.get("profile") else 0),
                         resume=resume,screen_host=screen_host)

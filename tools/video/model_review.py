@@ -77,6 +77,10 @@ class CommandReviewer:
         return reply["result"]
 
 
+class HostDisconnected(RuntimeError):
+    """The trusted JSON-lines channel closed before a reply."""
+
+
 class HostReviewer(CommandReviewer):
     """Use the existing trusted function-call host, never the rendering process."""
     def __init__(self):
@@ -87,8 +91,10 @@ class HostReviewer(CommandReviewer):
         print(json.dumps(payload, ensure_ascii=False), flush=True)
         try:
             reply = json.loads(input())
-        except (EOFError, ValueError) as exc:
-            raise RuntimeError("review host unavailable") from exc
+        except EOFError as exc:
+            raise HostDisconnected("review host disconnected") from exc
+        except ValueError as exc:
+            raise RuntimeError("invalid review host reply") from exc
         if not isinstance(reply, dict) or reply.get("id") != payload["id"]:
             raise ValueError("stale host reply")
         return reply

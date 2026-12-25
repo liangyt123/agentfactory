@@ -1,0 +1,21 @@
+{
+  "intents": {
+    "scheduling": ["智能排产", "秒级排产", "自动匹配产能", "生产调度"],
+    "hanging": ["吊挂系统", "吊挂线"],
+    "transport": ["AGV", "搬运车"],
+    "automation": ["靠AI", "AI转型", "智能工厂", "人工智能转型"],
+    "shortage": ["干等着", "布料却不到位", "停工待料"],
+    "sewing": ["缝纫机", "裁缝铺", "缝制"]
+  },
+  "evidence": {
+    "scheduling": ["production schedule", "排产看板", "调度大屏", "产能分配"],
+    "hanging": ["garment conveyor", "吊挂输送", "悬挂衣片"],
+    "transport": ["automated guided vehicle", "autonomous mobile robot", "搬运车"],
+    "automation": ["automated factory", "智能产线", "机器视觉", "机器人缝制"],
+    "shortage": ["停工待料", "空工位"],
+    "sewing": ["sewing machine", "nähmaschine", "缝纫机"]
+  },
+  "components": {"scheduling":["dashboard","flow","board"], "hanging":["hang"]},
+  "max_subject_run": 2,
+  "min_hash_distance": 7
+}

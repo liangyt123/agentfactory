@@ -244,8 +244,8 @@ def review_plan(data,cfg):
     return plan
 
 
-def validate_notes(plan,notes):
-    if not isinstance(notes,dict) or set(notes)!=set(AXES):
+def validate_notes(plan,notes,axes=AXES):
+    if not isinstance(notes,dict) or set(notes)!=set(axes):
         raise ValueError("all review dimensions required")
     findings=[]
     for name,row in notes.items():
@@ -263,7 +263,7 @@ def validate_notes(plan,notes):
             if not isinstance(row.get("fix"),str) or not row["fix"].strip():
                 raise ValueError("missing repair")
             findings.append(dict(axis=name,ms=row["ms"],observed=row["observed"],fix=row["fix"]))
-    if len({v["observed"].strip() for v in notes.values()})!=len(AXES):
+    if len({v["observed"].strip() for v in notes.values()})!=len(axes):
         raise ValueError("repeated review")
     return findings
 

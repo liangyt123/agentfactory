@@ -87,6 +87,26 @@ class AssetGap(ValueError):
         super().__init__("missing approved footage: "+json.dumps(requests,ensure_ascii=False))
 
 
+def rebalance_footage(shots, profile, examples):
+    """Keep approved moving sources, adapting framing only on a repair deficit."""
+    layouts = [k for k in ("circle", "split") if k in examples]
+    if not layouts:
+        return
+    for i, row in enumerate(shots):
+        if coverage(shots, profile)["ok"]:
+            return
+        if row["layout"] != "full_scene" or not (row.get("asset") or {}).get("motion_probe"):
+            continue
+        duration = row["end"] - row["start"]
+        if "circle" in layouts:
+            # Circle preserves the full-height crop and adds a speaker inset.
+            layout = "circle"
+        else:
+            layout = "split"
+        shots[i] = dict(row, layout=layout, example=example(examples, layout, duration),
+                        reframed_from="full_scene", recheck="crop, inset and subject visibility")
+
+
 def plan(cfg, end, previous=None, findings=()):
     profile, examples = template(cfg)
     layouts = profile["layouts"]
@@ -95,12 +115,67 @@ def plan(cfg, end, previous=None, findings=()):
     used = dict.fromkeys(examples, 0)
     chosen, shots, missing = set(), [], []
     groups_ = groups(cfg["captions"], target, end)
+    from portrait_budget import schedule,metric
+    blueprint=schedule(cfg,profile,examples,groups_,end)
+    if blueprint:
+        groups_=[(r["start"],r["end"],r["cues"]) for r in blueprint["rows"]]
+        if blueprint["selected"]["issues"]:
+            raise AssetGap([dict(action="replan",issues=blueprint["selected"]["issues"],
+                                 plan_id=blueprint["id"],metrics=blueprint["selected"])])
+    if (not blueprint and len(groups_)>1 and cfg.get("join_closing_cue") is True
+            and len(groups_[-1][2])==1 and end-groups_[-2][0]<=7000):
+        left,right=groups_[-2:]
+        groups_[-2:]=[(left[0],end,left[2]+right[2])]
     if previous and [(s["start"],s["end"]) for s in previous] != [(a,b) for a,b,_ in groups_]:
         raise ValueError("stale repair timeline")
     if previous:
+        chosen.update(h for s in previous for h in s.get("retired_assets", []))
         chosen.update(s["asset"]["sha256"] for s in previous if s.get("asset"))
+    from portrait_director import assess_asset,brief,audit
+    history=[]
+    rejected=[]
+    reserved={s["asset"].get("sha1") or s["asset"]["source"].split("?")[0]
+              for s in (previous or []) if s.get("asset") and
+              not any(s["start"]<=f["ms"]<s["end"] for f in findings)}
     for i, (a, b, words) in enumerate(groups_):
+        slot=blueprint["rows"][i] if blueprint else None
         fixes = [f for f in findings if a <= f["ms"] < b]
+        if previous and fixes and all(f.get("axis")=="caption_contrast" for f in fixes):
+            row=dict(previous[i],caption_contrast=True,repairs=fixes)
+            shots.append(row)
+            used[row["layout"]]+=b-a
+            continue
+        if previous and fixes and all(f.get("axis")=="graphic_timing" for f in fixes):
+            cards=cfg.get("graphic_cues",{}).get(str(a))
+            if not cards or not (previous[i].get("component") or previous[i]["layout"]=="split"):
+                raise ValueError("missing timed graphic")
+            if any(not a<=at<b or not isinstance(title,str) or not 0<len(title)<=16
+                   for at,title in cards) or cards!=sorted(cards):
+                raise ValueError("invalid timed graphic")
+            row=dict(previous[i],graphic_cues=cards,repairs=fixes)
+            shots.append(row)
+            used[row["layout"]]+=b-a
+            continue
+        if previous and fixes and all(f.get("axis") in ("music_mood","music_curve","music_ducking") for f in fixes):
+            row=dict(previous[i],repairs=fixes)
+            shots.append(row)
+            used[row["layout"]]+=b-a
+            continue
+        if previous and fixes and all(f.get("axis")=="subtitle_sync" for f in fixes):
+            anchors=cfg.get("word_anchors",{})
+            words_at={}
+            for start,stop,text in words:
+                if str(start) in anchors:
+                    word,at=anchors[str(start)]
+                    if not word or word not in text or type(at)!=int or not start<=at<stop:
+                        raise ValueError("invalid word anchor")
+                    words_at[str(start)]=[word,at]
+            if not words_at:
+                raise ValueError("word alignment required")
+            row=dict(previous[i],word_anchors=words_at,repairs=fixes)
+            shots.append(row)
+            used[row["layout"]]+=b-a
+            continue
         if previous and not fixes:
             row = previous[i]
             shots.append(row)
@@ -113,6 +188,8 @@ def plan(cfg, end, previous=None, findings=()):
             topics.setdefault(tag,[tag])
         tags = [tag for tag, terms in topics.items()
                 if any(term and term.casefold() in text.casefold() for term in terms)]
+        if slot:
+            tags=slot["tags"]
         number = bool(re.search(r"\d", text))
         role = "action" if tags else "evidence" if number else "contrast" if re.search(
             "过去|以前|现在|变成|但是|如果|从前|相比|然而", text) else "narration"
@@ -125,15 +202,25 @@ def plan(cfg, end, previous=None, findings=()):
             available.update(("diagram_host", "paper"))
         from portrait_motion import check_footage
         asset = None
+        needs=brief(words,cfg)
         def screened(item):
             if not item or item["sha256"] in chosen:
                 return None
+            mark=assess_asset(item,needs,history,cfg)
+            if mark["source"] in reserved:
+                mark["reasons"].append("reserved_source")
+            if mark["reasons"]:
+                rejected.append(dict(start=a,end=b,sha256=item["sha256"],needs=needs,
+                                     reasons=mark["reasons"]))
+                return None
             try:
-                return dict(item, motion_probe=check_footage(item["path"],b-a))
+                return dict(item, director_mark=mark, motion_probe=check_footage(item["path"],b-a))
             except ValueError:
                 chosen.add(item["sha256"])
                 return None
-        for tag in tags:
+        if slot and slot["layout"] in FOOTAGE:
+            component=None
+        for tag in (tags if not slot or slot["layout"] in FOOTAGE else []):
             catalog = [r for r in cfg.get("catalog", []) if r["sha256"] not in chosen]
             for item in catalog:
                 asset = screened(material([item],tag,b-a))
@@ -162,6 +249,12 @@ def plan(cfg, end, previous=None, findings=()):
             if asset and asset["sha256"] not in chosen:
                 break
             asset = None
+        if slot and slot["layout"] in FOOTAGE and not asset:
+            missing.append(dict(action="source_motion",start=a,end=b,tags=tags,
+                                duration_ms=b-a,layout=slot["layout"],needs=needs,
+                                speech=[w[2] for w in words],plan_id=blueprint["id"]))
+            continue
+        fallback = None
         if asset:
             if asset.get("license")=="CC BY 4.0" and not asset.get("credit"):
                 if not asset.get("author"):
@@ -170,17 +263,26 @@ def plan(cfg, end, previous=None, findings=()):
             available = set(FOOTAGE)
         elif component and "diagram_host" in examples:
             available = {"diagram_host"}
+        elif (tags and previous and previous[i].get("asset")
+              and not cfg.get("require_footage", False) and "host" in examples):
+            # Only an exhausted replacement may return to the aligned speaker.
+            # Pending selection tickets stay blocking, as do strict footage jobs.
+            available = {"host"}
+            fallback = dict(reason="replacement_exhausted", tags=tags)
         elif tags:
             missing.append(dict(start=a, end=b, tags=tags))
             if cfg.get("require_footage", True):
                 continue
         choices = available.intersection(examples)
+        preferred=slot["layout"] if slot else cfg.get("preferred_layouts",{}).get(str(a))
+        if preferred in choices and (not fixes or (slot and all(f.get("axis")=="visual_semantics" for f in fixes))):
+            choices={preferred}
         if previous:
             old = previous[i]
             if (not asset or asset == old.get("asset")) and not any(f.get("axis")=="typography" for f in fixes):
                 choices.discard(old["layout"])
         if not choices:
-            raise ValueError(f"no eligible revision at {a} ms")
+            raise AssetGap([dict(start=a,end=b,action="replace_visual",needs=needs,findings=fixes)])
         prior = shots[-1]["layout"] if shots else None
 
         def rank(k):
@@ -192,22 +294,70 @@ def plan(cfg, end, previous=None, findings=()):
         layout = max(sorted(choices), key=rank)
         used[layout] += b-a
         if asset:
+            history.append(asset["director_mark"])
             chosen.add(asset["sha256"])
         shots.append(dict(start=a, end=b, layout=layout, intent=role,
                           example=example(examples,layout,b-a), cues=words,
                           asset=asset, component=component if not asset else None, repairs=fixes))
-    if missing and cfg.get("require_footage", True):
-        raise AssetGap(missing)
-    return dict(shots=shots, pin=profile["pin"], profile=digest(profile), missing=missing,
+        if layout in ("diagram_host","split") and str(a) in cfg.get("graphic_cues",{}):
+            cards=cfg["graphic_cues"][str(a)]
+            if not cards or any(type(at)!=int or not a<=at<b or not isinstance(title,str)
+                                or not 0<len(title)<=16 for at,title in cards) or cards!=sorted(cards):
+                raise ValueError("invalid timed graphic")
+            shots[-1]["graphic_cues"]=cards
+        if layout in ("dark","paper") and number and len(words)>1:
+            # A spoken pivot after numeric evidence is not another statistic.
+            last = words[-1]
+            if re.match(r"^(但|不过|可是|然而|接下来|话说回来)", last[2]) and not re.search(r"\d",last[2]):
+                shots[-1]["return_to_host"] = last[0]
+        if fallback:
+            shots[-1]["fallback"] = fallback
+        if previous:
+            retired = set(previous[i].get("retired_assets", []))
+            if previous[i].get("asset"):
+                retired.add(previous[i]["asset"]["sha256"])
+            shots[-1]["retired_assets"] = sorted(retired)
+    if missing and (blueprint or cfg.get("require_footage", True) or any(r.get("ticket") for r in missing)):
+        if blueprint:
+            missing.append(dict(action="budget_summary",plan_id=blueprint["id"],
+                                planned=blueprint["selected"],matched=sum(bool(s.get("asset")) for s in shots),
+                                unresolved=sum(r.get("action")=="source_motion" for r in missing)))
+        raise AssetGap(missing+rejected)
+    issues=[r for r in audit(shots,cfg) if r["reasons"]]
+    if issues:
+        raise AssetGap(issues)
+    if previous and any(a.get("asset") and not b.get("asset") for a,b in zip(previous,shots)):
+        rebalance_footage(shots, profile, examples)
+    if blueprint:
+        actual=metric(shots,profile,end)
+        if actual["issues"]:
+            raise AssetGap([dict(action="replan",metrics=actual)])
+    return dict(shots=shots, visual_budget=blueprint, pin=profile["pin"], profile=digest(profile), missing=missing,
                 coverage=coverage(shots,profile))
 
 
 def review(data, cfg):
     profile, examples = template(cfg)
     direction = data["portrait"]
+    from portrait_budget import clock,metric
+    if direction.get("inputs"):
+        composition = direction.get("composition") or {}
+        if any(t.get("track")==8 for t in composition.get("tracks") or []):
+            raise ValueError("source credit track in review candidate")
+        n = sum(b-a for a,b in direction["inputs"]["cuts"])
+        if (composition.get("engine") != "hyperframes" or composition.get("version") != "0.10.30"
+                or composition.get("frames") != n or composition.get("fps") != 30
+                or any(composition.get("audit",{}).get(k)!=v for k,v in
+                       dict(decoded=n,black=0,flash=0,unplanned=0).items())
+                or not composition.get("tracks") or not composition.get("html")
+                or composition.get("audio") != direction.get("mix_sha256",direction.get("music_source",direction["inputs"]["audio"]))):
+            raise ValueError("missing or stale portrait composition audit")
+    if direction.get("visual_budget"):
+        if not clock(direction["shots"],data["captions"]) or metric(direction["shots"],profile,data["shots"][-1][1])["issues"]:
+            raise ValueError("invalid visual budget or subtitle clock")
     if (direction["profile"] != digest(profile) or direction["pin"] != profile["pin"]
             or [[s["start"],s["end"]] for s in direction["shots"]] != data["shots"]
-            or [c for s in direction["shots"] for c in s["cues"]] != data["captions"]):
+            or (not direction.get("visual_budget") and [c for s in direction["shots"] for c in s["cues"]] != data["captions"])):
         raise ValueError("unbound portrait plan")
     for s in direction["shots"]:
         if s["example"] not in examples[s["layout"]]:
