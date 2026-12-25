@@ -48,6 +48,7 @@ class Production:
         self.private.mkdir(mode=0o700,parents=True,exist_ok=True)
         self.runtime=None
         self.check_only=False
+        self.on_stage=None
         self.movie=None
         self.work=self.private
         self.draft_id=None
@@ -322,6 +323,8 @@ class Production:
                         raise RuntimeError("unexpected work after terminal result")
                     last=phase["id"]
                     print(json.dumps(dict(node=last,state="started")),file=log,flush=True)
+                    if self.on_stage:
+                        self.on_stage(phase["stage"])
                     payload=self.execute(phase)
                     status=self.result["status"] if self.result is not None else payload.pop("status","completed")
                     print(json.dumps(dict(node=last,state=status,voice=(self.cfg.get("_voice") or {}).get("id"))),

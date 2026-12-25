@@ -34,7 +34,7 @@ HOST_CONFIG_KEYS = {
 }
 
 
-def tool_catalog():
+def tool_catalog(spec=SPEC):
     """Return MCP tools using the host's authoritative schemas."""
     return [
         {
@@ -42,7 +42,7 @@ def tool_catalog():
             "description": description,
             "inputSchema": copy.deepcopy(schema),
         }
-        for name, (description, schema) in SPEC.items()
+        for name, (description, schema) in spec.items()
     ]
 
 
@@ -85,8 +85,20 @@ def _mcp_result(reply, types):
         )
 
     metadata = dict(result)
+    media=metadata.pop("media_b64",None)
     image_url = metadata.pop("image_url", None)
     content = [types.TextContent(text=json.dumps(metadata, ensure_ascii=False))]
+    if media is not None:
+        mime=metadata["mime"]
+        if mime=="audio/wav":
+            content.append(types.AudioContent(data=media,mime_type=mime))
+        elif mime=="image/jpeg":
+            content.append(types.ImageContent(data=media,mime_type=mime))
+        elif mime=="video/mp4":
+            resource=types.BlobResourceContents(uri="video://clip/"+metadata["sha256"],mime_type=mime,blob=media)
+            content.append(types.EmbeddedResource(resource=resource))
+        else:
+            raise ValueError("unsupported evidence format")
     if image_url is not None:
         try:
             image = parse_evidence_image(image_url)
@@ -123,18 +135,24 @@ def create_server(host):
                     description=tool["description"],
                     input_schema=tool["inputSchema"],
                 )
-                for tool in tool_catalog()
+                for tool in tool_catalog(getattr(host,"spec",SPEC))
             ]
         )
 
     async def call_tool(_ctx, params):
-        reply = call_host(host, params.name, params.arguments)
+        import anyio
+        reply = await anyio.to_thread.run_sync(call_host,host,params.name,params.arguments)
         return _mcp_result(reply, types)
 
     server = Server(
         "agentfactory-video",
         version="1.0.0",
-        instructions=SERVER_INSTRUCTIONS,
+        instructions=SERVER_INSTRUCTIONS+(
+            " Keep job_id. Call video_next until blocked, failed, cancelled or finished. "
+            "For awaiting_decision use video_evidence and video_submit. When unable to inspect "
+            "required evidence submit blocked. For running or submitted wait briefly before polling. "
+            "Call video_result on terminal states. Never run scripts to advance a job."
+            if hasattr(host,"spec") else ""),
         on_list_tools=list_tools,
         on_call_tool=call_tool,
     )
@@ -145,6 +163,11 @@ def load_host(config_path):
     config = read(Path(config_path).resolve(strict=True))
     if not isinstance(config, dict):
         raise ValueError("MCP config must be a JSON object")
+    if config.get("workflow","portrait")=="portrait":
+        from portrait_mcp import PortraitHost
+        return PortraitHost(config)
+    if config.pop("workflow")!="legacy_auto":
+        raise ValueError("unknown workflow")
     resume = config.pop("resume", None)
     start = config.pop("start", None)
     unknown = set(config) - HOST_CONFIG_KEYS

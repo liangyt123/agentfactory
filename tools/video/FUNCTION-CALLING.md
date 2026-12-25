@@ -55,28 +55,36 @@ python3 video_functions.py --config config.json
 
 ## OpenCode 本地 MCP
 
-仓库提供 `video_mcp.py`，通过官方 Python MCP SDK 的 stdio transport 暴露同一 `VideoFunctions` 工具集。它不启动端口、不创建第二套生产调度器，也不绕过已有的稿件、画面审核、连续视听或导出门禁。每个 MCP 进程持有一个 host 实例；退出后内存中的任务索引和读图进度不会自动恢复，候选恢复仍须使用受信配置中的 `start` 和 `resume`。
+默认 workflow 为 portrait。video_mcp.py 只做 MCP 传输，portrait_mcp.py 保管任务、票据和证据，后台调用 portrait_pipeline.Production，使用同一套 StepHarbor 节点。旧 video-produce auto 客户端需要显式设置 workflow 为 legacy_auto。两套工具不会在同一个服务中同时注册。
 
-官方 MCP SDK 要求 Python 3.11+；视频运行环境可继续使用现有解释器。为 MCP 单独创建环境并安装固定依赖：
+在 WSL 的项目根目录运行以下命令。要求 Python 3.11+、Go 和本机媒体运行环境。首次安装会下载依赖。脚本输出一段 OpenCode V2 JSON，合并到本地配置，保留其他服务器。每次配置建立独立私有目录。续跑要使用原来的配置和 job_id。第三个参数可省略，但模板尚未冻结时需要候选 profile.json 和同目录的同名 SQLite 才能预览。第四个参数可以绑定原稿。
 
 ```bash
-python3.11 -m venv /absolute/path/to/video-mcp-venv
-/absolute/path/to/video-mcp-venv/bin/python -m pip install -r /absolute/path/to/agentfactory/tools/video/requirements-mcp.txt
+bash tools/video/setup-portrait-mcp.sh "$SOURCE" "$REFERENCE" "$PROFILE"
 ```
 
-在宿主私有位置创建配置文件，限制文件权限；不要把该配置提交到仓库。路径、上传 ID、模板/稿件映射、母版摘要和审片者均由可信宿主绑定，不能让模型填写：
+手动配置示例。MCP 进程安装 requirements-mcp.txt，worker_python 指向安装了 requirements-director.txt 的 Python。每个受信用户使用独立 root 和本地配置，禁止对外公开。模板可设置 reference_sha256 绑定原始文件。
 
 ```json
 {
-  "binary": "/absolute/path/to/agent",
-  "root": "/private/video/jobs",
-  "uploads": {"clip": "/private/video/authorized-input.mp4"},
-  "reviewer": "trusted-host",
-  "templates": {},
-  "scripts": {},
-  "default_reference": {}
+  "workflow":"portrait",
+  "worker_python":"/private/runtime/venv/bin/python",
+  "root":"/private/video/jobs",
+  "uploads":{"clip":"/private/video/raw.mp4"},
+  "templates":{"rabbit":{"reference":"/private/video/reference.mp4","profile":"/private/video/profile.json"}},
+  "default_template":"rabbit",
+  "portrait":{"allow_draft_preview":true}
 }
 ```
+
+### 宿主操作约定
+
+1. video_start 使用 upload_id=clip、template_id=rabbit、duration_seconds=60。保存返回的 job_id。不要为轮询重复启动。
+2. video_next 获取状态。starting、submitted 和 running 期间稍后轮询。video_status 只查状态。interrupted 表示工作进程已退出，需要 video_resume。
+3. awaiting_decision 时处理 task.purpose。通过 video_evidence 传 job_id、evidence_id、kind（frame、audio 或 video）、at_ms 和 duration_ms。单次最长 10 秒，video 是无声片段，audio 是独立原声。返回片段不构成连续审核证明。
+4. video_submit 传 job_id、request_id 和 answer。转写和导演任务用 {"result":...}，video_precheck 直接填写 findings 等审核字段。不能判断用 {"blocked":"原因"}。提交确认只代表已收件。相同票据和内容重复发送不会执行两遍。应用校验失败时重新领取决策。
+5. video_cancel 在安全边界停止。video_resume 对运行中的任务只重连，进程退出后重新校验检查点。finished、blocked 或 failed 时调用 video_result，读取 result.status 和候选证据 ID。完整产物和 outcome.json 在受信 root/portrait-jobs/任务编号 下，不能通过模型指定输出路径。只允许检查私有预览。
+6. 模板独立复核由 portrait.independent_template_review 指向的受信命令执行，成片独立终审使用 portrait.model_review。缺能力时保留待审状态。宿主断开后已在执行的计算继续，待模型决策时等待。MCP 不会自行唤醒退出的 OpenCode。
 
 将下面的服务器放入 OpenCode V2 配置的 `mcp.servers`。替换绝对路径；每个 OpenCode 目录各自启动一个本地进程。`codemode: false` 让 OpenCode 直接接收视频工具及其图片证据内容：
 

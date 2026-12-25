@@ -47,7 +47,9 @@ jobs:
           export AF_PORTRAIT_DAG="$RUNNER_TEMP/portrait-dag"
           go build -mod=readonly -o "$AF_PORTRAIT_DAG" ./cmd/portrait-dag
           cd tools/video
-          python -m unittest test_portrait_voice test_portrait_draft test_portrait_input
+          python -m unittest test_portrait_voice test_portrait_draft test_portrait_input test_portrait_runtime test_portrait_mcp
+          python -m pip install -r requirements-mcp.txt
+          python -m unittest test_video_mcp
   source:
     runs-on: ubuntu-24.04
     outputs:

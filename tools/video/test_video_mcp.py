@@ -109,6 +109,7 @@ class VideoMcpTest(unittest.TestCase):
                 json.dumps(
                     {
                         "binary": sys.executable,
+                        "workflow": "legacy_auto",
                         "root": str(base / "jobs"),
                         "uploads": {"clip": str(upload)},
                         "reviewer": "integration-test",
@@ -119,7 +120,7 @@ class VideoMcpTest(unittest.TestCase):
             config.chmod(0o600)
             server_path = Path(__file__).with_name("video_mcp.py").resolve()
 
-            async def exercise_stdio():
+            async def exercise_stdio(portrait=False):
                 params = StdioServerParameters(
                     command=sys.executable,
                     args=["-u", str(server_path), "--config", str(config)],
@@ -129,6 +130,12 @@ class VideoMcpTest(unittest.TestCase):
                     async with ClientSession(read_stream, write_stream) as session:
                         await session.initialize()
                         listed = await session.list_tools()
+                        if portrait:
+                            from portrait_mcp import SPEC as graph
+                            self.assertEqual({tool.name for tool in listed.tools},set(graph))
+                            reply=await session.call_tool("video_status",{"job_id":"missing"})
+                            self.assertTrue(reply.is_error)
+                            return
                         self.assertEqual({tool.name for tool in listed.tools}, set(SPEC))
                         reply = await session.call_tool(
                             "video_evidence",
@@ -142,6 +149,9 @@ class VideoMcpTest(unittest.TestCase):
                         self.assertEqual(reply.content[0].text, "unknown job")
 
             anyio.run(exercise_stdio)
+            config.write_text(json.dumps(dict(root=str(base/"jobs"),uploads={"clip":str(upload)},
+                                              portrait=dict(voice_only=True))))
+            anyio.run(exercise_stdio,True)
             image_result = _mcp_result(
                 {
                     "result": {
