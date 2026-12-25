@@ -50,3 +50,18 @@ pending_human_review 仅供私下看样片。查看 ai_status、rechecks 和 fin
 - visual_intents 按动作 ID 扩展口播触发词。visual_evidence 按素材 SHA-256 指定 actions 数组及 observed 动作实证。目录标签只用于召回。
 - music_intent 由用户或宿主提供。aligned_mixes 为已审同口播 WAV 数组，字段为 path、sha256、base_sha256（原 audio 摘要）、source、rights、mood。无候选时初版沿用原混音，音乐退回则须补充。
 - director_shots 每镜一条，含 shot、ms、claim、visible、reason、ok，未通过另填 fix。director_axes 按 comparisons 双时间码提供 music_mood、music_curve、music_ducking、visual_diversity。缺证据禁止通过。调度画面要展示订单与产能分配，吊挂图解应看到衣片被输送的过程。
+
+## Host-driven portrait trials
+
+Run portrait_trial.py CONFIG with bidirectional JSON lines. Reply using the
+same id. After video_precheck, answer capabilities and handle the independent
+full-review requests with fresh contexts and actual continuous AV playback.
+A registered review_session callback handles these roles in-process too.
+Use --pull for explicit manual precheck polling. A screen_host callback alone
+is precheck-only. Never infer approval from the presence of an MP4.
+
+On blocked_with_preview, show candidate, stage, reason and any findings to
+the owner. release is false. When resume is present, start a fresh process
+with the same config and --resume PATH. A rejected candidate without a
+resume path requires a new revision. A CLI reply expires after 120 seconds.
+A host must enforce its own deadline for in-process callbacks.

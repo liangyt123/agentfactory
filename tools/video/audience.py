@@ -275,7 +275,7 @@ def _assess(movie, cfg, decide, db):
         with tempfile.TemporaryDirectory(dir=movie.parent) as temp:
             path = Path(temp) / "complete.json"
             path.write_text(json.dumps(reports, ensure_ascii=False))
-            os.link(path, receipt)
+            (os.rename if os.name == "nt" else os.link)(path, receipt)
     if receipt.is_symlink() or json.loads(receipt.read_bytes()) != reports:
         raise ValueError("inconsistent review receipt")
     return fixes, checksum(receipt)

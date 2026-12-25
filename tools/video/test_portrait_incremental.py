@@ -93,12 +93,16 @@ class Dispatch(TestCase):
         from portrait_trial import review_session
         from trial_review import _screen_host
         def host(req):
+            if req["purpose"]=="capabilities":
+                return {"capabilities":[]}
             self.assertEqual(req["purpose"],"video_precheck")
             return self.case.args()
         with review_session(host):
             result=produce(self.cfg,self.movie)
         self.assertIsNone(_screen_host.get())
-        self.assertEqual(result["status"],"pending_human_review")
+        self.assertEqual(result["status"],"blocked_with_preview")
+        self.assertEqual(result["stage"],"full_review")
+        self.assertIn("capability",result["reason"])
         self.assertFalse(result["release"])
 
     def test_session_isolation_and_missing_host(self):
@@ -109,6 +113,18 @@ class Dispatch(TestCase):
         self.assertEqual(result["waiting_for"],"review_host")
         self.assertFalse(result["running"])
         self.assertFalse(result["release"])
+
+    def test_timeout(self):
+        from model_review import read_host_line, HostDisconnected
+        from threading import Event
+        from unittest.mock import patch
+        done=Event()
+        try:
+            with patch("builtins.input",side_effect=lambda:done.wait(2)):
+                with self.assertRaisesRegex(HostDisconnected,"timeout"):
+                    read_host_line(0.05)
+        finally:
+            done.set()
 
     def test_cli_default_call_eof_and_resume(self):
         import subprocess,sys
@@ -129,8 +145,13 @@ class Dispatch(TestCase):
             self.assertNotEqual(req["id"],ready["id"])
             reply=dict(self.case.args(),id=ready["id"])
             out,err=proc.communicate(json.dumps(reply)+"\n",timeout=30)
-            self.assertEqual(proc.returncode,0,err)
-            self.assertEqual(json.loads(out)["status"],"pending_human_review")
+            self.assertEqual(proc.returncode,2,err)
+            caps,blocked=map(json.loads,out.splitlines())
+            self.assertEqual(caps["purpose"],"capabilities")
+            self.assertEqual(blocked["status"],"blocked_with_preview")
+            self.assertEqual(blocked["stage"],"full_review")
+            self.assertFalse(blocked["release"])
+            self.assertEqual(Path(blocked["resume"]),self.movie.resolve())
 
     def test_direct_review_lease_retry_and_replay(self):
         def callback(req):
@@ -166,9 +187,10 @@ class Dispatch(TestCase):
             with review_session(review):
                 result=produce(self.cfg,self.movie)
         self.assertEqual((len(set(calls)),render.call_count),(2,1))
-        self.assertEqual(result["status"],"pending_human_review")
+        self.assertEqual(result["status"],"blocked_with_preview")
         self.assertFalse(result["release"])
-        self.assertEqual(result["findings"],[issue])
+        self.assertEqual(result["screen"]["findings"],[issue])
+        self.assertEqual(Path(result["candidate"]).read_bytes(),b"test-only")
 
 
 class PacketReuse(TestCase):

@@ -8,6 +8,10 @@ from release_verified import checksum
 from review_scope import AXES
 
 
+class ReviewUnavailable(RuntimeError):
+    """No usable host decision was received."""
+
+
 class CommandReviewer:
     def __init__(self, command, timeout=1800):
         if (not isinstance(command, list) or not command or
@@ -27,7 +31,7 @@ class CommandReviewer:
                                   timeout=self.timeout, check=True, shell=False)
             reply = json.loads(proc.stdout)
         except (OSError, subprocess.SubprocessError, ValueError) as err:
-            raise RuntimeError("reviewer failed; delivery blocked") from err
+            raise ReviewUnavailable("reviewer failed; delivery blocked") from err
         if not isinstance(reply, dict) or reply.get("id") != payload["id"]:
             raise ValueError("stale model reply")
         return reply
@@ -38,7 +42,7 @@ class CommandReviewer:
         required = {"script", "images", "continuous_av", "isolated_context"}
         if (not isinstance(model,str) or not model.strip() or
                 not required.issubset(reply.get("capabilities", []))):
-            raise RuntimeError("missing full audiovisual review capability")
+            raise ReviewUnavailable("missing full audiovisual review capability")
         self.model = model
         return self
 
@@ -77,7 +81,7 @@ class CommandReviewer:
         return reply["result"]
 
 
-class HostDisconnected(RuntimeError):
+class HostDisconnected(ReviewUnavailable):
     """The trusted JSON-lines channel closed before a reply."""
 
 
@@ -90,11 +94,33 @@ class HostReviewer(CommandReviewer):
         payload["id"] = secrets.token_hex(24)
         print(json.dumps(payload, ensure_ascii=False), flush=True)
         try:
-            reply = json.loads(input())
+            reply = json.loads(read_host_line())
         except EOFError as exc:
             raise HostDisconnected("review host disconnected") from exc
         except ValueError as exc:
-            raise RuntimeError("invalid review host reply") from exc
+            raise ReviewUnavailable("invalid review host reply") from exc
         if not isinstance(reply, dict) or reply.get("id") != payload["id"]:
             raise ValueError("stale host reply")
         return reply
+
+
+def read_host_line(timeout=120):
+    """A timed out CLI session must exit; resume in a fresh process."""
+    from queue import Empty, Queue
+    from threading import Thread
+    responses = Queue(maxsize=1)
+
+    def read():
+        try:
+            responses.put(input())
+        except (EOFError, OSError) as exc:
+            responses.put(exc)
+
+    Thread(target=read, daemon=True).start()
+    try:
+        line = responses.get(timeout=timeout)
+    except Empty as exc:
+        raise HostDisconnected("review host timeout") from exc
+    if isinstance(line, Exception):
+        raise HostDisconnected("review host disconnected") from line
+    return line

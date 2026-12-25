@@ -184,7 +184,7 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("config",type=Path)
     parser.add_argument("--resume",type=Path)
-    parser.add_argument("--stdio",action="store_true",help="Send precheck to the trusted host over JSON lines")
+    parser.add_argument("--stdio",action="store_true",help="Send precheck and full review to the trusted host over JSON lines")
     parser.add_argument("--pull",action="store_true",help="Return a pending ticket for manual polling")
     args = parser.parse_args()
     if args.pull and args.stdio:
@@ -199,8 +199,7 @@ if __name__=="__main__":
     else:
         from model_review import HostReviewer
         cfg.pop("screen_command",None)
-        cfg["review_stdio"]=False
-        with review_session(HostReviewer().request):
-            result=produce(cfg,args.resume)
+        cfg["review_stdio"]=not cfg.get("model_review")
+        result=produce(cfg,args.resume,screen_host=HostReviewer().request)
     print(json.dumps(result,ensure_ascii=False))
     raise SystemExit(0 if result["status"] in ("reviewed_trial","pending_human_review") else 2)

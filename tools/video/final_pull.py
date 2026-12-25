@@ -16,7 +16,10 @@ def private_write(path, data):
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         f = Path(tmp) / "record"
         f.write_text(json.dumps(data, ensure_ascii=False))
-        os.link(f, path)
+        if os.name == "nt":
+            os.rename(f, path)  # Windows rename refuses an existing destination.
+        else:
+            os.link(f, path)
 
 
 def advance(host, jid, name, args):

@@ -103,10 +103,22 @@ def review_payload(task):
 
 def dispatch_screen(root, checker, path, cfg, host):
     """Serialize only this ticket, release automatically on process exit."""
-    import fcntl
+    import os
     with (root/"precheck.dispatch.lock").open("a") as lock:
         try:
-            fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.name == "nt":
+                import msvcrt
+                import errno
+                lock.seek(0)
+                try:
+                    msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+                except OSError as exc:
+                    if exc.errno != errno.EACCES:
+                        raise
+                    raise BlockingIOError from exc
+            else:
+                import fcntl
+                fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return dict(status="precheck_running",candidate=str(path),release=False)
         task=checker.call("video_precheck_next",{})
@@ -118,13 +130,23 @@ def dispatch_screen(root, checker, path, cfg, host):
         from model_review import HostDisconnected
         try:
             reply=host(request)
-        except HostDisconnected:
-            return task
+        except HostDisconnected as exc:
+            return dict(task,reason=str(exc))
         if not isinstance(reply,dict) or reply.get("nonce")!=task["request"]["nonce"]:
             raise ValueError("stale screen host response")
         if checksum(Path(cfg["reference"]))!=task["request"]["reference_sha256"]:
             raise ValueError("reference changed during precheck")
         return checker.call("video_precheck_submit",reply)
+
+
+def blocked_preview(root, state, stage, reason, **details):
+    path = root / "review.mp4"
+    if (checksum(path) != state["sha256"] or
+            (state.get("scope_sha256") and checksum(root/"scope.json") != state["scope_sha256"])):
+        raise ValueError("stale blocked preview")
+    return dict(details, status="blocked_with_preview", candidate=str(path.resolve()),
+                sha256=state["sha256"], stage=stage, reason=reason, release=False,
+                running=False, resume=str(path.resolve()) if state["status"]=="pending_review" else None)
 
 
 def review_trial(movie, cfg, private, destination, decide, revise=None, retries=0, *, resume=False, screen_host=None):
@@ -163,19 +185,29 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
         if portrait or (root/"precheck-request.json").exists() or cfg.get("direct_precheck") or cfg.get("direction_db"):
             from precheck import Precheck
             checker = Precheck(root, dict(cfg, private=str(private)))
+            from model_review import ReviewUnavailable
             screen = checker.call("video_precheck_next", {})
             if portrait and screen["status"] == "precheck" and screen_host:
-                screen = dispatch_screen(root,checker,path,cfg,screen_host)
+                try:
+                    screen = dispatch_screen(root,checker,path,cfg,screen_host)
+                except ReviewUnavailable as exc:
+                    return blocked_preview(root,state,"precheck",str(exc),waiting_for="review_host")
                 if screen["status"]=="precheck_running":
                     return screen
             if screen["status"] == "precheck":
+                if decide is not None:
+                    return blocked_preview(root,state,"precheck",screen.get("reason","no host"),
+                                           waiting_for="review_host",action="video_precheck")
                 return dict(screen,candidate=str(path),release=False,
                             waiting_for="review_host",action="video_precheck",running=False)
-            if (plan and cfg.get("direct_precheck") and not screen.get("requires_assets")
+            if (decide is None and plan and cfg.get("direct_precheck") and not screen.get("requires_assets")
                     and screen["status"] in ("pending_full_review","needs_revision")
                     and (plan.get("revision",0) or screen["status"]=="pending_full_review")):
                 return human_preview(root,state,plan,screen,cfg)
             if screen["status"] == "needs_revision":
+                if decide is not None and portrait and (screen.get("requires_assets") or
+                        attempt == retries or (plan and plan.get("revision",0)>=1)):
+                    return blocked_preview(root,state,"precheck","needs_revision",screen=screen)
                 fixes = [f'{f["ms"]}ms {f["observed"]} {f["fix"]}' for f in screen["findings"]]
                 if screen.get("requires_assets"):
                     return dict(screen,fixes=fixes)
@@ -184,7 +216,14 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
                 if portrait and attempt < retries:
                     from portrait_trial import repair
                     rejected.add(state["sha256"])
-                    movie = repair(root, cfg, screen)
+                    from portrait_trial import AssetGap
+                    try:
+                        movie = repair(root, cfg, screen)
+                    except AssetGap as gap:
+                        if decide is None:
+                            raise
+                        return blocked_preview(root,state,"revision","missing_assets",
+                                               requests=gap.requests,coverage=gap.coverage)
                     if cfg.get("direct_precheck") and Path(movie).name=="review.mp4":
                         staged = True
                     continue
@@ -197,27 +236,42 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
                 continue
         if decide is None:
             return state
-        if hasattr(decide, "candidate_path"):
-            decide.candidate_path = path
-            if decide.model is None:
-                decide.preflight()
-        fixes, pin = assess(path, cfg, decide)
+        from model_review import ReviewUnavailable
+        try:
+            if hasattr(decide, "candidate_path"):
+                decide.candidate_path = path
+                if decide.model is None:
+                    decide.preflight()
+            fixes, pin = assess(path, cfg, decide)
+        except ReviewUnavailable as exc:
+            if not cfg.get("direct_precheck"):
+                raise
+            return blocked_preview(root,state,"full_review",str(exc),waiting_for="review_host")
         if fixes:
             rejected.add(state["sha256"])
             state.update(status="rejected", fixes=fixes)
-            (root/"trial.json").write_text(json.dumps(state, ensure_ascii=False))
             if revise is None or attempt == retries:
+                (root/"trial.json").write_text(json.dumps(state, ensure_ascii=False))
+                if portrait and cfg.get("direct_precheck"):
+                    return blocked_preview(root,state,"full_review","rejected",fixes=fixes)
                 return state
-            movie = revise(tuple(fixes))
+            try:
+                movie = revise(tuple(fixes))
+            except ReviewUnavailable as exc:
+                if not cfg.get("direct_precheck"):
+                    raise
+                return blocked_preview(root,json.loads((root/"trial.json").read_bytes()),
+                                       "revision",str(exc),fixes=fixes)
+            (root/"trial.json").write_text(json.dumps(state, ensure_ascii=False))
             continue
         state.update(audience_sha256=pin)
         state.update(status="reviewed_trial")
-        dest = Path(destination)
+        dest = Path(root/"reviewed.preview.mp4" if portrait and destination is None else destination)
         if not dest.name.endswith(".preview.mp4"):
             raise ValueError("preview destination required")
         copy_verified(path, state, dest)
         (root/"trial.json").write_text(json.dumps(state))
-        return state
+        return dict(state,candidate=str(dest.resolve())) if portrait else state
 
 
 
@@ -226,8 +280,15 @@ def run_trial(movie, cfg, *, resume=False, stdio=False, screen_host=None):
     stdio = stdio or cfg.get("review_stdio") is True
     reviewer = HostReviewer() if stdio else (
         CommandReviewer(**cfg["model_review"]) if cfg.get("model_review") else None)
+    registered = _screen_host.get()
+    if registered and reviewer is None and cfg.get("direct_precheck"):
+        reviewer = HostReviewer()
+        reviewer.request = registered
     repair = HostReviewer() if stdio else (
         CommandReviewer(**cfg["revision"]) if cfg.get("revision") else None)
+    if registered and not repair and cfg.get("direct_precheck"):
+        repair = HostReviewer()
+        repair.request = registered
     if reviewer is not None:
         reviewer.candidate_path = None
 

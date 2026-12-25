@@ -170,6 +170,6 @@ def copy_verified(movie, result, destination, *, human_review=None):
         if records:
             note=Path(temp)/"credits.json"
             note.write_text(json.dumps(records,ensure_ascii=False,indent=2))
-            os.link(note,dest.with_suffix(".credits.json"))
-        os.link(staging, dest)
+            (os.rename if os.name == "nt" else os.link)(note,dest.with_suffix(".credits.json"))
+        (os.rename if os.name == "nt" else os.link)(staging, dest)
     return result
