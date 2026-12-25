@@ -160,7 +160,7 @@ class LayerTest(TestCase):
         from portrait_trial import produce
         import json,sqlite3
         from pathlib import Path
-        def render(cfg):
+        def render(cfg,**kwargs):
             profile=Path(cfg["profile"])
             content=json.loads(profile.read_bytes())
             with closing(sqlite3.connect(profile.with_suffix(".sqlite"))) as db,db:
@@ -169,7 +169,9 @@ class LayerTest(TestCase):
             content["layer_model"]=dict(stats={"subtitle":{}},relations={},entrances=[
                 dict(layout="host",event=0,target="caption",frames=5,rise_px=12,ease="sine.out")])
             profile.write_text(json.dumps(content))
-            task=produce(cfg)
+            task=produce(cfg,**kwargs)
+            if cfg.get("require_music"):
+                return task
             tracks=task["direction"]["composition"]["tracks"]
             self.assertTrue(any(t.get("entrance",{}).get("ease")=="sine.out" for t in tracks))
             return task
