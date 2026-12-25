@@ -30,6 +30,15 @@ def still_reported(value):
 def template(cfg):
     file = Path(cfg["profile"])
     profile = json.loads(file.read_bytes())
+    from portrait_dimensions import STAMP, check_model, CHECK_SHA, CHECKS
+    if ("special_checks" in profile or "special_sha256" in profile) and (
+            profile.get("special_sha256")!=CHECK_SHA or profile.get("special_checks")!=list(CHECKS)):
+        raise ValueError("stale special checks")
+    model=profile.get("layer_model")
+    check_model(model)
+    if "dimension_registry" in profile and (profile["dimension_registry"]!=STAMP or
+            not model or model.get("registry")!=STAMP):
+        raise ValueError("missing or stale dimension registry")
     if profile["pin"] != cfg["reference_sha256"] or profile["fps"] != 30:
         raise ValueError("template mismatch")
     if profile["canvas"] not in ([720, 1280], [1080, 1920]):
@@ -38,6 +47,23 @@ def template(cfg):
     with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)) as db:
         rows = db.execute("SELECT start_ms,end_ms,layout FROM segments WHERE pin=? ORDER BY start_ms",
                           (profile["pin"],)).fetchall()
+        if db.execute("select 1 from sqlite_master where type='table' and name='learned_profile'").fetchone():
+            expected=db.execute("select profile_digest,segments_digest from learned_profile where pin=?",
+                                (profile["pin"],)).fetchone()
+            if expected!=(digest(profile),digest(rows)):
+                raise ValueError("stale learned profile or segment clock")
+        if profile.get("timeline"):
+            events=db.execute("select track,start_frame,end_frame,kind,observed from timeline_events where pin=?",
+                              (profile["pin"],)).fetchall()
+            if digest(sorted(events))!=profile["timeline"]["digest"]:
+                raise ValueError("stale template tracks")
+            samples={}
+            for track,a,b,kind,description in sorted(events):
+                group=samples.setdefault(track,[])
+                if len(group)<2:
+                    group.append(dict(start=a,end=b,kind=kind,observed=description[:100]))
+            if not profile.get("layer_model"):
+                profile["timeline"]["examples"]=samples
     examples = {}
     end = 0
     for a, b, layout in rows:
@@ -145,12 +171,31 @@ def plan(cfg, end, previous=None, findings=()):
     for i, (a, b, words) in enumerate(groups_):
         slot=blueprint["rows"][i] if blueprint else None
         fixes = [f for f in findings if a <= f["ms"] < b]
-        if previous and fixes and all(f.get("axis")=="caption_contrast" for f in fixes):
+        change=cfg.get("_shot_edits",{}).get(str(a))
+        if previous and fixes and change and not change.get("query"):
+            row=dict(previous[i],repairs=fixes,cues=words)
+            if change.get("caption"):
+                row["word_anchors"]={k:v for k,v in row.get("word_anchors",{}).items() if k!=str(change["caption"][0])}
+            if change.get("contrast"):
+                row["caption_contrast"]=True
+            if change.get("style"):
+                row["render_style"]={**row.get("render_style",{}),**change["style"]}
+            if change.get("title"):
+                if row["layout"] in ("paper","dark"):
+                    raise ValueError("card requires a layout revision")
+                row["graphic_cues"]=[change["title"]]
+            if change.get("emphasis"):
+                at,word,ms=change["emphasis"]
+                row["word_anchors"]={**row.get("word_anchors",{}),str(at):[word,ms]}
+            shots.append(row)
+            used[row["layout"]]+=b-a
+            continue
+        if previous and fixes and not change and all(f.get("axis")=="caption_contrast" for f in fixes):
             row=dict(previous[i],caption_contrast=True,repairs=fixes)
             shots.append(row)
             used[row["layout"]]+=b-a
             continue
-        if previous and fixes and all(f.get("axis")=="graphic_timing" for f in fixes):
+        if previous and fixes and not change and all(f.get("axis")=="graphic_timing" for f in fixes):
             cards=cfg.get("graphic_cues",{}).get(str(a))
             if not cards or not (previous[i].get("component") or previous[i]["layout"]=="split"):
                 raise ValueError("missing timed graphic")
@@ -161,12 +206,12 @@ def plan(cfg, end, previous=None, findings=()):
             shots.append(row)
             used[row["layout"]]+=b-a
             continue
-        if previous and fixes and all(f.get("axis") in ("music_mood","music_curve","music_ducking") for f in fixes):
+        if previous and fixes and not change and all(f.get("axis") in ("music_mood","music_curve","music_ducking") for f in fixes):
             row=dict(previous[i],repairs=fixes)
             shots.append(row)
             used[row["layout"]]+=b-a
             continue
-        if previous and fixes and all(f.get("axis")=="subtitle_sync" for f in fixes):
+        if previous and fixes and not change and all(f.get("axis")=="subtitle_sync" for f in fixes):
             anchors=cfg.get("word_anchors",{})
             words_at={}
             for start,stop,text in words:
@@ -182,7 +227,7 @@ def plan(cfg, end, previous=None, findings=()):
             used[row["layout"]]+=b-a
             continue
         if previous and not fixes:
-            row = previous[i]
+            row = dict(previous[i],cues=words)
             shots.append(row)
             used[row["layout"]] += b-a
             continue
@@ -225,6 +270,12 @@ def plan(cfg, end, previous=None, findings=()):
                 return None
         if slot and slot["layout"] in FOOTAGE:
             component=None
+        motion=cfg.get("motion",{})
+        if change and change.get("query"):
+            if not cfg.get("allow_public_search") or not motion:
+                raise AssetGap([dict(start=a,end=b,action="source_motion",reason="search_not_configured")])
+            tags=["repair-"+str(a)]
+            motion=dict(motion,queries={tags[0]:dict(query=change["query"])})
         wanted = tags if not slot or slot["layout"] in FOOTAGE else []
         for tag in wanted:
             for item in catalog_index.get(tag, []):
@@ -239,13 +290,13 @@ def plan(cfg, end, previous=None, findings=()):
         for tag in wanted:
             if asset:
                 break
-            if cfg.get("motion") and tag in cfg["motion"]["queries"]:
+            if tag in motion.get("queries",{}):
                 from motion_source import MotionLibrary
-                spec = cfg["motion"]["queries"][tag]
+                spec = motion["queries"][tag]
                 if "durations" in spec and b-a not in spec["durations"]:
                     continue
                 with closing(sqlite3.connect(cfg["search_db"])) as db:
-                    library = MotionLibrary(db, cfg["owner"], cfg["motion"],metadata=public_metadata)
+                    library = MotionLibrary(db, cfg["owner"], motion,metadata=public_metadata)
                     request = library.next(tag,b-a)
                     if not request["candidates"]:
                         pending.append(dict(action="motion_unavailable",tag=tag,start=a,end=b,
@@ -253,16 +304,24 @@ def plan(cfg, end, previous=None, findings=()):
                                 type(row[-1]) is int for row in request["log"])))
                         continue
                     if not request["decision"]:
-                        if not cfg.get("asset_command"):
+                        if not cfg.get("asset_command") and not cfg.get("_portrait_host"):
                             pending.append(dict(start=a,end=b,tag=tag,duration_ms=b-a,ticket=request["ticket"],
                                                 action="motion_next"))
                             continue
                         from model_review import CommandReviewer
-                        answer = CommandReviewer(**cfg["asset_command"]).request(
-                            dict(purpose="motion_next",request=request,context=text))
+                        callback=(CommandReviewer(**cfg["asset_command"]).request
+                                  if cfg.get("asset_command") else cfg["_portrait_host"])
+                        answer=callback(dict(purpose="motion_next",request=request,context=text,needs=needs,
+                            instruction="实际查看全部候选视频，返回 ticket、selected 候选ID或null、observations 每个ID的动作说明。"))
+                        if answer.get("blocked"):
+                            from model_review import HostDisconnected
+                            raise HostDisconnected("motion_next")
                         library.call("motion_submit",dict(tag=tag,duration_ms=b-a,
                             ticket=answer["ticket"],selected=answer["selected"],
                             observations=answer["observations"]))
+                    if not request["candidates"]:
+                        missing.append(dict(action="source_motion",tag=tag,start=a,end=b,reason="no_licensed_candidates"))
+                        continue
                     asset = screened(library.resolve(tag,b-a))
             if asset and asset["sha256"] not in chosen:
                 break
@@ -319,6 +378,9 @@ def plan(cfg, end, previous=None, findings=()):
         shots.append(dict(start=a, end=b, layout=layout, intent=role,
                           example=example(examples,layout,b-a), cues=words,
                           asset=asset, component=component if not asset else None, repairs=fixes))
+        titles=[v for v in cfg.get("caption_titles",{}).values() if a<=v[0]<b]
+        if titles and layout not in ("dark","paper"):
+            shots[-1]["graphic_cues"]=sorted(titles)
         if layout in ("diagram_host","split") and str(a) in cfg.get("graphic_cues",{}):
             cards=cfg["graphic_cues"][str(a)]
             if not cards or any(type(at)!=int or not a<=at<b or not isinstance(title,str)
@@ -353,7 +415,7 @@ def plan(cfg, end, previous=None, findings=()):
         actual=metric(shots,profile,end)
         if actual["issues"]:
             raise AssetGap([dict(action="replan",metrics=actual)])
-    return dict(shots=shots, visual_budget=blueprint, pin=profile["pin"], profile=digest(profile), missing=missing,
+    return dict(shots=shots, layer_model=profile.get("layer_model"), visual_budget=blueprint, pin=profile["pin"], profile=digest(profile), missing=missing,
                 coverage=coverage(shots,profile))
 
 
@@ -376,7 +438,7 @@ def review(data, cfg):
     if direction.get("visual_budget"):
         if not clock(direction["shots"],data["captions"]) or metric(direction["shots"],profile,data["shots"][-1][1])["issues"]:
             raise ValueError("invalid visual budget or subtitle clock")
-    if (direction["profile"] != digest(profile) or direction["pin"] != profile["pin"]
+    if (direction.get("layer_model")!=profile.get("layer_model") or direction["profile"] != digest(profile) or direction["pin"] != profile["pin"]
             or [[s["start"],s["end"]] for s in direction["shots"]] != data["shots"]
             or (not direction.get("visual_budget") and [c for s in direction["shots"] for c in s["cues"]] != data["captions"])):
         raise ValueError("unbound portrait plan")

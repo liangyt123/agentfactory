@@ -106,6 +106,16 @@ For video research, prioritize semantic visual causality, composition, material 
 
 ## Video Skill and hook regression
 
+### SkillOpt in the production workflow
+
+- Treat feedback as a conditional workflow stage. A confirmed quality rejection triggers diagnosis. A pass skips optimization. An interruption resumes from its checkpoint. Missing assets, providers or evidence stay blocked with a reason.
+- Record the failed stage, timestamp or case ID, expected and observed behavior, baseline version and evidence hashes in the private run. Deduplicate by run, failure and baseline. Keep the current order's repair and recheck separate from reusable Skill changes.
+- Reuse the existing SkillOpt path in [the editorial regression guide](tools/video/EDITORIAL-REGRESSION.md) for supported planning failures. Route evaluator mistakes, rendering defects and orchestration bugs to their owning code and regression tests. Keep user preferences scoped to their owner. Never send private footage or transcripts to the optimizer.
+- Check each entry point independently. For Go production inspect the failure hook, dispatch status and receipts. For [portrait production](tools/video/PORTRAIT-PRODUCTION.md) verify the actual adapter and receipt before claiming SkillOpt ran. Local case storage, retrieval, a pending task and a generated candidate are distinct from execution and adoption.
+- Before promotion, replay the original failure, compare the same frozen good and non-trigger controls, and verify fresh independent media. Record regressions, time, model usage when available, the candidate actually used and the rollback target. Keep the baseline active until the authorized promotion process accepts the evidence. Never use an optimization result to approve a rejected video.
+
+### Regression checks
+
 - Treat the Skill, its declared hook configuration, and the trusted hook implementation as one regression surface. Any change to a Skill, its hook selection or its handoff contract must run the relevant Skill + hook regression together. Do not bypass a hook or substitute an instruction for a deterministic check. Hook configuration selects only registered checks, never arbitrary commands or code obtained from a template.
 - When a case fails, diagnose the first broken handoff. If the Skill omitted an editorial obligation, fix the Skill so it plans that obligation; if the requirement was declared but not sourced, compiled or rendered, fix the corresponding stage. If a hook missed a real violation or rejected a good output, fix the hook and cover both behaviors. Do not add decorative substitutes, tune thresholds to the current clip, or wait for the user to rediscover the same failure.
 - Freeze cases and expectations independently of the planner. Keep a reproduced bad case, a good control, and a separate held-out topic for promotion. A bad case becoming green is meaningful only when the underlying stage is fixed and the good/held-out cases do not regress. Never feed holdout expectations or private source footage to the planner.
@@ -131,3 +141,7 @@ Follow [docs/ENGINEERING-REPAIR-CONTRACT.md](docs/ENGINEERING-REPAIR-CONTRACT.md
 - Treat model responses as untrusted candidate data. Validate completeness and meaning against the request and independent evidence. If a response is malformed or a validator rejects it, inspect the request construction, transport, parser, and validation contract before asking the model again. Do not compensate for a code defect by weakening constraints or repeatedly rewriting prompts.
 - Make critical runtime choices observable and verifiable in code. Record what resource/provider/adapter/encoder actually ran, not just what was requested. If runtime evidence cannot establish a required property, report it as unknown and block claims that depend on it.
 - Prefer reusable, deterministic code fixes for recurring failures. Keep domain-specific acceptance in the application, generic orchestration in the pinned StepHarbor contract, and independent evidence for actual outcomes. Tests validate code paths; only real execution and scoped independent review establish production acceptance.
+
+## Video review decisions
+
+Read docs/PRODUCT.md and docs/DESIGN.md before changing video screening, revision, or handoff behavior.

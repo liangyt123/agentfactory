@@ -94,6 +94,7 @@ class PortraitTimeline(unittest.TestCase):
                             "testsrc2=size=90x160:duration=0.2:rate=30",source],check=True)
             shot=dict(start=0,end=200,component="hang",layout="diagram_host")
             prepare(root,dict(host=source),dict(shots=[shot]),(720,1280),"",0,6)
+            self.assertTrue((root/".portrait-layers").is_dir())
             self.assertTrue((root/"layer0.mp4").stat().st_size)
 
     @patch("portrait_hf.sp.check_output")

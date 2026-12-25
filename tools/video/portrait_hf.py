@@ -12,6 +12,11 @@ from release_verified import checksum
 
 
 def portrait_font():
+    if os.environ.get("PORTRAIT_FONT"):
+        font = Path(os.environ["PORTRAIT_FONT"])
+        if not font.is_file():
+            raise RuntimeError("configured PORTRAIT_FONT missing")
+        return font.resolve()
     path = Path(sp.check_output(["fc-match","-f","%{file}",
                                 "Noto Sans CJK SC:style=Bold"],text=True).strip())
     if path.name != "NotoSansCJK-Bold.ttc" or not path.is_file():
@@ -64,7 +69,7 @@ def prepare(root, cfg, direction, size, selector, seek, count):
     def cover(x,y):
         return f"scale={x}:{y}:force_original_aspect_ratio=increase,crop={x}:{y},setsar=1"
     from portrait_incremental import Prepared
-    cache = Prepared(root,size)
+    cache = Prepared(Path(cfg.get("private",root)),size)
     host = checksum(Path(cfg["host"]))
     if direction.get("inputs",{}).get("host",host)!=host:
         raise ValueError("presenter changed")
@@ -133,7 +138,27 @@ def compile_html(direction,size,count):
                     f'data-layout-allow-overlap="true" style="z-index:{track};{style}"{media}>{body}</{tag}>')
         return name
 
+    def entrance(ident,target,start,end):
+        model=direction.get("layer_model") or {}
+        matched=next((x for x in model.get("entrances",[]) if x["layout"]==layout and x["target"]==target),None)
+        if not matched and target!="card":
+            return
+        rule=matched or {}
+        rise=sty.get("rise_px",rule.get("rise_px",18))
+        duration=sty.get("enter_ms",rule.get("frames",7.2)*1000/30)/1000
+        ease=sty.get("ease",rule.get("ease","power2.out"))
+        if (ease not in ("none","power1.out","power2.out","sine.out") or type(rise) not in (int,float)
+                or not -40<=rise<=40 or not 0<duration<=.5):
+            raise ValueError("unsafe entrance controls")
+        if end-start<2 or not rise:
+            return
+        params=dict(y=rise*w/720,duration=min(duration,(end-start-1)/30),ease=ease,immediateRender=False)
+        js.append(f'tl.from("#{ident}",{json.dumps(params)},{start/30});')
+        tracks[-1]["entrance"]=dict(params,event=rule.get("event"))
+
     def label(track,a,b,top,text,scale=.055,color="white",extra="",body=None):
+        if track==6:
+            scale=sty.get("caption_pct",scale*100)/100
         size = round(min(w*scale,w*.89/max(1,len(text))))
         if track==6 and (s.get("caption_contrast") or layout in ("circle","full_scene","host")):
             extra+="text-shadow:0 2px 4px #000,0 0 3px #000;-webkit-text-stroke:0.085em #161620;paint-order:stroke fill;"
@@ -145,6 +170,11 @@ def compile_html(direction,size,count):
     html.append('</div>')
     for i,a,b,layout in spans(shots,count):
         s=shots[i]
+        sty=s.get("render_style",{})
+        if sty:
+            from portrait_input import style as validate_style
+            validate_style(sty)
+        accent=sty.get("accent","#ffdb62")
         card = layout in ("paper","dark")
         numbers = card and active_number_card(s,s["start"])
         # The presenter clock runs continuously, even while masked.
@@ -169,6 +199,9 @@ def compile_html(direction,size,count):
                 clip(10+j,start,b,f"top:3%;left:{j*100/len(item['process_steps'])}%;width:{100/len(item['process_steps'])}%;color:#ffdb62;font-size:{w*.04}px",escape(step))
         if card:
             bg,ink=("#121626","#ffcd54") if layout=="dark" else ("#fbefd8","#49247b")
+            bg=sty.get(layout,bg)
+            if layout=="dark":
+                ink=sty.get("accent",ink)
             clip(0,a,b,f"inset:0;background:{bg}")
             for j,(start,end,text) in enumerate(s["cues"]):
                 t=max(a,frame(start))
@@ -182,27 +215,33 @@ def compile_html(direction,size,count):
                     body=escape(text)
                     style=f"top:{11+j*12}%;left:6%;width:88%;background:{ink};color:{bg};border-radius:15px;font-size:{min(w*.075,w*.81/len(text))}px;padding:12px 0"
                 ident=clip(20+j,t,b,style,body)
-                js.append(f'tl.from("#{ident}",{{y:18,duration:{min(.24,(b-t)/30)},ease:"power2.out",immediateRender:false}},{t/30});')
+                entrance(ident,"card",t,b)
             continue
         graphics=s.get("graphic_cues",[])
         for j,(at,title) in enumerate(graphics):
             stop=frame(graphics[j+1][0]) if j+1<len(graphics) else b
-            label(7,frame(at),stop,6,title,color="#ffdb62",extra="background:#211d30;")
-        top={"host":68,"diagram_host":40,"split":47}.get(layout,66)
+            ident=label(7,frame(at),stop,6,title,color=accent,extra="background:#211d30;")
+            entrance(ident,"title",frame(at),stop)
+        top={"host":sty.get("caption_top",68),"diagram_host":40,"split":47}.get(layout,66)
         for start,end,text in s["cues"]:
             l,r=max(a,frame(start)),min(b,frame(end))
             if l>=r:
                 continue
             event=events.get(start,{})
-            anchor=max(l,min(r,frame(event.get("anchor",start))))
-            word=event.get("word")
+            word,at=s.get("word_anchors",{}).get(str(start),(event.get("word"),event.get("anchor",start)))
+            anchor=max(l,min(r,frame(at)))
             if l<anchor:
-                label(6,l,anchor,top,text)
+                ident=label(6,l,anchor,top,text)
+                if l==frame(start):
+                    entrance(ident,"caption",l,anchor)
             if anchor<r:
                 body=escape(text)
                 if word and word in text:
-                    body=body.replace(escape(word),'<b style="color:#ffdb62;font-size:113%">'+escape(word)+'</b>',1)
-                label(6,anchor,r,top,text,body=body)
+                    pct=sty.get("emphasis_pct",113)
+                    body=body.replace(escape(word),f'<b style="color:{accent};font-size:{pct}%">'+escape(word)+'</b>',1)
+                ident=label(6,anchor,r,top,text,body=body)
+                if anchor==l==frame(start):
+                    entrance(ident,"caption",anchor,r)
     css=f"""@font-face{{font-family:Portrait;src:url('portrait.otf');font-weight:700}}html,body,#root,#presenter{{margin:0;position:relative;width:{w}px;height:{h}px;overflow:hidden}}
     #root{{background:#261d36}}#presenter{{position:absolute;z-index:3;transform-origin:0 0}}
     .clip{{position:absolute;box-sizing:border-box;text-align:center;white-space:nowrap;
@@ -314,9 +353,10 @@ def compose_project(root,cfg,direction,size,selector,seek,count,audio,output,*,p
     (root/"index.html").write_text(doc)
     from html import unescape
     (root/"glyphs.txt").write_text("".join(sorted(set(unescape(doc)))))
-    font = portrait_font()
-    sp.run(["pyftsubset",str(font),
-            "--font-number=2","--text-file="+str(root/"glyphs.txt"),
+    font=str(portrait_font())
+    face=os.environ.get("PORTRAIT_FONT_FACE","2" if font.lower().endswith(".ttc") else "0")
+    sp.run(["pyftsubset",font,
+            "--font-number="+face,"--text-file="+str(root/"glyphs.txt"),
             "--output-file="+str(root/"portrait.otf")],check=True,timeout=90)
     (root/"glyphs.txt").unlink()
     hits=prepare(root,cfg,direction,size,selector,seek,count)
@@ -330,7 +370,7 @@ def compose_project(root,cfg,direction,size,selector,seek,count,audio,output,*,p
     checked=time.monotonic()
     folder=Path(__file__).resolve().parent/"animation"
     signature=digest([size,version,checksum(vendor),checksum(Path(__file__)),
-                      checksum(font),
+                      checksum(Path(font)),face,
                       [checksum(folder/f) for f in ("portrait.cjs","node.cjs","line.js","scenes.js","package-lock.json")]])
     video,performance=render_picture(run,root,direction,previous,base,count,cfg,signature)
     encoded=time.monotonic()

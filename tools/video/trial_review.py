@@ -59,6 +59,9 @@ def human_preview(root, state, plan, screen, cfg):
     except FileExistsError:
         if json.loads(receipt.read_bytes())!=result:
             raise ValueError("changed human review")
+    if plan.get("revision"):
+        from portrait_feedback import remember
+        remember(cfg,plan,result)
     return dict(result,similarity_report=str(root/"template-similarity.json"))
 
 
@@ -77,12 +80,16 @@ def review_session(function_call):
         _screen_host.reset(token)
 
 
+def current_review_host():
+    return _screen_host.get()
+
+
 def review_payload(task):
     """Keep evidence clocks and policy; leave renderer internals in the pinned scope."""
     if not task.get("direction"):
         return task
     plan=task["direction"]
-    brief={k:plan[k] for k in ("pin","profile","revision","coverage","av_events") if k in plan}
+    brief={k:plan[k] for k in ("pin","profile","revision","coverage","av_events","template_rules","layer_model") if k in plan}
     brief["shots"]=[]
     for shot in plan["shots"]:
         row={k:v for k,v in shot.items() if k not in ("asset","retired_assets")}
@@ -129,7 +136,8 @@ def dispatch_screen(root, checker, path, cfg, host):
                      task=review_payload(task) if cfg.get("compact_screen",not cfg.get("screen_command")) else task)
         from model_review import HostDisconnected
         try:
-            reply=host(request)
+            from portrait_usage import invoke
+            reply=invoke(cfg.get("private"),host,request)
         except HostDisconnected as exc:
             return dict(task,reason=str(exc))
         if not isinstance(reply,dict) or reply.get("nonce")!=task["request"]["nonce"]:
@@ -200,6 +208,9 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
                                            waiting_for="review_host",action="video_precheck")
                 return dict(screen,candidate=str(path),release=False,
                             waiting_for="review_host",action="video_precheck",running=False)
+            if portrait and plan and screen["status"]=="needs_revision":
+                from portrait_skillopt import record_review
+                record_review(root,plan,screen)
             if (decide is None and plan and cfg.get("direct_precheck") and not screen.get("requires_assets")
                     and screen["status"] in ("pending_full_review","needs_revision")
                     and (plan.get("revision",0) or screen["status"]=="pending_full_review")):
@@ -209,6 +220,8 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
                         attempt == retries or (plan and plan.get("revision",0)>=1)):
                     return blocked_preview(root,state,"precheck","needs_revision",screen=screen)
                 fixes = [f'{f["ms"]}ms {f["observed"]} {f["fix"]}' for f in screen["findings"]]
+                if any(f.get("axis")=="speech_join" for f in screen["findings"]):
+                    return dict(screen,fixes=fixes,requires_realignment=True,release=False)
                 if screen.get("requires_assets"):
                     return dict(screen,fixes=fixes)
                 if portrait and plan and plan.get("revision",0)>=1:
@@ -291,6 +304,14 @@ def run_trial(movie, cfg, *, resume=False, stdio=False, screen_host=None):
         repair.request = registered
     if reviewer is not None:
         reviewer.candidate_path = None
+    # Meter model preflight, independent checks and revision commands at the transport.
+    # The screen path below already has its own meter.
+    from portrait_usage import invoke
+    raw_screen=reviewer.request if stdio else None
+    for endpoint in (reviewer,repair):
+        if endpoint is not None and cfg.get("profile"):
+            request=endpoint.request
+            endpoint.request=lambda message,send=request: invoke(cfg["private"],send,message)
 
     def revise(fixes):
         source = reviewer.candidate_path
@@ -309,7 +330,7 @@ def run_trial(movie, cfg, *, resume=False, stdio=False, screen_host=None):
         if cfg.get("screen_command"):
             screen_host=CommandReviewer(**cfg["screen_command"]).request
         elif stdio:
-            screen_host=reviewer.request
+            screen_host=raw_screen
         else:
             screen_host=_screen_host.get()
     return review_trial(movie, cfg, cfg["private"], cfg.get("destination"), reviewer,

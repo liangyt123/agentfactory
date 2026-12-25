@@ -104,6 +104,10 @@ class Dispatch(TestCase):
         self.assertEqual(result["stage"],"full_review")
         self.assertIn("capability",result["reason"])
         self.assertFalse(result["release"])
+        from portrait_usage import report
+        calls={r["purpose"]:r["calls"] for r in report(self.cfg["private"])}
+        self.assertEqual(calls["video_precheck"],1)
+        self.assertEqual(calls["capabilities"],1)
 
     def test_session_isolation_and_missing_host(self):
         from portrait_trial import review_session

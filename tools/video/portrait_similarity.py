@@ -3,6 +3,7 @@ from collections import defaultdict
 from statistics import median
 import json
 from pathlib import Path
+from portrait_dimensions import AXES as REGISTERED, active, CHECKS
 
 LABELS=dict(host="真人全屏",full_scene="场景全屏",circle="圆窗",paper="浅色卡",
             dark="深色卡",split="实拍分屏",diagram_host="图解配真人",photo_frame="相框")
@@ -37,16 +38,93 @@ def compare(profile,plan,screen):
                             reference_ms=baseline.get("median_ms"),
                             candidate_ms=median(spans[k]) if spans[k] else None))
     axes={}
-    for key in ("comparisons","av_review","director_axes"):
+    for key in ("comparisons","av_review","director_axes","layer_review"):
         axes.update(screen.get(key) or {})
     audio={}
     for key in ("reference","candidate"):
         curve=plan.get("director",{}).get(key,{}).get("curve",[])
         if curve:
             audio[key]={k:median(row[k] for row in curve) for k in ("rms_db","bass_share")}
-    return dict(layouts=layouts,overlap_pct=sum(min(v["reference"],v["candidate"]) for v in layouts),
+    result=dict(layouts=layouts,overlap_pct=sum(min(v["reference"],v["candidate"]) for v in layouts),
                 audio=audio,axes=axes,findings=screen.get("findings",[]),
                 reference_seconds=seconds,seconds=total/1000)
+
+
+    model=profile.get("layer_model") or {}
+    if "registry" in model:
+        if model!=plan.get("layer_model"):
+            raise ValueError("wrong comparison layer model")
+        result.update(dimension_registry=model["registry"],dimensions=coverage(model,plan,screen))
+        if profile.get("special_checks"):
+            result["special_checks"]=special_coverage(plan,screen)
+    return result
+
+
+def special_coverage(plan,screen):
+    from precheck import join_times,coverage_checks
+    from portrait_recut import check_motion
+    from portrait_director import verify_director
+    from template_direction import validate_notes
+    shots=len(plan["shots"])
+    director=bool(plan.get("director") or plan.get("inputs"))
+    checks={
+        "motion":(shots,lambda:check_motion(plan,screen.get("motion"))),
+        "speech_join":(len(join_times(plan)),lambda:coverage_checks(plan,[],screen)),
+        "visual_semantics":(shots if director else 0,lambda:verify_director(plan,screen)),
+        "music_ducking":(int(director),lambda:validate_notes(plan,
+            {"music_ducking":screen["director_axes"]["music_ducking"]},["music_ducking"])),
+    }
+    result={}
+    for k,(count,validate) in checks.items():
+        status="incomplete" if count else "not_applicable"
+        if count:
+            try:
+                issues=validate()
+                status="rejected" if any(f.get("axis",k)==k for f in issues) else "passed"
+            except (ValueError,TypeError,KeyError,AttributeError):
+                pass
+        if any(f.get("axis")==k for f in screen.get("findings",[])):
+            status="rejected"
+        result[k]=dict(label=CHECKS[k]["label"],unit=CHECKS[k]["unit"],required=count,status=status)
+    return result
+
+
+def coverage(model,plan,screen):
+    from template_direction import validate_notes
+    required=set(active(model))
+    records=defaultdict(dict)
+    rejected={f.get("axis") for f in screen.get("findings",[])}
+    seen=set()
+    rows=list((screen.get("layer_review") or {}).items())
+    rows.extend((r.get("axis"),r) for r in screen.get("layer_passes") or [] if isinstance(r,dict))
+    for axis,row in rows:
+        if not isinstance(axis,str) or axis not in required:
+            continue
+        try:
+            failed=validate_notes(plan,{axis:row},[axis])
+        except (ValueError,TypeError,KeyError):
+            rejected.add(axis)
+            continue
+        text=row["observed"].strip()
+        if row["shot"] in records[axis] or text in seen:
+            rejected.add(axis)
+            continue
+        seen.add(text)
+        records[axis][row["shot"]]=bool(failed)
+    result={}
+    for axis,d in REGISTERED.items():
+        k=d["id"]
+        state=model["relation_states"].get(k,"observed")
+        if k in model["stats"] and k not in model["rules"]:
+            state="absent"
+        count=len(plan["shots"]) if axis in required else 0
+        reviewed=len(records[axis])
+        failed=sum(records[axis].values())
+        status=("rejected" if failed or axis in rejected else "not_applicable" if not count
+                else "incomplete" if reviewed<count else "passed")
+        result[axis]=dict(label=d["label"],state=state,required=count,reviewed=reviewed,
+                          failed=failed,status=status)
+    return result
 
 
 def report(root,state,plan,screen,cfg):
@@ -88,10 +166,22 @@ def markdown(d):
     out+=["","按六秒窗口统计，包含人声和音效。未独立测得母版 BGM 响度、节拍或压低量。","",
           "## 抽样对照记录","","时间单位为秒。观察来自所列片段，不能代替连续视听终审。未提供证据的项目保留为空缺。","",
           "|维度|母版|审片版|局部观察|","|---|---:|---:|---|"]
-    for k,name in AXES.items():
+    extra={k:REGISTERED[k]["label"] for k in d["axes"] if k in REGISTERED}
+    for k,name in {**AXES,**extra}.items():
         r=d["axes"].get(k)
         if r and isinstance(r.get("reference_ms"),int) and isinstance(r.get("ms"),int):
             out.append(f'|{name}|{r["reference_ms"]/1000:.2f}|{r["ms"]/1000:.2f}|{str(r.get("observed","")).replace("|","／")}|')
         else:
             out.append(f"|{name}|—|—|未核验|")
+    if d.get("dimensions"):
+        names=dict(observed="已观察",absent="母版未出现",linked="已确认关联",no_match="无匹配",
+                   coincidence="巧合",insufficient="证据不足",not_applicable="不适用",
+                   incomplete="漏审",rejected="退回",passed="通过")
+        out+=["","## 逐镜审核覆盖","","逐项结果不代表整片获准发布。","","|维度|母版状态|已审 / 应审镜头|结果|","|---|---|---:|---|"]
+        for r in d["dimensions"].values():
+            out.append(f'|{r["label"]}|{names[r["state"]]}|{r["reviewed"]} / {r["required"]}|{names[r["status"]]}|')
+        if d.get("special_checks"):
+            out+=["","## 专项审核","","|专项|应审范围|结果|","|---|---|---|"]
+            for r in d["special_checks"].values():
+                out.append(f'|{r["label"]}|{r["required"]} 个{r["unit"]}|{names[r["status"]]}|')
     return "\n".join(out)+"\n"
