@@ -259,6 +259,10 @@ class Setup(unittest.TestCase):
         (partial/"partial").touch()
         def fake(*args, **kwargs):
             if args[0] == "npm":
+                # The downloader opens the archive before it creates the build.
+                archive = Path(args[-1])/"chrome/159.0.8154.112-chrome-linux64.zip"
+                with archive.open("xb") as stream:
+                    stream.write(b"fixture")
                 dest = Path(args[-1])/build
                 self.assertFalse(dest.exists())
                 dest.mkdir(parents=True)

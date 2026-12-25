@@ -235,6 +235,8 @@ def chrome(runtime):
     builds.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cache, prefix=".install-") as tmp:
         stage = Path(tmp)
+        # ZIP downloads go under the staging cache, not the published builds.
+        (stage/"chrome").mkdir(mode=0o700)
         if not run("npm", "exec", "--yes", "--package=@puppeteer/browsers@2",
                    "--", "browsers", "install", "chrome@stable", "--path", stage):
             return None
