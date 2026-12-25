@@ -22,5 +22,11 @@
     {"id":"transition_bgm","kind":"pair","from":"transition","to":"bgm","label":"转场与配乐","observe":"换景与音乐段落变化的关系","production":"direction","repair":"music"},
 
     {"id":"narrative","kind":"story","label":"整体叙事","observe":"检查开场承诺、论据推进和结尾回应","production":"direction","repair":"replan"}
-  ]
+  ],
+  "special_checks": {
+    "visual_semantics":{"label":"口播与画面语义","unit":"镜头","repair":"footage","task":"template_visual_review","observe":"核对口播主张、可见主体和业务环节是否一致"},
+    "motion":{"label":"主体真实运动","unit":"镜头","repair":"footage","task":"template_motion_review","observe":"区分主体动作、运镜和静图推拉"},
+    "speech_join":{"label":"口播接缝","unit":"接缝","repair":"speech","task":"template_av_review","observe":"实听断音、重复、吞字和气口，无法定位剪点时注明未知"},
+    "music_ducking":{"label":"配乐避让人声","unit":"对照样本","repair":"music","task":"template_av_review","observe":"实听有声段和停顿的配乐起伏与盖字，无法分辨时注明未知"}
+  }
 }

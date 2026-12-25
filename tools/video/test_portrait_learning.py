@@ -66,6 +66,9 @@ class Learning(TestCase):
         self.assertEqual(self.calls,["template_boundary_review","template_transition_review"]*2+["template_coverage_review"]+list(FIELDS)*2+["template_layer_synthesis","template_rule_synthesis","template_learning_verify"])
         self.assertEqual(ready,produce(self.cfg))
         profile,examples=template(ready)
+        from portrait_dimensions import CHECKS
+        self.assertEqual(set(profile["special_checks"]),set(CHECKS))
+        self.assertTrue(set(CHECKS).issubset({k for fields in FIELDS.values() for k in fields}))
         self.assertEqual(profile["dimension_registry"],profile["layer_model"]["registry"])
         self.assertEqual(set(profile["layer_model"]["relation_states"].values()),{"no_match"})
         self.assertEqual(len(examples["host"]),13)

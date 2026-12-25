@@ -3,7 +3,7 @@ from collections import defaultdict
 from statistics import median
 import json
 from pathlib import Path
-from portrait_dimensions import AXES as REGISTERED, active
+from portrait_dimensions import AXES as REGISTERED, active, CHECKS
 
 LABELS=dict(host="真人全屏",full_scene="场景全屏",circle="圆窗",paper="浅色卡",
             dark="深色卡",split="实拍分屏",diagram_host="图解配真人",photo_frame="相框")
@@ -55,6 +55,37 @@ def compare(profile,plan,screen):
         if model!=plan.get("layer_model"):
             raise ValueError("wrong comparison layer model")
         result.update(dimension_registry=model["registry"],dimensions=coverage(model,plan,screen))
+        if profile.get("special_checks"):
+            result["special_checks"]=special_coverage(plan,screen)
+    return result
+
+
+def special_coverage(plan,screen):
+    from precheck import join_times,coverage_checks
+    from portrait_recut import check_motion
+    from portrait_director import verify_director
+    from template_direction import validate_notes
+    shots=len(plan["shots"])
+    director=bool(plan.get("director") or plan.get("inputs"))
+    checks={
+        "motion":(shots,lambda:check_motion(plan,screen.get("motion"))),
+        "speech_join":(len(join_times(plan)),lambda:coverage_checks(plan,[],screen)),
+        "visual_semantics":(shots if director else 0,lambda:verify_director(plan,screen)),
+        "music_ducking":(int(director),lambda:validate_notes(plan,
+            {"music_ducking":screen["director_axes"]["music_ducking"]},["music_ducking"])),
+    }
+    result={}
+    for k,(count,validate) in checks.items():
+        status="incomplete" if count else "not_applicable"
+        if count:
+            try:
+                issues=validate()
+                status="rejected" if any(f.get("axis",k)==k for f in issues) else "passed"
+            except (ValueError,TypeError,KeyError,AttributeError):
+                pass
+        if any(f.get("axis")==k for f in screen.get("findings",[])):
+            status="rejected"
+        result[k]=dict(label=CHECKS[k]["label"],unit=CHECKS[k]["unit"],required=count,status=status)
     return result
 
 
@@ -149,4 +180,8 @@ def markdown(d):
         out+=["","## 逐镜审核覆盖","","逐项结果不代表整片获准发布。","","|维度|母版状态|已审 / 应审镜头|结果|","|---|---|---:|---|"]
         for r in d["dimensions"].values():
             out.append(f'|{r["label"]}|{names[r["state"]]}|{r["reviewed"]} / {r["required"]}|{names[r["status"]]}|')
+        if d.get("special_checks"):
+            out+=["","## 专项审核","","|专项|应审范围|结果|","|---|---|---|"]
+            for r in d["special_checks"].values():
+                out.append(f'|{r["label"]}|{r["required"]} 个{r["unit"]}|{names[r["status"]]}|')
     return "\n".join(out)+"\n"

@@ -169,10 +169,26 @@ AF_SKILLOPT_MODE=required bash tools/video/setup-portrait.sh "$runtime"
 
 提交锁定在 skillopt_editorial.py 的 UPSTREAM，版本号相同的 PyPI 包不能替代。制品校验使用归档摘要、Git 提交对象以及两个关键模块的文件摘要。依赖按上游项目元数据安装在独立 venv，传递依赖未完全锁定。自检包含原生严格提升判定、平分拒绝、反思请求和固定宿主回复的候选回放。不需要 API Key，不代表线上模型已产出有效规则。
 
-### V5 模板维度管理
+### V6 模板维度管理
 
 执行 `python tools/video/portrait_dimensions.py` 查看维度、观察要求、执行方式和返修建议。新增通用事件或关联时，在同目录 portrait-dimensions.yaml 登记，关联 ID 使用来源与目标 ID 以下划线连接。同步调整覆盖测试。新渲染动作还需要实现受限处理器并验证输出。
 
-不指定 profile 时，学习缓存按 V5、注册表摘要和母版摘要隔离。可显式提供无注册表标记的旧模板，旧模板不会自动获得新增证据。带标记的模板与当前定义不一致时，去掉 profile 重新学习。
+不指定 profile 时，学习缓存按 V6、注册表摘要和母版摘要隔离。可显式提供无注册表标记的旧模板，旧模板不会自动获得新增证据。带标记的模板与当前定义不一致时，去掉 profile 重新学习。
 
 查看 template-similarity.json 的 dimensions 和逐镜审核覆盖表。母版没有出现的层也需要逐镜解释。关联只有经确认才进入逐镜必审范围。无匹配、巧合和证据不足分别保留。覆盖数和布局重合度都不能代替整片视听审核。
+
+### V6 专项审核与导演版本
+
+新学习保留 19 项模板定义，在原有逐段视觉、动作、音画请求内增加口播与画面语义、主体运动、口播接缝、配乐避让。其明细保存在私有证据和 SQLite。special_checks 单列专项结果。语义与运动按镜头检查，接缝按实际非连续切口检查，配乐避让只有一个双时间码对照样本。无接缝时不适用。旧 profile 可继续运行，获取新增学习证据需重新学习。
+
+在 tools/video 下使用以下命令。第一个核对受版本控制的目录，第二个从私有任务生成待评审记录，输出只在本地审阅。
+
+```sh
+python portrait_versions.py
+python portrait_versions.py --draft "$PRIVATE/portrait-skillopt/$JOB"
+```
+
+- 只有确定的导演结构错误进入训练。字幕覆盖归入 layer_subtitle，强调词归入 sync_voice_subtitle，标题和布局约束归入 layer_layout。归因标签不代表母版已证实关联。
+- 草稿中 job、reference、axis、registry、parent、candidate、version 和 addition 来自当前任务。candidate 对应含末尾换行的文件，version 对应去除首尾空白后的生效指令。不要公开私有媒体、原始请求或敏感文本。
+- 独立复核人核实原失败、冻结正常样本、非触发样本和新题材留出成片的真实凭证。填写 reviewer 和 evidence 下的 failure、good、nontrigger、holdout。各项包含 input 和 receipt 的 SHA-256、baseline_ok、candidate_ok、regressions 数组、elapsed_ms 与 tokens（未知填 null）。holdout 另需 movie 和 acceptance 摘要。原失败须由失败变通过，其余两版都通过且无回归。复核人应在私有环境比对原始凭证和版本。程序只检查声明结构和摘要约束，不能鉴别人工声明真伪。
+- 经授权评审后将脱敏记录追加到 portrait-versions.json 的 versions，用 active 中的母版摘要指向 version，走代码评审。未选择则使用原始基线。回滚指向 parent，保留历史。严禁从运行配置、模型答复或私有工作目录加载生效目录。候选不会自行启用。版本仅对该母版生效，切换后旧任务须核对原始基线再恢复。

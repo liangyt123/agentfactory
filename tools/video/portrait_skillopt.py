@@ -12,6 +12,8 @@ import tempfile
 from skillopt_editorial import TRAIN_SCHEMA, write_bound
 from skillopt_host_decision import PURPOSE, RESPONSE, HostDecision, digest, encode, read_packet
 from template_direction import digest as key
+from portrait_versions import ROUTES, resolve
+from portrait_dimensions import AXES, STAMP, CHECKS
 
 BASELINE = Path(__file__).with_name("portrait-director.md")
 DEFECTS = {
@@ -28,8 +30,8 @@ class RejectedPlan(ValueError):
         self.feedback=feedback
 
 
-def baseline():
-    return BASELINE.read_text(encoding="utf-8").strip()
+def baseline(reference=None):
+    return resolve(BASELINE.read_text(encoding="utf-8").strip(),reference)
 
 
 def record_review(root, plan, screen):
@@ -39,11 +41,11 @@ def record_review(root, plan, screen):
     cases=[]
     for finding in screen["findings"]:
         axis=finding.get("axis")
-        target=("assets" if screen.get("requires_assets") else
-                "audio" if axis in ("speech_join","speech","mix","layer_voice","layer_sfx","layer_bgm") else
+        target=("assets" if screen.get("requires_assets") or axis=="visual_semantics" else
+                "audio" if axis in ("speech_join","speech","mix","layer_voice","layer_sfx","layer_bgm","music_ducking") else
                 "motion_review" if axis=="motion" else "stage_diagnosis")
-        cases.append(dict(ms=finding["ms"],target=target,evidence_sha256=key(finding)))
-    evidence=dict(schema="portrait-quality-feedback/v1",request=screen["request"],
+        cases.append(dict(ms=finding["ms"],axis=axis if isinstance(axis,str) and (axis in AXES or axis in CHECKS) else None,target=target,evidence_sha256=key(finding)))
+    evidence=dict(schema="portrait-quality-feedback/v2",registry=STAMP,request=screen["request"],
                   baseline_sha256=plan.get("director_skill_sha256"),cases=cases,
                   status="blocked_needs_responsible_stage_evidence",promotion_allowed=False)
     from final_pull import private_write
@@ -56,10 +58,10 @@ def record_review(root, plan, screen):
 
 
 def reject(cfg,purpose,task,answers,error):
-    raw=baseline().encode()
+    raw=baseline(cfg["reference_sha256"]).encode()
     if task.get("director_skill_sha256")!=digest(raw) or not task["instruction"].startswith(raw.decode()):
         raise ValueError("unbound director baseline")
-    marker=dict(schema="portrait-plan-rejection/v1",stage=purpose,task_sha256=key(task),
+    marker=dict(schema="portrait-plan-rejection/v2",registry=STAMP,axis=ROUTES[error],stage=purpose,task_sha256=key(task),
                 answer_hashes=answers,reference_sha256=cfg["reference_sha256"],
                 baseline_sha256=digest(raw),error=error)
     job=key(marker)
@@ -82,13 +84,21 @@ def resume(cfg,job):
         fcntl.flock(lock,fcntl.LOCK_EX)
         marker=json.loads(read_packet(root/"failure.json"))
         raw=read_packet(root/"baseline.md")
-        if (key(marker)!=job or marker["baseline_sha256"]!=digest(raw) or raw!=baseline().encode()
+        if (key(marker)!=job or marker["baseline_sha256"]!=digest(raw) or raw!=baseline(cfg["reference_sha256"]).encode()
                 or marker["stage"] not in ("portrait_direct","portrait_replan")
                 or marker["reference_sha256"]!=cfg["reference_sha256"]):
             raise ValueError("stale portrait feedback")
         expected=DEFECTS[marker["error"]]
+        axis=ROUTES[marker["error"]]
+        legacy=marker["schema"]=="portrait-plan-rejection/v1"
+        if not legacy and (marker["schema"]!="portrait-plan-rejection/v2" or
+                           marker["registry"]!=STAMP or marker["axis"]!=axis):
+            raise ValueError("stale dimension feedback")
+        prompt="Plan portrait caption cues."
+        if not legacy:
+            prompt+=" Focus on "+axis+". "+AXES[axis]["observe"]
         training=dict(schema=TRAIN_SCHEMA,skill_sha256=digest(raw),cases=[
-            dict(id="director-contract",split="train",instruction="Plan portrait caption cues.",
+            dict(id="director-contract",split="train",instruction=prompt,
                  answer="The director proposal failed the structural validator after correction.",
                  failure=expected)])
         write_bound(root/"training.json",encode(training))
@@ -100,7 +110,8 @@ def resume(cfg,job):
         if fresh and result["status"]=="waiting_for_host" and host:
             if relay(host,result):
                 result=dispatch(root,raw)
-        return dict(result,job=job,promotion_allowed=False,release=False)
+        return dict(result,job=job,axis=axis,registry=None if legacy else STAMP,
+                    rollback_sha256=marker["baseline_sha256"],promotion_allowed=False,release=False)
 
 
 def relay(host,ticket):

@@ -161,3 +161,5 @@ For portrait planning rejections inspect the skillopt.job status and evidence fr
 ### Portrait template dimensions
 
 Run `python tools/video/portrait_dimensions.py` to inspect the current contract. Use the supplied criteria and learned evidence. Review each applicable axis for each shot, including justified absences. Check later shots in the coverage table. Follow repair hints within allowed operations and recheck the new render. Never treat coverage as release approval. Relearn stale stamped profiles without overriding the stamp.
+
+Check special_checks separately. A music sample cannot certify whole-film ducking. Treat a portrait_versions.py --draft record as a private proposal. Independently inspect the original receipts before approving any catalog change. Keep the previous version for rollback and do not promote from a review symptom.

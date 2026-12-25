@@ -11,7 +11,7 @@ import wave
 from model_review import HostDisconnected
 from release_verified import checksum
 from template_direction import digest
-from portrait_dimensions import guidance, repair_hints
+from portrait_dimensions import guidance, repair_hints, CHECKS
 
 
 def request(cfg,purpose,task,validate):
@@ -237,10 +237,11 @@ def prepare(cfg):
         raise ValueError("changed narration")
     cfg.update(cuts=cuts,captions=captions,host=str(src),audio=str(audio),_source_pin=pin)
     from portrait_skillopt import baseline,digest as sha
-    task=dict(dimension_criteria=guidance(profile.get("layer_model")),captions=captions,voice=str(audio),audio_sha256=checksum(audio),reference=str(Path(cfg["reference"]).resolve()),
+    skill=baseline(cfg["reference_sha256"])
+    task=dict(special_checks={k:v["observe"] for k,v in CHECKS.items()},dimension_criteria=guidance(profile.get("layer_model")),captions=captions,voice=str(audio),audio_sha256=checksum(audio),reference=str(Path(cfg["reference"]).resolve()),
               reference_sha256=cfg["reference_sha256"],timeline=profile.get("timeline"),layer_model=profile.get("layer_model"),layouts=profile["layouts"],rules=profile.get("rules",profile.get("guide",{})),
               preferences=cfg.get("preferences",{}),catalog_tags=sorted({t for x in cfg.get("catalog",[]) for t in x["tags"]}),
-              instruction=baseline(),director_skill_sha256=sha(baseline().encode()))
+              instruction=skill,director_skill_sha256=sha(skill.encode()))
     from portrait_feedback import examples
     cases=examples(cfg,profile["layouts"])
     if cases:

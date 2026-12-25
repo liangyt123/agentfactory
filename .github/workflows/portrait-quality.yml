@@ -23,6 +23,8 @@ jobs:
           persist-credentials: false
       - name: Validate portrait dimensions
         run: python3 tools/video/portrait_dimensions.py > "$RUNNER_TEMP/portrait-dimensions.json"
+      - name: Validate reviewed director versions
+        run: python3 tools/video/portrait_versions.py
       - id: pin
         run: |
           pin="$(python3 -E -s tools/video/skillopt_runtime.py pin)"

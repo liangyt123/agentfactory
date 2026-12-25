@@ -30,7 +30,10 @@ def still_reported(value):
 def template(cfg):
     file = Path(cfg["profile"])
     profile = json.loads(file.read_bytes())
-    from portrait_dimensions import STAMP, check_model
+    from portrait_dimensions import STAMP, check_model, CHECK_SHA, CHECKS
+    if ("special_checks" in profile or "special_sha256" in profile) and (
+            profile.get("special_sha256")!=CHECK_SHA or profile.get("special_checks")!=list(CHECKS)):
+        raise ValueError("stale special checks")
     model=profile.get("layer_model")
     check_model(model)
     if "dimension_registry" in profile and (profile["dimension_registry"]!=STAMP or

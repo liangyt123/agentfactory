@@ -214,7 +214,7 @@ class Precheck:
                 findings.append(issue)
         if plan and not findings:
             if portrait:
-                findings = check_motion(plan,motion)
+                findings = [dict(f,axis="motion") for f in check_motion(plan,motion)]
             if not findings:
                 findings = validate_notes(plan, comparisons)
         av_review=args.get("av_review",{})

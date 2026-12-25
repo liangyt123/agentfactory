@@ -75,6 +75,11 @@ class Feedback(TestCase):
                 result=dict(patch=dict(reasoning="test",edits=[dict(op="append",content="Check cue coverage.")] )))))
             out=bridge.resume(self.cfg,job)
             self.assertEqual(out["status"],"awaiting_independent_validation")
+            from portrait_versions import draft
+            record=draft(Path(out["candidate"]).parent)
+            self.assertEqual(record["axis"],"layer_subtitle")
+            self.assertEqual(record["parent"],out["rollback_sha256"])
+            self.assertIsNone(record["reviewer"])
             self.assertFalse(out["promotion_allowed"] or out["release"])
             self.assertEqual(out,bridge.resume(self.cfg,job))
             self.assertEqual(run.call_count,2)

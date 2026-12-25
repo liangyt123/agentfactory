@@ -13,7 +13,7 @@ from portrait_boundaries import detect, review as review_boundaries, validate as
 
 from model_review import CommandReviewer, HostDisconnected
 from portrait_recut import LAYOUTS, template
-from portrait_dimensions import STAMP, ENTRIES, RELATIONS
+from portrait_dimensions import STAMP, ENTRIES, RELATIONS, CHECKS, CHECK_SHA
 from release_verified import checksum
 from template_direction import digest
 
@@ -25,7 +25,9 @@ FIELDS = {
     "template_av_review": ["music", "sound", "sync"],
 }
 BATCH = 12
-VERSION = 5
+for axis,check in CHECKS.items():
+    FIELDS[check["task"]].append(axis)
+VERSION = 6
 
 
 def valid_text(value):
@@ -151,7 +153,8 @@ def run(db,root,cfg,host,ref,pin):
         batch=rows[start:start+BATCH]
         detail=[dict(s) for s in batch]
         for purpose,fields in FIELDS.items():
-            task=dict(previous_feedback=feedback,segments=batch,fields=["ordinal","ms",*fields],
+            task=dict(special_checks={k:v["observe"] for k,v in CHECKS.items() if v["task"]==purpose},
+                      previous_feedback=feedback,segments=batch,fields=["ordinal","ms",*fields],
                       instruction="逐段查阅原片，按顺序返回对象数组，ms 为段内绝对毫秒。描述具体可见动作与可听细节，不能由峰值推断音效。")
             if purpose=="template_visual_review":
                 task["layouts"]=KINDS
@@ -172,7 +175,7 @@ def run(db,root,cfg,host,ref,pin):
     manifest=root/("evidence-"+digest(evidence)+".json")
     manifest.write_text(json.dumps(evidence,ensure_ascii=False))
     task=dict(previous_feedback=feedback,evidence_path=str(manifest),evidence_sha256=checksum(manifest),layouts=stats,
-              labels=labels,av=summary,timeline=event_summary,track_manifest=reviewed["manifest"],instruction="读取本地证据和多轨事件文件。按每种布局返回 {布局名:{rule:可复用选镜、动作、声字规则,examples:[对应段号]}}。")
+              labels=labels,av=summary,timeline=event_summary,track_manifest=reviewed["manifest"],instruction="读取本地证据和多轨事件文件，归纳口播和画面语义、主体运动、口播衔接与配乐避让，未知项不可推断。按每种布局返回 {布局名:{rule:可复用选镜、动作、声字规则,examples:[对应段号]}}。")
     from portrait_layers import measure,compile_rules,entrance_sources
     measured=measure(events,rows,labels)
     layer_path=root/("layers-"+digest(measured)+".json")
@@ -196,7 +199,7 @@ def run(db,root,cfg,host,ref,pin):
             db.execute("delete from decisions")
         return dict(status="template_needs_revision",observed=verdict["observed"],release=False)
     counts=Counter(zip(labels,labels[1:]))
-    profile=dict(dimension_registry=STAMP,layer_model=task["layer_model"],timeline=event_summary,pin=pin,canvas=[720,1280],fps=30,layouts=stats,exclude=["platform_end"],
+    profile=dict(special_sha256=CHECK_SHA,special_checks=list(CHECKS),dimension_registry=STAMP,layer_model=task["layer_model"],timeline=event_summary,pin=pin,canvas=[720,1280],fps=30,layouts=stats,exclude=["platform_end"],
                  guide={k:v["rule"] for k,v in rules.items()},rules=rules,verification=verdict,
                  transitions=[dict(source=a,target=b,count=n) for (a,b),n in counts.items()])
     with db:
@@ -217,7 +220,7 @@ def ensure(cfg,host=None):
     pin=checksum(ref)
     if cfg.get("reference_sha256",pin)!=pin:
         raise ValueError("reference changed")
-    root=Path(cfg["private"]).resolve()/"templates"/("v%d-"%VERSION+STAMP["sha256"][:16]+"-"+pin)
+    root=Path(cfg["private"]).resolve()/"templates"/("v%d-"%VERSION+STAMP["sha256"][:16]+"-"+CHECK_SHA[:16]+"-"+pin)
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     cfg.update(reference_sha256=pin,profile=str(root/"portrait.json"),portrait_db=str(root/"portrait.sqlite"))
     if not host and cfg.get("template_command"):

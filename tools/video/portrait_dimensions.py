@@ -28,7 +28,7 @@ def unique(pairs):
 
 def load(path=PATH):
     raw=json.loads(path.read_bytes(),object_pairs_hook=unique)
-    if (not isinstance(raw,dict) or set(raw)!={"version","dimensions"} or
+    if (not isinstance(raw,dict) or set(raw)!={"version","dimensions","special_checks"} or
             type(raw["version"])!=int or raw["version"]!=1 or not isinstance(raw["dimensions"],list)):
         raise ValueError("unsupported portrait registry")
     entries={}
@@ -64,12 +64,25 @@ def load(path=PATH):
     if sum(d["kind"]=="event" for d in entries.values())<8 or sum(
             d["kind"]=="pair" for d in entries.values())<8:
         raise ValueError("incomplete portrait registry")
+    checks=raw["special_checks"]
+    expected={"visual_semantics":"template_visual_review","motion":"template_motion_review",
+              "speech_join":"template_av_review","music_ducking":"template_av_review"}
+    if not isinstance(checks,dict) or set(checks)!=set(expected):
+        raise ValueError("missing special evidence handler")
+    for axis,d in checks.items():
+        if (not isinstance(d,dict) or set(d)!={"label","unit","repair","task","observe"}
+                or not all(isinstance(v,str) and v.strip() for v in d.values())
+                or d["repair"] not in REPAIRS or d["task"]!=expected[axis]):
+            raise ValueError("invalid special check "+axis)
     return raw,entries
 
 
 DOCUMENT, ENTRIES=load()
+# Preserve V5 layer identities. The V6 cache also binds the special evidence contract.
+CHECKS=DOCUMENT["special_checks"]
+CHECK_SHA=hashlib.sha256(json.dumps(CHECKS,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 STAMP=dict(version=DOCUMENT["version"],sha256=hashlib.sha256(
-    json.dumps(DOCUMENT,sort_keys=True,ensure_ascii=False).encode()).hexdigest())
+    json.dumps({k:v for k,v in DOCUMENT.items() if k!="special_checks"},sort_keys=True,ensure_ascii=False).encode()).hexdigest())
 TRACKS=tuple(k for k,d in ENTRIES.items() if d["kind"]=="event")
 LAYERS=tuple(k for k,d in ENTRIES.items() if d["kind"] in ("clock","boundary","event"))
 RELATIONS={k:(d["from"],d["to"]) for k,d in ENTRIES.items() if d["kind"]=="pair"}
@@ -127,10 +140,11 @@ def guidance(model):
 
 
 def repair_hints(findings):
-    return {a:REPAIRS[AXES[a]["repair"]] for f in findings
-            if isinstance(a:=f.get("axis"),str) and a in AXES}
+    routes={**AXES,**CHECKS}
+    return {a:REPAIRS[routes[a]["repair"]] for f in findings
+            if isinstance(a:=f.get("axis"),str) and a in routes}
 
 
 if __name__=="__main__":
-    print(json.dumps(dict(registry=STAMP,dimensions=[dict(d,axis=a,repair_hint=REPAIRS[d["repair"]])
+    print(json.dumps(dict(registry=STAMP,special_sha256=CHECK_SHA,special_checks=CHECKS,dimensions=[dict(d,axis=a,repair_hint=REPAIRS[d["repair"]])
           for a,d in AXES.items()]),ensure_ascii=False,indent=2))

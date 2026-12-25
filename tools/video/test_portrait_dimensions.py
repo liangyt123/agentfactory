@@ -35,6 +35,11 @@ class RegistryTest(TestCase):
                 path.write_text(json.dumps(doc))
                 with self.assertRaises(ValueError):
                     reg.load(path)
+            doc=json.loads(reg.PATH.read_bytes())
+            doc["special_checks"].pop("motion")
+            path.write_text(json.dumps(doc))
+            with self.assertRaisesRegex(ValueError,"special evidence"):
+                reg.load(path)
             path.write_text(reg.PATH.read_text().replace('"version":','"version":1,"version":'))
             with self.assertRaisesRegex(ValueError,"duplicate"):
                 reg.load(path)
