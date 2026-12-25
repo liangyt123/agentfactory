@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 import tempfile
@@ -22,12 +23,12 @@ class Draft(unittest.TestCase):
         profile=root/"profile.json"
         profile.write_text(json.dumps(dict(pin=pin,canvas=[720,1280],fps=30,
             layouts=dict(host=dict(pct=100,median_ms=5000)))))
-        with sqlite3.connect(profile.with_suffix(".sqlite")) as db:
+        with closing(sqlite3.connect(profile.with_suffix(".sqlite"))) as db,db:
             db.execute("create table segments(pin,start_ms,end_ms,layout)")
             db.execute("insert into segments values(?,0,5000,'host')",(pin,))
         self.cfg=dict(private=str(root),profile=str(profile),reference=str(ref),
                       host=str(ref),audio=str(ref),cuts=[[0,150]],captions=[[0,5000,"芯片"]],
-                      allow_draft_preview=True)
+                      allow_draft_preview=True,diagnostic_only=True)
         scan=patch("portrait_learning.detect",return_value=dict(scores=[[0,0]]*150,cuts=[]))
         self.detect=scan.start()
         self.addCleanup(scan.stop)
@@ -40,7 +41,8 @@ class Draft(unittest.TestCase):
                 patch("portrait_trial.media",return_value=dict(ms=5000,sha="fixture")), \
                 patch("portrait_director.director_report",return_value={}):
             result=produce(self.cfg)
-            self.assertEqual(result["status"],"candidate_preview")
+            self.assertEqual(result["status"],"diagnostic_preview")
+            self.assertIsNone(result["voice"])
             self.assertFalse(result["release"])
             restored=dict(self.cfg)
             restored.pop("profile")
@@ -56,9 +58,40 @@ class Draft(unittest.TestCase):
                                   frozen=True),self.root/"out.mp4")
             with self.assertRaises(ValueError):
                 verify_frozen(self.folder,self.pin,result["template_id"])
-            with sqlite3.connect(self.folder/"portrait.sqlite") as db:
+            with closing(sqlite3.connect(self.folder/"portrait.sqlite")) as db,db:
                 db.execute("insert into rejections values('{}','[]')")
             self.assertIn("rejected",produce(self.cfg)["draft_blocker"])
+
+    def test_raw_voice_and_director_before_candidate_render(self):
+        cfg=dict(self.cfg,diagnostic_only=False,narration=str(self.root/"original"))
+        Path(cfg["narration"]).write_bytes(b"source")
+        calls=[]
+        def host(q):
+            calls.append(q["purpose"])
+            if q["purpose"]=="narration_align":
+                result=dict(cuts=[[0,150]],captions=[[0,5000,"corrected"]])
+            elif q["purpose"]=="portrait_direct":
+                self.assertEqual(q["task"]["captions"][0][2],"corrected")
+                result=dict(style=dict(caption_pct=5),cues={"0":dict(layout="host")})
+            else:
+                from model_review import HostDisconnected
+                raise HostDisconnected("template_window_review")
+            return dict(nonce=q["nonce"],result=result)
+        info=json.dumps(dict(streams=[dict(codec_type="video",duration="5"),dict(codec_type="audio")]))
+        def compose(root,cfg,direction,size,selector,seek,count,audio,output,**kwargs):
+            self.assertEqual(cfg["captions"],[[0,5000,"corrected"]])
+            self.assertEqual(direction["voice_checkpoint"],cfg["_voice"]["id"])
+            output.write_bytes(b"fixture")
+            return {}
+        with patch("portrait_input.sp.check_output",return_value=info),patch("portrait_input.cut_audio",
+                side_effect=lambda src,cuts,out:out.write_bytes(b"voice")),patch(
+                "portrait_trial.compose_project",side_effect=compose),patch("portrait_trial.media",
+                return_value=dict(ms=5000,sha="fixture")),patch("portrait_director.director_report",return_value={}):
+            result=produce(cfg,screen_host=host)
+        self.assertEqual(calls[0],"narration_align")
+        self.assertEqual(calls[-1],"portrait_direct")
+        self.assertEqual(result["status"],"candidate_preview")
+        self.assertFalse(result["release"])
 
     def test_missing_and_non_waiting(self):
         cfg=dict(self.cfg,profile=str(self.root/"missing.json"))
@@ -69,14 +102,14 @@ class Draft(unittest.TestCase):
             render.assert_not_called()
 
     def test_measured_clock_must_match_original(self):
-        with sqlite3.connect(self.root/"profile.sqlite") as db:
+        with closing(sqlite3.connect(self.root/"profile.sqlite")) as db,db:
             db.execute("update segments set end_ms=4999")
         with patch("portrait_trial.render") as render:
             self.assertIn("incomplete candidate clock",produce(self.cfg)["draft_blocker"])
             render.assert_not_called()
 
     def test_draft_opt_in_is_strict(self):
-        cfg=dict(self.cfg,allow_draft_preview="true")
+        cfg=dict(self.cfg,allow_draft_preview="true",diagnostic_only=False,host=None)
         cfg.pop("profile")
         with patch("portrait_trial.preview") as preview:
             self.assertEqual(produce(cfg)["status"],"waiting_for_template_host")

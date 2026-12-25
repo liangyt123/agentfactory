@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 import tempfile
@@ -328,9 +329,12 @@ class Portrait(unittest.TestCase):
         cfg["reference_sha256"]=pin
         profile=Path(cfg["profile"])
         profile.write_text(json.dumps(dict(json.loads(profile.read_bytes()),pin=pin)))
-        with sqlite3.connect(profile.with_suffix(".sqlite")) as db:
+        with closing(sqlite3.connect(profile.with_suffix(".sqlite"))) as db,db:
             db.execute("update segments set pin=?",(pin,))
-        task=produce(cfg)
+        # This fixture has a silent video and separate synthetic WAV. Exercise the
+        # mux/precheck layers without pretending that it contains spoken words.
+        with patch("portrait_input.prepare_voice"),patch("portrait_input.direct"):
+            task=produce(cfg)
         self.assertIn("music_mood",task["director_axes"])
         self.assertFalse(task["direction"]["director"]["candidate"]["isolated_bgm"])
         self.assertEqual(task["status"],"precheck")
@@ -355,7 +359,7 @@ class Portrait(unittest.TestCase):
         data["layouts"]["split"]["pct"]=30
         file.write_text(json.dumps(data))
         cfg=dict(self.cfg,host=str(self.movie),audio=str(self.movie),cuts=[[0,60]])
-        with patch("portrait_trial.compose_project") as decode:
+        with patch("portrait_input.prepare_voice"), patch("portrait_input.direct"), patch("portrait_trial.compose_project") as decode:
             result=produce(cfg)
             self.assertEqual(result["status"],"needs_revision")
             self.assertTrue(result["requires_assets"])

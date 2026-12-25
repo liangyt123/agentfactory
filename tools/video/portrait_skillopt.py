@@ -1,5 +1,5 @@
 """Conditional portrait feedback. Only validated director defects enter SkillOpt."""
-import fcntl
+from portrait_lock import exclusive
 import json
 import os
 from pathlib import Path
@@ -81,7 +81,7 @@ def resume(cfg,job):
     if root.resolve()!=root or root.stat().st_mode&0o077:
         raise ValueError("unsafe feedback directory")
     with (root/"worker.lock").open("a") as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
+        exclusive(lock,wait=True)
         marker=json.loads(read_packet(root/"failure.json"))
         raw=read_packet(root/"baseline.md")
         if (key(marker)!=job or marker["baseline_sha256"]!=digest(raw) or raw!=baseline(cfg["reference_sha256"]).encode()

@@ -1,5 +1,6 @@
 """Private source-clock diagnostics. No candidate, approval or export capability."""
 import hashlib
+import os
 import json
 import re
 import subprocess
@@ -114,7 +115,7 @@ def source_clock(cfg, root, env):
                     encoder=env["ffmpeg"],format="source-clock-v1")
     key = hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
     cache = root/key
-    cache.mkdir(mode=0o700,exist_ok=True)
+    cache.mkdir(mode=0o700,parents=True,exist_ok=True)
     movie, receipt = cache/"source-clock.mp4", cache/"receipt.json"
     if receipt.exists():
         prior = json.loads(receipt.read_bytes())
@@ -142,7 +143,10 @@ def source_clock(cfg, root, env):
             raise ValueError("source changed during diagnostic")
         data = dict(identity=identity,sha256=checksum(temp),frames=frames,
                     path=str(movie.resolve()),kind="source_only",release=False)
-        movie.hardlink_to(temp)
+        if os.name=="nt":
+            temp.rename(movie)
+        else:
+            movie.hardlink_to(temp)
         receipt.write_text(json.dumps(data))
         return dict(data,reused=False)
 

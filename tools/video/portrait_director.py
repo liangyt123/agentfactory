@@ -1,4 +1,5 @@
 """Conservative retrieval filters and evidence requirements for portrait cuts."""
+from contextlib import closing
 import json
 import sqlite3
 import subprocess
@@ -113,7 +114,7 @@ def reference_music(cfg):
     pin=cfg["reference_sha256"]
     if checksum(Path(cfg["reference"]))!=pin:
         raise ValueError("changed reference music")
-    with sqlite3.connect(db) as con:
+    with closing(sqlite3.connect(db)) as con,con:
         con.execute("create table if not exists music_curve_v1(pin text primary key,data text)")
         row=con.execute("select data from music_curve_v1 where pin=?",(pin,)).fetchone()
         if row:

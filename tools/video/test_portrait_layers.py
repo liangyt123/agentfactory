@@ -1,3 +1,4 @@
+from contextlib import closing
 from unittest import TestCase
 from portrait_layers import measure,validate,compile_rules,axes
 from template_direction import validate_notes
@@ -162,7 +163,7 @@ class LayerTest(TestCase):
         def render(cfg):
             profile=Path(cfg["profile"])
             content=json.loads(profile.read_bytes())
-            with sqlite3.connect(profile.with_suffix(".sqlite")) as db:
+            with closing(sqlite3.connect(profile.with_suffix(".sqlite"))) as db,db:
                 db.execute("delete from segments where layout!='host'")
             content["layouts"]={"host":content["layouts"]["host"]}
             content["layer_model"]=dict(stats={"subtitle":{}},relations={},entrances=[

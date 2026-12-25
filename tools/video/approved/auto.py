@@ -1116,7 +1116,9 @@ def join_number_panels(scenes):
             left["end"] = right["start"]
 
 
-if "media_profile" not in globals():
+if __package__:
+    from .media_plan import media_profile, compose_media, media_distribution, allocate_media, chapter_coverage
+elif "media_profile" not in globals():
     from media_plan import media_profile, compose_media, media_distribution, allocate_media, chapter_coverage
 
 

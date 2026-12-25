@@ -177,3 +177,14 @@ Run `python tools/video/portrait_dimensions.py` to inspect the current contract.
 Check special_checks separately. A music sample cannot certify whole-film ducking. Treat a portrait_versions.py --draft record as a private proposal. Independently inspect the original receipts before approving any catalog change. Keep the previous version for rollback and do not promote from a review symptom.
 
 For template_window_review supply full transition evidence on approval. For template_segment_review return each requested group with its own timecodes. Confirm prompt reuse only after restoring the exact prefix. Never reuse a playback verdict. Report metered calls separately from request bytes and local cache hits.
+
+### Portrait speech invariant
+
+Use portrait_trial.py with raw narration or a verified Go roughcut_dir. For an existing
+host/cuts/audio/captions job, run the same configuration through --voice-only first.
+Never submit an unedited prefix as proof of review. Respond to narration_align and
+each requested cue and splice review using the actual recording. Stop with a specific
+blocked reason when listening is unavailable. Do not switch to diagnostic_only to
+avoid a rejected decision. Run the same config without --voice-only for the director.
+Record the voice checkpoint id, actual music and effect tracks and missing motion
+separately from visual approval. Keep all private previews out of release.

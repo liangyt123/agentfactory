@@ -50,7 +50,7 @@ def request(cfg,purpose,task,validate):
             rejected.append(digest(data))
             error=str(exc) or "invalid result"
             continue
-        with tempfile.NamedTemporaryFile(dir=root,mode="w",delete=False) as f:
+        with tempfile.NamedTemporaryFile(dir=root,mode="w",encoding="utf8",delete=False) as f:
             json.dump(dict(key=key,purpose=purpose,sha=digest(data),result=data),f,ensure_ascii=False)
         os.replace(f.name,path)
         return checked
@@ -110,6 +110,7 @@ def cut_audio(src,cuts,out):
                 if i+1<len(cuts) and b!=cuts[i+1][0]:
                     part[-192:]=part[-192:]*fade[::-1]
                 wav.writeframes(part.tobytes())
+        del samples
         os.replace(target,out)
 
 
@@ -181,9 +182,10 @@ def check_joins(cfg,source,task,cuts,captions):
     from precheck import join_times
     root=Path(cfg["private"]).resolve()
     for attempt in range(2):
-        audio=root/(digest([task["sha256"],cuts])+".wav")
-        cut_audio(source,cuts,audio)
-        times=join_times({"inputs":{"cuts":cuts}})
+        from portrait_voice import edited_audio
+        audio=edited_audio(root,source,task["sha256"],cuts,cut_audio)
+        from portrait_voice import inherited_joins
+        times=sorted(set(join_times({"inputs":{"cuts":cuts}}) + inherited_joins(task,cuts)))
         if not times:
             return cuts,captions,audio
         stamp=checksum(audio)
@@ -208,18 +210,22 @@ def check_joins(cfg,source,task,cuts,captions):
         if attempt:
             raise UnresolvedJoin(failed)
         retry=dict(task,previous_cuts=cuts,previous_captions=captions,failed_joins=failed)
+        from portrait_voice import repair_hints
+        retry["acoustic_hints"]=repair_hints(audio,failed)
         retry["instruction"]+=" 只从原片重选受影响切口并对齐完整字幕。不得删去内容来掩盖断字。原片缺词时 blocked。"
         def revise(result):
             updated,lines=alignment(result,task["frames"],task["manuscript"])
             if updated==cuts or "".join(x[2] for x in lines)!="".join(x[2] for x in captions):
                 raise ValueError("unchanged cuts or changed speech content")
+            if "review_cues" in task:
+                from portrait_voice import validate_review
+                validate_review(task,result,(updated,lines))
             return updated,lines
         cuts,captions=request(cfg,"narration_join_repair",retry,revise)
 
 
-def prepare(cfg):
-    from portrait_recut import template
-    profile,_=template(cfg)
+def prepare_voice(cfg):
+    """Template-independent speech decisions and seam review."""
     src=Path(cfg["narration"]).resolve(strict=True)
     script=cfg.get("manuscript","")
     if not isinstance(script,str):
@@ -235,11 +241,34 @@ def prepare(cfg):
     frames=round(float(streams["video"]["duration"])*30)
     task=dict(source=str(src),sha256=pin,frames=frames,manuscript=script,
         instruction="完整听原口播，转写并去重、保留自然气口。对稿校验数字和专名，以实读为准。返回 cuts 原片30fps左闭右开保留区间数组、captions 剪后毫秒[start,end,text]数组、manuscript_check 校验说明。有断字或疑问返回 blocked。")
-    cuts,captions=request(cfg,"narration_align",task,lambda x:alignment(x,frames,script))
+    from portrait_voice import enrich, validate_review
+    enrich(cfg, task)
+    cuts,captions=request(cfg,"narration_align",task,
+                          lambda x:validate_review(task,x,alignment(x,frames,script)))
     cuts,captions,audio=check_joins(cfg,src,task,cuts,captions)
     if checksum(src)!=pin:
         raise ValueError("changed narration")
     cfg.update(cuts=cuts,captions=captions,host=str(src),audio=str(audio),_source_pin=pin)
+    if cfg.get("roughcut_dir"):
+        from portrait_voice import roughcut
+        if roughcut(cfg["roughcut_dir"])!=task["roughcut"]:
+            raise ValueError("roughcut changed during review")
+    from portrait_voice import checkpoint
+    checkpoint(cfg,task)
+
+
+def prepare(cfg):
+    prepare_voice(cfg)
+    direct(cfg)
+
+
+def direct(cfg):
+    from portrait_recut import template
+    profile,_=template(cfg)
+    root=Path(cfg["private"]).resolve()
+    pin=cfg["_source_pin"]
+    audio=Path(cfg["audio"])
+    captions=cfg["captions"]
     from portrait_skillopt import baseline,digest as sha
     skill=baseline(cfg["reference_sha256"])
     task=dict(special_checks={k:v["observe"] for k,v in CHECKS.items()},dimension_criteria=guidance(profile.get("layer_model")),captions=captions,voice=str(audio),audio_sha256=checksum(audio),reference=str(Path(cfg["reference"]).resolve()),

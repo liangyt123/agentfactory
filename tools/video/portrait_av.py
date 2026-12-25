@@ -1,4 +1,5 @@
 """Portrait AV event candidates. Mixed-track transients are not isolated effects."""
+from contextlib import closing
 import json, sqlite3, subprocess, re
 from pathlib import Path
 import numpy as np
@@ -23,7 +24,7 @@ def learn(cfg):
     mask = (gray>205)&(np.minimum(np.roll(gray,2,2),np.roll(gray,-2,2))<95)
     change = np.mean(mask[1:]!=mask[:-1],axis=(1,2))
     candidates = find_peaks(change,height=max(.022,np.percentile(change,95)),distance=9)[0]+1
-    with sqlite3.connect(db) as con:
+    with closing(sqlite3.connect(db)) as con,con:
         cuts = [r[0] for r in con.execute("select start_ms from segments where pin=?",(pin,))]
         if not cuts or not len(peaks):
             raise ValueError("missing AV evidence")
@@ -61,7 +62,7 @@ def bind_anchors(shots, anchors):
 
 
 def timeline(cfg, shots, layer_model=None):
-    with sqlite3.connect(Path(cfg.get("portrait_db") or Path(cfg["profile"]).with_suffix(".sqlite"))) as db:
+    with closing(sqlite3.connect(Path(cfg.get("portrait_db") or Path(cfg["profile"]).with_suffix(".sqlite")))) as db,db:
         rows=db.execute("select kind,delta_ms from av_events where pin=? and abs(delta_ms)<=100",
                         (cfg["reference_sha256"],)).fetchall()
     offsets={}

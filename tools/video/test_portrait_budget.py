@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -21,7 +22,7 @@ class Budget(unittest.TestCase):
             self.assertGreater(len(rows),8)
             self.assertEqual(result["selected"]["issues"],[])
             bind_anchors(rows,{"0":["成本",16200]})
-            with sqlite3.connect(Path(tmp)/"test.sqlite") as db:
+            with closing(sqlite3.connect(Path(tmp)/"test.sqlite")) as db,db:
                 self.assertEqual(db.execute("select count(*) from visual_budget").fetchone()[0],1)
                 db.execute("create table av_events(pin,kind,delta_ms)")
                 db.executemany("insert into av_events values(?,?,?)",[("x","cut",15),("x","text_region",18)])

@@ -3,7 +3,7 @@ from portrait_usage import invoke,record
 from portrait_boundaries import WINDOW_REVIEW, REVIEW, TRANSITION
 from collections import Counter, defaultdict
 from contextlib import closing
-import fcntl
+from portrait_lock import exclusive
 import json
 from pathlib import Path
 import secrets
@@ -373,7 +373,7 @@ def ensure(cfg,host=None):
         host=CommandReviewer(**cfg["template_command"]).request
     with (root/"learn.lock").open("a") as lock:
         try:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            exclusive(lock)
         except BlockingIOError:
             return dict(status="template_learning_running",release=False)
         if not Path(cfg["profile"]).exists():

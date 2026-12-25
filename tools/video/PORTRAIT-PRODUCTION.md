@@ -2,11 +2,11 @@
 
 ## 接入
 
-在现有 AgentFactory 工作树内使用 tools/video/portrait_trial.py。当前入口接在口播对齐之后。宿主提供已对齐的字幕与独立混音，不能把旧横屏成片当作音轨或图层来源。此阶段不替换网页默认模板、原始转写入口和最终导出授权。
+在现有 AgentFactory 工作树内使用 tools/video/portrait_trial.py。正式和候选入口共享口播对齐、接缝复核和音轨准备。不能把旧横屏成片当作音轨或图层来源。此阶段不替换网页默认模板、原始转写入口和最终导出授权。
 
 使用 Python 3.11 以上、NumPy、Pillow、FFmpeg、ffprobe、Linux Noto Sans CJK 字体。组件渲染使用 Node、可解析的 @napi-rs/canvas 和 animation 目录下 npm ci 安装的固定依赖。SQLite 与 JSON 使用同一份提取包，均在受信宿主本地保存。
 
-运行 `python tools/video/portrait_trial.py CONFIG.json`。配置为宿主持有的 JSON，建议全部使用绝对路径。私有工作目录下每次生成独立文件夹。只有 reviewed_trial 返回零，其他结果由宿主读取 JSON 或捕获异常，禁止视为通过。
+运行 `python tools/video/portrait_trial.py CONFIG.json`。配置为宿主持有的 JSON，建议全部使用绝对路径。私有工作目录下每次生成独立文件夹。宿主必须读取最后一行 JSON 的 status 和 release。退出码 0 也可能仅表示已生成核对片。
 
 | 字段 | 含义 |
 |---|---|
@@ -87,16 +87,33 @@ A host must enforce its own deadline for in-process callbacks.
 
 ## 直接从竖屏母版学习
 
-### 宿主离线时的私有试剪
+### 口播与候选模板的调用顺序
 
-使用已对齐的 `host`、`audio`、`cuts`、`captions` 及同一 `reference`、`private`。
-`profile` 指向已有布局 JSON，`portrait_db` 缺省取同名 SQLite。设置
-`allow_draft_preview: true`，首次加 `draft_sample: true`，运行
-`python tools/video/portrait_trial.py CONFIG --pull`。先检查前 150 帧、音轨、
-字幕与布局，再移除 `draft_sample` 运行完整时钟。原始 `narration` 尚未对齐时阻断。
-`--learn-only`、已有试剪恢复、锁冲突、审核拒绝和损坏证据不触发降级。
+1. 选择原视频 `narration` 或已渲染的 Go 粗剪目录 `roughcut_dir`。后者读取同目录的
+   `receipt.json`、`roughcut.mp4`、`roughcut.srt`，验证媒体摘要与输出时钟。
+   以 Go 已编码结果为输入，保留采样级切点，复听仍在新时间轴中的原接缝。
+   此入口不自动运行 Go 的选段审批。结构回执不等于口播通过。
+2. 可选 `manuscript`。要剪出 60 秒，设 `target_frames: 1800`。
+   旧配置的 host 视作输入视频，cuts 总长只作为时长目标。字幕和音频不能证明已粗剪。
+   使用 diagnostic_words 时提供同源未剪前缀的 cuts、captions、48k PCM16 WAV。
+   speech-review 下匹配的双识别报告会自动参与复核，或通过 speech_report 指定。
+3. 先运行 `python tools/video/portrait_trial.py CONFIG --voice-only --stdio`。
+   宿主按 JSON 行响应 narration_align，复核 review_cues 中每个原句。
+   检查任务中的 quiet_candidates、comparisons 和原音，保留必要停顿；不要为满足测试制造切点。
+   无法确认时返回 blocked。剪后字幕使用毫秒，保留区间是 30fps 原片帧号。
+   narration_join_review 拒绝后只允许一次源片重选并重新复听。
+   voice_ready 返回私有 WAV、校验记录和不超过 1800 帧、100 段的口播核对片。
+   这不代表模板试剪或验收通过。
+4. 对原配置运行 `python tools/video/portrait_trial.py CONFIG --stdio`，复用口播决定与 PCM。
+   模板等待宿主时可设 `allow_draft_preview: true`，profile 指向候选布局 JSON。
+   draft_sample 取已剪时钟前 150 帧。宿主仍需响应 portrait_direct 和必要的 portrait_replan。
+   需要配乐时设 require_music，并提供已授权 audio_files.music，音效需配对 tap 和 swish。
+   更换模板不会自动批准任何旧审美决定。口播输入变更后旧试剪不能续用。
+5. 仅调试布局时可显式设置 diagnostic_only 和 allow_draft_preview，提供预对齐的
+   host、audio、cuts 和 captions。此模式不能用于正式生产或替代口播验收。
+   --pull 不会自动生成模型判断。没有口播决定时先恢复宿主，禁止改用诊断片冒充生产。
 
-V6 学习仍优先执行。只有 `waiting_for_template_host` 可以使用旧布局的只读快照。
+只有 waiting_for_template_host 可以使用旧布局的只读快照。
 检查母版摘要、画布、帧率、布局和连续时钟与扫描总长；旧采样无法补齐多轨观察。
 `lifecycle.sqlite` 记录 measured、candidate、reviewing、rejected、frozen 事件；
 `drafts/<摘要>/` 独立保存布局与规划。正式冻结须绑定 V6 learned_profile 与

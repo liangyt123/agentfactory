@@ -1,4 +1,5 @@
 """Plan independent visual cuts before any asset is decoded."""
+from contextlib import closing
 from collections import defaultdict
 from statistics import median
 from pathlib import Path
@@ -122,7 +123,7 @@ def schedule(cfg,profile,examples,groups,end):
     report=dict(version=1,budget_ms=budget,attempts=[s for s,_ in attempts],selected=stat,rows=rows)
     key=digest([profile["pin"],cfg["captions"],report])
     db=Path(cfg.get("portrait_db") or Path(cfg["profile"]).with_suffix(".sqlite"))
-    with sqlite3.connect(db) as con:
+    with closing(sqlite3.connect(db)) as con,con:
         con.execute("create table if not exists visual_budget(id text primary key,pin text,plan text)")
         con.execute("insert or ignore into visual_budget values(?,?,?)",(key,profile["pin"],json.dumps(report,ensure_ascii=False)))
     return dict(report,id=key)

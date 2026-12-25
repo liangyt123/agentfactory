@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -22,7 +23,7 @@ class Events(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"p.json"
             cfg=dict(profile=str(path),reference_sha256="ref")
-            with sqlite3.connect(path.with_suffix(".sqlite")) as db:
+            with closing(sqlite3.connect(path.with_suffix(".sqlite"))) as db,db:
                 db.execute("create table av_events(pin,kind,delta_ms)")
                 db.executemany("insert into av_events values(?,?,?)",
                     [("ref","cut",28),("ref","text_region",18),("other","text_region",-40)])

@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,7 +21,7 @@ class Learning(TestCase):
         self.cfg=dict(template_batch=False,private=str(self.root),reference=str(ref),learn_only=True)
         self.calls=[]
         def events(cfg):
-            with sqlite3.connect(cfg["portrait_db"]) as db:
+            with closing(sqlite3.connect(cfg["portrait_db"])) as db,db:
                 db.execute("create table av_events(pin,kind,ms,delta_ms)")
             return {}
         for name,fn in [("portrait_learning.detect",lambda ref:dict(scores=[[0,0]]*390,cuts=list(range(30,390,30)))),("portrait_av.learn",events)]:
@@ -73,8 +74,8 @@ class Learning(TestCase):
         self.assertEqual(set(profile["layer_model"]["relation_states"].values()),{"no_match"})
         self.assertEqual(len(examples["host"]),13)
         self.assertEqual(profile["transitions"][0]["count"],12)
-        cfg=dict(self.cfg,learn_only=False)
-        with patch("portrait_trial.render",side_effect=RuntimeError("render reached")) as render:
+        cfg=dict(self.cfg,learn_only=False,narration=str(self.root/"test.mp4"))
+        with patch("portrait_input.prepare_voice"),patch("portrait_input.direct"),patch("portrait_trial.render",side_effect=RuntimeError("render reached")) as render:
             with self.assertRaisesRegex(RuntimeError,"render reached"):
                 produce(cfg)
             self.assertEqual(render.call_args.args[0]["profile"],ready["profile"])
@@ -110,21 +111,21 @@ class Learning(TestCase):
 
     def test_profile_tampering(self):
         ready=produce(self.cfg,screen_host=self.host)
-        with sqlite3.connect(ready["portrait_db"]) as db:
+        with closing(sqlite3.connect(ready["portrait_db"])) as db,db:
             db.execute("update segments set layout='split' where ordinal=0")
         with self.assertRaisesRegex(ValueError,"stale learned"):
             produce(self.cfg)
 
     def test_frozen_requires_independent_decision_on_resume(self):
         ready=produce(self.cfg,screen_host=self.host)
-        with sqlite3.connect(ready["portrait_db"]) as db:
+        with closing(sqlite3.connect(ready["portrait_db"])) as db,db:
             db.execute("delete from decisions where purpose='template_learning_verify'")
         with self.assertRaisesRegex(ValueError,"independent template verification"):
             produce(dict(self.cfg,allow_draft_preview=True))
 
     def test_tampered_tracks(self):
         ready=produce(self.cfg,screen_host=self.host)
-        with sqlite3.connect(ready["portrait_db"]) as db:
+        with closing(sqlite3.connect(ready["portrait_db"])) as db,db:
             db.execute("delete from timeline_events")
         with self.assertRaisesRegex(ValueError,"stale template tracks"):
             template(ready)

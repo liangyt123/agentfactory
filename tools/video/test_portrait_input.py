@@ -124,7 +124,7 @@ class Input(unittest.TestCase):
                 "0":dict(layout="host"),"1000":dict(layout="host")}))
         def prepared(cfg):
             cfg.update(_director_task=dict(instruction="test"))
-        with patch("portrait_input.prepare",side_effect=prepared),patch("portrait_trial.render",
+        with patch("portrait_input.prepare_voice",side_effect=prepared),patch("portrait_input.direct"),patch("portrait_trial.render",
                 side_effect=AssetGap([dict(action="source_motion")])) as render:
             result=produce(self.cfg,screen_host=host)
         self.assertTrue(result["requires_assets"])

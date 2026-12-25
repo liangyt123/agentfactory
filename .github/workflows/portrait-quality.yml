@@ -13,6 +13,23 @@ on:
 permissions:
   contents: read
 jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check speech before template and rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install -r tools/video/requirements-director.txt
+          cd tools/video
+          python -m unittest test_portrait_voice test_portrait_draft test_portrait_input
   source:
     runs-on: ubuntu-24.04
     outputs:
