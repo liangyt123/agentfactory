@@ -31,8 +31,8 @@ def workers(cfg):
 
 class Prepared:
     """Cache only derived silent layers; original hashes must be checked on every call."""
-    def __init__(self, project, size):
-        self.root = project.parent.parent / ".portrait-layers"
+    def __init__(self, cache_parent, size):
+        self.root = cache_parent / ".portrait-layers"
         self.root.mkdir(mode=0o700, exist_ok=True)
         self.context = [size,checksum(Path(__file__).with_name("portrait_hf.py")),
                         sp.check_output(["ffmpeg","-version"]).decode().splitlines()[0]]

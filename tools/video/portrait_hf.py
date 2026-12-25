@@ -56,7 +56,7 @@ def prepare(root, cfg, direction, size, selector, seek, count):
     def cover(x,y):
         return f"scale={x}:{y}:force_original_aspect_ratio=increase,crop={x}:{y},setsar=1"
     from portrait_incremental import Prepared
-    cache = Prepared(root,size)
+    cache = Prepared(Path(cfg.get("private",root)),size)
     host = checksum(Path(cfg["host"]))
     if direction.get("inputs",{}).get("host",host)!=host:
         raise ValueError("presenter changed")

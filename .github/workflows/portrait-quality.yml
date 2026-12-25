@@ -7,7 +7,7 @@ on:
   push:
     branches: [feat/automatic-narration-production, feat/portrait-skillopt-runtime, main]
     paths:
-      - 'tools/video/*skillopt*'
+      - 'tools/video/**'
       - '.github/workflows/portrait-quality.yml'
   workflow_dispatch:
 permissions:
