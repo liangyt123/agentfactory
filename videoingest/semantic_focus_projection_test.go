@@ -1,6 +1,20 @@
 package videoingest
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestPhoneUnderlineUsesWholeChromaCells(t *testing.T) {
+	f := SemanticFocus{Enter: 3}
+	for step, width := range []int{40, 76, 112, 152} {
+		svg := f.SVG(int64(step))
+		if !strings.Contains(svg, fmt.Sprintf(`M8 126h%d"`, width)) || !strings.Contains(svg, `stroke-width="8"`) {
+			t.Fatalf("step %d: %s", step, svg)
+		}
+	}
+}
 
 func TestIntegratedDiagramFocusKeepsTheSamePhoneStrokeAndClearsTheArtwork(t *testing.T) {
 	f := &SemanticFocus{MaterialOnly: true, Integrated: true}

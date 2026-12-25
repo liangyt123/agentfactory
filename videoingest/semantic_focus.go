@@ -121,7 +121,11 @@ func (f SemanticFocus) SVG(advance int64) string {
 		}
 		return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="168" height="144" viewBox="0 0 168 144" preserveAspectRatio="none"><rect x="3" y="114" width="162" height="24" rx="12" fill="%s"/><path d="M10 126h%d" stroke="%s" stroke-width="%d" stroke-linecap="round"/></svg>`, f.Palette.Background, width, f.Palette.Accent, stroke)
 	}
-	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="168" height="144" viewBox="0 0 168 144"><rect width="168" height="144" fill="%s"/><g font-family="Noto Sans CJK SC,sans-serif" font-size="32" text-anchor="middle"><text x="84" y="45" fill="%s">%s</text><text x="84" y="108" fill="%s" font-weight="700">%s</text></g><path d="M10 126h%d" stroke="%s" stroke-width="6"/></svg>`, f.Palette.Background, f.Palette.Body, html.EscapeString(f.Before), f.Palette.Primary, html.EscapeString(f.After), width, f.Palette.Accent)
+	// A 4:2:0 chroma cell on the half-size phone spans four source pixels.
+	// Start on a cell boundary and round the original end (10+width) to
+	// the nearest boundary so compression does not erase both endpoints.
+	lineWidth := 4 * ((width + 4) / 4)
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="168" height="144" viewBox="0 0 168 144"><rect width="168" height="144" fill="%s"/><g font-family="Noto Sans CJK SC,sans-serif" font-size="32" text-anchor="middle"><text x="84" y="45" fill="%s">%s</text><text x="84" y="108" fill="%s" font-weight="700">%s</text></g><path d="M8 126h%d" stroke="%s" stroke-width="8"/></svg>`, f.Palette.Background, f.Palette.Body, html.EscapeString(f.Before), f.Palette.Primary, html.EscapeString(f.After), lineWidth, f.Palette.Accent)
 }
 
 func compileSemanticFocus(b *strings.Builder, p EditingPlan) {
