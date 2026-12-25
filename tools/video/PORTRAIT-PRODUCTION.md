@@ -1,5 +1,13 @@
 # 竖屏试剪与返工
 
+## 运行环境预检
+
+在仓库根目录执行 `python tools/video/portrait_trial.py config.json --check-runtime`，只运行 StepHarbor 的 runtime 节点，不转写、不调模型。口播检查可同时指定 --voice-only。恢复已有候选无需重新安装渲染器，实际返修仍需要原生渲染依赖。
+
+Linux 默认检查 ~/.local/share/agentfactory/portrait，可用 AF_PORTRAIT_RUNTIME 指定安装目录。CLI 仅复用指向当前工作树的启动器。升级时用 bash tools/video/setup-portrait.sh 重新构建。Windows 启动 Linux 配置时将 config.json 放在第一个参数，private 使用绝对 Linux 路径。可设置 AF_PORTRAIT_DISTRO 和 AF_PORTRAIT_WSL_LAUNCHER，后者是 Linux 启动器绝对路径。WSL 拒绝访问时返回 runtime_blocked，不把 /mnt 路径当成本地文件创建。进程内 produce 使用宿主自身的 Python 环境。
+
+首次正式生产缺少依赖时直接停止。allow_draft_preview 为 true 且模板等待审核时，可使用本地诊断版检查字幕和口播时间。draft_renderer 指定 hyperframes 可禁止预览降级。local 只输出口播、标题、字幕及混音，不提供实拍或模板特效，不得作为正式验收证据。需要时通过 preview_font 指向本地字体。
+
 ## 单一生产入口
 
 `assets` 节点遇到实拍缺口时，优先从 `asset_inventory: {"path":"绝对路径","sha256":"文件摘要"}`

@@ -332,11 +332,14 @@ def compose_project(root,cfg,direction,size,selector,seek,count,audio,output,*,p
     from portrait_incremental import render_picture
     from template_direction import digest
     started=time.monotonic()
-    binary=shutil.which("hyperframes")
+    runtime=cfg.get("_runtime",{})
+    binary=runtime.get("binary") or shutil.which("hyperframes")
     if not binary:
         raise RuntimeError("hyperframes 0.10.30 required on PATH")
     binary=os.path.abspath(binary)
     env=dict(os.environ,DO_NOT_TRACK="1",HYPERFRAMES_TELEMETRY_DISABLED="1")
+    if runtime.get("browser"):
+        env["HYPERFRAMES_BROWSER_PATH"]=runtime["browser"]
     def run(*args):
         with (root.parent/(args[0]+".log")).open("w") as log:
             result=sp.run([binary,*args],cwd=root,env=env,stdout=sp.PIPE,stderr=log,

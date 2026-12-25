@@ -198,7 +198,7 @@ class Dispatch(TestCase):
         log=next((Path(self.cfg["private"])/"dag").glob("run-*.jsonl"))
         events=[json.loads(row) for row in log.read_bytes().splitlines()]
         executed=[e["node"].split("-",1)[1] for e in events if e["state"] not in ("started","skipped")]
-        self.assertEqual(executed,["template","restore","precheck","repair","assets","mix","encode","inspect","precheck"])
+        self.assertEqual(executed,["runtime","template","restore","precheck","repair","assets","mix","encode","inspect","precheck"])
         self.assertEqual((len(set(calls)),render.call_count),(2,1))
         self.assertEqual(result["status"],"blocked_with_preview")
         self.assertFalse(result["release"])

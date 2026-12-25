@@ -11,6 +11,7 @@ from portrait_trial import produce
 from portrait_voice import inherited_joins, roughcut, validate_review, sample
 from release_verified import checksum
 
+from test_portrait_runtime import ready
 
 class Voice(unittest.TestCase):
     def setUp(self):
@@ -24,6 +25,7 @@ class Voice(unittest.TestCase):
         self.cfg=dict(private=str(self.root),host=str(self.src),cuts=[[0,30]],
                       captions=[[0,1000,"old"]],allow_draft_preview=True)
 
+    @ready
     def test_old_configuration_cannot_jump_to_template_or_render(self):
         with patch("portrait_trial.prepare_template") as learn,patch("portrait_trial.render") as render:
             result=produce(self.cfg)
@@ -57,6 +59,7 @@ class Voice(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"changed voice PCM"):
             produce(cfg)
 
+    @ready
     def test_graph_retake_splice_direction_and_resume(self):
         from test_portrait import Portrait
         fx=Portrait()
@@ -97,7 +100,7 @@ class Voice(unittest.TestCase):
         log=next(folder.glob("run-*.jsonl"))
         rows=[json.loads(r) for r in log.read_bytes().splitlines()]
         self.assertEqual([r["node"].split("-",1)[1] for r in rows if r["state"]=="started"],
-                         ["source","roughcut","splice","finecut","voice","template","director"])
+                         ["runtime","source","roughcut","splice","finecut","voice","template","director"])
         self.assertEqual(produce(cfg)["voice"],result["voice"])
 
     def go_bundle(self):
@@ -161,6 +164,7 @@ class Voice(unittest.TestCase):
         self.assertEqual(record["checked_cues"],[0])
         self.assertEqual(record["captions"][0][2],"fixed")
 
+    @ready
     def test_no_skipping_review_on_host_failure(self):
         def host(q):
             return dict(nonce=q["nonce"],blocked="unavailable")

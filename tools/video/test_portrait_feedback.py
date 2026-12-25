@@ -4,6 +4,7 @@ from unittest import TestCase
 
 from portrait_feedback import remember,examples,disable
 
+from test_portrait_runtime import ready
 
 class Feedback(TestCase):
     def test_recall_is_scoped_verified_idempotent_and_revocable(self):
@@ -33,6 +34,7 @@ class Feedback(TestCase):
             remember(cfg,plan,result)
             self.assertFalse(examples(cfg,["host"]))
 
+    @ready
     def test_production_host_and_precheck_receive_case(self):
         from unittest.mock import patch
         from test_portrait import Portrait

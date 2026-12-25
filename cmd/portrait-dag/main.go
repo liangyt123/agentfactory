@@ -46,12 +46,12 @@ func stages(req request) ([]string, error) {
 	if req.Retries < 0 || req.Retries > 5 {
 		return nil, errors.New("invalid retry limit")
 	}
-	var names []string
+	names := []string{"runtime"}
 	switch req.Mode {
 	case "learn":
-		return []string{"template"}, nil
+		return append(names, "template"), nil
 	case "voice", "production", "resumeVoice":
-		names = []string{"source", "roughcut", "splice", "finecut", "voice"}
+		names = append(names, "source", "roughcut", "splice", "finecut", "voice")
 		if req.Mode == "voice" {
 			return names, nil
 		}

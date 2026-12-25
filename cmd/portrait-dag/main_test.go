@@ -14,14 +14,15 @@ import (
 )
 
 func TestDispatchAndStop(t *testing.T) {
-	const prefix = "source roughcut splice finecut voice template director assets mix encode inspect precheck review export"
+	const prefix = "runtime source roughcut splice finecut voice template director assets mix encode inspect precheck review export"
 	for _, tc := range []struct {
 		stop  int
 		order string
 	}{
-		{1, "source roughcut"},
-		{11, prefix[:len(prefix)-len(" review export")]},
-		{21, prefix + " repair assets mix encode inspect precheck review export"},
+		{0, "runtime"},
+		{2, "runtime source roughcut"},
+		{12, prefix[:len(prefix)-len(" review export")]},
+		{22, prefix + " repair assets mix encode inspect precheck review export"},
 	} {
 		t.Run(fmt.Sprint(tc.stop), func(t *testing.T) {
 			var in, out bytes.Buffer
@@ -40,7 +41,7 @@ func TestDispatchAndStop(t *testing.T) {
 					r.Frames = 300
 					r.Captions = []fineedit.Cue{{Start: 90, End: 130, Text: "但这不是危机的结论"}}
 				}
-				if name == "review" && i == 12 || name == "export" && i == 13 {
+				if name == "review" && i == 13 || name == "export" && i == 14 {
 					r.Status = "skipped"
 				}
 				if err := enc.Encode(r); err != nil {

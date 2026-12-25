@@ -29,6 +29,7 @@ def fixture_voice(cfg):
             Production,"commit_voice"),patch("portrait_input.roughcut",return_value=([],[])):
         yield
 
+from test_portrait_runtime import ready
 
 class Portrait(unittest.TestCase):
     def setUp(self):
@@ -367,7 +368,7 @@ class Portrait(unittest.TestCase):
         logs=(Path(cfg["private"])/"dag").glob("run-*.jsonl")
         runs=[[json.loads(row) for row in log.read_bytes().splitlines()] for log in logs]
         executed=[[row["node"].split("-",1)[1] for row in run if row["state"]=="started"] for run in runs]
-        self.assertIn("source roughcut splice finecut voice template director assets mix encode inspect precheck".split(),executed)
+        self.assertIn("runtime source roughcut splice finecut voice template director assets mix encode inspect precheck".split(),executed)
         self.assertIn("music_mood",task["director_axes"])
         self.assertFalse(task["direction"]["director"]["candidate"]["isolated_bgm"])
         self.assertEqual(task["status"],"precheck")
@@ -385,6 +386,7 @@ class Portrait(unittest.TestCase):
         shots[0]["asset"]["motion_probe"]={"pairs":3}
         self.assertTrue(coverage(shots,profile)["ok"])
 
+    @ready
     def test_coverage_blocks_before_encoding(self):
         from portrait_trial import produce
         file=Path(self.cfg["profile"])

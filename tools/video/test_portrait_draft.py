@@ -10,6 +10,7 @@ from portrait_learning import learning_root
 from portrait_trial import produce
 from release_verified import checksum,copy_verified,verify_frozen
 
+from test_portrait_runtime import ready
 
 class Draft(unittest.TestCase):
     def setUp(self):
@@ -33,6 +34,31 @@ class Draft(unittest.TestCase):
         self.detect=scan.start()
         self.addCleanup(scan.stop)
 
+    @ready
+    def test_budget_failure_requests_one_host_replan(self):
+        from portrait_pipeline import Production
+        from portrait_recut import AssetGap
+        gap=AssetGap([dict(action="replan",issues=["missing_circle"])])
+        cfg=dict(self.cfg)
+        job=Production(cfg,None,lambda q:None,None)
+        job.draft_id="draft"
+        job.cfg["_director_task"]={"captions":cfg["captions"]}
+        job.stopped=dict(status="waiting_for_template_host",release=False)
+        with patch("portrait_trial.render",side_effect=[gap,gap]) as render,patch(
+                "portrait_input.replan") as replan:
+            job.assets()
+        self.assertEqual(render.call_count,2)
+        replan.assert_called_once_with(job.cfg,gap.requests)
+        self.assertEqual(job.result["requests"],gap.requests)
+        self.assertFalse(job.result["release"])
+
+    @ready
+    def test_local_storyboard_rejects_production(self):
+        from portrait_storyboard import compose
+        with self.assertRaisesRegex(ValueError,"private draft"):
+            compose({},dict(release=False),(720,1280),"",0,1,None,None)
+
+    @ready
     def test_offline_and_gap_and_export(self):
         def compose(root,cfg,direction,size,selector,seek,count,audio,output,**kwargs):
             output.write_bytes(b"fixture")
@@ -62,6 +88,7 @@ class Draft(unittest.TestCase):
                 db.execute("insert into rejections values('{}','[]')")
             self.assertIn("rejected",produce(self.cfg)["draft_blocker"])
 
+    @ready
     def test_raw_voice_and_director_before_candidate_render(self):
         cfg=dict(self.cfg,diagnostic_only=False,narration=str(self.root/"original"))
         Path(cfg["narration"]).write_bytes(b"source")
@@ -95,6 +122,7 @@ class Draft(unittest.TestCase):
         self.assertEqual(result["status"],"candidate_preview")
         self.assertFalse(result["release"])
 
+    @ready
     def test_missing_and_non_waiting(self):
         cfg=dict(self.cfg,profile=str(self.root/"missing.json"))
         self.assertIn("missing",produce(cfg)["draft_blocker"])
@@ -103,6 +131,7 @@ class Draft(unittest.TestCase):
             self.assertEqual(produce(self.cfg)["status"],"template_needs_revision")
             render.assert_not_called()
 
+    @ready
     def test_measured_clock_must_match_original(self):
         with closing(sqlite3.connect(self.root/"profile.sqlite")) as db,db:
             db.execute("update segments set end_ms=4999")
@@ -110,6 +139,7 @@ class Draft(unittest.TestCase):
             self.assertIn("incomplete candidate clock",produce(self.cfg)["draft_blocker"])
             render.assert_not_called()
 
+    @ready
     def test_draft_opt_in_is_strict(self):
         cfg=dict(self.cfg,allow_draft_preview="true",diagnostic_only=False,host=None)
         cfg.pop("profile")

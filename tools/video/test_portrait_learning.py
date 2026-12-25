@@ -10,6 +10,7 @@ from portrait_learning import FIELDS
 from portrait_trial import produce, review_session
 from portrait_recut import template
 
+from test_portrait_runtime import ready
 
 class Learning(TestCase):
     def setUp(self):
@@ -54,6 +55,7 @@ class Learning(TestCase):
             data=dict(ok=True,observed="fixture only",evidence_sha256=t["evidence_sha256"])
         return dict(nonce=req["nonce"],reference_sha256=req["reference_sha256"],result=data)
 
+    @ready
     def test_resume_verify_and_consume(self):
         self.assertEqual(produce(self.cfg)["status"],"waiting_for_template_host")
         def interrupted(req):

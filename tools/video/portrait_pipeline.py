@@ -46,6 +46,8 @@ class Production:
         self.submission=submission
         self.private=Path(cfg["private"]).resolve()
         self.private.mkdir(mode=0o700,parents=True,exist_ok=True)
+        self.runtime=None
+        self.check_only=False
         self.movie=None
         self.work=self.private
         self.draft_id=None
@@ -185,6 +187,18 @@ class Production:
                 self.pending=next(self.steps)
                 return
             except AssetGap as gap:
+                # A rejected budget used to exit before the draft replanner
+                # could ask the director for footage topics.
+                if (self.draft_id and not attempt and self.cfg.get("_portrait_host")
+                        and self.cfg.get("_director_task")
+                        and any(r.get("action")=="replan" for r in gap.requests)):
+                    try:
+                        speech.replan(self.cfg,gap.requests)
+                    except (HostDisconnected,AssetGap):
+                        pass
+                    else:
+                        self.cfg["_budget_replanned"]=True
+                        continue
                 if self.draft_id:
                     self.result=dict(self.stopped,draft_blocker="unresolved plan",requests=gap.requests,
                                      voice=self.cfg.get("_voice"))
@@ -216,6 +230,15 @@ class Production:
                 self.result=done.value
 
     def dispatch(self,name,editorial):
+        if name=="runtime":
+            from portrait_runtime import inspect_runtime
+            self.runtime=inspect_runtime(self.mode,self.cfg,self.draft)
+            self.cfg["_runtime"]=self.runtime
+            if self.runtime["renderer"]=="local" and not self.runtime["missing"]:
+                self.cfg.update(draft_renderer="local",preview_font=self.runtime["preview_font"])
+            if self.runtime["missing"] or self.check_only:
+                self.result=dict(status="runtime_blocked" if self.runtime["missing"] else "runtime_ready",release=False)
+            return
         if name=="source":
             return self.source()
         if name=="roughcut":
@@ -232,6 +255,10 @@ class Production:
         elif name=="template":
             self.template()
         elif name=="director":
+            if (self.runtime and self.runtime["renderer"]=="local" and not self.draft_id
+                    and self.runtime["native_missing"]):
+                self.result=dict(status="runtime_blocked",release=False,voice=self.cfg.get("_voice"))
+                return
             if self.mode=="diagnostic":
                 speech.stems(self.cfg)
             else:
@@ -266,8 +293,13 @@ class Production:
     def run(self):
         folder=self.private/"dag"
         folder.mkdir(mode=0o700,exist_ok=True)
+        try:
+            executable=binary()
+        except (ValueError,OSError,subprocess.SubprocessError) as error:
+            return dict(status="runtime_blocked",release=False,reason=str(error),
+                        action="Check Go dependencies or run setup-portrait.sh to rebuild portrait-dag")
         with tempfile.NamedTemporaryFile(dir=folder,prefix="run-",suffix=".jsonl",mode="w",delete=False) as log, \
-                subprocess.Popen([str(binary())],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                subprocess.Popen([str(executable)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                                  text=True,encoding="utf8") as process:
             def send(data):
                 print(json.dumps(data,allow_nan=False),file=process.stdin,flush=True)
@@ -280,7 +312,12 @@ class Production:
                         if (not self.result or phase["done"]!=last or phase["status"]!=self.result["status"]
                                 or process.wait(timeout=15)!=0):
                             raise RuntimeError("invalid StepHarbor terminal receipt")
+                        if self.runtime is not None:
+                            self.result["runtime"]=self.runtime
                         return self.result
+                    if last is None and phase.get("stage")!="runtime":
+                        return dict(status="runtime_blocked",release=False,
+                                    reason="outdated portrait-dag, rebuild with setup-portrait.sh")
                     if self.result is not None:
                         raise RuntimeError("unexpected work after terminal result")
                     last=phase["id"]

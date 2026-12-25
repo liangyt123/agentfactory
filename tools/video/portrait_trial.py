@@ -1,4 +1,8 @@
 """Portrait orchestration and review. HyperFrames owns visual composition."""
+if __name__=="__main__":
+    from portrait_runtime import bootstrap
+    bootstrap()
+
 import json
 import tempfile
 from pathlib import Path
@@ -64,7 +68,7 @@ def render_steps(cfg,work,previous,findings,*,base,draft):
         raise AssetGap(gap.requests+audio_gaps,gap.coverage) from gap
     if audio_gaps:
         raise AssetGap(audio_gaps)
-    if draft and direction.get("missing") and cfg.get("_director_task"):
+    if draft and direction.get("missing") and cfg.get("_director_task") and not cfg.get("_budget_replanned"):
         from portrait_input import replan
         from model_review import HostDisconnected
         alternate=dict(cfg,motion=dict(cfg.get("motion") or {}))
@@ -97,6 +101,8 @@ def render_steps(cfg,work,previous,findings,*,base,draft):
         bind_anchors(direction["shots"],cfg["word_anchors"])
     if draft:
         direction.update(draft=draft,release=False)
+        if cfg.get("draft_renderer")=="local":
+            direction["missing"].append(dict(action="render_native_composition",reason="local_storyboard"))
         if not cfg.get("_voice"):
             direction["missing"].append(dict(action="unverified_voice"))
         if not direction["coverage"]["ok"]:
@@ -147,7 +153,11 @@ def render_steps(cfg,work,previous,findings,*,base,draft):
         yield "encode"
         project = root.resolve()/"project"
         project.mkdir(mode=0o700)
-        direction["composition"] = compose_project(project,cfg,direction,(w,h),selector,seek,count,audio,tmpfile,previous=previous,base=base)
+        if draft and cfg.get("draft_renderer")=="local":
+            from portrait_storyboard import compose
+            direction["composition"]=compose(cfg,direction,(w,h),selector,seek,count,audio,tmpfile)
+        else:
+            direction["composition"] = compose_project(project,cfg,direction,(w,h),selector,seek,count,audio,tmpfile,previous=previous,base=base)
         yield "inspect"
         verified = media(tmpfile)
         if abs(verified["ms"]-end)>1:
@@ -332,6 +342,7 @@ if __name__=="__main__":
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("config",type=Path)
+    parser.add_argument("--check-runtime",action="store_true")
     parser.add_argument("--resume-feedback",help="Resume one private SkillOpt job without rendering")
     parser.add_argument("--voice-only",action="store_true",help="Prepare speech and stop before template work")
     parser.add_argument("--learn-only",action="store_true",help="Learn the reference without rendering")
@@ -340,6 +351,14 @@ if __name__=="__main__":
     parser.add_argument("--pull",action="store_true",help="Return a pending ticket for manual polling")
     args = parser.parse_args()
     cfg=json.loads(args.config.read_bytes())
+    if args.check_runtime:
+        from portrait_pipeline import Production
+        job=Production(dict(cfg,voice_only=args.voice_only or cfg.get("voice_only"),
+                            learn_only=args.learn_only or cfg.get("learn_only")),args.resume,None,None)
+        job.check_only=True
+        result=job.run()
+        print(json.dumps(result))
+        raise SystemExit(0 if result["status"]=="runtime_ready" else 2)
     if args.resume_feedback:
         from portrait_skillopt import resume
         cfg["reference_sha256"]=checksum(Path(cfg["reference"]))

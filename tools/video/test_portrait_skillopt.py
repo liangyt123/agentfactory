@@ -10,6 +10,7 @@ from portrait_trial import produce
 from skillopt_host_decision import HostDecision, RESPONSE
 from skillopt_editorial import propose
 
+from test_portrait_runtime import ready
 
 class Feedback(TestCase):
     def setUp(self):
@@ -30,6 +31,7 @@ class Feedback(TestCase):
             result=dict(cues={},private="private result")
         return dict(nonce=q["nonce"],result=result)
 
+    @ready
     def fail(self):
         info=json.dumps(dict(streams=[dict(codec_type="video",duration="2"),dict(codec_type="audio")]))
         with patch("portrait_input.sp.check_output",return_value=info),patch("portrait_input.cut_audio",

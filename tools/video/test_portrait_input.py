@@ -9,6 +9,7 @@ from portrait_recut import plan
 from portrait_trial import produce
 from model_review import HostDisconnected
 
+from test_portrait_runtime import ready
 
 class Input(unittest.TestCase):
     def setUp(self):
@@ -59,6 +60,7 @@ class Input(unittest.TestCase):
         with self.assertRaises(ValueError):
             controls(reply,captions,profile)
 
+    @ready
     def test_raw_produce_to_renderer(self):
         calls=[]
         def host(q):
@@ -116,6 +118,7 @@ class Input(unittest.TestCase):
         with wave.open(str(dst)) as f:
             self.assertEqual(f.getnframes(),21*1600)
 
+    @ready
     def test_one_replan_still_blocks_missing_footage(self):
         from portrait_recut import AssetGap
         from portrait_trial import produce
