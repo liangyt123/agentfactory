@@ -27,7 +27,7 @@ class Voice(unittest.TestCase):
     def test_old_configuration_cannot_jump_to_template_or_render(self):
         with patch("portrait_trial.prepare_template") as learn,patch("portrait_trial.render") as render:
             result=produce(self.cfg)
-            self.assertEqual(result["reason"],"narration_align")
+            self.assertEqual(result["reason"],"narration_transcribe")
             self.assertFalse(result["release"])
             learn.assert_not_called()
             render.assert_not_called()
@@ -36,6 +36,8 @@ class Voice(unittest.TestCase):
         calls=[]
         def host(q):
             calls.append(q["purpose"])
+            if q["purpose"]=="narration_transcribe":
+                return dict(nonce=q["nonce"],result=[[0,300,"voice",1,0]])
             if q["purpose"]=="narration_align":
                 answer=dict(cuts=[[0,15],[30,45]],captions=[[0,1000,"corrected"]])
             else:
@@ -44,7 +46,7 @@ class Voice(unittest.TestCase):
             return dict(nonce=q["nonce"],result=answer)
         cfg=dict(self.cfg,voice_only=True)
         first=produce(cfg,screen_host=host)
-        self.assertEqual(calls,["narration_align","narration_join_review"])
+        self.assertEqual(calls,["narration_transcribe","narration_align","narration_join_review"])
         self.assertEqual(first["speech_preview"]["frames"],30)
         self.assertFalse(first["release"])
         record=json.loads(Path(first["voice"]["path"]).read_bytes())
@@ -54,6 +56,49 @@ class Voice(unittest.TestCase):
         Path(first["audio"]).write_bytes(b"modified")
         with self.assertRaisesRegex(ValueError,"changed voice PCM"):
             produce(cfg)
+
+    def test_graph_retake_splice_direction_and_resume(self):
+        from test_portrait import Portrait
+        fx=Portrait()
+        fx.setUp()
+        self.addCleanup(fx.doCleanups)
+        # Synthetic track and scripted decisions test transport only.
+        src=self.root/"take.mp4"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=s=64x96:r=30:d=6",
+                        "-f","lavfi","-i","sine=frequency=330:sample_rate=48000:duration=6",
+                        "-c:v","libx264","-c:a","aac",str(src)],check=True)
+        cfg=dict(fx.cfg,narration=str(src),require_music=True)
+        calls=[]
+        def host(q):
+            purpose=q["purpose"]
+            calls.append(purpose)
+            if purpose=="narration_transcribe":
+                answer=[[i*400,i*400+360,w,1,0] for i,w in enumerate(
+                    ["先看","产业","真相","产业真相","为什么","闪迪"])]
+            elif purpose=="narration_align":
+                self.assertIn("retake",json.dumps(q["task"]["go_candidates"]))
+                answer=dict(cuts=[[0,12],[36,180]],captions=[
+                    [0,400,"先看"],[400,2400,"产业真相"],[3000,4500,"但这不是危机的结论"]])
+            elif purpose=="narration_join_review":
+                answer=[dict(ms=400,ok=True,observed="synthetic fixture")]
+            else:
+                self.assertEqual(purpose,"portrait_direct")
+                fine=q["task"]["finecut"]
+                self.assertTrue(fine["seams"][0]["passed"])
+                self.assertIn("但这不是危机的结论",json.dumps(fine["cards"],ensure_ascii=False))
+                answer=dict(style=dict(accent="#FFCC33"),cues={
+                    str(a):dict(layout="host") for a,_,_ in q["task"]["captions"]})
+            return dict(nonce=q["nonce"],result=answer)
+        result=produce(cfg,screen_host=host)
+        self.assertTrue(result["requires_assets"])
+        self.assertFalse(result["release"])
+        self.assertEqual(calls,["narration_transcribe","narration_align","narration_join_review","portrait_direct"])
+        folder=Path(cfg["private"])/"dag"
+        log=next(folder.glob("run-*.jsonl"))
+        rows=[json.loads(r) for r in log.read_bytes().splitlines()]
+        self.assertEqual([r["node"].split("-",1)[1] for r in rows if r["state"]=="started"],
+                         ["source","roughcut","splice","finecut","voice","template","director"])
+        self.assertEqual(produce(cfg)["voice"],result["voice"])
 
     def go_bundle(self):
         movie=self.root/"roughcut.mp4"
@@ -130,6 +175,8 @@ class Voice(unittest.TestCase):
         calls=[]
         def host(q):
             calls.append(q["purpose"])
+            if q["purpose"]=="narration_transcribe":
+                return dict(nonce=q["nonce"],result=[[0,300,"voice",1,0]])
             if q["purpose"]=="narration_align":
                 self.assertEqual(q["task"]["roughcut"]["joins"],[30])
                 return dict(nonce=q["nonce"],result=dict(cuts=[[0,60]],captions=[[0,2000,"voice"]]))
@@ -137,6 +184,6 @@ class Voice(unittest.TestCase):
             return dict(nonce=q["nonce"],blocked="listen required")
         cfg=dict(private=str(self.root),roughcut_dir=str(self.root),voice_only=True)
         result=produce(cfg,screen_host=host)
-        self.assertEqual(calls,["narration_align","narration_join_review"])
+        self.assertEqual(calls,["narration_transcribe","narration_align","narration_join_review"])
         self.assertEqual(result["status"],"waiting_for_production_host")
         self.assertFalse(result["release"])

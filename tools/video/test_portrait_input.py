@@ -63,6 +63,8 @@ class Input(unittest.TestCase):
         calls=[]
         def host(q):
             calls.append(q["purpose"])
+            if q["purpose"]=="narration_transcribe":
+                return dict(nonce=q["nonce"],result=[[0,300,"voice",1,0]])
             if q["purpose"]=="narration_align":
                 self.assertEqual(q["task"]["manuscript"],"测试文字稿")
                 result=dict(cuts=[[0,30]],captions=[[0,1000,"测试"]],manuscript_check="核验")
@@ -76,7 +78,7 @@ class Input(unittest.TestCase):
             self.assertEqual(produce(self.cfg)["status"],"waiting_for_production_host")
             with self.assertRaisesRegex(RuntimeError,"render reached"):
                 produce(self.cfg,screen_host=host)
-            self.assertEqual(calls,["narration_align","portrait_direct"])
+            self.assertEqual(calls,["narration_transcribe","narration_align","portrait_direct"])
             self.assertEqual(render.call_args.args[0]["cuts"],[[0,30]])
 
     def test_repair_bound_to_affected_time(self):
@@ -122,9 +124,9 @@ class Input(unittest.TestCase):
             calls.append(q["purpose"])
             return dict(nonce=q["nonce"],result=dict(style=dict(caption_pct=5),cues={
                 "0":dict(layout="host"),"1000":dict(layout="host")}))
-        def prepared(cfg):
-            cfg.update(_director_task=dict(instruction="test"))
-        with patch("portrait_input.prepare_voice",side_effect=prepared),patch("portrait_input.direct"),patch("portrait_trial.render",
+        from test_portrait import fixture_voice
+        with fixture_voice(self.cfg),patch("portrait_input.direct",side_effect=lambda cfg:cfg.update(
+                _director_task=dict(instruction="test"))),patch("portrait_trial.render",
                 side_effect=AssetGap([dict(action="source_motion")])) as render:
             result=produce(self.cfg,screen_host=host)
         self.assertTrue(result["requires_assets"])

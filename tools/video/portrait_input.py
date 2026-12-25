@@ -224,7 +224,7 @@ def check_joins(cfg,source,task,cuts,captions):
         cuts,captions=request(cfg,"narration_join_repair",retry,revise)
 
 
-def prepare_voice(cfg):
+def source_task(cfg):
     """Template-independent speech decisions and seam review."""
     src=Path(cfg["narration"]).resolve(strict=True)
     script=cfg.get("manuscript","")
@@ -241,10 +241,25 @@ def prepare_voice(cfg):
     frames=round(float(streams["video"]["duration"])*30)
     task=dict(source=str(src),sha256=pin,frames=frames,manuscript=script,
         instruction="完整听原口播，转写并去重、保留自然气口。对稿校验数字和专名，以实读为准。返回 cuts 原片30fps左闭右开保留区间数组、captions 剪后毫秒[start,end,text]数组、manuscript_check 校验说明。有断字或疑问返回 blocked。")
-    from portrait_voice import enrich, validate_review
+    from portrait_voice import enrich
     enrich(cfg, task)
+    return task
+
+
+def roughcut(cfg,task,candidates):
+    from portrait_voice import validate_review
+    frames,script=task["frames"],task["manuscript"]
+    task["go_candidates"]=candidates
+    task["instruction"]+=" go_candidates 为源时钟候选，仅在核实重说、静音或口误后删除。"
+
     cuts,captions=request(cfg,"narration_align",task,
                           lambda x:validate_review(task,x,alignment(x,frames,script)))
+    return cuts,captions
+
+
+def splice(cfg,task,cuts,captions):
+    src=Path(task["source"])
+    pin=task["sha256"]
     cuts,captions,audio=check_joins(cfg,src,task,cuts,captions)
     if checksum(src)!=pin:
         raise ValueError("changed narration")
@@ -253,13 +268,6 @@ def prepare_voice(cfg):
         from portrait_voice import roughcut
         if roughcut(cfg["roughcut_dir"])!=task["roughcut"]:
             raise ValueError("roughcut changed during review")
-    from portrait_voice import checkpoint
-    checkpoint(cfg,task)
-
-
-def prepare(cfg):
-    prepare_voice(cfg)
-    direct(cfg)
 
 
 def direct(cfg):
@@ -275,6 +283,9 @@ def direct(cfg):
               reference_sha256=cfg["reference_sha256"],timeline=profile.get("timeline"),layer_model=profile.get("layer_model"),layouts=profile["layouts"],rules=profile.get("rules",profile.get("guide",{})),
               preferences=cfg.get("preferences",{}),catalog_tags=sorted({t for x in cfg.get("catalog",[]) for t in x["tags"]}),
               instruction=skill,director_skill_sha256=sha(skill.encode()))
+    if cfg.get("_finecut"):
+        task["finecut"]=cfg["_finecut"]
+        task["instruction"]+=" finecut.cards 是剪后 30fps 的原话候选。按模板和阅读时长挑选重点，不得提前展示。"
     from portrait_feedback import examples
     cases=examples(cfg,profile["layouts"])
     if cases:

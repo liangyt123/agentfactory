@@ -7,6 +7,8 @@ Use the [production runbook](../../../docs/AUTONOMOUS-VIDEO.md) for actual invoc
 
 For a local Agent pulling decisions without a model API, follow the [local pull contract](../../../docs/EXTERNAL-DECISIONS.md#local-agent-pull-no-model-api-or-mcp). Read the current request, use the permitted evidence, and submit only its declared task result. Do not assume a successful submission is acceptance.
 
+For portrait production across OpenCode and Codex, use [the portrait launcher](../../../tools/video/PORTRAIT-PRODUCTION.md) or portrait_trial.produce for fresh runs, voice checks, learning and resume. Let the StepHarbor graph drive the callbacks. Supply real word timings for narration_transcribe. Verify roughcut candidates against the source and use the edited clock for finecut cards. Never start a separate renderer or reviewer to bypass a blocked node.
+
 ## Route by the first unmet requirement
 
 | What is missing | Read only this workflow next | Evidence needed to advance |

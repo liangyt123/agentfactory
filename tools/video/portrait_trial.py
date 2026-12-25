@@ -9,7 +9,19 @@ from release_verified import checksum
 from trial_review import run_trial, review_session, current_review_host
 
 
-def render(cfg,work,previous=None,findings=(),*,base=None,draft=None):
+def render(cfg,work,previous=None,findings=(),*,base=None,draft=None,staged=False):
+    steps=render_steps(cfg,work,previous,findings,base=base,draft=draft)
+    if staged:
+        return steps
+    # A bounded repair uses the same renderer, under its owning repair node.
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+
+
+def render_steps(cfg,work,previous,findings,*,base,draft):
     if checksum(Path(cfg["reference"])) != cfg["reference_sha256"]:
         raise ValueError("changed reference")
     profile,_ = template(cfg)
@@ -105,6 +117,9 @@ def render(cfg,work,previous=None,findings=(),*,base=None,draft=None):
         direction["feedback_offered"]={k:[r["id"] for r in v] for k,v in recalled.items()}
         direction["production_controls"]={k:cfg[k] for k in
             ("render_style","topics","word_anchors","preferred_layouts","caption_titles","components","public_queries")}
+    if cfg.get("_finecut"):
+        direction["finecut"]=cfg["_finecut"]
+    yield "mix"
     if selected:
         cfg=dict(cfg,audio=selected["path"])
         direction["music_source"]=selected["sha256"]
@@ -129,9 +144,11 @@ def render(cfg,work,previous=None,findings=(),*,base=None,draft=None):
             master=checksum(Path(cfg["audio"])),kind="aligned_mix" if selected else "source",
             music=cfg.get("bgm_track"),effects=[dict(at_ms=e["at"],name=e["effect"],
                 sha256=cfg["av_effects"][e["effect"]]["sha256"]) for e in events.values() if e["effect"]])
+        yield "encode"
         project = root.resolve()/"project"
         project.mkdir(mode=0o700)
         direction["composition"] = compose_project(project,cfg,direction,(w,h),selector,seek,count,audio,tmpfile,previous=previous,base=base)
+        yield "inspect"
         verified = media(tmpfile)
         if abs(verified["ms"]-end)>1:
             raise ValueError("frame clock mismatch")
@@ -150,7 +167,13 @@ def render(cfg,work,previous=None,findings=(),*,base=None,draft=None):
     return movie
 
 
-def repair(root,cfg,screen):
+def repair(root,cfg,screen,*,staged=False):
+    from trial_review import finish_review
+    steps=repair_steps(root,cfg,screen,staged)
+    return steps if staged else finish_review(steps)
+
+
+def repair_steps(root,cfg,screen,staged):
     """Reuse the existing trial loop. Resume the same correction once per ticket."""
     from final_pull import private_write
     from template_direction import digest
@@ -215,8 +238,12 @@ def repair(root,cfg,screen):
     lock = receipt.with_suffix(".lock")
     lock.touch(exist_ok=False)
     try:
+        if staged:
+            yield "assets"
         path = render(dict(cfg,_repair_pin=data["sha256"]),cfg["private"],prior,
-                      screen["findings"],base=root/"review.mp4")
+                      screen["findings"],base=root/"review.mp4",staged=staged)
+        if staged:
+            path = yield from path
         pin = checksum(path)
         if pin == data["sha256"]:
             raise ValueError("unchanged portrait repair")
@@ -231,30 +258,8 @@ def repair(root,cfg,screen):
 
 def submit_screen(cfg, candidate, answer):
     """Trusted function-call entry. Submit once, then resume the existing trial."""
-    from precheck import Precheck
-    path = Path(candidate).resolve(strict=True)
-    if path.name != "review.mp4":
-        raise ValueError("invalid candidate")
-    if not cfg.get("profile"):
-        cfg=dict(cfg)
-        stopped=prepare_template(cfg)
-        if stopped:
-            return stopped
-    original=cfg
-    if cfg.get("narration") or cfg.get("host") or cfg.get("roughcut_dir"):
-        from portrait_input import prepare
-        cfg=dict(cfg,_portrait_host=current_review_host())
-        normalize_voice(cfg)
-        prepare(cfg)
-        scope=json.loads((path.parent/"scope.json").read_bytes())
-        if scope.get("portrait",{}).get("voice_checkpoint")!=cfg["_voice"]["id"]:
-            raise ValueError("screen requires matching voice checkpoint")
-    checker = Precheck(path.parent,cfg)
-    task = checker.call("video_precheck_next",{})
-    if task["status"] != "precheck":
-        raise ValueError("screen already submitted; resume existing trial")
-    checker.call("video_precheck_submit",answer)
-    return produce(original,path)
+    path=Path(candidate).resolve(strict=True)
+    return produce(cfg,path,_submission=answer)
 
 
 def prepare_template(cfg, screen_host=None):
@@ -286,16 +291,11 @@ def preview(cfg,source,stopped):
     if cfg.get("draft_sample") is True:
         from portrait_voice import sample
         sample(cfg,work)
-    if cfg.get("_voice"):
-        from portrait_input import direct
-        direct(cfg)
-    else:
-        from portrait_input import stems
-        stems(cfg)
-    try:
-        movie=render(cfg,work,draft=identity)
-    except AssetGap as exc:
-        return dict(stopped,draft_blocker="unresolved plan",requests=exc.requests,voice=cfg.get("_voice"))
+    return identity,work
+
+
+def draft_result(cfg,source,stopped,identity,movie):
+    from portrait_learning import draft_template
     scope=json.loads(movie.with_suffix(".scope.json").read_bytes())
     if draft_template(cfg,source)!=identity:
         raise ValueError("candidate changed while rendering")
@@ -323,82 +323,9 @@ def normalize_voice(cfg):
             cfg.setdefault("roughcut_dir",str(path.parent))
 
 
-def produce(cfg, resume=None, *, screen_host=None):
-    from portrait_skillopt import RejectedPlan
-    from model_review import HostDisconnected,CommandReviewer
-    from portrait_input import prepare_voice, direct, UnresolvedJoin
-    cfg = dict(cfg,direct_precheck=True)
-    for key in ("_voice","_source_pin","_director_task"):
-        cfg.pop(key,None)
-    learning=cfg.get("learn_only")
-    draft=cfg.get("allow_draft_preview") is True and not resume and not learning
-    diagnostic=cfg.get("diagnostic_only") is True
-    if diagnostic and (not draft or cfg.get("narration") or cfg.get("roughcut_dir")):
-        raise ValueError("diagnostic input is restricted to private prealigned drafts")
-    if not learning and not diagnostic:
-        normalize_voice(cfg)
-    if cfg.get("voice_only") and (learning or resume or not cfg.get("narration")):
-        raise ValueError("voice_only requires a fresh narration run")
-    if cfg.get("narration") or learning:
-        Path(cfg["private"]).mkdir(mode=0o700,parents=True,exist_ok=True)
-    cfg["_portrait_host"]=screen_host or current_review_host()
-    if not cfg["_portrait_host"] and cfg.get("screen_command"):
-        cfg["_portrait_host"]=CommandReviewer(**cfg["screen_command"]).request
-    try:
-        # Voice decisions are keyed to the original recording, never the visual template.
-        if cfg.get("narration") and not learning:
-            prepare_voice(cfg)
-        if cfg.get("voice_only") is True:
-            from portrait_diagnostics import source_clock,run
-            proof=None
-            if sum(b-a for a,b in cfg["cuts"])<=1800 and len(cfg["cuts"])<=100:
-                proof=source_clock(cfg,Path(cfg["private"])/"voice"/"checks",
-                                   dict(ffmpeg=run("ffmpeg","-version").splitlines()[0]))
-            return dict(status="voice_ready",voice=cfg["_voice"],audio=cfg["audio"],
-                        speech_preview=proof,release=False)
-        if not cfg.get("profile") or learning or draft:
-            source=dict(cfg)
-            stopped=prepare_template(cfg,screen_host)
-            if stopped:
-                if draft and stopped["status"]=="waiting_for_template_host":
-                    return preview(cfg,source,stopped)
-                return dict(stopped,voice=cfg.get("_voice"))
-            if learning:
-                return dict(status="template_ready",profile=cfg["profile"],portrait_db=cfg["portrait_db"],
-                            reference_sha256=cfg["reference_sha256"],release=False)
-        if diagnostic:
-            return dict(status="diagnostic_only",reason="use narration for production",release=False)
-        if cfg.get("narration"):
-            direct(cfg)
-        elif not resume:
-            return dict(status="needs_narration",release=False)
-        try:
-            movie = Path(resume) if resume else render(cfg,cfg["private"])
-        except AssetGap as gap:
-            if not cfg.get("narration") or not cfg.get("_portrait_host"):
-                raise
-            from portrait_input import replan
-            replan(cfg,gap.requests)
-            movie=render(cfg,cfg["private"])
-        if resume and cfg.get("_voice"):
-            scope=json.loads((movie.parent/"scope.json").read_bytes())
-            if scope.get("portrait",{}).get("voice_checkpoint")!=cfg["_voice"]["id"]:
-                raise ValueError("resume requires matching voice checkpoint")
-        return run_trial(movie,cfg,resume=bool(resume),screen_host=screen_host)
-    except UnresolvedJoin as error:
-        return dict(status="needs_revision",requires_realignment=True,
-                    failed_joins=error.args[0],release=False)
-    except RejectedPlan as exc:
-        return dict(status="needs_revision",reason=str(exc),skillopt=exc.feedback,release=False)
-    except HostDisconnected as exc:
-        return dict(status="waiting_for_production_host",reason=str(exc),voice=cfg.get("_voice"),candidate=cfg.get("_resume_candidate"),release=False)
-    except AssetGap as gap:
-        result = dict(status="needs_revision",requires_assets=True,voice=cfg.get("_voice"),
-                      requests=gap.requests,coverage=gap.coverage,release=False)
-        if cfg.get("diagnostics") is True and all(cfg.get(k) for k in ("host","cuts","audio","diagnostic_words")):
-            from portrait_diagnostics import record
-            record(cfg,result)
-        return result
+def produce(cfg, resume=None, *, screen_host=None, _submission=None):
+    from portrait_pipeline import Production
+    return Production(cfg,resume,screen_host,_submission).run()
 
 
 if __name__=="__main__":

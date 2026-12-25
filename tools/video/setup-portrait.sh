@@ -3,13 +3,14 @@
 set -euo pipefail
 base="$(cd "$(dirname "$0")" && pwd)"
 runtime="$(realpath -m "${1:-$HOME/.local/share/agentfactory/portrait}")"
-for cmd in python3 ffmpeg ffprobe npm node; do
+for cmd in python3 ffmpeg ffprobe npm node go; do
   command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }
 done
 node -e 'if (+process.versions.node.split(".")[0]<22) throw Error("Use Node 22 or newer")'
 font="${PORTRAIT_FONT:-/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc}"
 test -r "$font" || { echo "Install fonts-noto-cjk or set PORTRAIT_FONT" >&2; exit 1; }
 mkdir -p "$runtime"
+(cd "$base/../.." && GOWORK=off go build -mod=readonly -o "$runtime/portrait-dag" ./cmd/portrait-dag)
 worker=""
 case "${AF_SKILLOPT_MODE:-auto}" in
   auto|required)
@@ -32,6 +33,7 @@ browser="${HYPERFRAMES_BROWSER_PATH:-$(command -v chromium || command -v google-
 test -x "$browser" || { echo "Set HYPERFRAMES_BROWSER_PATH to Chrome or Chromium" >&2; exit 1; }
 {
   echo '#!/usr/bin/env bash'
+  printf 'export AF_PORTRAIT_DAG=%q\n' "$runtime/portrait-dag"
   printf 'export PATH=%q:$PATH\n' "$runtime/venv/bin:$runtime/node_modules/.bin"
   printf 'export PORTRAIT_FONT=%q HYPERFRAMES_BROWSER_PATH=%q\n' "$font" "$browser"
   printf 'export AF_SKILLOPT_PYTHON=%q\n' "${worker:-unavailable}"

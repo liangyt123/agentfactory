@@ -53,6 +53,8 @@ class Feedback(TestCase):
         case=task["regression_examples"][layout][0]
         cfg=dict(cfg,narration=str(fixture.movie))
         def host(req):
+            if req["purpose"]=="narration_transcribe":
+                return dict(nonce=req["nonce"],result=[[0,300,"voice",1,0]])
             if req["purpose"]=="narration_align":
                 return dict(nonce=req["nonce"],result=dict(cuts=[[0,60]],captions=cfg["captions"]))
             self.assertEqual(req["task"]["repair_examples_by_layout"][layout],[case])

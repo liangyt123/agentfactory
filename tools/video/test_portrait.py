@@ -1,4 +1,4 @@
-from contextlib import closing
+from contextlib import closing, contextmanager
 import json
 import sqlite3
 import tempfile
@@ -13,6 +13,21 @@ from precheck import Precheck
 from release_verified import checksum
 from trial_review import stage, review_trial
 from template_direction import AXES
+
+
+@contextmanager
+def fixture_voice(cfg):
+    """Renderer-only tests use synthetic media, no speech decisions or credentials."""
+    from portrait_pipeline import Production
+    def source(self):
+        self.task={}
+        return dict(frames=60,tokens=[dict(index=0,segment=0,text="test",start_ms=0,end_ms=300,probability=1)])
+    def splice(self):
+        self.cfg.update({k:cfg[k] for k in ("cuts","audio","captions") if k in cfg})
+        return dict(frames=60,captions=[dict(start=0,end=30,text="test")])
+    with patch.object(Production,"source",source),patch.object(Production,"splice",splice),patch.object(
+            Production,"commit_voice"),patch("portrait_input.roughcut",return_value=([],[])):
+        yield
 
 
 class Portrait(unittest.TestCase):
@@ -248,7 +263,11 @@ class Portrait(unittest.TestCase):
         self.plan["revision"]=1
         self.plan["shots"][0]["repairs"]=[issue]
         edited.with_suffix(".scope.json").write_text(json.dumps(dict(self.scope,sha256=checksum(edited))))
-        with patch("portrait_trial.render",return_value=edited) as render:
+        def revision(*args,**kwargs):
+            self.assertTrue(kwargs["staged"])
+            yield from ("mix","encode","inspect")
+            return edited
+        with patch("portrait_trial.render",side_effect=revision) as render:
             second=submit_screen(self.cfg,first["candidate"],
                 dict(nonce=first["request"]["nonce"],findings=[issue]))
             self.assertEqual(second["repair_checks"],[issue])
@@ -331,10 +350,24 @@ class Portrait(unittest.TestCase):
         profile.write_text(json.dumps(dict(json.loads(profile.read_bytes()),pin=pin)))
         with closing(sqlite3.connect(profile.with_suffix(".sqlite"))) as db,db:
             db.execute("update segments set pin=?",(pin,))
-        # This fixture has a silent video and separate synthetic WAV. Exercise the
-        # mux/precheck layers without pretending that it contains spoken words.
-        with patch("portrait_input.prepare_voice"),patch("portrait_input.direct"):
-            task=produce(cfg)
+        # Synthetic audio and scripted host decisions exercise the entire
+        # transport. The independent reviewer is deliberately absent.
+        raw=self.path/"take.mp4"
+        subprocess.run(["ffmpeg","-v","error","-i",str(source),"-f","lavfi","-i",
+                        "sine=frequency=330:duration=1","-c:v","copy","-c:a","aac",str(raw)],check=True)
+        cfg.update(narration=str(raw))
+        def fixture(q):
+            replies={"narration_transcribe":[[0,450,"test",1,0]],
+                     "narration_align":dict(cuts=[[0,15]],captions=[[0,500,"test"]]),
+                     "portrait_direct":dict(style=dict(accent="#FFCC33"),cues={"0":dict(layout="host")})}
+            return dict(nonce=q["nonce"],result=replies[q["purpose"]])
+        blocked=produce(dict(cfg,require_music=True),screen_host=fixture)
+        self.assertTrue(blocked["requires_assets"])
+        task=produce(cfg)
+        logs=(Path(cfg["private"])/"dag").glob("run-*.jsonl")
+        runs=[[json.loads(row) for row in log.read_bytes().splitlines()] for log in logs]
+        executed=[[row["node"].split("-",1)[1] for row in run if row["state"]=="started"] for run in runs]
+        self.assertIn("source roughcut splice finecut voice template director assets mix encode inspect precheck".split(),executed)
         self.assertIn("music_mood",task["director_axes"])
         self.assertFalse(task["direction"]["director"]["candidate"]["isolated_bgm"])
         self.assertEqual(task["status"],"precheck")
@@ -359,7 +392,7 @@ class Portrait(unittest.TestCase):
         data["layouts"]["split"]["pct"]=30
         file.write_text(json.dumps(data))
         cfg=dict(self.cfg,host=str(self.movie),audio=str(self.movie),cuts=[[0,60]])
-        with patch("portrait_input.prepare_voice"), patch("portrait_input.direct"), patch("portrait_trial.compose_project") as decode:
+        with fixture_voice(cfg), patch("portrait_input.direct"), patch("portrait_trial.compose_project") as decode:
             result=produce(cfg)
             self.assertEqual(result["status"],"needs_revision")
             self.assertTrue(result["requires_assets"])

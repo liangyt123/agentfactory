@@ -22,6 +22,8 @@ class Feedback(TestCase):
 
     def host(self,q):
         self.calls.append(q["purpose"])
+        if q["purpose"]=="narration_transcribe":
+            return dict(nonce=q["nonce"],result=[[0,300,"voice",1,0]])
         if q["purpose"]=="narration_align":
             result=dict(cuts=[[0,60]],captions=[[0,2000,"私有台词"]])
         else:
@@ -41,7 +43,7 @@ class Feedback(TestCase):
         with patch.dict("os.environ",AF_SKILLOPT_PYTHON="/nonexistent/python"):
             row=self.fail()
             self.assertEqual(row["status"],"awaiting_provider")
-            self.assertEqual(self.calls,["narration_align","portrait_direct","portrait_direct"])
+            self.assertEqual(self.calls,["narration_transcribe","narration_align","portrait_direct","portrait_direct"])
             self.assertEqual(bridge.resume(self.cfg,row["job"]),row)
             root=Path(self.cfg["private"])/"portrait-skillopt"/row["job"]
             self.assertNotIn("私有台词",(root/"training.json").read_text())

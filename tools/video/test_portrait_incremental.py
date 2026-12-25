@@ -187,10 +187,18 @@ class Dispatch(TestCase):
             calls.append(t["request"]["nonce"])
             checks=[dict(ms=x["ms"],ok=False,observed="测试复核仍未达到要求") for x in t["repair_checks"]]
             return dict(nonce=calls[-1],findings=[issue],rechecks=checks)
-        with patch("portrait_trial.render",return_value=revised) as render:
+        def rerender(*args,**kwargs):
+            self.assertTrue(kwargs["staged"])
+            yield from ("mix","encode","inspect")
+            return revised
+        with patch("portrait_trial.render",side_effect=rerender) as render:
             from portrait_trial import review_session
             with review_session(review):
                 result=produce(self.cfg,self.movie)
+        log=next((Path(self.cfg["private"])/"dag").glob("run-*.jsonl"))
+        events=[json.loads(row) for row in log.read_bytes().splitlines()]
+        executed=[e["node"].split("-",1)[1] for e in events if e["state"] not in ("started","skipped")]
+        self.assertEqual(executed,["template","restore","precheck","repair","assets","mix","encode","inspect","precheck"])
         self.assertEqual((len(set(calls)),render.call_count),(2,1))
         self.assertEqual(result["status"],"blocked_with_preview")
         self.assertFalse(result["release"])

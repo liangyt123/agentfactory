@@ -160,7 +160,7 @@ def checkpoint(cfg,task):
     cuts=cfg["cuts"]
     decision=digest([2,"narration_align",task])
     original=json.loads((Path(cfg["private"])/"decisions"/(decision+".json")).read_bytes())
-    record=dict(source=task["sha256"],roughcut=task.get("roughcut"),decision_sha256=original["sha"],
+    record=dict(source=task["sha256"],finecut=cfg.get("_finecut"),roughcut=task.get("roughcut"),decision_sha256=original["sha"],
                 decision=decision,
                 audio=checksum(Path(cfg["audio"])),cuts=cuts,captions=cfg["captions"],
                 checked_cues=task["review_cues"],release=False,

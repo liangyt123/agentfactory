@@ -1,5 +1,13 @@
 # 竖屏试剪与返工
 
+## 单一生产入口
+
+OpenCode、Codex 和命令行均调用 portrait_trial.py 或同模块的 produce。安装时在仓库根目录执行 bash tools/video/setup-portrait.sh，使用 go.mod 固定的 Go 版本和 StepHarbor 依赖。更新代码后重新运行安装脚本。安装器构建 cmd/portrait-dag 并在启动器中设置 AF_PORTRAIT_DAG 绝对路径。源码模式未指定该变量时会通过 go build -mod=readonly 构建。构建失败即停止。
+
+没有绑定原始词时钟时，宿主处理 narration_transcribe，返回按时间排序的 [开始毫秒,结束毫秒,原词,置信度,非递减语句编号] 数组。narration_align 收到原词、重说和停顿候选，核实后决定保留片段和纠错字幕。拼接复听后运行接缝检测，并把精剪重点候选和评分传给 portrait_direct。无法听辨时返回 blocked。仅检查口播用 --voice-only。
+
+每次执行在私有目录 dag/run-*.jsonl 留下节点编号和状态。skipped 表示该次返修不需要相应步骤。流程停止后以相同配置重跑，已有候选用 --resume 指定 run/review.mp4。重启会重新编译图并校验私有检查点。不得从日志推断审核通过。正式验收和导出授权仍独立检查。
+
 ## 接入
 
 在现有 AgentFactory 工作树内使用 tools/video/portrait_trial.py。正式和候选入口共享口播对齐、接缝复核和音轨准备。不能把旧横屏成片当作音轨或图层来源。此阶段不替换网页默认模板、原始转写入口和最终导出授权。

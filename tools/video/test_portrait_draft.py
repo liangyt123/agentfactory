@@ -68,6 +68,8 @@ class Draft(unittest.TestCase):
         calls=[]
         def host(q):
             calls.append(q["purpose"])
+            if q["purpose"]=="narration_transcribe":
+                return dict(nonce=q["nonce"],result=[[0,300,"voice",1,0]])
             if q["purpose"]=="narration_align":
                 result=dict(cuts=[[0,150]],captions=[[0,5000,"corrected"]])
             elif q["purpose"]=="portrait_direct":
@@ -88,7 +90,7 @@ class Draft(unittest.TestCase):
                 "portrait_trial.compose_project",side_effect=compose),patch("portrait_trial.media",
                 return_value=dict(ms=5000,sha="fixture")),patch("portrait_director.director_report",return_value={}):
             result=produce(cfg,screen_host=host)
-        self.assertEqual(calls[0],"narration_align")
+        self.assertEqual(calls[:2],["narration_transcribe","narration_align"])
         self.assertEqual(calls[-1],"portrait_direct")
         self.assertEqual(result["status"],"candidate_preview")
         self.assertFalse(result["release"])
@@ -112,5 +114,5 @@ class Draft(unittest.TestCase):
         cfg=dict(self.cfg,allow_draft_preview="true",diagnostic_only=False,host=None)
         cfg.pop("profile")
         with patch("portrait_trial.preview") as preview:
-            self.assertEqual(produce(cfg)["status"],"waiting_for_template_host")
+            self.assertEqual(produce(cfg)["status"],"needs_narration")
             preview.assert_not_called()

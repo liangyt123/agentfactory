@@ -158,12 +158,26 @@ def blocked_preview(root, state, stage, reason, **details):
 
 
 def review_trial(movie, cfg, private, destination, decide, revise=None, retries=0, *, resume=False, screen_host=None):
+    return finish_review(review_steps(movie,cfg,private,destination,decide,revise,retries,
+                                      resume=resume,screen_host=screen_host))
+
+
+def finish_review(steps):
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+
+
+def review_steps(movie,cfg,private,destination,decide,revise,retries,*,resume,screen_host,graph=False):
     """Only the host supplies decide/revise. No approval via path, CLI flag or renderer."""
     if type(retries) is not int or not 0 <= retries <= 5:
         raise ValueError("invalid revision limit")
     rejected = set()
     staged = resume
     for attempt in range(retries+1):
+        yield "precheck"
         if checksum(Path(movie)) in rejected:
             raise ValueError("unchanged rejected trial")
         if staged:
@@ -231,7 +245,11 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
                     rejected.add(state["sha256"])
                     from portrait_trial import AssetGap
                     try:
-                        movie = repair(root, cfg, screen)
+                        yield "repair"
+                        if graph:
+                            movie = yield from repair(root, cfg, screen, staged=True)
+                        else:
+                            movie = repair(root, cfg, screen)
                     except AssetGap as gap:
                         if decide is None:
                             raise
@@ -245,10 +263,12 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
                 if hasattr(decide, "candidate_path"):
                     decide.candidate_path = path
                 rejected.add(state["sha256"])
+                yield "repair"
                 movie = revise(tuple(fixes))
                 continue
         if decide is None:
             return state
+        yield "review"
         from model_review import ReviewUnavailable
         try:
             if hasattr(decide, "candidate_path"):
@@ -269,6 +289,7 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
                     return blocked_preview(root,state,"full_review","rejected",fixes=fixes)
                 return state
             try:
+                yield "repair"
                 movie = revise(tuple(fixes))
             except ReviewUnavailable as exc:
                 if not cfg.get("direct_precheck"):
@@ -277,6 +298,7 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
                                        "revision",str(exc),fixes=fixes)
             (root/"trial.json").write_text(json.dumps(state, ensure_ascii=False))
             continue
+        yield "export"
         state.update(audience_sha256=pin)
         state.update(status="reviewed_trial")
         dest = Path(root/"reviewed.preview.mp4" if portrait and destination is None else destination)
@@ -288,7 +310,7 @@ def review_trial(movie, cfg, private, destination, decide, revise=None, retries=
 
 
 
-def run_trial(movie, cfg, *, resume=False, stdio=False, screen_host=None):
+def run_trial(movie, cfg, *, resume=False, stdio=False, screen_host=None, staged=False):
     from model_review import CommandReviewer, HostReviewer
     stdio = stdio or cfg.get("review_stdio") is True
     reviewer = HostReviewer() if stdio else (
@@ -333,9 +355,10 @@ def run_trial(movie, cfg, *, resume=False, stdio=False, screen_host=None):
             screen_host=raw_screen
         else:
             screen_host=_screen_host.get()
-    return review_trial(movie, cfg, cfg["private"], cfg.get("destination"), reviewer,
+    steps=review_steps(movie, cfg, cfg["private"], cfg.get("destination"), reviewer,
                         revise if repair and reviewer else None, cfg.get("retries", 2 if repair or cfg.get("profile") else 0),
-                        resume=resume,screen_host=screen_host)
+                        resume=resume,screen_host=screen_host,graph=staged)
+    return steps if staged else finish_review(steps)
 
 
 if __name__ == "__main__":
@@ -346,6 +369,8 @@ if __name__ == "__main__":
     parser.add_argument("--stdio", action="store_true")
     args = parser.parse_args()
     cfg = json.loads(args.host_config.read_bytes())
+    if cfg.get("profile") or cfg.get("narration") or cfg.get("roughcut_dir"):
+        parser.error("Use portrait_trial.py with --resume for portrait production")
     result = run_trial(args.movie, cfg, resume=args.resume, stdio=args.stdio)
     print(json.dumps(result, ensure_ascii=False))
     raise SystemExit(0 if result["status"] == "reviewed_trial" else 2)

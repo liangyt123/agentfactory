@@ -75,7 +75,8 @@ class Learning(TestCase):
         self.assertEqual(len(examples["host"]),13)
         self.assertEqual(profile["transitions"][0]["count"],12)
         cfg=dict(self.cfg,learn_only=False,narration=str(self.root/"test.mp4"))
-        with patch("portrait_input.prepare_voice"),patch("portrait_input.direct"),patch("portrait_trial.render",side_effect=RuntimeError("render reached")) as render:
+        from test_portrait import fixture_voice
+        with fixture_voice(cfg),patch("portrait_input.direct"),patch("portrait_trial.render",side_effect=RuntimeError("render reached")) as render:
             with self.assertRaisesRegex(RuntimeError,"render reached"):
                 produce(cfg)
             self.assertEqual(render.call_args.args[0]["profile"],ready["profile"])
