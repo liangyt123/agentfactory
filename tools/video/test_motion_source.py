@@ -44,6 +44,16 @@ class MotionTests(unittest.TestCase):
         self.mock=mock.start()
         self.addCleanup(mock.stop)
 
+    def test_inventory_includes_unreviewed_data_without_granting_rights(self):
+        self.info["extmetadata"].pop("LicenseShortName")
+        rows=[]
+        payload=json.dumps({"query":{"pages":{"1":self.page}}}).encode()
+        with patch("motion_source.fetch",return_value=payload):
+            self.assertEqual(list(search(dict(query="chip"),[],inventory=rows)),[])
+            self.assertEqual(list(search(dict(query="chip"),[])),[])
+        self.assertEqual(rows[0]["url"],self.info["url"])
+        self.assertFalse(rows[0]["release"])
+
     def test_license(self):
         self.assertEqual(entry(self.page)["author"],"A")
         for field,value in (("LicenseShortName","CC BY-ND 4.0"),("LicenseUrl","unrelated"),

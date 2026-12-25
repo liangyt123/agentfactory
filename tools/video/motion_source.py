@@ -39,8 +39,10 @@ def entry(page):
     license = meta.get("LicenseShortName")
     url = urlsplit(info["url"])
     source = urlsplit(info["descriptionurl"])
+    ogv=(info["mime"]=="application/ogg" and page["title"].lower().endswith(".ogv")
+         and url.path.lower().endswith(".ogv"))
     if (license not in LICENSES or meta.get("LicenseUrl","").rstrip("/") != LICENSES[license]
-            or meta.get("Restrictions","").strip() or info["mime"] not in ("video/webm","video/ogg")
+            or meta.get("Restrictions","").strip() or (not ogv and info["mime"] not in ("video/webm","video/ogg"))
             or url.scheme!="https" or url.netloc!="upload.wikimedia.org"
             or not url.path.startswith("/wikipedia/commons/")
             or source.scheme!="https" or source.netloc!="commons.wikimedia.org"
@@ -52,17 +54,17 @@ def entry(page):
         return None
     return dict(source=info["descriptionurl"],url=info["url"],title=page["title"],
                 author=author,license=license,license_url=LICENSES[license],
-                sha1=info["sha1"],size=info["size"])
+                sha1=info["sha1"],size=info["size"],**({"probe_ogg":True} if ogv else {}))
 
 
-def search(spec, log):
+def search(spec, log, *, inventory=None):
     seen=set()
     for mode,value in [("search",spec["query"])]+[("categorymembers",c) for c in spec.get("categories",[])[:3]]:
         args=dict(action="query",format="json",generator=mode,prop="imageinfo",
                   iiprop="url|size|mime|extmetadata|sha1",
                   iiextmetadatafilter="LicenseShortName|LicenseUrl|Artist|Restrictions|Copyrighted")
         if mode=="search":
-            args.update(gsrsearch=value+" filetype:video",gsrnamespace=6,gsrlimit=12)
+            args.update(gsrsearch=value+" filetype:video",gsrnamespace=6,gsrlimit=50 if spec.get("deep") else 12)
         else:
             args.update(gcmtitle="Category:"+value,gcmtype="file",gcmlimit=100)
         try:
@@ -74,6 +76,17 @@ def search(spec, log):
             log.append([mode,value,len(pages)])
             for page in pages.values():
                 if not page["title"].lower().endswith((".webm",".ogv")):
+                    continue
+                if inventory is not None:
+                    info=(page.get("imageinfo") or [{}])[0]
+                    meta=info.get("extmetadata",{})
+                    inventory.append(dict(title=page["title"],source=info.get("descriptionurl",""),
+                        url=info.get("url",""),size=info.get("size"),sha1=info.get("sha1"),
+                        license=meta.get("LicenseShortName",{}).get("value",""),
+                        license_url=meta.get("LicenseUrl",{}).get("value",""),
+                        author=html.unescape(re.sub("<[^>]*>","",meta.get("Artist",{}).get("value",""))),
+                        restrictions=meta.get("Restrictions",{}).get("value",""),
+                        query=value,release=False))
                     continue
                 try:
                     row=entry(page)
@@ -104,6 +117,14 @@ def download(row,cache):
     data=path.read_bytes() if path.exists() else fetch(row["url"],row["size"])
     if len(data)!=row["size"] or hashlib.sha1(data).hexdigest()!=row["sha1"]:
         raise ValueError("source changed")
+    if row.get("probe_ogg"):
+        if not data.startswith(b"OggS"):
+            raise ValueError("invalid Ogg container")
+        probe=subprocess.check_output(["ffprobe","-v","error","-protocol_whitelist","pipe",
+            "-format_whitelist","ogg","-select_streams","V:0","-show_entries","stream=width,height",
+            "-of","json","pipe:0"],input=data,timeout=20)
+        if not any(s.get("width",0)>0 and s.get("height",0)>0 for s in json.loads(probe)["streams"]):
+            raise ValueError("missing Ogg video stream")
     if not path.exists():
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             f=Path(tmp)/"download"
@@ -173,7 +194,7 @@ def discover(spec,tag,ms,cache,*,metadata=None):
         # Only share within a plan; always screen duration and motion separately.
         if metadata is None:
             return search(query,log)
-        key = (query["query"],tuple(query.get("categories",[])[:3]))
+        key = (query["query"],tuple(query.get("categories",[])[:3]),bool(query.get("deep")))
         if key not in metadata:
             events = []
             metadata[key] = (list(search(query,events)),events)

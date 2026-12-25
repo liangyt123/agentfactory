@@ -24,6 +24,25 @@ SITES={"Pexels":("PEXELS_API_KEY","https://api.pexels.com/v1/videos/search","htt
        "Pixabay":("PIXABAY_API_KEY","https://pixabay.com/api/videos/","https://pixabay.com/service/license-summary/",
                   {"cdn.pixabay.com","pixabay.com"})}
 
+# Commons operators are generated locally, never forwarded to stock APIs.
+COMMONS_ALTERNATIVES=(
+    ({"gpu cluster","supercomputer racks","ai accelerator","data center server racks",
+      "server room","datacenter","storage servers"},('intitle:supercomputing','"supercomputer"','"data center"')),
+    ({"nand flash","nand flash memory","flash memory chip","solid state drive","storage array"},
+     ('"flash memory"','intitle:SSD','"solid state drive"')),
+    ({"wafer fabrication","integrated circuit","semiconductor production line","semiconductor manufacturing"},
+     ('Mikrochip','"chip production"','intitle:microchip')),
+)
+
+
+def expanded(spec):
+    if "commons_deep" in spec:
+        return None
+    words={w.casefold() for w in terms(spec)}
+    queries=list(dict.fromkeys(q for triggers,options in COMMONS_ALTERNATIVES
+                                if words & triggers for q in options))[:5]
+    return dict(spec,commons_deep=queries,commons_probe="ogg-video") if queries else None
+
 
 def terms(spec):
     base=spec["query"].strip()
@@ -126,11 +145,16 @@ def candidates(spec,ms,cache,commons,log):
         return found
     with ThreadPoolExecutor(max_workers=2) as workers:
         jobs=[workers.submit(stock,s,words,ms,cache) for s in SITES]
-        wc=eligible(commons(dict(spec,query=words[0]),log))
-        for q in words[1:]:
+        deep=spec.get("commons_deep")
+        if deep:
+            allowed={q for _,options in COMMONS_ALTERNATIVES for q in options}
+            if len(deep)>5 or any(q not in allowed for q in deep):
+                raise ValueError("invalid Commons expansion")
+        wc=[] if deep else eligible(commons(dict(spec,query=words[0]),log))
+        for q in deep or words[1:]:
             if len({r["source"] for r in wc})>=6:
                 break
-            wc.extend(eligible(commons(dict(query=q),log)))
+            wc.extend(eligible(commons(dict(query=q,deep=bool(deep)),log)))
         # Rank before applying the download budget. Relevance never grants rights.
         tokens={s.casefold() for q in words for s in q.split() if len(s)>2}
         def rank(row):

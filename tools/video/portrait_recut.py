@@ -315,6 +315,18 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
                 with closing(sqlite3.connect(cfg["search_db"])) as db:
                     library = MotionLibrary(db, cfg["owner"], motion,metadata=public_metadata)
                     request = library.next(tag,b-a)
+                    active_spec=spec
+                    if not request["candidates"]:
+                        from free_motion import expanded
+                        extra=expanded(spec) if spec.get("query") else None
+                        if extra:
+                            active_spec=extra
+                            initial=request["log"]
+                            library=MotionLibrary(db,cfg["owner"],dict(motion,queries={tag:extra}),
+                                                  metadata=public_metadata)
+                            request=library.next(tag,b-a)
+                            if not request["candidates"]:
+                                request=dict(request,log=initial+request["log"])
                     if not request["candidates"]:
                         pending.append(dict(action="motion_unavailable",tag=tag,start=a,end=b,query=spec.get("query"),
                             duration_ms=b-a,log=request["log"],outage=not any(
@@ -323,7 +335,7 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
                     if not request["decision"]:
                         if not cfg.get("asset_command") and not cfg.get("_portrait_host"):
                             pending.append(dict(start=a,end=b,tag=tag,duration_ms=b-a,ticket=request["ticket"],
-                                                action="motion_next"))
+                                                query_spec=active_spec,action="motion_next"))
                             continue
                         from model_review import CommandReviewer
                         callback=(CommandReviewer(**cfg["asset_command"]).request
@@ -379,7 +391,8 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
             available = {"host"}
             fallback = dict(reason="replacement_exhausted", tags=tags)
         elif tags:
-            missing.append(dict(action="source_motion",start=a, end=b, tags=tags))
+            missing.append(dict(action="source_motion",start=a, end=b, tags=tags,
+                                shot_topics=topics_for_shot,queries=motion.get("queries",{})))
             if draft:
                 available.intersection_update({"host","paper","dark"})
             elif cfg.get("require_footage", True):
@@ -432,6 +445,9 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
             if previous[i].get("asset"):
                 retired.add(previous[i]["asset"]["sha256"])
             shots[-1]["retired_assets"] = sorted(retired)
+    if missing and (cfg.get("asset_inventory") or cfg.get("allow_public_search") is True):
+        from portrait_inventory import shortlist
+        shortlist(cfg,missing)
     if missing and (blueprint or cfg.get("require_footage", True)
                     or any(r.get("ticket") or r.get("outage") for r in missing)):
         if blueprint:
