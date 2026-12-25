@@ -325,9 +325,12 @@ class Production:
                     print(json.dumps(dict(node=last,state="started")),file=log,flush=True)
                     if self.on_stage:
                         self.on_stage(phase["stage"])
+                    cache=self.cfg.get("_cache")
+                    offset=len(cache.hits) if cache else 0
                     payload=self.execute(phase)
                     status=self.result["status"] if self.result is not None else payload.pop("status","completed")
-                    print(json.dumps(dict(node=last,state=status,voice=(self.cfg.get("_voice") or {}).get("id"))),
+                    print(json.dumps(dict(node=last,state=status,cache_hits=cache.hits[offset:] if cache else [],
+                                          voice=(self.cfg.get("_voice") or {}).get("id"))),
                           file=log,flush=True)
                     send(dict(id=last,status=status,stop=self.result is not None,**payload))
                 raise RuntimeError("StepHarbor stopped before a terminal receipt at "+str(last))

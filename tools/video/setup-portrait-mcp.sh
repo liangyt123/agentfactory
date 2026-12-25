@@ -26,7 +26,7 @@ if optional:
     template["profile"]=str(optional[0].resolve(strict=True))
 root=private/secrets.token_hex(8)
 root.mkdir(mode=0o700)
-config=dict(workflow="portrait",root=str(root),uploads=dict(clip=str(source.resolve(strict=True))),
+config=dict(workflow="portrait",root=str(private/"workspace"),uploads=dict(clip=str(source.resolve(strict=True))),
             templates=dict(rabbit=template),default_template="rabbit",portrait=dict(allow_draft_preview=True),
             worker_python=str(runtime/"venv/bin/python"))
 if len(optional)==2:

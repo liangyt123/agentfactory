@@ -31,7 +31,8 @@ def workers(cfg):
 
 class Prepared:
     """Cache only derived silent layers; original hashes must be checked on every call."""
-    def __init__(self, cache_parent, size):
+    def __init__(self, cache_parent, size, shared=None):
+        self.shared=shared
         self.root = cache_parent / ".portrait-layers"
         self.root.mkdir(mode=0o700, exist_ok=True)
         self.context = [size,checksum(Path(__file__).with_name("portrait_hf.py")),
@@ -39,6 +40,12 @@ class Prepared:
         self.hits = []
 
     def obtain(self, path, source, create):
+        if self.shared:
+            hits=len(self.shared.hits)
+            self.shared.artifact("layer",[self.context,source],path,create)
+            if len(self.shared.hits)>hits:
+                self.hits.append(path.name)
+            return
         key = digest([self.context,source])
         cached = self.root / key
         if cached.is_dir():

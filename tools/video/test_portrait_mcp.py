@@ -79,6 +79,64 @@ class Bridge(unittest.TestCase):
         self.assertIn("evidence_id",out["speech_preview"]["path"])
         self.assertNotIn(str(self.base),json.dumps(out))
 
+    def finish_voice(self):
+        a=self.wait("awaiting_decision")
+        self.call("video_submit",request_id=a["request_id"],answer=dict(result=[[0,800,"voice",1,0]]))
+        b=self.wait("awaiting_decision")
+        self.call("video_submit",request_id=b["request_id"],answer=dict(result=dict(
+                  cuts=[[0,30]],captions=[[0,1000,"voice"]])))
+        self.wait("finished")
+
+    def test_content_key_and_integrity(self):
+        self.finish_voice()
+        root=self.host.root/self.job
+        (self.base/"take.mp4").rename(self.base/"renamed.mp4")
+        self.host.config["uploads"]["clip"]=str(self.base/"renamed.mp4")
+        args=dict(upload_id="clip",duration_seconds=1)
+        hit=self.host.call("video_start",args)
+        self.assertTrue(hit["reused"])
+        self.assertEqual(hit["job_id"],self.job)
+        proof=json.loads((root/"outcome.json").read_bytes())["speech_preview"]
+        Path(proof["path"]).write_bytes(b"corrupt")
+        self.assertIn("error",call_host(self.host,"video_result",dict(job_id=self.job)))
+        job=self.host.call("video_start",args)
+        self.assertNotEqual(job["job_id"],self.job)
+        self.job=job["job_id"]
+        self.wait("finished")
+        self.assertEqual(self.call("video_result")["result"]["cache_hits"],
+                         ["narration_transcribe","narration_align","speech_pcm"])
+
+    def test_script_and_model_change(self):
+        self.finish_voice()
+        script=self.base/"text.txt"
+        script.write_text("revised")
+        self.host.config["scripts"]={"new":str(script)}
+        args=dict(upload_id="clip",duration_seconds=1,script_id="new")
+        self.job=self.host.call("video_start",args)["job_id"]
+        task=self.wait("awaiting_decision")["task"]
+        self.assertEqual(task["purpose"],"narration_align")
+        self.assertEqual(task["task"]["manuscript"],"revised")
+        self.cleanup_worker()
+        self.host.config["cache_versions"]={"model":"changed"}
+        self.job=self.host.call("video_start",args)["job_id"]
+        self.assertEqual(self.wait("awaiting_decision")["task"]["purpose"],"narration_transcribe")
+
+    def test_concurrent_starts(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+        def submit(_):
+            return load_host(self.config).call("video_start",dict(upload_id="clip",duration_seconds=2))
+        self.wait("awaiting_decision")
+        with patch("portrait_mcp.launch") as launch, ThreadPoolExecutor(max_workers=4) as pool:
+            jobs=list(pool.map(submit,range(6)))
+            self.assertEqual(len({j["job_id"] for j in jobs}),1)
+            self.assertEqual(sum(not j["reused"] for j in jobs),1)
+            launch.assert_called_once()
+            self.assertNotEqual(jobs[0]["job_id"],self.job)
+            fresh=self.host.call("video_start",dict(upload_id="clip",duration_seconds=1,force_new=True))
+            self.assertNotEqual(self.job,fresh["job_id"])
+            self.assertFalse(fresh["reused"])
+
     def test_cancel_and_restart(self):
         a=self.wait("awaiting_decision")
         self.assertEqual(self.call("video_cancel")["status"],"cancelled")

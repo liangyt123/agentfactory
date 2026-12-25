@@ -57,7 +57,7 @@ python3 video_functions.py --config config.json
 
 默认 workflow 为 portrait。video_mcp.py 只做 MCP 传输，portrait_mcp.py 保管任务、票据和证据，后台调用 portrait_pipeline.Production，使用同一套 StepHarbor 节点。旧 video-produce auto 客户端需要显式设置 workflow 为 legacy_auto。两套工具不会在同一个服务中同时注册。
 
-在 WSL 的项目根目录运行以下命令。要求 Python 3.11+、Go 和本机媒体运行环境。首次安装会下载依赖。脚本输出一段 OpenCode V2 JSON，合并到本地配置，保留其他服务器。每次配置建立独立私有目录。续跑要使用原来的配置和 job_id。第三个参数可省略，但模板尚未冻结时需要候选 profile.json 和同目录的同名 SQLite 才能预览。第四个参数可以绑定原稿。
+在 WSL 的项目根目录运行以下命令。要求 Python 3.11+、Go 和本机媒体运行环境。首次安装会下载依赖。脚本输出一段 OpenCode V2 JSON，合并到本地配置，保留其他服务器。配置文件单独保存，同一 AF_PORTRAIT_HOME 下的新配置共用私有 workspace。不同用户或授权范围必须使用独立目录。已有配置继续使用原 root。第三个参数可省略，但模板尚未冻结时需要候选 profile.json 和同目录的同名 SQLite 才能预览。第四个参数可以绑定原稿。
 
 ```bash
 bash tools/video/setup-portrait-mcp.sh "$SOURCE" "$REFERENCE" "$PROFILE"
@@ -76,6 +76,12 @@ bash tools/video/setup-portrait-mcp.sh "$SOURCE" "$REFERENCE" "$PROFILE"
   "portrait":{"allow_draft_preview":true}
 }
 ```
+
+### 内容寻址与重试
+
+video_start 按原片、参考视频、稿件、模板数据、已配置的素材、时长、代码及运行环境生成请求摘要。相同内容换文件名仍可命中。reused 为 true 时继续使用返回的 job_id。运行中任务共享待办，已完成任务校验产物后可直接 video_result。失败、取消或损坏的结果不会作为已完成任务复用。需要恢复指定任务时仍用 video_resume。需要完全重跑时传 force_new=true，跳过跨任务缓存并替换该请求的任务索引。
+
+每个受信 root 下的 portrait-jobs/.content 保存 SQLite 索引、转写与对齐结果、模板扫描及内容寻址的剪后 PCM、静音渲染图层。按私有媒体管理这些文件。跨任务只复用验证后的数据，不复制审核票据或授予发布权限。video_result 的 result.cache_hits 和 DAG 日志标出复用节点。更换模板可保留口播处理，修改稿件会重新对齐。动态搜索结果、宿主模型等外部状态无法仅从文件获知。切换宿主模型或规则时更新受信配置中的 cache_versions，例如 {"model":"speech-v2","narration_align":"rules-v3","epoch":"2026-12"}。更改 epoch 使所有节点的旧键失效。需要重新搜索素材时强制新建任务。
 
 ### 宿主操作约定
 

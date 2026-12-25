@@ -27,6 +27,26 @@ def request(cfg,purpose,task,validate):
         result=validate(receipt["result"])
         record(cfg["private"],purpose,"local_hit")
         return result
+    def commit(data):
+        with tempfile.NamedTemporaryFile(dir=root,mode="w",encoding="utf8",delete=False) as f:
+            json.dump(dict(key=key,purpose=purpose,sha=digest(data),result=data),f,ensure_ascii=False)
+        os.replace(f.name,path)
+
+    cache=cfg.get("_cache")
+    shared=cache.decision(purpose,task) if cache else None
+    if shared:
+        data=cache.get(shared)
+        if data is not None:
+            try:
+                checked=validate(data)
+            except (ValueError,KeyError,TypeError,IndexError):
+                pass
+            else:
+                from portrait_usage import record
+                commit(data)
+                cache.hits.append(purpose)
+                record(cfg["private"],purpose,"shared_hit")
+                return checked
     host=cfg.get("_portrait_host")
     if not host:
         raise HostDisconnected(purpose)
@@ -50,9 +70,9 @@ def request(cfg,purpose,task,validate):
             rejected.append(digest(data))
             error=str(exc) or "invalid result"
             continue
-        with tempfile.NamedTemporaryFile(dir=root,mode="w",encoding="utf8",delete=False) as f:
-            json.dump(dict(key=key,purpose=purpose,sha=digest(data),result=data),f,ensure_ascii=False)
-        os.replace(f.name,path)
+        commit(data)
+        if shared:
+            cache.put(shared,purpose,data)
         return checked
     if purpose in ("portrait_direct","portrait_replan") and task.get("director_skill_sha256"):
         from portrait_skillopt import DEFECTS, RejectedPlan, reject
@@ -184,7 +204,15 @@ def check_joins(cfg,source,task,cuts,captions):
     root=Path(cfg["private"]).resolve()
     for attempt in range(2):
         from portrait_voice import edited_audio
-        audio=edited_audio(root,source,task["sha256"],cuts,cut_audio)
+        def render(src,spans,dst):
+            cache=cfg.get("_cache")
+            if not cache:
+                return cut_audio(src,spans,dst)
+            from portrait_cache import revision
+            identity=[task["sha256"],spans,revision("portrait_input.py"),
+                      sp.check_output(["ffmpeg","-version"]).decode().splitlines()[0]]
+            cache.artifact("speech_pcm",identity,dst,lambda:cut_audio(src,spans,dst))
+        audio=edited_audio(root,source,task["sha256"],cuts,render)
         from portrait_voice import inherited_joins
         times=sorted(set(join_times({"inputs":{"cuts":cuts}}) + inherited_joins(task,cuts)))
         if not times:

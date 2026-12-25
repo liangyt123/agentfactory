@@ -154,7 +154,21 @@ def run(db,root,cfg,host,ref,pin):
     if cached:
         scan=json.loads(cached[0])
     else:
-        scan=detect(ref)
+        cache=cfg.get("_cache")
+        if cache:
+            from portrait_cache import revision
+            key=cache.key("template_scan",[pin,VERSION,STAMP["sha256"],CHECK_SHA,
+                          revision("portrait_boundaries.py","portrait_learning.py")])
+            scan=cache.get(key)
+            if scan is None:
+                scan=detect(ref)
+                if checksum(ref)!=pin:
+                    raise ValueError("changed template during scan")
+                cache.put(key,"template_scan",scan)
+            else:
+                cache.hits.append("template_scan")
+        else:
+            scan=detect(ref)
         with db:
             db.execute("insert into scans values(?,?)",(pin,json.dumps(scan)))
     prompts=set()
