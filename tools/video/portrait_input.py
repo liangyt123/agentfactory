@@ -11,6 +11,7 @@ import wave
 from model_review import HostDisconnected
 from release_verified import checksum
 from template_direction import digest
+from portrait_dimensions import guidance, repair_hints
 
 
 def request(cfg,purpose,task,validate):
@@ -236,7 +237,7 @@ def prepare(cfg):
         raise ValueError("changed narration")
     cfg.update(cuts=cuts,captions=captions,host=str(src),audio=str(audio),_source_pin=pin)
     from portrait_skillopt import baseline,digest as sha
-    task=dict(captions=captions,voice=str(audio),audio_sha256=checksum(audio),reference=str(Path(cfg["reference"]).resolve()),
+    task=dict(dimension_criteria=guidance(profile.get("layer_model")),captions=captions,voice=str(audio),audio_sha256=checksum(audio),reference=str(Path(cfg["reference"]).resolve()),
               reference_sha256=cfg["reference_sha256"],timeline=profile.get("timeline"),layer_model=profile.get("layer_model"),layouts=profile["layouts"],rules=profile.get("rules",profile.get("guide",{})),
               preferences=cfg.get("preferences",{}),catalog_tags=sorted({t for x in cfg.get("catalog",[]) for t in x["tags"]}),
               instruction=baseline(),director_skill_sha256=sha(baseline().encode()))
@@ -258,7 +259,7 @@ def prepare(cfg):
 def repair_controls(cfg,prior,screen,movie):
     shots=prior["shots"]
     affected=[s for s in shots if any(s["start"]<=f["ms"]<s["end"] for f in screen["findings"])]
-    task=dict(candidate=str(movie),sha256=checksum(movie),findings=screen["findings"],layer_model=prior.get("layer_model"),
+    task=dict(repair_hints=repair_hints(screen["findings"]),candidate=str(movie),sha256=checksum(movie),findings=screen["findings"],layer_model=prior.get("layer_model"),
               shots=[{k:s[k] for k in ("start","end","layout","cues")} for s in affected],
               instruction="按 axis 及 layer_model 定向修复，不支持的轨道操作返回 blocked。核对原片。按问题镜头起点字符串返回对象。每项可含 title:[绝对毫秒,标题]、emphasis:[字幕起点,词,绝对毫秒]、contrast:true、style 受限样式、query 新公开检索词、caption:[字幕起点,原文,按实读修订的文本]、gain_db 配乐增益。不得改动其他镜头。无法修复时 blocked。")
     def validate(rows):

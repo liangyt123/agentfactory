@@ -157,3 +157,7 @@ Check each layer including absence, narrative progression and each proposed rela
 Run test_portrait_badcase on screening changes. Compare identical cases and inspect both missed defects and false rejections, including cached replies. For V4 verify every shot/axis pair and each noncontiguous speech edit. Check learned entrance parameters against actual reference text motion. Log offered examples separately from adopted changes. Do not promote an anecdotal fix to a general rule. Validate unseen inputs and measure cost first.
 
 For portrait planning rejections inspect the skillopt.job status and evidence from portrait_trial. Use --resume-feedback only with the same private run, template and baseline. Reconcile pending host requests before resuming. Never train on unsanitized screen comments or equate a rendered symptom with a planner defect. A proposed portrait-director.md change stays private pending independent replay and fresh media review.
+
+### Portrait template dimensions
+
+Run `python tools/video/portrait_dimensions.py` to inspect the current contract. Use the supplied criteria and learned evidence. Review each applicable axis for each shot, including justified absences. Check later shots in the coverage table. Follow repair hints within allowed operations and recheck the new render. Never treat coverage as release approval. Relearn stale stamped profiles without overriding the stamp.

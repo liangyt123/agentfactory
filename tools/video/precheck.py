@@ -145,8 +145,9 @@ class Precheck:
                 raise ValueError("missing director report")
             return dict(status="needs_revision",requires_assets=True,request=req,
                         findings=[dict(ms=0,observed="旧版缺少导演证据",fix="重新检查素材、配乐及分镜")])
-        from portrait_layers import axes as layer_dimensions
-        layer_axes=layer_dimensions(plan) if portrait else []
+        from portrait_dimensions import guidance
+        criteria=guidance(plan.get("layer_model")) if portrait else {}
+        layer_axes=list(criteria)
         av_axes = []
         if portrait and plan.get("av_events"):
             from portrait_av import timeline
@@ -186,7 +187,7 @@ class Precheck:
                 from portrait_feedback import examples
                 cases=examples(self.cfg,[s["layout"] for s in plan["shots"]]) if portrait else {}
                 return dict(status="precheck",request=req,shots=rows["shots"],captions=rows["semantics"],
-                            regression_examples=cases,layer_axes=layer_axes,join_times=join_times(plan),
+                            regression_examples=cases,layer_axes=layer_axes,dimension_criteria=criteria,join_times=join_times(plan),
                             join_policy="按 join_times 逐项复听成片接缝前后完整词组。提交 join_review 数组，每项含 ms、ok、observed，指出相邻词和断字、卡壳或爆音。无法听辨时阻断。",
                             layer_coverage="每镜每轴一条双时间码证据。layer_review 每轴先给一条，其余镜头轴组合用 layer_passes 数组，增加 axis 字段。未出现的层说明为何合理。退回可直接给 findings。",
                             layer_policy="逐项按 comparisons 双时间码格式提交 layer_review，按 direction.layer_model 复核各轨、叙事和已确认关联。检查该镜头的适用性、实际动作及声字偏移。不同步需给具体修复。证据不足不可通过。",

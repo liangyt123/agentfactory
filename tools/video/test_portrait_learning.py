@@ -43,6 +43,7 @@ class Learning(TestCase):
             data=[dict(ordinal=s["ordinal"],ms=s["start_ms"],**{
                 f:("host" if f=="layout" else "fixture "+f) for f in FIELDS[k]}) for s in t["segments"]]
         elif k=="template_layer_synthesis":
+            self.assertEqual(set(t["criteria"]),set(t["stats"])|set(t["pairs"])|{"narrative"})
             data=dict(digest=t["digest"],narrative="test structure",relations={},
                       layers={name:dict(state="observed" if v["duration_frames"]["count"] else "absent",
                                         rule="test layer "+name) for name,v in t["stats"].items()})
@@ -65,6 +66,8 @@ class Learning(TestCase):
         self.assertEqual(self.calls,["template_boundary_review","template_transition_review"]*2+["template_coverage_review"]+list(FIELDS)*2+["template_layer_synthesis","template_rule_synthesis","template_learning_verify"])
         self.assertEqual(ready,produce(self.cfg))
         profile,examples=template(ready)
+        self.assertEqual(profile["dimension_registry"],profile["layer_model"]["registry"])
+        self.assertEqual(set(profile["layer_model"]["relation_states"].values()),{"no_match"})
         self.assertEqual(len(examples["host"]),13)
         self.assertEqual(profile["transitions"][0]["count"],12)
         cfg=dict(self.cfg,learn_only=False)

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "dimensions": [
+    {"id":"shot","kind":"clock","label":"主镜头","observe":"检查切点、持续时间、短插入与节奏","production":"direction","repair":"replan"},
+    {"id":"transition","kind":"boundary","label":"转场","observe":"区分硬切与渐变，标明完整过渡区间","production":"direction","repair":"replan"},
+    {"id":"camera","kind":"event","label":"运镜","observe":"辨别镜头运动和主体运动，标明起止和方向","production":"direction","repair":"footage"},
+    {"id":"layout","kind":"event","label":"布局","observe":"检查主次构图、遮挡与安全区","production":"direction","repair":"replan"},
+    {"id":"subtitle","kind":"event","label":"字幕","observe":"记录字幕进出、强调字与可读性","production":"caption_entrance","repair":"text"},
+    {"id":"effect","kind":"event","label":"特效","observe":"观察触发时机、视觉范围与叙事动机","production":"direction","repair":"footage"},
+    {"id":"animation","kind":"event","label":"动画","observe":"记录动作过程、入场方向、时长及缓动","production":"text_entrance","repair":"text"},
+    {"id":"sfx","kind":"event","label":"音效","observe":"实听起音到消退，留意突兀或盖字","production":"direction","repair":"sound"},
+    {"id":"bgm","kind":"event","label":"配乐","observe":"实听配乐情绪、强弱变化和人声避让","production":"direction","repair":"music"},
+    {"id":"voice","kind":"event","label":"口播重音","observe":"只记录实际听到的重音词及起止","production":"direction","repair":"speech"},
+
+    {"id":"voice_subtitle","kind":"pair","from":"voice","to":"subtitle","label":"口播与字幕","observe":"重音词与字幕强调是否匹配","production":"direction","repair":"text"},
+    {"id":"voice_sfx","kind":"pair","from":"voice","to":"sfx","label":"口播与音效","observe":"重音到音效起音的偏移及首音清晰度","production":"anchored_sfx","repair":"sound"},
+    {"id":"voice_animation","kind":"pair","from":"voice","to":"animation","label":"口播与动画","observe":"口播重点与动作开始的关系","production":"direction","repair":"text"},
+    {"id":"subtitle_sfx","kind":"pair","from":"subtitle","to":"sfx","label":"字幕与音效","observe":"字幕出现和音效起音的先后","production":"direction","repair":"sound"},
+    {"id":"subtitle_animation","kind":"pair","from":"subtitle","to":"animation","label":"字幕与动画","observe":"字幕进入与动画能否共同引导视线","production":"direction","repair":"text"},
+    {"id":"transition_sfx","kind":"pair","from":"transition","to":"sfx","label":"转场与音效","observe":"转场声是否与场景变化呼应","production":"direction","repair":"sound"},
+    {"id":"effect_sfx","kind":"pair","from":"effect","to":"sfx","label":"特效与音效","observe":"特效和声音是否表达同一动作","production":"direction","repair":"sound"},
+    {"id":"transition_bgm","kind":"pair","from":"transition","to":"bgm","label":"转场与配乐","observe":"换景与音乐段落变化的关系","production":"direction","repair":"music"},
+
+    {"id":"narrative","kind":"story","label":"整体叙事","observe":"检查开场承诺、论据推进和结尾回应","production":"direction","repair":"replan"}
+  ]
+}

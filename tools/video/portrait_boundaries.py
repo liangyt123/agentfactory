@@ -9,7 +9,7 @@ import numpy as np
 from template_direction import digest
 
 WINDOW = 360
-TRACKS = ("camera","layout","subtitle","effect","animation","sfx","bgm","voice")
+from portrait_dimensions import TRACKS, ENTRIES, STAMP
 REVIEW = "template_boundary_review"
 REPAIR = "template_boundary_repair"
 TRANSITION = "template_transition_review"
@@ -168,8 +168,9 @@ def review_window(scan,start,ask,feedback,previous=None):
         except ValueError as exc:
             return None,str(exc)
         feedback=proposal["observed"]
-    task=dict(window=[start,end],frames=n,fps=30,cuts=cuts,tracks=TRACKS,feedback=feedback,
-        instruction="核对原片画面和声音，返回 observed、boundaries、tracks。每个切点给 frame、kind(hard/dissolve/wipe/fade/other)、start、end、observed。硬切用[frame,frame+1)，渐变给全过程。voice 只记实际听到的重音词起止，字幕记录文字进出，音效记录起音到消退，配乐标出强弱变化。每轨必须返回数组，无事件给空数组；每个事件仅含 start、end、observed，按起点所在窗口归属。帧号为全片绝对帧，左闭右开。")
+    task=dict(window=[start,end],frames=n,fps=30,cuts=cuts,tracks=TRACKS,feedback=feedback,registry=STAMP,
+        inspect_tracks={k:ENTRIES[k]["observe"] for k in TRACKS},
+        instruction="核对原片画面和声音，返回 observed、boundaries、tracks。每个切点给 frame、kind(hard/dissolve/wipe/fade/other)、start、end、observed。硬切用[frame,frame+1)，渐变给全过程。按 inspect_tracks 逐轨核对。每轨必须返回数组，无事件给空数组；每个事件仅含 start、end、observed，按起点所在窗口归属。帧号为全片绝对帧，左闭右开。")
     return ask(TRANSITION,task),None
 
 

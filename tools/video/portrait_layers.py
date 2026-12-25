@@ -2,12 +2,8 @@
 from bisect import bisect_left
 from statistics import median
 
-from portrait_boundaries import TRACKS, note, require
-
-LAYERS = ("shot", "transition", *TRACKS)
-PAIRS = (("voice","subtitle"), ("voice","sfx"), ("voice","animation"),
-         ("subtitle","sfx"), ("subtitle","animation"), ("transition","sfx"),
-         ("effect","sfx"), ("transition","bgm"))
+from portrait_boundaries import note, require
+from portrait_dimensions import LAYERS, PAIRS, RELATIONS, STAMP, SPECIAL, active, check_model
 
 
 def distribution(values):
@@ -89,22 +85,23 @@ def compile_rules(measured,decision):
             hits=[measured["pairs"][key]["matches"][i] for i in row["matches"]]
             linked[key]=dict(rule=row["rule"],offset_frames=distribution([h[2] for h in hits]),
                              examples=hits[:3])
-    return dict(entrances=entrances(decision,entrance_sources(measured)),stats=measured["stats"],examples=examples,relations=linked,
+    states={k:decision["relations"][k]["state"] if k in decision["relations"] else "no_match"
+            for k in RELATIONS}
+    model=dict(registry=dict(STAMP),relation_states=states,
+                entrances=entrances(decision,entrance_sources(measured)),stats=measured["stats"],examples=examples,relations=linked,
                 rules={k:v["rule"] for k,v in decision["layers"].items() if v["state"]=="observed"},
                 narrative=decision["narrative"],digest=decision["digest"])
+    check_model(model)
+    return model
 
 
 def axes(plan):
-    model=plan.get("layer_model")
-    if not model:
-        return []
-    return (["layer_"+k for k in model["stats"]]+["sync_"+k for k in model["relations"]]
-            +["layer_narrative"])
+    return active(plan.get("layer_model"))
 
 
 def align_effects(events,model):
     """Only retime an existing audible cue anchored to a spoken word."""
-    summary=model["relations"].get("voice_sfx",{}).get("offset_frames",{})
+    summary=model["relations"].get(SPECIAL["anchored_sfx"],{}).get("offset_frames",{})
     if summary.get("count",0)<3 or summary["max"]-summary["min"]>2:
         return
     offset=round(summary["median"]*1000/30)
@@ -135,7 +132,7 @@ def entrances(data, sources):
         require(type(event)==int and str(event) in sources,"unknown entrance evidence")
         src=sources[str(event)]
         require(target in ("caption","title","card") and row["layout"]==src["layout"]
-                and (src["track"]=="animation" or target=="caption" and src["track"]=="subtitle"),
+                and (src["track"]==SPECIAL["text_entrance"] or target=="caption" and src["track"]==SPECIAL["caption_entrance"]),
                 "unbound entrance")
         require((target=="card")== (row["layout"] in ("dark","paper")),"unrenderable entrance")
         require(type(row["frames"])==int and 2<=row["frames"]<=min(15,src["frames"])
@@ -149,4 +146,4 @@ def entrances(data, sources):
 
 def entrance_sources(measured):
     return {str(e["id"]):dict(layout=e["layout"],track=k,frames=e["end"]-e["start"])
-            for k in ("animation","subtitle") for e in measured["tracks"][k]}
+            for k in (SPECIAL["text_entrance"],SPECIAL["caption_entrance"]) for e in measured["tracks"][k]}

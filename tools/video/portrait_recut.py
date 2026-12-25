@@ -30,6 +30,12 @@ def still_reported(value):
 def template(cfg):
     file = Path(cfg["profile"])
     profile = json.loads(file.read_bytes())
+    from portrait_dimensions import STAMP, check_model
+    model=profile.get("layer_model")
+    check_model(model)
+    if "dimension_registry" in profile and (profile["dimension_registry"]!=STAMP or
+            not model or model.get("registry")!=STAMP):
+        raise ValueError("missing or stale dimension registry")
     if profile["pin"] != cfg["reference_sha256"] or profile["fps"] != 30:
         raise ValueError("template mismatch")
     if profile["canvas"] not in ([720, 1280], [1080, 1920]):

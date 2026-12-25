@@ -13,6 +13,7 @@ from portrait_boundaries import detect, review as review_boundaries, validate as
 
 from model_review import CommandReviewer, HostDisconnected
 from portrait_recut import LAYOUTS, template
+from portrait_dimensions import STAMP, ENTRIES, RELATIONS
 from release_verified import checksum
 from template_direction import digest
 
@@ -24,7 +25,7 @@ FIELDS = {
     "template_av_review": ["music", "sound", "sync"],
 }
 BATCH = 12
-VERSION = 4
+VERSION = 5
 
 
 def valid_text(value):
@@ -177,9 +178,10 @@ def run(db,root,cfg,host,ref,pin):
     layer_path=root/("layers-"+digest(measured)+".json")
     layer_path.write_text(json.dumps(measured,ensure_ascii=False))
     layer_pin=checksum(layer_path)
-    layer_task=dict(sources=entrance_sources(measured),previous_feedback=feedback,manifest=str(layer_path),digest=layer_pin,
+    layer_task=dict(registry=STAMP,criteria={k:v["observe"] for k,v in ENTRIES.items()
+                    if k not in RELATIONS or k in measured["pairs"]},sources=entrance_sources(measured),previous_feedback=feedback,manifest=str(layer_path),digest=layer_pin,
                     stats=measured["stats"],pairs={k:v["offset_frames"] for k,v in measured["pairs"].items()},
-                    instruction="核对原片和清单。返回 digest、narrative 叙事推进、layers 和 relations。每个 stats 键返回 state observed 或 absent 和 rule，描述可见参数及适用条件。每个 pairs 键返回 state linked/coincidence/insufficient、rule、matches 零基下标数组，仅确认关联可 linked。偏移为后者减前者，单位帧，邻近不能证明关联。对确实观察到的文字入场提供 entrances 数组，无证据返回空数组。每布局每目标最多一条，含 layout、target(caption/title 或 dark/paper 专用 card)、event(sources 的整数 ID，字幕轨仅供 caption)、frames(2至15且不超过事件)、rise_px(720宽下初始垂直偏移整数-40到40)、ease(none/power1.out/power2.out/sine.out)。")
+                    instruction="按 criteria 核对原片和清单。返回 digest、narrative 叙事推进、layers 和 relations。每个 stats 键返回 state observed 或 absent 和 rule，描述可见参数及适用条件。每个 pairs 键返回 state linked/coincidence/insufficient、rule、matches 零基下标数组，仅确认关联可 linked。偏移为后者减前者，单位帧，邻近不能证明关联。对确实观察到的文字入场提供 entrances 数组，无证据返回空数组。每布局每目标最多一条，含 layout、target(caption/title 或 dark/paper 专用 card)、event(sources 的整数 ID，字幕轨仅供 caption)、frames(2至15且不超过事件)、rise_px(720宽下初始垂直偏移整数-40到40)、ease(none/power1.out/power2.out/sine.out)。")
     decision=ask(db,ref,pin,host,"template_layer_synthesis",layer_task)
     task.update(layer_model=compile_rules(measured,decision),layer_manifest=str(layer_path))
     rules=ask(db,ref,pin,host,"template_rule_synthesis",task)
@@ -194,7 +196,7 @@ def run(db,root,cfg,host,ref,pin):
             db.execute("delete from decisions")
         return dict(status="template_needs_revision",observed=verdict["observed"],release=False)
     counts=Counter(zip(labels,labels[1:]))
-    profile=dict(layer_model=task["layer_model"],timeline=event_summary,pin=pin,canvas=[720,1280],fps=30,layouts=stats,exclude=["platform_end"],
+    profile=dict(dimension_registry=STAMP,layer_model=task["layer_model"],timeline=event_summary,pin=pin,canvas=[720,1280],fps=30,layouts=stats,exclude=["platform_end"],
                  guide={k:v["rule"] for k,v in rules.items()},rules=rules,verification=verdict,
                  transitions=[dict(source=a,target=b,count=n) for (a,b),n in counts.items()])
     with db:
@@ -215,7 +217,7 @@ def ensure(cfg,host=None):
     pin=checksum(ref)
     if cfg.get("reference_sha256",pin)!=pin:
         raise ValueError("reference changed")
-    root=Path(cfg["private"]).resolve()/"templates"/("v%d-"%VERSION+pin)
+    root=Path(cfg["private"]).resolve()/"templates"/("v%d-"%VERSION+STAMP["sha256"][:16]+"-"+pin)
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     cfg.update(reference_sha256=pin,profile=str(root/"portrait.json"),portrait_db=str(root/"portrait.sqlite"))
     if not host and cfg.get("template_command"):

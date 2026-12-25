@@ -124,7 +124,7 @@ template_layer_synthesis 读取清单和原片，返回 digest、narrative、lay
 
 ### V4 审核与返修
 
-不传旧 profile 才会触发 V4 学习。template_layer_synthesis 可提交有来源的文字入场 entrances。按布局和目标绑定 event、frames、rise_px 和 ease。仅支持字幕、标题和卡片，受限参数由 HyperFrames 执行，未提供时沿用旧行为。不得把背景运动当成文字入场证据。返修 style 可覆盖入场参数，rise_px=0 可关闭。查看 composition.tracks 的 entrance 核对执行情况。
+不传旧 profile 时使用当前版本学习。template_layer_synthesis 可提交有来源的文字入场 entrances。按布局和目标绑定 event、frames、rise_px 和 ease。仅支持字幕、标题和卡片，受限参数由 HyperFrames 执行，未提供时沿用旧行为。不得把背景运动当成文字入场证据。返修 style 可覆盖入场参数，rise_px=0 可关闭。查看 composition.tracks 的 entrance 核对执行情况。
 
 原口播不连续剪口需 narration_join_review 复听。首次失败触发一次 narration_join_repair，返回完整 cuts 和 captions，字幕合并后的原文不得改变。重新复听仍失败时 requires_realignment 阻断。初审另按 join_times 返回 join_review，复听混音成片。发现断字不能用样式修改掩盖。
 
@@ -168,3 +168,11 @@ AF_SKILLOPT_MODE=required bash tools/video/setup-portrait.sh "$runtime"
 默认 auto 在自动获取失败时保留剪辑入口并显示告警。required 强制成功，off 跳过优化器。手动提供错误的解释器或制品会阻断安装。修复依赖后重新运行安装以刷新启动器。单独运行 bash tools/video/setup-skillopt.sh RUNTIME 可获得已验证的解释器路径。
 
 提交锁定在 skillopt_editorial.py 的 UPSTREAM，版本号相同的 PyPI 包不能替代。制品校验使用归档摘要、Git 提交对象以及两个关键模块的文件摘要。依赖按上游项目元数据安装在独立 venv，传递依赖未完全锁定。自检包含原生严格提升判定、平分拒绝、反思请求和固定宿主回复的候选回放。不需要 API Key，不代表线上模型已产出有效规则。
+
+### V5 模板维度管理
+
+执行 `python tools/video/portrait_dimensions.py` 查看维度、观察要求、执行方式和返修建议。新增通用事件或关联时，在同目录 portrait-dimensions.yaml 登记，关联 ID 使用来源与目标 ID 以下划线连接。同步调整覆盖测试。新渲染动作还需要实现受限处理器并验证输出。
+
+不指定 profile 时，学习缓存按 V5、注册表摘要和母版摘要隔离。可显式提供无注册表标记的旧模板，旧模板不会自动获得新增证据。带标记的模板与当前定义不一致时，去掉 profile 重新学习。
+
+查看 template-similarity.json 的 dimensions 和逐镜审核覆盖表。母版没有出现的层也需要逐镜解释。关联只有经确认才进入逐镜必审范围。无匹配、巧合和证据不足分别保留。覆盖数和布局重合度都不能代替整片视听审核。
