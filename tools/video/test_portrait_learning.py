@@ -17,7 +17,7 @@ class Learning(TestCase):
         self.root=Path(folder.name)
         ref=self.root/"reference"
         ref.write_bytes(b"test only")
-        self.cfg=dict(private=str(self.root),reference=str(ref),learn_only=True)
+        self.cfg=dict(template_batch=False,private=str(self.root),reference=str(ref),learn_only=True)
         self.calls=[]
         def events(cfg):
             with sqlite3.connect(cfg["portrait_db"]) as db:
@@ -121,3 +121,128 @@ class Learning(TestCase):
             db.execute("delete from timeline_events")
         with self.assertRaisesRegex(ValueError,"stale template tracks"):
             template(ready)
+
+    def bundled(self,req):
+        def part(purpose):
+            result=self.host(dict(req,purpose=purpose))["result"]
+            self.calls.pop()
+            return result
+        k=req["purpose"]
+        if k=="template_window_review":
+            data=part("template_boundary_review")
+            data["transition"]=part("template_transition_review")
+        elif k=="template_segment_review":
+            data={group:part(group) for group in FIELDS}
+        else:
+            return self.host(req)
+        self.calls.append(k)
+        return dict(nonce=req["nonce"],reference_sha256=req["reference_sha256"],result=data)
+
+    def test_default_bundle_and_meter(self):
+        from portrait_usage import report
+        self.cfg.pop("template_batch")
+        def host(req):
+            return dict(self.bundled(req),usage=dict(input_tokens=40,output_tokens=12,
+                        input_tokens_details=dict(cached_tokens=20)))
+        ready=produce(self.cfg,screen_host=host)
+        self.assertEqual(ready["status"],"template_ready")
+        self.assertEqual(len(self.calls),8)
+        self.assertEqual(self.calls.count("template_learning_verify"),1)
+        rows=report(self.root)
+        self.assertEqual(sum(r["input_tokens"] for r in rows),320)
+        self.assertEqual(sum(r["cached_tokens"] for r in rows),160)
+        self.assertEqual(produce(self.cfg,screen_host=host),ready)
+        self.assertEqual(len(self.calls),8)
+
+    def test_partial_group_and_track_fail_closed(self):
+        from portrait_usage import report
+        self.cfg.pop("template_batch")
+        def host(req):
+            reply=self.bundled(req)
+            if req["purpose"]=="template_segment_review":
+                del reply["result"]["template_av_review"]
+            return reply
+        def bad_track(req):
+            reply=self.bundled(req)
+            del reply["result"]["transition"]["tracks"]["sfx"]
+            return reply
+        with self.assertRaisesRegex(ValueError,"missing track"):
+            produce(self.cfg,screen_host=bad_track)
+        with self.assertRaisesRegex(ValueError,"incomplete segment groups"):
+            produce(self.cfg,screen_host=host)
+        self.assertFalse(list(self.root.rglob("portrait.json")))
+        self.assertEqual(produce(self.cfg,screen_host=self.bundled)["status"],"template_ready")
+        self.assertEqual(sum(r["local_hits"] for r in report(self.root)),3)
+        self.assertTrue(all(r["input_tokens"] is None for r in report(self.root)))
+
+    def test_prompt_reuse_and_miss(self):
+        self.cfg.pop("template_batch")
+        stored={}
+        hits=[]
+        def host(req):
+            key=req.get("prompt_sha256")
+            if not key:
+                return self.bundled(req)
+            if req.get("reuse_prompt"):
+                self.assertNotIn("instruction",req["task"])
+                hits.append(req["purpose"])
+                if req["purpose"]=="template_segment_review":
+                    return dict(nonce=req["nonce"],reference_sha256=req["reference_sha256"],prompt_miss=True)
+                req["task"].update(stored[key])
+            else:
+                stored[key]={k:v for k,v in req["task"].items() if k in ("tracks","instruction","inspect_tracks","registry")}
+            return dict(self.bundled(req),cached_prompt_sha256=key)
+        self.assertEqual(produce(self.cfg,screen_host=host)["status"],"template_ready")
+        self.assertEqual(hits,["template_window_review","template_segment_review"])
+
+    def test_scoped_rejection_rechecks_coverage_and_synthesis(self):
+        self.cfg.pop("template_batch")
+        def host(req):
+            reply=self.bundled(req)
+            if req["purpose"]=="template_learning_verify" and self.calls.count(req["purpose"])==1:
+                reply["result"].update(ok=False,revisit_segments=[12])
+            return reply
+        self.assertEqual(produce(self.cfg,screen_host=host)["status"],"template_ready")
+        self.assertEqual(self.calls.count("template_window_review"),2)
+        self.assertEqual(self.calls.count("template_segment_review"),3)
+        for stage in ("template_coverage_review","template_layer_synthesis","template_rule_synthesis","template_learning_verify"):
+            self.assertEqual(self.calls.count(stage),2)
+
+    def test_wrong_prefix_rejected(self):
+        self.cfg.pop("template_batch")
+        def stale(req):
+            if req.get("reuse_prompt"):
+                return dict(nonce=req["nonce"],reference_sha256=req["reference_sha256"],cached_prompt_sha256="bad")
+            return dict(self.bundled(req),cached_prompt_sha256=req.get("prompt_sha256"))
+        with self.assertRaisesRegex(ValueError,"unbound cached prompt"):
+            produce(self.cfg,screen_host=stale)
+
+    def test_same_scale_transport_comparison(self):
+        import json
+        from portrait_usage import report
+        profiles=[]
+        totals=[]
+        for mode in ("legacy","combined","cache"):
+            stored={}
+            def adapter(req):
+                prefix=req.get("prompt_sha256")
+                if req.get("reuse_prompt"):
+                    req["task"].update(stored[prefix])
+                if prefix:
+                    stored[prefix]={k:v for k,v in req["task"].items() if k in
+                                    ("tracks","instruction","inspect_tracks","registry","groups","layouts","special_checks")}
+                reply=self.bundled(req)
+                if mode=="cache" and prefix:
+                    reply.update(cached_prompt_sha256=prefix)
+                return reply
+            cfg=dict(self.cfg,private=str(self.root/mode),template_batch=mode!="legacy")
+            with patch("portrait_learning.detect",return_value=dict(
+                    scores=[[0,0]]*14340,cuts=[i*14340//194 for i in range(1,194)])):
+                ready=produce(cfg,screen_host=adapter)
+            profiles.append(json.loads(Path(ready["profile"]).read_text()))
+            rows=report(cfg["private"])
+            totals.append((sum(r["calls"] for r in rows),sum(r["request_bytes"] for r in rows)))
+        self.assertEqual(profiles[1:],[profiles[0]]*2)
+        self.assertEqual([n for n,_ in totals],[152,61,61])
+        self.assertLess(totals[1][1],totals[0][1])
+        self.assertLess(totals[2][1],totals[1][1])

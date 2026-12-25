@@ -108,13 +108,13 @@ def resume(cfg,job):
         # keep the original ticket for manual reconciliation without resending.
         host=cfg.get("_portrait_host")
         if fresh and result["status"]=="waiting_for_host" and host:
-            if relay(host,result):
+            if relay(host,result,cfg["private"]):
                 result=dispatch(root,raw)
         return dict(result,job=job,axis=axis,registry=None if legacy else STAMP,
                     rollback_sha256=marker["baseline_sha256"],promotion_allowed=False,release=False)
 
 
-def relay(host,ticket):
+def relay(host,ticket,private=None):
     path=Path(ticket["request"])
     packet=read_packet(path)
     if digest(packet)!=ticket["request_sha256"]:
@@ -126,7 +126,8 @@ def relay(host,ticket):
              "Supply only a short editorial justification in the reasoning field. No raw media or transcript.")
     from model_review import HostDisconnected
     try:
-        reply=host(msg)
+        from portrait_usage import invoke
+        reply=invoke(private,host,msg)
     except (HostDisconnected,RuntimeError,ValueError,OSError):
         return False
     if (not isinstance(reply,dict) or reply.get("blocked") or reply.get("nonce")!=nonce

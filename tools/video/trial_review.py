@@ -124,7 +124,8 @@ def dispatch_screen(root, checker, path, cfg, host):
                      task=review_payload(task) if cfg.get("compact_screen",not cfg.get("screen_command")) else task)
         from model_review import HostDisconnected
         try:
-            reply=host(request)
+            from portrait_usage import invoke
+            reply=invoke(cfg.get("private"),host,request)
         except HostDisconnected:
             return task
         if not isinstance(reply,dict) or reply.get("nonce")!=task["request"]["nonce"]:
@@ -242,6 +243,14 @@ def run_trial(movie, cfg, *, resume=False, stdio=False, screen_host=None):
         CommandReviewer(**cfg["revision"]) if cfg.get("revision") else None)
     if reviewer is not None:
         reviewer.candidate_path = None
+    # Meter model preflight, independent checks and revision commands at the transport.
+    # The screen path below already has its own meter.
+    from portrait_usage import invoke
+    raw_screen=reviewer.request if stdio else None
+    for endpoint in (reviewer,repair):
+        if endpoint is not None and cfg.get("profile"):
+            request=endpoint.request
+            endpoint.request=lambda message,send=request: invoke(cfg["private"],send,message)
 
     def revise(fixes):
         source = reviewer.candidate_path
@@ -260,7 +269,7 @@ def run_trial(movie, cfg, *, resume=False, stdio=False, screen_host=None):
         if cfg.get("screen_command"):
             screen_host=CommandReviewer(**cfg["screen_command"]).request
         elif stdio:
-            screen_host=reviewer.request
+            screen_host=raw_screen
         else:
             screen_host=_screen_host.get()
     return review_trial(movie, cfg, cfg["private"], cfg.get("destination"), reviewer,

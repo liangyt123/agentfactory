@@ -196,3 +196,21 @@ python portrait_versions.py --draft "$PRIVATE/portrait-skillopt/$JOB"
 ### 密集切点复核
 
 在 30 fps 的单个审核窗口内，连续至少三个候选且相邻间隔都小于六帧时，template_boundary_review 附带 dense_groups。首尾帧都包含在内。核对各候选前后内容，检查闪切、叠化、主体运动和曝光变化。每轮修正后重新分组。原始候选仍逐个核对，不能用分组自动删帧。未收到独立审核结果时保持 waiting_for_template_host。
+
+### 模板学习批处理与成本
+
+生产默认使用两种合并请求。旧宿主可在配置中设置 `"template_batch": false` 使用原协议。两种模式使用独立的请求键，共享素材扫描。配置切换不会覆盖已经完成的模板。
+
+- template_window_review 在同一窗口先按 template_boundary_review 返回 checked、ok、observed。通过时增加 transition 对象，完整提交 template_transition_review 的 observed、boundaries、tracks。退回时仍走独立的边界修复和重新检查。
+- template_segment_review 每批最多 12 段。result 以 task.groups 的每个键为字段，值是原协议的逐段数组，各组分别填写证据时间。必须返回四组完整证据。候选峰值只供定位。
+- 首次独立核验退回且仅需修正逐段观察时，revisit_segments 可列出受影响的零基段号。程序重做对应批次并重跑全片覆盖、分层、规则和独立核验。范围缺失、非法或再次退回时全部失效。不得用此字段跳过边界或轨道修复。
+
+固定提示缓存只用于同一次学习。宿主按 prompt_sha256 保存 contract 和 task 中存在的 instruction、inspect_tracks、tracks、registry、groups、layouts、special_checks。确认可重建才返回同值 cached_prompt_sha256。后续 reuse_prompt 请求必须先还原这些字段并再次确认摘要，仍需新上下文看原片。缓存丢失时回显 nonce、reference_sha256、id（若有）及 prompt_miss 为 true。未确认的宿主持续接收全部字段。
+
+每次模型响应可在顶层 usage 返回 input_tokens、output_tokens 和 cached_tokens。后者为输入中的缓存部分。不要把传输缓存命中等同于提供商计费缓存。运行以下命令查看私有目录累计记录。
+
+```sh
+python tools/video/portrait_usage.py "$PRIVATE"
+```
+
+portrait-usage.sqlite 按调用记录阶段、耗时、返回状态和紧凑 JSON 请求字节数，不存媒体及台词。returned 仅表示收到响应，不能代表审核通过。metered_calls 仅计输入输出均可用的调用。缺失计数的列汇总为 null。local_hits 是本地决定复用，完整模板直接复用不产生新调用。独立对比请使用不同私有目录。请求字节不代表 token 或账单。

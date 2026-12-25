@@ -156,7 +156,16 @@ def dense_groups(cuts):
     return [dict(first=a,last=b,count=n) for a,b,n in groups if n>=3]
 
 
-def review_window(scan,start,ask,feedback,previous=None):
+WINDOW_REVIEW="template_window_review"
+
+
+def transition_task(start,end,n,cuts,feedback):
+    return dict(window=[start,end],frames=n,fps=30,cuts=cuts,tracks=TRACKS,feedback=feedback,registry=STAMP,
+        inspect_tracks={k:ENTRIES[k]["observe"] for k in TRACKS},
+        instruction="核对原片画面和声音，返回 observed、boundaries、tracks。每个切点给 frame、kind(hard/dissolve/wipe/fade/other)、start、end、observed。硬切用[frame,frame+1)，渐变给全过程。按 inspect_tracks 逐轨核对。每轨必须返回数组，无事件给空数组；每个事件仅含 start、end、observed，按起点所在窗口归属。帧号为全片绝对帧，左闭右开。")
+
+
+def review_window(scan,start,ask,feedback,previous=None,*,combined=False):
     scores=scan["scores"]
     n=len(scores)
     end=min(n,start+WINDOW)
@@ -173,7 +182,15 @@ def review_window(scan,start,ask,feedback,previous=None):
                 "first 至 last 含两端，逐帧对照 cuts 中每个候选与前后画面。区分连续主体运动、"
                 "曝光变化、叠化和主镜头变化。检查单帧插入和闪回。不得按整组删除或仅保留峰值。"
                 "在 observed 说明每组的判断依据，无法确认时阻断。"))
-        verdict=ask(REVIEW,task)
+        if combined:
+            transition=transition_task(start,end,n,cuts,feedback)
+            bundle=dict(transition,**task)
+            bundle["instruction"]+=" 通过时同一回复加 transition 对象，未通过时仅给切点结论。"+transition["instruction"]
+            verdict=ask(WINDOW_REVIEW,bundle)
+            if verdict["ok"]:
+                return verdict["transition"],None
+        else:
+            verdict=ask(REVIEW,task)
         if verdict["ok"]:
             break
         if attempt==2:
@@ -186,20 +203,18 @@ def review_window(scan,start,ask,feedback,previous=None):
         except ValueError as exc:
             return None,str(exc)
         feedback=proposal["observed"]
-    task=dict(window=[start,end],frames=n,fps=30,cuts=cuts,tracks=TRACKS,feedback=feedback,registry=STAMP,
-        inspect_tracks={k:ENTRIES[k]["observe"] for k in TRACKS},
-        instruction="核对原片画面和声音，返回 observed、boundaries、tracks。每个切点给 frame、kind(hard/dissolve/wipe/fade/other)、start、end、observed。硬切用[frame,frame+1)，渐变给全过程。按 inspect_tracks 逐轨核对。每轨必须返回数组，无事件给空数组；每个事件仅含 start、end、observed，按起点所在窗口归属。帧号为全片绝对帧，左闭右开。")
+    task=transition_task(start,end,n,cuts,feedback)
     return ask(TRANSITION,task),None
 
 
-def review(scan,ask,feedback,root):
+def review(scan,ask,feedback,root,*,combined=False):
     n=len(scan["scores"])
     windows=list(range(0,n,WINDOW))
     reports={}
     todo=windows
     for attempt in range(2):
         for start in todo:
-            row,error=review_window(scan,start,ask,feedback,reports.get(start))
+            row,error=review_window(scan,start,ask,feedback,reports.get(start),combined=combined)
             if error:
                 return None,error
             reports[start]=row
