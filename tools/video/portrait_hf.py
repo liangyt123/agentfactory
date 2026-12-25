@@ -11,6 +11,14 @@ from pathlib import Path
 from release_verified import checksum
 
 
+def portrait_font():
+    path = Path(sp.check_output(["fc-match","-f","%{file}",
+                                "Noto Sans CJK SC:style=Bold"],text=True).strip())
+    if path.name != "NotoSansCJK-Bold.ttc" or not path.is_file():
+        raise RuntimeError("NotoSansCJK-Bold.ttc required")
+    return path
+
+
 def frame(ms):
     return round(ms * 30 / 1000)
 
@@ -306,7 +314,8 @@ def compose_project(root,cfg,direction,size,selector,seek,count,audio,output,*,p
     (root/"index.html").write_text(doc)
     from html import unescape
     (root/"glyphs.txt").write_text("".join(sorted(set(unescape(doc)))))
-    sp.run(["pyftsubset","/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    font = portrait_font()
+    sp.run(["pyftsubset",str(font),
             "--font-number=2","--text-file="+str(root/"glyphs.txt"),
             "--output-file="+str(root/"portrait.otf")],check=True,timeout=90)
     (root/"glyphs.txt").unlink()
@@ -321,7 +330,7 @@ def compose_project(root,cfg,direction,size,selector,seek,count,audio,output,*,p
     checked=time.monotonic()
     folder=Path(__file__).resolve().parent/"animation"
     signature=digest([size,version,checksum(vendor),checksum(Path(__file__)),
-                      checksum(Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc")),
+                      checksum(font),
                       [checksum(folder/f) for f in ("portrait.cjs","node.cjs","line.js","scenes.js","package-lock.json")]])
     video,performance=render_picture(run,root,direction,previous,base,count,cfg,signature)
     encoded=time.monotonic()

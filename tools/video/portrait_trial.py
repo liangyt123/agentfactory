@@ -175,8 +175,12 @@ def produce(cfg, resume=None, *, screen_host=None):
         movie = Path(resume) if resume else render(cfg,cfg["private"])
         return run_trial(movie,cfg,resume=bool(resume),screen_host=screen_host)
     except AssetGap as gap:
-        return dict(status="needs_revision",requires_assets=True,
-                    requests=gap.requests,coverage=gap.coverage)
+        result = dict(status="needs_revision",requires_assets=True,
+                      requests=gap.requests,coverage=gap.coverage,release=False)
+        if cfg.get("diagnostics") is True:
+            from portrait_diagnostics import record
+            record(cfg,result)
+        return result
 
 
 if __name__=="__main__":

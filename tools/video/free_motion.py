@@ -106,19 +106,25 @@ def stock(site,words,ms,cache):
 
 def candidates(spec,ms,cache,commons,log):
     words=terms(spec)
+    excluded=spec.get("excluded_sources",[])
+    if not isinstance(excluded,list) or not all(isinstance(s,str) and s for s in excluded):
+        raise ValueError("invalid excluded sources")
+    excluded=set(excluded)
+    def eligible(rows):
+        return [row for row in rows if row["source"] not in excluded]
     with ThreadPoolExecutor(max_workers=2) as workers:
         jobs=[workers.submit(stock,s,words,ms,cache) for s in SITES]
-        wc=list(commons(dict(spec,query=words[0]),log))
+        wc=eligible(commons(dict(spec,query=words[0]),log))
         if not wc:
             for q in words[1:]:
-                wc=list(commons(dict(query=q),log))
+                wc=eligible(commons(dict(query=q),log))
                 if wc:
                     break
         pools=[wc]
         for job in jobs:
             found,events=job.result()
             log.extend(events)
-            pools.append(found)
+            pools.append(eligible(found))
     seen=set()
     for i in range(max(map(len,pools))):
         for pool in pools:

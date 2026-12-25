@@ -134,6 +134,11 @@ def plan(cfg, end, previous=None, findings=()):
     from portrait_director import assess_asset,brief,audit
     history=[]
     rejected=[]
+    catalog_index = {}
+    public_metadata = {}
+    for item in cfg.get("catalog", []):
+        for tag in set(item["tags"]):
+            catalog_index.setdefault(tag, []).append(item)
     reserved={s["asset"].get("sha1") or s["asset"]["source"].split("?")[0]
               for s in (previous or []) if s.get("asset") and
               not any(s["start"]<=f["ms"]<s["end"] for f in findings)}
@@ -220,25 +225,38 @@ def plan(cfg, end, previous=None, findings=()):
                 return None
         if slot and slot["layout"] in FOOTAGE:
             component=None
-        for tag in (tags if not slot or slot["layout"] in FOOTAGE else []):
-            catalog = [r for r in cfg.get("catalog", []) if r["sha256"] not in chosen]
-            for item in catalog:
+        wanted = tags if not slot or slot["layout"] in FOOTAGE else []
+        for tag in wanted:
+            for item in catalog_index.get(tag, []):
+                if item["sha256"] in chosen:
+                    continue
                 asset = screened(material([item],tag,b-a))
                 if asset:
                     break
-            if not asset and cfg.get("motion") and tag in cfg["motion"]["queries"]:
+            if asset:
+                break
+        pending = []
+        for tag in wanted:
+            if asset:
+                break
+            if cfg.get("motion") and tag in cfg["motion"]["queries"]:
                 from motion_source import MotionLibrary
                 spec = cfg["motion"]["queries"][tag]
                 if "durations" in spec and b-a not in spec["durations"]:
                     continue
                 with closing(sqlite3.connect(cfg["search_db"])) as db:
-                    library = MotionLibrary(db, cfg["owner"], cfg["motion"])
+                    library = MotionLibrary(db, cfg["owner"], cfg["motion"],metadata=public_metadata)
                     request = library.next(tag,b-a)
-                    if request["candidates"] and not request["decision"]:
+                    if not request["candidates"]:
+                        pending.append(dict(action="motion_unavailable",tag=tag,start=a,end=b,
+                            duration_ms=b-a,log=request["log"],outage=not any(
+                                type(row[-1]) is int for row in request["log"])))
+                        continue
+                    if not request["decision"]:
                         if not cfg.get("asset_command"):
-                            missing.append(dict(start=a,end=b,tag=tag,ticket=request["ticket"],
+                            pending.append(dict(start=a,end=b,tag=tag,duration_ms=b-a,ticket=request["ticket"],
                                                 action="motion_next"))
-                            break
+                            continue
                         from model_review import CommandReviewer
                         answer = CommandReviewer(**cfg["asset_command"]).request(
                             dict(purpose="motion_next",request=request,context=text))
@@ -249,6 +267,8 @@ def plan(cfg, end, previous=None, findings=()):
             if asset and asset["sha256"] not in chosen:
                 break
             asset = None
+        if not asset:
+            missing.extend(pending)
         if slot and slot["layout"] in FOOTAGE and not asset:
             missing.append(dict(action="source_motion",start=a,end=b,tags=tags,
                                 duration_ms=b-a,layout=slot["layout"],needs=needs,
@@ -317,7 +337,8 @@ def plan(cfg, end, previous=None, findings=()):
             if previous[i].get("asset"):
                 retired.add(previous[i]["asset"]["sha256"])
             shots[-1]["retired_assets"] = sorted(retired)
-    if missing and (blueprint or cfg.get("require_footage", True) or any(r.get("ticket") for r in missing)):
+    if missing and (blueprint or cfg.get("require_footage", True)
+                    or any(r.get("ticket") or r.get("outage") for r in missing)):
         if blueprint:
             missing.append(dict(action="budget_summary",plan_id=blueprint["id"],
                                 planned=blueprint["selected"],matched=sum(bool(s.get("asset")) for s in shots),

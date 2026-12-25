@@ -156,12 +156,24 @@ def make_clip(path,row,tag,window,ms,cache):
                 changes="Trim, crop, scale, silence, overlay",id=key)
 
 
-def discover(spec,tag,ms,cache):
+def discover(spec,tag,ms,cache,*,metadata=None):
     cache=Path(cache).resolve()
     cache.mkdir(mode=0o700,parents=True,exist_ok=True)
     result=dict(tag=tag,duration_ms=ms,candidates=[],log=[])
     distinct=set()
-    for i,row in enumerate(candidates(spec,ms,cache,search,result["log"])):
+    def commons(query,log):
+        # Commons returns source metadata independent of the requested window.
+        # Only share within a plan; always screen duration and motion separately.
+        if metadata is None:
+            return search(query,log)
+        key = (query["query"],tuple(query.get("categories",[])[:3]))
+        if key not in metadata:
+            events = []
+            metadata[key] = (list(search(query,events)),events)
+        rows,events = metadata[key]
+        log.extend(events)
+        return rows
+    for i,row in enumerate(candidates(spec,ms,cache,commons,result["log"])):
         if i>=6 or len(result["candidates"])>=3:
             break
         try:
@@ -190,7 +202,8 @@ if __name__=="__main__":
 
 class MotionLibrary:
     """Trusted query map and owner-scoped SQLite receipts shared across renderers."""
-    def __init__(self,db,owner,config):
+    def __init__(self,db,owner,config,*,metadata=None):
+        self.metadata=metadata
         self.db,self.owner,self.cfg=db,owner,config
         db.execute("CREATE TABLE IF NOT EXISTS motion_search (ticket TEXT PRIMARY KEY, created INTEGER, report TEXT, decision TEXT)")
 
@@ -205,7 +218,7 @@ class MotionLibrary:
             report=json.loads(saved[1])
             decision=json.loads(saved[2]) if saved[2] else None
         else:
-            report=discover(spec,tag,ms,self.cfg["cache"])
+            report=discover(spec,tag,ms,self.cfg["cache"],metadata=self.metadata)
             if not report["candidates"] and not any(type(x[-1]) is int for x in report["log"]):
                 return dict(report,ticket=key,decision=None)
             decision=None

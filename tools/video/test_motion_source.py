@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from motion_source import MotionLibrary, host_call, download, entry, credits, search, LICENSES
+from motion_source import MotionLibrary, host_call, download, entry, credits, search, LICENSES, discover
 from release_verified import checksum
 
 
@@ -46,6 +46,22 @@ class MotionTests(unittest.TestCase):
         replies=[b'{"error":{"code":"busy"}}',json.dumps(dict(query=dict(pages={"1":self.page}))).encode()]
         with patch("motion_source.fetch",side_effect=replies):
             self.assertEqual(len(list(search(dict(query="machine",categories=["Machines"]),[]))),1)
+
+    def test_metadata_shared_but_not_window_or_category(self):
+        def lookup(spec, log):
+            log.append(["search",spec["query"],1])
+            return [entry(self.page)]
+        memo={}
+        with patch("motion_source.search",side_effect=lookup) as fetch, \
+             patch("free_motion.stock",return_value=([],[])), \
+             patch("motion_source.download",return_value=self.path), \
+             patch("motion_source.windows",return_value=[]) as windows:
+            for ms,category in [(2500,"A"),(5000,"A"),(2500,"B")]:
+                report=discover(dict(query="machine",categories=[category]),
+                                "tag",ms,self.root,metadata=memo)
+                self.assertEqual(report["log"][0],["search","machine",1])
+            self.assertEqual(fetch.call_count,2)
+            self.assertEqual([c.args[1] for c in windows.call_args_list],[2500,5000,2500])
 
     def test_corruption(self):
         with patch("motion_source.fetch",return_value=b"nope"):

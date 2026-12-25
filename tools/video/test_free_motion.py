@@ -8,6 +8,13 @@ from free_motion import candidates, query, terms, stock_download
 
 
 class FreeSearch(unittest.TestCase):
+    def test_rejected_sources_do_not_stop_alias_search(self):
+        spec=dict(query="factory",aliases=["production line"],excluded_sources=["rejected"])
+        def commons(query,log):
+            return [dict(source="rejected" if query["query"]=="factory" else "new")]
+        with patch("free_motion.stock",return_value=([dict(source="rejected")],[])):
+            self.assertEqual(list(candidates(spec,3000,self.cache,commons,[])),[dict(source="new")])
+
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

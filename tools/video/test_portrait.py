@@ -101,6 +101,81 @@ class Portrait(unittest.TestCase):
         cfg["components"]={"process":"flow"}
         self.assertEqual(plan(cfg,2000)["shots"][0]["component"],"flow")
 
+    def test_local_second_tag_precedes_remote(self):
+        item=dict(tags=["second"],source="owned",path=str(self.movie),sha256=checksum(self.movie))
+        cfg=dict(self.cfg,topics={"first":["增长"],"second":["增长"]},
+                 motion={"queries":{"first":{}}},catalog=[item])
+        with patch("portrait_recut.material",return_value=item), \
+             patch("portrait_director.fingerprints",return_value=[1]), \
+             patch("portrait_motion.check_footage",return_value={"pairs":3}):
+            self.assertEqual(plan(cfg,2000)["shots"][0]["asset"]["sha256"],item["sha256"])
+
+    def test_motion_outage_keeps_blocker(self):
+        from portrait_recut import AssetGap
+        cfg=dict(self.cfg,topics={"a":["增长"]},motion={"queries":{"a":{}}},
+                 owner="fixture",search_db=":memory:",require_footage=False)
+        with patch("motion_source.MotionLibrary.next",return_value=dict(
+                candidates=[],log=[["search","q","timeout"]])),self.assertRaises(AssetGap) as error:
+            plan(cfg,2000)
+        self.assertTrue(error.exception.requests[0]["outage"])
+
+    def test_early_outage_keeps_later_review_ticket(self):
+        from portrait_recut import AssetGap
+        cfg=dict(self.cfg,captions=[[0,2000,"第一项"],[2000,4000,"第二项"]],
+                 topics={"a":["第一"],"b":["第二"]},motion={"queries":{"a":{},"b":{}}},
+                 owner="fixture",search_db=":memory:")
+        replies=[dict(candidates=[],log=[["search","q","timeout"]]),
+                 dict(candidates=[{}],ticket="later",decision=None)]
+        with patch("motion_source.MotionLibrary.next",side_effect=replies),self.assertRaises(AssetGap) as error:
+            plan(cfg,4000)
+        self.assertTrue(any(r.get("outage") for r in error.exception.requests))
+        self.assertTrue(any(r.get("ticket")=="later" for r in error.exception.requests))
+
+    def test_candidate_timing_is_read_only(self):
+        from portrait_diagnostics import measured_layouts
+        before=Path(self.cfg["profile"]).read_bytes()
+        result=measured_layouts(self.cfg)
+        self.assertEqual(result["layouts"]["host"]["median_ms"],2000)
+        self.assertEqual(len(result["transitions"]),5)
+        self.assertEqual(before,Path(self.cfg["profile"]).read_bytes())
+
+    def test_source_clock_cache_is_never_a_candidate(self):
+        import subprocess
+        from portrait_diagnostics import source_clock, review_flags
+        src=self.path/"input.mp4"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=s=96x128:r=30",
+                        "-f","lavfi","-i","anullsrc","-t","1",str(src)],check=True)
+        cfg=dict(host=src,audio=src,cuts=[[0,6],[9,18]])
+        env={"ffmpeg":"test"}
+        first=source_clock(cfg,self.path,env)
+        self.assertEqual(first["frames"],15)
+        self.assertFalse(first["release"])
+        self.assertTrue(source_clock(cfg,self.path,env)["reused"])
+        receipt=Path(first["path"]).with_name("receipt.json")
+        original=receipt.read_bytes()
+        receipt.write_text(json.dumps(dict(json.loads(original),release=True,path="/wrong")))
+        with self.assertRaisesRegex(ValueError,"changed source"):
+            source_clock(cfg,self.path,env)
+        receipt.write_bytes(original)
+        Path(first["path"]).write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError,"changed source"):
+            source_clock(cfg,self.path,env)
+        flags=review_flags(self.cfg["captions"],[[1200,1300,"来",.3]])
+        self.assertEqual(flags[0]["numbers"],["12%"])
+        self.assertEqual(flags[1]["low_confidence"],[[1200,1300]])
+
+    def test_invalid_optional_words_keep_failure_report(self):
+        from portrait_diagnostics import record
+        cfg=dict(self.cfg,diagnostic_words=str(self.movie))
+        result=dict(status="needs_revision",requests=[dict(action="source_motion")])
+        with patch("portrait_diagnostics.environment",return_value={}), \
+             patch("portrait_diagnostics.source_clock",side_effect=ValueError("clock failed")):
+            record(cfg,result)
+        saved=json.loads(Path(result["diagnostics"]["report"]).read_bytes())
+        self.assertEqual(saved["diagnostics"]["word_clock"],"invalid")
+        self.assertEqual(saved["diagnostics"]["source_error"],"clock failed")
+        self.assertEqual(saved["requests"],result["requests"])
+
     def test_exhausted_replacement(self):
         cfg=dict(self.cfg,topics={"process":["增长"]})
         old=[dict(self.plan["shots"][0],layout="circle",asset={"sha256":"rejected"})]

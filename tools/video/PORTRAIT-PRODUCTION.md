@@ -25,6 +25,20 @@
 
 ## 审核与恢复
 
+运行 `python tools/video/portrait_diagnostics.py` 检查基本工具、浏览器路径和字体。
+配置 `diagnostics: true` 后，素材阻塞时在 private/diagnostics 下记录动作数量、
+模板已标注区间的候选节奏、待复核数字及原口播核对片。可选 diagnostic_words
+是切后时钟的 `[开始毫秒,结束毫秒,词,置信度]` 数组文件路径，属未验证提示。
+使用 `python tools/video/portrait_diagnostics.py REPORT.json` 查看摘要并核对视频摘要。
+核对片限 1800 帧、100 个区间，只含原讲者与已提供的音频，不参与审片、恢复或交付。
+继续生产须按请求补齐授权素材或通过 MotionLibrary 提交审核，再用相同配置重新规划。
+`topics` 只用于口播匹配，不会自动对外发送。在线检索要显式提供 `owner`、
+`search_db`、`motion.cache` 和 `motion.queries`，只使用宿主批准的公开关键词。
+同一次规划内，Commons 相同关键词与分类共用元数据，每个时长仍独立检测运动。
+`motion_unavailable` 的 `outage` 为真表示没有服务成功返回检索计数；
+检查 `log` 区分服务异常、空结果及许可不合格。其他镜头的 `motion_next`
+仍可处理。`word_clock=invalid` 时保留原始阻塞记录，数字提示不能替代校稿。
+
 有候选但没有素材审核器时，按 motion_next 的 ticket 使用 MotionLibrary.call 提交真实选片记录，补齐素材后重新规划。未启用在线检索或授权素材不足时查看 requires_assets、requests 和 coverage。每个请求给出所缺片段的时间或检索标识。不发送整段私有稿件到素材站。
 
 已配置的 screen_command 会收到 purpose=video_precheck、candidate、reference 和 task。无命令时，从 Python 调用 portrait_trial.produce(cfg)，仅宿主保留 candidate 路径。以 portrait_trial.submit_screen(cfg, candidate, answer) 提交真实意见并恢复。同一个候选只提交一次。已有记录时用 `python tools/video/portrait_trial.py CONFIG.json --resume PRIVATE/run/review.mp4`。不要把模型返回的路径当作可信路径。
