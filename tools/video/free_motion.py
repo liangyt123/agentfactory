@@ -5,7 +5,8 @@ import os
 import time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
-from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from stepharbor_vendor.stepharbor_sources import retrieve
 
 TOPICS=(
     (("semiconductor manufacturing","半导体制造"),
@@ -134,44 +135,20 @@ def candidates(spec,ms,cache,commons,log):
     excluded=spec.get("excluded_sources",[])
     if not isinstance(excluded,list) or not all(isinstance(s,str) and s for s in excluded):
         raise ValueError("invalid excluded sources")
-    excluded=set(excluded)
-    def eligible(rows):
-        found=[]
-        for row in rows:
-            if row["source"] in excluded:
-                log.append(["excluded_source",row["source"]])
-            else:
-                found.append(row)
-        return found
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        jobs=[workers.submit(stock,s,words,ms,cache) for s in SITES]
-        deep=spec.get("commons_deep")
-        if deep:
-            allowed={q for _,options in COMMONS_ALTERNATIVES for q in options}
-            if len(deep)>5 or any(q not in allowed for q in deep):
-                raise ValueError("invalid Commons expansion")
-        wc=[] if deep else eligible(commons(dict(spec,query=words[0]),log))
-        for q in deep or words[1:]:
-            if len({r["source"] for r in wc})>=6:
-                break
-            wc.extend(eligible(commons(dict(query=q,deep=bool(deep)),log)))
-        # Rank before applying the download budget. Relevance never grants rights.
-        tokens={s.casefold() for q in words for s in q.split() if len(s)>2}
-        def rank(row):
-            title=row.get("title","").casefold().replace("_"," ")
-            return (words[0].casefold() in title,sum(t in title for t in tokens))
-        wc.sort(key=rank,reverse=True)
-        pools=[wc]
-        for job in jobs:
-            found,events=job.result()
-            log.extend(events)
-            pools.append(eligible(found))
-    seen=set()
-    for i in range(max(map(len,pools))):
-        for pool in pools:
-            if i<len(pool) and pool[i]["source"] not in seen:
-                seen.add(pool[i]["source"])
-                yield pool[i]
+    deep=spec.get("commons_deep")
+    if deep:
+        allowed={q for _,options in COMMONS_ALTERNATIVES for q in options}
+        if len(deep)>5 or any(q not in allowed for q in deep):
+            raise ValueError("invalid Commons expansion")
+    queries=[] if deep else [dict(spec,query=words[0])]
+    queries.extend(dict(query=q,deep=bool(deep)) for q in deep or words[1:])
+    tokens={s.casefold() for q in words for s in q.split() if len(s)>2}
+    def rank(row):
+        title=row.get("title","").casefold().replace("_"," ")
+        return (words[0].casefold() in title,sum(t in title for t in tokens))
+    yield from retrieve([partial(commons,q,log) for q in queries],
+                        [partial(stock,site,words,ms,cache) for site in SITES],
+                        excluded=excluded,score=rank,events=log)
 
 
 def stock_download(row,cache,limit):

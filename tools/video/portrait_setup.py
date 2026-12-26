@@ -443,6 +443,8 @@ def publish(runtime, private, files, settings, prefix, *, profile=None, script=N
 
 
 def emit_server(private, config, settings, prefix):
+    if ENV.get("AF_ALLOW_PUBLIC_SEARCH") == "1":
+        config.setdefault("portrait", {})["allow_public_search"] = True
     folder = private/secrets.token_hex(8)
     folder.mkdir(mode=0o700)
     path = folder/"host.json"

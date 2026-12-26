@@ -307,6 +307,31 @@ def splice(cfg,task,cuts,captions):
             raise ValueError("roughcut changed during review")
 
 
+def bind_motion_terms(plan, captions):
+    """Fill missing searches only for registered actions, scoped to their own cue."""
+    from portrait_director import shot_topics
+    queries = plan["public_queries"]
+    assigned = {start for spec in queries.values() for start in spec.get("by_cue", {})}
+    for cue in captions:
+        start, _, text = cue
+        key = str(start)
+        if key in assigned:
+            continue
+        for hint in shot_topics([cue]):
+            topic = hint["topic"]
+            phrase = hint["terms"][0]
+            if not phrase or phrase.casefold() in text.casefold():
+                continue
+            # Keep the original topic when possible so local assets still have priority.
+            tag = next((t for t, texts in plan["topics"].items() if text in texts), topic)
+            spec = queries.setdefault(tag, dict(query=phrase, by_cue={}))
+            spec["by_cue"][key] = phrase
+            texts = plan["topics"].setdefault(tag, [])
+            if text not in texts:
+                texts.append(text)
+            break
+
+
 def direct(cfg):
     from portrait_recut import template
     profile,_=template(cfg)
@@ -320,6 +345,13 @@ def direct(cfg):
               reference_sha256=cfg["reference_sha256"],timeline=profile.get("timeline"),layer_model=profile.get("layer_model"),layouts=profile["layouts"],rules=profile.get("rules",profile.get("guide",{})),
               preferences=cfg.get("preferences",{}),catalog_tags=sorted({t for x in cfg.get("catalog",[]) for t in x["tags"]}),
               instruction=skill,director_skill_sha256=sha(skill.encode()))
+    if cfg.get("allow_public_search") is True:
+        from portrait_director import shot_topics
+        task["public_search"]=True
+        task["public_motion_terms"]=shot_topics(captions)
+        task["instruction"]+=(" Public footage search enabled. Supply topic and a generic query for "
+                              "each footage cue using its visible action. Never copy private text, names, "
+                              "numbers or paths. Generic clips cannot establish brand-specific claims.")
     if cfg.get("_finecut"):
         task["finecut"]=cfg["_finecut"]
         task["instruction"]+=" finecut.cards 是剪后 30fps 的原话候选。按模板和阅读时长挑选重点，不得提前展示。"
@@ -334,6 +366,7 @@ def direct(cfg):
     cfg.update(plan)
     stems(cfg)
     if cfg.get("allow_public_search") is True:
+        bind_motion_terms(plan, captions)
         cfg.update(search_db=str(root/"search.sqlite"),owner=cfg.get("owner") or pin,
                    motion=dict(cache=str(root/"stock"),queries=plan["public_queries"]))
 
@@ -424,4 +457,5 @@ def replan(cfg,gaps):
     result=request(cfg,"portrait_replan",task,lambda r:controls(r,cfg["captions"],profile))
     cfg.update(result)
     if cfg.get("allow_public_search") is True:
+        bind_motion_terms(result, cfg["captions"])
         cfg["motion"]=dict(cfg["motion"],queries=result["public_queries"])

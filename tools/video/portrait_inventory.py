@@ -11,6 +11,11 @@ ALIASES={"flash":["ssd","nand","flash memory"],"compute":["gpu server","nvidia d
          "capacity":["chip factory"],"stock_price":["nasdaq"]}
 
 
+# Only registered public terms may leave the process, never a gap or transcript.
+for topic, (_, terms) in json.loads(Path(__file__).with_name("portrait_director.json").read_bytes())["shot_topics"].items():
+    ALIASES.setdefault(topic, terms)
+
+
 def tokens(text):
     return set(re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]+",text.casefold()))
 
