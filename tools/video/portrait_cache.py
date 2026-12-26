@@ -56,6 +56,7 @@ def job_key(cfg,python):
         for p in base.glob(pattern):
             code[p.name]=checksum(p)
     code["middleware"]=checksum(base/"stepharbor_vendor/stepharbor_cache.py")
+    code["retrieval"]=checksum(base/"stepharbor_vendor/stepharbor_sources.py")
     controller=os.environ.get("AF_PORTRAIT_DAG")
     dag=Path(controller) if controller else base.parents[1]/"cmd/portrait-dag/main.go"
     code["dag"]=checksum(dag) if dag.is_file() else None

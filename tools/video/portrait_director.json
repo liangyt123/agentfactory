@@ -1,5 +1,13 @@
 {
   "shot_topics": {
+    "sewing": [["缝纫机", "裁缝", "缝制", "车缝"], ["sewing machine", "sewing", "tailor"]],
+    "garment_cutting": [["裁剪", "裁床", "裁片", "裁布"], ["fabric cutting", "textile cutting", "garment factory"]],
+    "garment_hanging": [["智能吊挂", "吊挂系统"], ["garment overhead conveyor", "garment hanging system"]],
+    "warehouse_vehicle": [["AGV", "搬运车", "仓储机器人"], ["automated guided vehicle", "warehouse robot"]],
+    "warehouse_sorting": [["分拣", "自动仓储", "智能仓库", "物流仓"], ["warehouse conveyor", "parcel sorting", "automated warehouse"]],
+    "winter_clothing": [["羽绒服", "羽绒衣", "冬装"], ["winter jacket", "down jacket", "winter clothing"]],
+    "apparel_retail": [["服装店", "实体门店", "试衣间"], ["clothing store", "clothes rack"]],
+    "fabric_inspection": [["验布", "面料检测", "布料检测"], ["fabric inspection", "textile inspection"]],
     "stock_price": [["股价","单日暴涨"],["stock exchange trading screen","stock market ticker"]],
     "margin": [["毛利率"],["financial results presentation","earnings report"]],
     "foundry": [["中芯国际","晶圆"],["wafer fabrication","semiconductor cleanroom","silicon wafer"]],

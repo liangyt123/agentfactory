@@ -141,6 +141,8 @@ def worker(root):
                                   "If unavailable, report blocked. Never invent timestamps.")
         item["answer_format"]=("direct screen fields, including findings" if purpose=="video_precheck"
                                else "result containing the requested JSON value, or blocked with a reason")
+        if purpose=="motion_next":
+            item["answer_format"]="Inside result return ticket, selected and observations. Include visual_evidence when selecting a clip."
         with transaction(root) as state:
             if state["status"]=="cancelled":
                 raise Cancelled
@@ -424,7 +426,12 @@ class PortraitHost:
                         return dict(job_id=jid,status="already_submitted")
                     if status!="awaiting_decision" or ticket!=state.get("request_id"):
                         raise ValueError("stale request")
-                    if state["task"]["purpose"]!="video_precheck" and not ("result" in answer or answer.get("blocked")):
+                    if state["task"]["purpose"]=="motion_next" and not answer.get("blocked"):
+                        from motion_source import motion_choice
+                        task=state["task"]
+                        motion_choice(task["request"],answer,task["window"][1]-task["window"][0],
+                                      task["action_vocabulary"])
+                    elif state["task"]["purpose"]!="video_precheck" and not ("result" in answer or answer.get("blocked")):
                         raise ValueError("missing result")
                     state.update(answer=answer,last_ticket=ticket,last_pin=pin,status="submitted")
                 elif name=="video_resume" and status in ("interrupted","cancelled","blocked","failed"):

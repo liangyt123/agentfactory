@@ -56,7 +56,15 @@ def fingerprints(item):
 
 
 def assess_asset(item, needs, prior, cfg):
-    evidence=cfg.get("visual_evidence",{}).get(item["sha256"],{})
+    # Keep reviewed actions on this selection through retries and audit. Never
+    # mutate the shared catalog or replace an operator's SHA-specific evidence.
+    reviewed=item.get("visual_evidence")
+    if reviewed is not None and (not isinstance(reviewed,dict) or not reviewed.get("ticket")
+            or not item.get("id") or reviewed.get("candidate")!=item["id"]
+            or reviewed.get("sha256")!=item["sha256"] or type(reviewed.get("at_ms")) is not int
+            or not 0<=reviewed["at_ms"]<item.get("duration_ms",0)):
+        raise ValueError("unbound action evidence")
+    evidence=cfg.get("visual_evidence",{}).get(item["sha256"],reviewed or {})
     if evidence and (not isinstance(evidence.get("actions"),list) or
                      not all(isinstance(k,str) for k in evidence["actions"]) or
                      not isinstance(evidence.get("observed"),str) or not evidence["observed"].strip()):

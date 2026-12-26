@@ -157,7 +157,8 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
     if previous:
         chosen.update(h for s in previous for h in s.get("retired_assets", []))
         chosen.update(s["asset"]["sha256"] for s in previous if s.get("asset"))
-    from portrait_director import assess_asset,brief,audit,shot_topics,shot_query
+    from portrait_director import RULES,assess_asset,brief,audit,shot_topics,shot_query
+    vocabulary=sorted(set(RULES["intents"]).union(cfg.get("visual_intents",{})))
     history=[]
     rejected=[]
     catalog_index = {}
@@ -271,12 +272,13 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
                 return None
         if slot and slot["layout"] in FOOTAGE:
             component=None
-        motion=cfg.get("motion",{})
+        motion=dict(cfg.get("motion") or {})
         if change and change.get("query"):
             if not cfg.get("allow_public_search") or not motion:
                 raise AssetGap([dict(start=a,end=b,action="source_motion",reason="search_not_configured")])
             tags=["repair-"+str(a)]
             motion=dict(motion,queries={tags[0]:dict(query=change["query"])})
+        motion["action_vocabulary"]=vocabulary
         wanted = tags if not slot or slot["layout"] in FOOTAGE else []
         if wanted and not (change and change.get("query")):
             queries={}
@@ -308,7 +310,7 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
             if asset:
                 break
             if tag in motion.get("queries",{}):
-                from motion_source import MotionLibrary
+                from motion_source import MotionLibrary, motion_choice
                 spec = motion["queries"][tag]
                 if "durations" in spec and b-a not in spec["durations"]:
                     continue
@@ -342,13 +344,18 @@ def plan(cfg, end, previous=None, findings=(), *, draft=False):
                                   if cfg.get("asset_command") else cfg["_portrait_host"])
                         answer=callback(dict(purpose="motion_next",request=request,context=text,needs=needs,
                             shot_topics=topics_for_shot,window=[a,b],
-                            instruction="实际查看全部候选视频，按 window 和 shot_topics 核对主体、动作和出现时间。通用画面不能证明具体公司、股价或合同。返回 ticket、selected 候选ID或null、observations 每个ID的动作说明。"))
+                            action_vocabulary=vocabulary,
+                            instruction=("逐一查看全部候选，按 window 和 shot_topics 核对主体、动作和时间。"
+                                         "通用素材不能证明具体公司、股价或合同。返回 ticket、selected（候选 ID 或 null）、"
+                                         "observations（每个 ID 对应一条真实观察）。选中时另交 visual_evidence，"
+                                         "含 candidate（选中 ID）、sha256（选中片段摘要）、at_ms（片内毫秒）和 actions"
+                                         "（仅从 action_vocabulary 选择实际看到的动作，不得照抄 needs）。"
+                                         "未看到动作填空数组，不匹配选 null 并省略 visual_evidence。")))
                         if answer.get("blocked"):
                             from model_review import HostDisconnected
                             raise HostDisconnected("motion_next")
-                        library.call("motion_submit",dict(tag=tag,duration_ms=b-a,
-                            ticket=answer["ticket"],selected=answer["selected"],
-                            observations=answer["observations"]))
+                        choice=motion_choice(request,answer,b-a,vocabulary)
+                        library.call("motion_submit",dict(choice,tag=tag,duration_ms=b-a,ticket=request["ticket"]))
                     if not request["candidates"]:
                         missing.append(dict(action="source_motion",tag=tag,start=a,end=b,reason="no_licensed_candidates"))
                         continue

@@ -231,6 +231,42 @@ if __name__=="__main__":
     print(json.dumps(discover(spec,sys.argv[2],int(sys.argv[3]),sys.argv[4]),ensure_ascii=False))
 
 
+def motion_choice(request, answer, ms, vocabulary):
+    """Validate a direct or MCP-wrapped selection before consuming its ticket."""
+    if not isinstance(answer, dict):
+        raise ValueError("invalid footage response")
+    if "result" in answer:
+        if any(k in answer for k in ("selected", "observations", "visual_evidence", "ticket")):
+            raise ValueError("ambiguous footage response")
+        answer = answer["result"]
+    if not isinstance(answer, dict) or answer.get("ticket") != request["ticket"] or "selected" not in answer:
+        raise ValueError("stale footage request")
+    candidates = {row["id"]: row for row in request["candidates"]}
+    notes = answer.get("observations")
+    if (not candidates or not isinstance(notes, dict) or set(notes) != candidates.keys()
+            or not all(isinstance(v, str) and v.strip() for v in notes.values())):
+        raise ValueError("inspect all clips")
+    selected = answer["selected"]
+    if selected is not None and (not isinstance(selected, str) or selected not in notes):
+        raise ValueError("unknown candidate")
+    choice = dict(selected=selected, observations=notes)
+    if "visual_evidence" not in answer:
+        return choice
+    evidence = answer["visual_evidence"]
+    if (selected is None or not isinstance(evidence, dict)
+            or set(evidence) != {"candidate", "sha256", "at_ms", "actions"}
+            or evidence["candidate"] != selected or evidence["sha256"] != candidates[selected]["sha256"]
+            or type(evidence["at_ms"]) is not int or not 0 <= evidence["at_ms"] < ms):
+        raise ValueError("unbound action evidence")
+    actions = evidence["actions"]
+    if (not isinstance(actions, list) or len(actions) > len(vocabulary)
+            or not all(isinstance(action, str) and action in vocabulary for action in actions)
+            or len(set(actions)) != len(actions)):
+        raise ValueError("invalid observed actions")
+    choice["visual_evidence"] = evidence
+    return choice
+
+
 class MotionLibrary:
     """Trusted query map and owner-scoped SQLite receipts shared across renderers."""
     def __init__(self,db,owner,config,*,metadata=None):
@@ -264,16 +300,14 @@ class MotionLibrary:
         candidates=request["candidates"]
         if name=="motion_next":
             return request
-        if name!="motion_submit" or request["ticket"]!=args["ticket"] or request["decision"]:
+        if name!="motion_submit" or request["decision"]:
             raise ValueError("stale footage request")
-        notes=args["observations"]
-        if (not candidates or set(notes)!={a["id"] for a in candidates} or
-                not all(isinstance(v,str) and v.strip() for v in notes.values())):
-            raise ValueError("inspect all clips")
-        selected=args["selected"]
-        if selected is not None and selected not in notes:
-            raise ValueError("unknown candidate")
-        decision=dict(selected=selected,observations=notes)
+        decision=motion_choice(request,args,args["duration_ms"],self.cfg.get("action_vocabulary",()))
+        if "visual_evidence" in decision:
+            selected=next(c for c in candidates if c["id"]==decision["selected"])
+            if checksum(Path(selected["path"]))!=selected["sha256"]:
+                raise ValueError("changed footage")
+            decision["evidence_ticket"]=request["ticket"]
         key=hashlib.sha256(json.dumps([mode(),self.owner,args["tag"],args["duration_ms"],
                                        self.cfg["queries"][args["tag"]]],sort_keys=True).encode()).hexdigest()
         updated=self.db.execute("UPDATE motion_search SET decision=? WHERE ticket=? AND decision IS NULL AND report=?",
@@ -298,6 +332,13 @@ class MotionLibrary:
         row=next(a for a in r["candidates"] if a["id"]==r["decision"]["selected"])
         if checksum(Path(row["path"]))!=row["sha256"]:
             raise ValueError("changed footage")
+        decision=r["decision"]
+        if "visual_evidence" in decision:
+            checked=motion_choice(r,dict(decision,ticket=decision.get("evidence_ticket")),ms,
+                                  self.cfg.get("action_vocabulary",()))
+            evidence=dict(checked["visual_evidence"],observed=checked["observations"][row["id"]],
+                          ticket=r["ticket"])
+            return dict(row,visual_evidence=evidence)
         return row
 
 
