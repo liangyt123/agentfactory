@@ -239,9 +239,21 @@ bash tools/video/setup-portrait.sh
 - narration_align 让具备听音能力的宿主提交原片保留帧区间 cuts，以及剪后毫秒 captions。带稿须附 manuscript_check。无内置 ASR 服务或自动补录。
 - portrait_direct 返回 style 和按字幕起点索引的 cues。每个请求带有具体字段、范围和时钟要求。词级强调由宿主听辨，程序验证词在字幕内且时间未越界。风格参数作用于真实渲染，仍受镜头预算和组件覆盖范围约束。
 - 在线检索默认关闭。允许时由宿主设置 allow_public_search 为 true，并审核公开关键词。支持 Commons、配置了 PEXELS_API_KEY 或 PIXABAY_API_KEY 的免费库。motion_next 需核对所有候选后提交 ticket、selected 和 observations。仅可选择候选 ID 或返回 null。已审本地素材可走 catalog。
+
+**实拍动作证据。** 收到 portrait 的 `motion_next` 后，独立查看每个候选片段。逐条填写
+`observations`（候选 ID 到真实观察的映射）。选中片段时在同一回复中提供
+`visual_evidence`，其中 `candidate` 必须等于 `selected`，`sha256` 来自该候选，
+`at_ms` 是从候选片段开头计算的毫秒时间点，`actions` 是在该时间点实际可见的动作标识数组。
+只使用 `action_vocabulary` 中的值。不要根据 `needs`、标题、搜索词或品牌推断动作。
+没有可辨认的动作时填空数组。没有合适的候选时返回 `selected: null`，省略
+`visual_evidence`，仍然保留所有观察。无法查看素材时返回 `blocked`。
+MCP 的 `video_submit` 将这些字段连同原始 `ticket` 放在 `answer.result` 中。
+直接审核命令也可沿用顶层回复。历史纯文本观察不会被自动转换为动作证据。
+人工按 SHA 指定的证据优先。许可、动态检测、重复镜头、实拍预算及成片复核仍独立执行。
+
 - 需要音乐时指定 require_music 为 true。audio_files.music 指向经授权的本地文件，使用 path、source、rights（owned、licensed 或 public_domain），可附 credit 和 gain_db，默认 -21 dB。可同时指定 tap 和 swish 两项音效。程序转换到 48 kHz 单声道，不循环缺失音乐。缺少母版声音锚点时不能完成自动音效对齐。
 - 新任务默认依次派发 video_precheck、必要时一次 portrait_repair 和新版本 video_precheck。发现问题交回具体验收记录，未完成处理不得正式发布。中断后用相同配置恢复，已有候选时带 --resume 和该候选绝对路径。断线或素材阻断请读取 JSON，退出码 2 不代表通过。
-- 上述学习与编排请求以 id（如有）、nonce、result 回应。motion_next 和 video_precheck 沿用自身顶层字段。宿主可使用绝对路径的 screen_command 代替标准输入输出。不要把不可信模型输出当作命令或配置路径。
+- 上述学习与编排请求以 id（如有）、nonce、result 回应。motion_next 可使用 result 或直接字段，video_precheck 沿用自身顶层字段。宿主可使用绝对路径的 screen_command 代替标准输入输出。不要把不可信模型输出当作命令或配置路径。
 
 在已提交的工作树内，使用 bash tools/video/verify-portrait-clone.sh /新的空路径 /绝对路径/原始输入.json 验证 HEAD。输出目录必须尚不存在。输入省略 private，媒体文件用绝对路径。该脚本使用独立克隆、空库和新依赖目录，不会复制未提交文件，需由外部宿主响应请求。若仍有 AI 退回意见，即使生成了人工审片回执也不会报告成功。
 
